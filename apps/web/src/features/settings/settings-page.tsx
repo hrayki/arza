@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Copy, Download, Laptop, LogOut, Plus, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Copy, Download, Laptop, LogOut, Plus, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, unwrapList } from "@/api/client"
 import { Card, Page, PageHeader } from "@/components/page"
@@ -23,10 +23,31 @@ export function SettingsPage() {
   const [newPw, setNewPw] = useState("")
   const [computerName, setComputerName] = useState("")
   const [deviceToken, setDeviceToken] = useState("")
+  const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null)
+  const [totpCode, setTotpCode] = useState("")
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
+  const [disablePw, setDisablePw] = useState("")
+  const [importing, setImporting] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const importInputRef = useRef<HTMLInputElement | null>(null)
+
+  const { data: authStatus } = useQuery({
+    queryKey: ["auth-status"],
+    queryFn: () => unwrap(api.GET("/api/v1/auth/status")),
+  })
 
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: () => unwrap(api.GET("/api/v1/settings")),
+  })
+
+  const {
+    data: updateInfo,
+    refetch: refetchUpdate,
+    isFetching: checkingUpdate,
+  } = useQuery({
+    queryKey: ["system-update"],
+    queryFn: () => unwrap(api.GET("/api/v1/system/update")),
   })
 
   const { data: devices = [] } = useQuery({
@@ -52,6 +73,39 @@ export function SettingsPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : "Could not change password"),
   })
 
+  const startTotp = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/setup")),
+    onSuccess: (res) => {
+      setTotpSetup(res)
+      setTotpCode("")
+      setRecoveryCodes([])
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not start 2FA setup"),
+  })
+
+  const enableTotp = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/enable", { body: { code: totpCode.trim() } })),
+    onSuccess: (res) => {
+      setTotpSetup(null)
+      setTotpCode("")
+      setRecoveryCodes(res.recovery_codes ?? [])
+      void qc.invalidateQueries({ queryKey: ["auth-status"] })
+      toast.success("Two-factor authentication enabled")
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Invalid code"),
+  })
+
+  const disableTotp = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/disable", { body: { password: disablePw } })),
+    onSuccess: () => {
+      setDisablePw("")
+      setRecoveryCodes([])
+      void qc.invalidateQueries({ queryKey: ["auth-status"] })
+      toast.success("Two-factor authentication disabled")
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not disable 2FA"),
+  })
+
   const pairDevice = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/devices", { body: { name: computerName.trim(), platform: "desktop" } })),
     onSuccess: (res) => {
@@ -66,6 +120,65 @@ export function SettingsPage() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["devices"] }),
   })
 
+  const checkForUpdates = async () => {
+    const res = await unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } }))
+    qc.setQueryData(["system-update"], res)
+    if (res.check_error) {
+      toast.error(res.check_error)
+    } else if (res.update_available) {
+      toast.success(`Update available: ${res.latest_version}`)
+    } else {
+      toast.success("Up to date")
+    }
+  }
+
+  const applyUpdate = async () => {
+    setUpdating(true)
+    try {
+      await unwrap(api.POST("/api/v1/system/update"))
+      toast.info("Updating server and restarting...")
+      const deadline = Date.now() + 90_000
+      while (Date.now() < deadline) {
+        await new Promise((r) => window.setTimeout(r, 2000))
+        try {
+          const res = await fetch("/healthz", { cache: "no-store" })
+          if (res.ok) {
+            window.location.reload()
+            return
+          }
+        } catch {
+          void 0
+        }
+      }
+      setUpdating(false)
+      void refetchUpdate()
+      toast.error("Server did not come back within 90s; check container logs.")
+    } catch (err) {
+      setUpdating(false)
+      toast.error(err instanceof Error ? err.message : "Could not start update")
+    }
+  }
+
+  const importZip = async (file: File) => {
+    setImporting(true)
+    try {
+      const res = await fetch("/api/v1/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/zip" },
+        body: file,
+      })
+      if (!res.ok) throw new Error(await res.text())
+      const data = (await res.json()) as { imported?: number }
+      toast.success(`Imported ${data.imported ?? 0} items`)
+      void qc.invalidateQueries()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Import failed")
+    } finally {
+      setImporting(false)
+      if (importInputRef.current) importInputRef.current.value = ""
+    }
+  }
+
   const signOut = async () => {
     await api.POST("/api/v1/auth/logout")
     window.location.assign("/login")
@@ -73,6 +186,7 @@ export function SettingsPage() {
 
   const hiddenLedgers = (settings?.hidden_ledgers as string[] | undefined) ?? []
   const allowComputers = Boolean(settings?.allow_computers)
+  const twoFactorEnabled = Boolean(authStatus?.two_factor)
 
   const toggleLedger = (key: string, visible: boolean) => {
     const next = visible ? hiddenLedgers.filter((k) => k !== key) : [...new Set([...hiddenLedgers, key])]
@@ -178,15 +292,42 @@ export function SettingsPage() {
         </Card>
 
         <Card title="Data & server">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+            <div className="space-y-1 text-sm text-muted-foreground">
               <p>
                 Version: <span className="font-medium text-foreground">{String(settings?.version ?? "dev")}</span>
+                {updateInfo?.latest_version && (
+                  <span className="ml-2 text-xs">
+                    (latest: <span className="font-medium text-foreground">{updateInfo.latest_version}</span>)
+                  </span>
+                )}
               </p>
               <p>
                 Storage: <span className="font-medium text-foreground">{String(settings?.storage_mode ?? "local")}</span>
               </p>
+              {updateInfo?.last_status?.status === "error" && (
+                <p className="text-xs text-destructive">Last update failed: {updateInfo.last_status.error}</p>
+              )}
+              {updateInfo?.last_status?.status === "updated" && (
+                <p className="text-xs text-earth">
+                  Updated to {updateInfo.last_status.version} {fmtRelative(updateInfo.last_status.at)}
+                </p>
+              )}
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdate || updating}>
+                <RefreshCw className={cn("size-4", checkingUpdate && "animate-spin")} />
+                Check for updates
+              </Button>
+              {updateInfo?.update_available && updateInfo.managed && (
+                <Button size="sm" onClick={() => void applyUpdate()} disabled={updating}>
+                  {updating ? "Updating..." : `Update to ${updateInfo.latest_version}`}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
             <a
               href="/api/v1/export"
               className="inline-flex h-9 items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-accent"
@@ -194,7 +335,107 @@ export function SettingsPage() {
               <Download className="size-4" />
               Export zip
             </a>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) void importZip(f)
+              }}
+            />
+            <Button variant="outline" size="sm" onClick={() => importInputRef.current?.click()} disabled={importing}>
+              <Upload className="size-4" />
+              {importing ? "Importing..." : "Import zip"}
+            </Button>
           </div>
+        </Card>
+
+        <Card title="Two-factor authentication">
+          {twoFactorEnabled ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 text-sm text-earth">
+                <ShieldCheck className="size-4" />
+                Authenticator app is active.
+              </div>
+              {recoveryCodes.length > 0 && (
+                <div className="rounded-xl border bg-secondary p-3">
+                  <p className="text-xs font-medium">Save these recovery codes now — they are only shown once:</p>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs">
+                    {recoveryCodes.map((c) => (
+                      <span key={c}>{c}</span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  disableTotp.mutate()
+                }}
+                className="flex max-w-sm gap-2"
+              >
+                <Input
+                  type="password"
+                  value={disablePw}
+                  onChange={(e) => setDisablePw(e.target.value)}
+                  placeholder="Current password to disable"
+                  required
+                />
+                <Button type="submit" variant="outline" disabled={disableTotp.isPending}>
+                  Disable
+                </Button>
+              </form>
+            </div>
+          ) : totpSetup ? (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Add this secret to your authenticator app, then enter the 6-digit code to enable.
+              </p>
+              <div className="flex max-w-md items-center gap-2">
+                <Input readOnly value={totpSetup.secret} className="font-mono text-xs" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(totpSetup.secret)
+                    toast.success("Copied secret")
+                  }}
+                >
+                  <Copy className="size-3.5" />
+                </Button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  enableTotp.mutate()
+                }}
+                className="flex max-w-sm gap-2"
+              >
+                <Input
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="6-digit code"
+                  inputMode="numeric"
+                  required
+                />
+                <Button type="submit" disabled={enableTotp.isPending}>
+                  Enable
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setTotpSetup(null)}>
+                  Cancel
+                </Button>
+              </form>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-sm text-muted-foreground">Protect your account with an authenticator app (TOTP) and recovery codes.</p>
+              <Button variant="outline" size="sm" onClick={() => startTotp.mutate()} disabled={startTotp.isPending}>
+                Set up 2FA
+              </Button>
+            </div>
+          )}
         </Card>
 
         <Card title="Change password">

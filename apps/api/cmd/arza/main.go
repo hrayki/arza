@@ -97,10 +97,18 @@ func runServe() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	updateRequested := false
+	updateCtx, cancelUpdate := context.WithCancel(ctx)
+	defer cancelUpdate()
+	svc.SetUpdateTrigger(func() {
+		updateRequested = true
+		cancelUpdate()
+	})
+
 	if os.Getenv("ARZA_DEV_AUTO_ACCOUNT") == "1" {
-		_ = svc.EnsureDevAccount(ctx, "dev", "arza-dev-password")
-	} else if has, err := svc.HasAccount(ctx); err == nil && !has {
-		if tok, err := svc.CreateSetupInvite(ctx); err == nil {
+		_ = svc.EnsureDevAccount(updateCtx, "dev", "arza-dev-password")
+	} else if has, err := svc.HasAccount(updateCtx); err == nil && !has {
+		if tok, err := svc.CreateSetupInvite(updateCtx); err == nil {
 			base := cfg.PublicURL
 			if base == "" {
 				base = "http://" + cfg.Addr
@@ -109,7 +117,7 @@ func runServe() {
 		}
 	}
 
-	svc.StartBackground(ctx)
+	svc.StartBackground(updateCtx)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -117,7 +125,7 @@ func runServe() {
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	go func() {
-		<-ctx.Done()
+		<-updateCtx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(shutCtx)
@@ -127,6 +135,10 @@ func runServe() {
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		os.Exit(1)
+	}
+	if updateRequested {
+		cleanup()
+		os.Exit(42)
 	}
 }
 

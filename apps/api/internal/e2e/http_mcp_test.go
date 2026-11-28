@@ -3,13 +3,20 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 )
@@ -121,5 +128,172 @@ func TestHTTPAuthOAuthAndMCPFlow(t *testing.T) {
 	}
 	if !hit429 {
 		t.Fatalf("expected /oauth/register rate limit to trigger 429")
+	}
+}
+
+func testTOTPCode(t *testing.T, secret string) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(secret))
+	if err != nil {
+		t.Fatalf("decode totp secret: %v", err)
+	}
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(time.Now().Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(buf[:])
+	sum := mac.Sum(nil)
+	off := sum[len(sum)-1] & 0x0f
+	n := (uint32(sum[off]&0x7f) << 24) |
+		(uint32(sum[off+1]) << 16) |
+		(uint32(sum[off+2]) << 8) |
+		uint32(sum[off+3])
+	return fmt.Sprintf("%06d", n%1_000_000)
+}
+
+func TestTOTPAndSystemUpdate(t *testing.T) {
+	svc, _ := newTestService(t)
+	prevVer := httpapi.Version
+	httpapi.Version = "0.1.0"
+	defer func() { httpapi.Version = prevVer }()
+
+	relSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","html_url":"https://github.com/hrayki/arza/releases/tag/v0.2.0","draft":false,"prerelease":false}`))
+	}))
+	defer relSrv.Close()
+	t.Setenv("ARZA_RELEASES_URL", relSrv.URL)
+
+	var triggered atomic.Bool
+	svc.SetUpdateTrigger(func() { triggered.Store(true) })
+
+	srv := httpapi.New(svc)
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	inv, err := svc.CreateSetupInvite(context.Background())
+	if err != nil {
+		t.Fatalf("invite: %v", err)
+	}
+	acceptBody, _ := json.Marshal(map[string]string{"token": inv, "username": "dev", "password": "arza-dev-password"})
+	resp, err := http.Post(ts.URL+"/api/v1/auth/invite/accept", "application/json", bytes.NewReader(acceptBody))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("accept invite: status=%v err=%v", resp, err)
+	}
+	cookies := resp.Cookies()
+	resp.Body.Close()
+
+	doJSON := func(method, path string, body any) *http.Response {
+		var rdr *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		} else {
+			rdr = bytes.NewReader(nil)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, rdr)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		return res
+	}
+
+	r := doJSON(http.MethodPost, "/api/v1/account/totp/setup", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("totp setup: %d", r.StatusCode)
+	}
+	var setupOut struct {
+		Secret string `json:"secret"`
+		URI    string `json:"uri"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&setupOut)
+	r.Body.Close()
+	if setupOut.Secret == "" || !strings.HasPrefix(setupOut.URI, "otpauth://totp/") {
+		t.Fatalf("unexpected totp setup: %+v", setupOut)
+	}
+
+	r = doJSON(http.MethodPost, "/api/v1/account/totp/enable", map[string]string{"code": testTOTPCode(t, setupOut.Secret)})
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("totp enable: %d", r.StatusCode)
+	}
+	var enOut struct {
+		RecoveryCodes []string `json:"recovery_codes"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&enOut)
+	r.Body.Close()
+	if len(enOut.RecoveryCodes) != 8 {
+		t.Fatalf("expected 8 recovery codes, got %d", len(enOut.RecoveryCodes))
+	}
+
+	loginBody, _ := json.Marshal(map[string]string{"username": "dev", "password": "arza-dev-password"})
+	lr, err := http.Post(ts.URL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || lr.StatusCode != http.StatusOK {
+		t.Fatalf("login with 2fa: err=%v", err)
+	}
+	var lout struct {
+		TwoFactor      bool   `json:"two_factor"`
+		ChallengeToken string `json:"challenge_token"`
+	}
+	_ = json.NewDecoder(lr.Body).Decode(&lout)
+	lr.Body.Close()
+	if !lout.TwoFactor || lout.ChallengeToken == "" {
+		t.Fatalf("expected 2fa challenge, got %+v", lout)
+	}
+
+	vBody, _ := json.Marshal(map[string]string{"challenge_token": lout.ChallengeToken, "code": enOut.RecoveryCodes[0]})
+	vr, err := http.Post(ts.URL+"/api/v1/auth/login/totp", "application/json", bytes.NewReader(vBody))
+	if err != nil || vr.StatusCode != http.StatusOK {
+		t.Fatalf("verify recovery code failed: status=%v err=%v", vr, err)
+	}
+	vr.Body.Close()
+
+	r = doJSON(http.MethodPost, "/api/v1/account/totp/disable", map[string]string{"password": "arza-dev-password"})
+	if r.StatusCode != http.StatusNoContent && r.StatusCode != http.StatusOK {
+		t.Fatalf("disable totp: %d", r.StatusCode)
+	}
+	r.Body.Close()
+
+	r = doJSON(http.MethodGet, "/api/v1/system/update?refresh=true", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("check update: %d", r.StatusCode)
+	}
+	var uout struct {
+		CurrentVersion  string `json:"current_version"`
+		LatestVersion   string `json:"latest_version"`
+		UpdateAvailable bool   `json:"update_available"`
+		Managed         bool   `json:"managed"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&uout)
+	r.Body.Close()
+	if !uout.UpdateAvailable || uout.LatestVersion != "v0.2.0" || uout.Managed {
+		t.Fatalf("unexpected update info: %+v", uout)
+	}
+
+	r = doJSON(http.MethodPost, "/api/v1/system/update", nil)
+	if r.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 when unmanaged, got %d", r.StatusCode)
+	}
+	r.Body.Close()
+
+	t.Setenv("ARZA_MANAGED", "1")
+	t.Setenv("ARZA_LAUNCHER_PUBKEY", "AAAA")
+	r = doJSON(http.MethodPost, "/api/v1/system/update", nil)
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("trigger managed update: %d", r.StatusCode)
+	}
+	r.Body.Close()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !triggered.Load() && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !triggered.Load() {
+		t.Fatalf("expected update trigger callback to fire")
 	}
 }

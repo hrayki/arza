@@ -23,20 +23,24 @@ import (
 )
 
 type Service struct {
-	cfg        config.Config
-	store      *store.Store
-	storage    *storage.Manager
-	hub        *live.Hub
-	log        *slog.Logger
-	catalogs   []catalog.Provider
-	cacher     *media.Cacher
-	foodIndex  *food.Index
-	push       push.Sender
-	trays      *trayHub
-	fileNudge  chan struct{}
-	instanceID string
-	mu         sync.RWMutex
-	httpClient *http.Client
+	cfg             config.Config
+	store           *store.Store
+	storage         *storage.Manager
+	hub             *live.Hub
+	log             *slog.Logger
+	catalogs        []catalog.Provider
+	cacher          *media.Cacher
+	foodIndex       *food.Index
+	push            push.Sender
+	trays           *trayHub
+	fileNudge       chan struct{}
+	instanceID      string
+	mu              sync.RWMutex
+	httpClient      *http.Client
+	updateMu        sync.Mutex
+	updateCache     *UpdateInfo
+	updateCheckedAt time.Time
+	updateTrigger   func()
 }
 
 func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub, log *slog.Logger) *Service {

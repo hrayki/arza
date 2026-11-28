@@ -21,6 +21,8 @@ import (
 	"time"
 )
 
+const UpdateExitCode = 42
+
 var ReleasePublicKeyBase64 = ""
 
 type Release struct {
@@ -33,6 +35,13 @@ type Release struct {
 	} `json:"assets"`
 }
 
+type UpdateStatus struct {
+	Status  string    `json:"status"`
+	Version string    `json:"version,omitempty"`
+	Error   string    `json:"error,omitempty"`
+	At      time.Time `json:"at"`
+}
+
 func VerifyBinarySignature(pubKey ed25519.PublicKey, data, sig []byte) error {
 	if len(pubKey) != ed25519.PublicKeySize {
 		return errors.New("invalid release signing public key")
@@ -42,6 +51,29 @@ func VerifyBinarySignature(pubKey ed25519.PublicKey, data, sig []byte) error {
 		return errors.New("binary signature verification failed")
 	}
 	return nil
+}
+
+func SignBinary(privKey ed25519.PrivateKey, data []byte) ([]byte, error) {
+	if len(privKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("invalid release signing private key")
+	}
+	digest := sha256.Sum256(data)
+	return ed25519.Sign(privKey, digest[:]), nil
+}
+
+func ParseSigningKeyBase64(raw string) (ed25519.PrivateKey, error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("decode signing key: %w", err)
+	}
+	switch len(b) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(b), nil
+	case ed25519.PrivateKeySize:
+		return ed25519.PrivateKey(b), nil
+	default:
+		return nil, fmt.Errorf("signing key must be %d-byte seed or %d-byte private key, got %d bytes", ed25519.SeedSize, ed25519.PrivateKeySize, len(b))
+	}
 }
 
 func VerifySHA256(data []byte, wantHex string) error {
@@ -107,6 +139,16 @@ func activeBinary(dataDir string) string {
 	return "/usr/local/bin/arza"
 }
 
+func writeUpdateStatus(dataDir string, st UpdateStatus) {
+	st.At = time.Now().UTC()
+	b, err := json.Marshal(st)
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(dataDir, 0o755)
+	_ = os.WriteFile(filepath.Join(dataDir, "update-status.json"), b, 0o600)
+}
+
 func fetchLatestRelease(ctx context.Context, apiURL string) (*Release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
@@ -148,34 +190,97 @@ func downloadAsset(ctx context.Context, rawURL string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(res.Body, 256<<20))
 }
 
+func runSign(paths []string) error {
+	raw := os.Getenv("RELEASE_SIGNING_KEY")
+	if strings.TrimSpace(raw) == "" {
+		return errors.New("RELEASE_SIGNING_KEY is required")
+	}
+	priv, err := ParseSigningKeyBase64(raw)
+	if err != nil {
+		return err
+	}
+	if len(paths) == 0 {
+		return errors.New("usage: arza-launcher sign FILE [FILE...]")
+	}
+	for _, p := range paths {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		sig, err := SignBinary(priv, data)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(p+".sig", sig, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func main() {
 	dataDir := os.Getenv("ARZA_DATA_DIR")
 	if dataDir == "" {
 		dataDir = "/data"
 	}
-	if len(os.Args) > 1 && os.Args[1] == "update" {
-		if err := runUpdate(context.Background(), dataDir); err != nil {
-			fmt.Fprintf(os.Stderr, "update failed: %v\n", err)
-			os.Exit(1)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "update":
+			tag, err := runUpdate(context.Background(), dataDir)
+			if err != nil {
+				writeUpdateStatus(dataDir, UpdateStatus{Status: "error", Error: err.Error()})
+				fmt.Fprintf(os.Stderr, "update failed: %v\n", err)
+				os.Exit(1)
+			}
+			writeUpdateStatus(dataDir, UpdateStatus{Status: "updated", Version: tag})
+			fmt.Fprintf(os.Stderr, "updated to %s\n", tag)
+			return
+		case "sign":
+			if err := runSign(os.Args[2:]); err != nil {
+				fmt.Fprintf(os.Stderr, "sign failed: %v\n", err)
+				os.Exit(1)
+			}
+			return
 		}
-		return
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	bin := activeBinary(dataDir)
 	args := os.Args[1:]
 	if len(args) == 0 {
 		args = []string{"serve"}
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	isServe := len(args) > 0 && args[0] == "serve"
+
+	for {
+		bin := activeBinary(dataDir)
+		cmd := exec.CommandContext(ctx, bin, args...)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		cmd.Env = append(os.Environ(),
+			"ARZA_MANAGED=1",
+			"ARZA_LAUNCHER_PUBKEY="+ReleasePublicKeyBase64,
+		)
+		err := cmd.Run()
+		if err == nil {
+			return
+		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
+			if isServe && ee.ExitCode() == UpdateExitCode && ctx.Err() == nil {
+				fmt.Fprintf(os.Stderr, "launcher: update requested, downloading latest release\n")
+				tag, uerr := runUpdate(ctx, dataDir)
+				if uerr != nil {
+					writeUpdateStatus(dataDir, UpdateStatus{Status: "error", Error: uerr.Error()})
+					fmt.Fprintf(os.Stderr, "launcher: update failed (restarting previous version): %v\n", uerr)
+				} else {
+					writeUpdateStatus(dataDir, UpdateStatus{Status: "updated", Version: tag})
+					fmt.Fprintf(os.Stderr, "launcher: updated to %s, restarting\n", tag)
+				}
+				continue
+			}
 			os.Exit(ee.ExitCode())
 		}
 		fmt.Fprintf(os.Stderr, "launcher: %v\n", err)
@@ -183,13 +288,13 @@ func main() {
 	}
 }
 
-func runUpdate(ctx context.Context, dataDir string) error {
+func runUpdate(ctx context.Context, dataDir string) (string, error) {
 	if ReleasePublicKeyBase64 == "" {
-		return errors.New("no release signing public key configured in this image")
+		return "", errors.New("no release signing public key configured in this image")
 	}
 	pub, err := base64.StdEncoding.DecodeString(ReleasePublicKeyBase64)
 	if err != nil {
-		return err
+		return "", err
 	}
 	apiURL := os.Getenv("ARZA_RELEASES_URL")
 	if apiURL == "" {
@@ -197,7 +302,7 @@ func runUpdate(ctx context.Context, dataDir string) error {
 	}
 	rel, err := fetchLatestRelease(ctx, apiURL)
 	if err != nil {
-		return err
+		return "", err
 	}
 	wantAsset := fmt.Sprintf("arza-%s-%s", runtime.GOOS, runtime.GOARCH)
 	wantSig := wantAsset + ".sig"
@@ -211,26 +316,26 @@ func runUpdate(ctx context.Context, dataDir string) error {
 		}
 	}
 	if binURL == "" || sigURL == "" {
-		return fmt.Errorf("release %s missing signed asset %s", rel.TagName, wantAsset)
+		return "", fmt.Errorf("release %s missing signed asset %s", rel.TagName, wantAsset)
 	}
 	binData, err := downloadAsset(ctx, binURL)
 	if err != nil {
-		return err
+		return "", err
 	}
 	sigData, err := downloadAsset(ctx, sigURL)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := VerifyBinarySignature(ed25519.PublicKey(pub), binData, sigData); err != nil {
-		return err
+		return "", err
 	}
 	binDir := filepath.Join(dataDir, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	cand := filepath.Join(binDir, "arza.candidate")
 	if err := os.WriteFile(cand, binData, 0o755); err != nil {
-		return err
+		return "", err
 	}
 	addr := os.Getenv("ARZA_ADDR")
 	if addr == "" {
@@ -241,7 +346,10 @@ func runUpdate(ctx context.Context, dataDir string) error {
 	}
 	if err := TrialAndRollback(ctx, activeBinary(dataDir), cand, filepath.Join(dataDir, "arza.db"), "http://"+addr+"/healthz", 20*time.Second); err != nil {
 		_ = os.Remove(cand)
-		return err
+		return "", err
 	}
-	return os.Rename(cand, filepath.Join(binDir, "arza"))
+	if err := os.Rename(cand, filepath.Join(binDir, "arza")); err != nil {
+		return "", err
+	}
+	return rel.TagName, nil
 }

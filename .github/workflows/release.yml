@@ -82,6 +82,7 @@ jobs:
       - name: Build static binaries
         env:
           VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           mkdir -p dist
           for arch in amd64 arm64; do
@@ -89,6 +90,9 @@ jobs:
               -ldflags "-s -w -X github.com/hrayki/arza/apps/api/internal/httpapi.Version=${VERSION}" \
               -o ../../dist/arza-linux-${arch} ./cmd/arza
           done
+          if [ -n "${RELEASE_SIGNING_KEY}" ]; then
+            go -C apps/api run ./cmd/arza-launcher sign ../../dist/arza-linux-amd64 ../../dist/arza-linux-arm64
+          fi
           for pair in linux:amd64 linux:arm64 darwin:amd64 darwin:arm64 windows:amd64; do
             os=${pair%:*}
             arch=${pair#*:}

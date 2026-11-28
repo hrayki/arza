@@ -175,6 +175,76 @@ func (s *Server) registerRoutes() {
 			return &struct{}{}, mapErr(s.svc.ChangePassword(ctx, in.Body.CurrentPassword, in.Body.NewPassword))
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "setupTOTP", Method: http.MethodPost, Path: "/api/v1/account/totp/setup"},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body *service.TOTPSetup }, error) {
+			res, err := s.svc.SetupTOTP(ctx)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.TOTPSetup }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "enableTOTP", Method: http.MethodPost, Path: "/api/v1/account/totp/enable"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Code string `json:"code"`
+			}
+		}) (*struct {
+			Body struct {
+				RecoveryCodes []string `json:"recovery_codes"`
+			}
+		}, error) {
+			codes, err := s.svc.EnableTOTP(ctx, in.Body.Code)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			out := &struct {
+				Body struct {
+					RecoveryCodes []string `json:"recovery_codes"`
+				}
+			}{}
+			out.Body.RecoveryCodes = codes
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "disableTOTP", Method: http.MethodPost, Path: "/api/v1/account/totp/disable"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Password string `json:"password"`
+			}
+		}) (*struct{}, error) {
+			return &struct{}{}, mapErr(s.svc.DisableTOTP(ctx, in.Body.Password))
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "checkUpdate", Method: http.MethodGet, Path: "/api/v1/system/update"},
+		func(ctx context.Context, in *struct {
+			Refresh bool `query:"refresh"`
+		}) (*struct{ Body *service.UpdateInfo }, error) {
+			res, err := s.svc.CheckUpdate(ctx, Version, in.Refresh)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.UpdateInfo }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "triggerUpdate", Method: http.MethodPost, Path: "/api/v1/system/update"},
+		func(ctx context.Context, _ *struct{}) (*struct {
+			Body struct {
+				Starting bool `json:"starting"`
+			}
+		}, error) {
+			if err := s.svc.TriggerUpdate(ctx); err != nil {
+				return nil, mapErr(err)
+			}
+			out := &struct {
+				Body struct {
+					Starting bool `json:"starting"`
+				}
+			}{}
+			out.Body.Starting = true
+			return out, nil
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "listTokens", Method: http.MethodGet, Path: "/api/v1/account/tokens"},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body []store.APIToken }, error) {
 			res, err := s.svc.ListAPITokens(ctx)
