@@ -16,9 +16,13 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/config"
+	"github.com/hrayki/arza/apps/api/internal/storage"
 )
 
 const UpdateExitCode = 42
@@ -113,6 +117,7 @@ func TrialAndRollback(ctx context.Context, currentBin, candidateBin, dbPath, hea
 	}
 
 	cmd := exec.CommandContext(ctx, candidateBin, "serve")
+	stopGracefully(cmd)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -131,12 +136,115 @@ func TrialAndRollback(ctx context.Context, currentBin, candidateBin, dbPath, hea
 	return nil
 }
 
+var imageBinary = "/usr/local/bin/arza"
+
+func stopGracefully(cmd *exec.Cmd) {
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 50 * time.Second
+}
+
 func activeBinary(dataDir string) string {
 	managed := filepath.Join(dataDir, "bin", "arza")
-	if _, err := os.Stat(managed); err == nil {
-		return managed
+	if _, err := os.Stat(managed); err != nil {
+		return imageBinary
 	}
-	return "/usr/local/bin/arza"
+	if _, err := os.Stat(imageBinary); err == nil && !VersionNewer(binaryVersion(managed), binaryVersion(imageBinary)) {
+		return imageBinary
+	}
+	return managed
+}
+
+func binaryVersion(bin string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "version").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func parseVersion(v string) ([3]int, bool) {
+	var out [3]int
+	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+func VersionNewer(a, b string) bool {
+	va, okA := parseVersion(a)
+	vb, okB := parseVersion(b)
+	if !okA {
+		return false
+	}
+	if !okB {
+		return true
+	}
+	for i := range va {
+		if va[i] != vb[i] {
+			return va[i] > vb[i]
+		}
+	}
+	return false
+}
+
+func binaryName() string { return fmt.Sprintf("arza-%s-%s", runtime.GOOS, runtime.GOARCH) }
+
+func remoteStorage(dataDir string) *storage.Manager {
+	cfg := config.Load()
+	if !cfg.S3.Enabled() {
+		return nil
+	}
+	mgr, err := storage.New(dataDir, cfg.S3)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "launcher: storage bucket: %v\n", err)
+		return nil
+	}
+	return mgr
+}
+
+func restoreFromBucket(ctx context.Context, mgr *storage.Manager, dataDir string, pub ed25519.PublicKey) {
+	managed := filepath.Join(dataDir, "bin", "arza")
+	if _, err := os.Stat(managed); err == nil {
+		return
+	}
+	b, err := mgr.LoadBinary(ctx, binaryName())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "launcher: could not read the updated binary from the bucket: %v\n", err)
+		return
+	}
+	if b == nil {
+		return
+	}
+	imageVersion := binaryVersion(imageBinary)
+	if !VersionNewer(b.Version, imageVersion) {
+		return
+	}
+	if err := VerifyBinarySignature(pub, b.Data, b.Sig); err != nil {
+		fmt.Fprintf(os.Stderr, "launcher: ignoring the binary in the bucket: %v\n", err)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(managed), 0o755); err != nil {
+		return
+	}
+	tmp := managed + ".restore"
+	if err := os.WriteFile(tmp, b.Data, 0o755); err != nil {
+		return
+	}
+	if err := os.Rename(tmp, managed); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "launcher: using arza %s from the storage bucket (image has %s)\n", b.Version, imageVersion)
 }
 
 func writeUpdateStatus(dataDir string, st UpdateStatus) {
@@ -252,10 +360,18 @@ func main() {
 		args = []string{"serve"}
 	}
 	isServe := len(args) > 0 && args[0] == "serve"
+	if isServe {
+		if pub, err := base64.StdEncoding.DecodeString(ReleasePublicKeyBase64); err == nil && len(pub) == ed25519.PublicKeySize {
+			if mgr := remoteStorage(dataDir); mgr != nil {
+				restoreFromBucket(ctx, mgr, dataDir, ed25519.PublicKey(pub))
+			}
+		}
+	}
 
 	for {
 		bin := activeBinary(dataDir)
 		cmd := exec.CommandContext(ctx, bin, args...)
+		stopGracefully(cmd)
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = os.Stdout
 		cmd.Stderr = os.Stderr
@@ -264,7 +380,7 @@ func main() {
 			"ARZA_LAUNCHER_PUBKEY="+ReleasePublicKeyBase64,
 		)
 		err := cmd.Run()
-		if err == nil {
+		if err == nil || (ctx.Err() != nil && cmd.ProcessState != nil && cmd.ProcessState.Success()) {
 			return
 		}
 		var ee *exec.ExitError
@@ -350,6 +466,11 @@ func runUpdate(ctx context.Context, dataDir string) (string, error) {
 	}
 	if err := os.Rename(cand, filepath.Join(binDir, "arza")); err != nil {
 		return "", err
+	}
+	if mgr := remoteStorage(dataDir); mgr != nil {
+		if err := mgr.SaveBinary(ctx, binaryName(), storage.Binary{Version: rel.TagName, Data: binData, Sig: sigData}); err != nil {
+			fmt.Fprintf(os.Stderr, "launcher: could not keep the update in the bucket; it lasts until the next restart: %v\n", err)
+		}
 	}
 	return rel.TagName, nil
 }

@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,13 +37,16 @@ type Service struct {
 	push            push.Sender
 	trays           *trayHub
 	fileNudge       chan struct{}
-	instanceID      string
 	mu              sync.RWMutex
 	httpClient      *http.Client
 	updateMu        sync.Mutex
 	updateCache     *UpdateInfo
 	updateCheckedAt time.Time
 	updateTrigger   func()
+	leaseLost       atomic.Bool
+	leaseLostHook   func()
+	snapMu          sync.Mutex
+	snapshotChanges int64
 }
 
 func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub, log *slog.Logger) *Service {
@@ -72,7 +78,6 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		foodIndex:  &food.Index{},
 		trays:      newTrayHub(),
 		fileNudge:  make(chan struct{}, 1),
-		instanceID: uuid.NewString(),
 		httpClient: httpClient,
 	}
 	if cfg.PushRelay != "" && cfg.PushRelay != "off" {
@@ -92,6 +97,7 @@ func (s *Service) StartBackground(ctx context.Context) {
 	go s.runReminders(ctx)
 	go s.runOpenData(ctx)
 	go s.runSnapshots(ctx)
+	go s.runLease(ctx)
 }
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
@@ -264,23 +270,112 @@ func (s *Service) refreshOpenData(ctx context.Context) {
 	}
 }
 
-func (s *Service) runSnapshots(ctx context.Context) {
+const (
+	snapshotCheckEvery = 15 * time.Second
+	snapshotQuietFor   = 30 * time.Second
+	snapshotMaxDelay   = 2 * time.Minute
+	leaseTouchEvery    = 30 * time.Second
+)
+
+func (s *Service) OnLeaseLost(f func()) { s.leaseLostHook = f }
+
+func (s *Service) changeCount(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.store.DB().QueryRowContext(ctx, "SELECT total_changes()").Scan(&n)
+	return n, err
+}
+
+func (s *Service) runLease(ctx context.Context) {
 	if !s.storage.Remote() {
 		return
 	}
-	tick := time.NewTicker(10 * time.Minute)
+	tick := time.NewTicker(leaseTouchEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			_ = s.storage.TouchLease(ctx, s.instanceID)
-			if _, err := s.storage.WriteSnapshot(ctx, s.store.DB(), "auto"); err != nil {
-				s.log.Warn("remote snapshot failed", "err", err)
-			} else {
-				_ = s.storage.PruneSnapshots(ctx, 24)
+			err := s.storage.TouchLease(ctx)
+			if errors.Is(err, storage.ErrLeaseLost) {
+				s.leaseLost.Store(true)
+				s.log.Error("another server took over the storage bucket; stopping without further snapshots")
+				if s.leaseLostHook != nil {
+					s.leaseLostHook()
+				}
+				return
+			}
+			if err != nil {
+				s.log.Warn("lease refresh failed", "err", err)
 			}
 		}
 	}
+}
+
+func (s *Service) runSnapshots(ctx context.Context) {
+	if !s.storage.Remote() {
+		return
+	}
+	tick := time.NewTicker(snapshotCheckEvery)
+	defer tick.Stop()
+	var seen int64
+	var lastChange, dirtySince time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if s.leaseLost.Load() {
+			return
+		}
+		n, err := s.changeCount(ctx)
+		if err != nil {
+			continue
+		}
+		now := time.Now()
+		if n != seen {
+			seen = n
+			lastChange = now
+			if dirtySince.IsZero() {
+				dirtySince = now
+			}
+		}
+		if dirtySince.IsZero() || (now.Sub(lastChange) < snapshotQuietFor && now.Sub(dirtySince) < snapshotMaxDelay) {
+			continue
+		}
+		if err := s.writeRemoteSnapshot(ctx, "auto"); err != nil {
+			s.log.Warn("remote snapshot failed", "err", err)
+			continue
+		}
+		dirtySince = time.Time{}
+	}
+}
+
+func (s *Service) writeRemoteSnapshot(ctx context.Context, label string) error {
+	s.snapMu.Lock()
+	defer s.snapMu.Unlock()
+	n, err := s.changeCount(ctx)
+	if err != nil {
+		return err
+	}
+	if n == s.snapshotChanges {
+		return nil
+	}
+	if _, err := s.storage.WriteSnapshot(ctx, s.store.DB(), label); err != nil {
+		return err
+	}
+	s.snapshotChanges = n
+	_ = s.storage.PruneSnapshots(ctx)
+	return nil
+}
+
+func (s *Service) Shutdown(ctx context.Context) error {
+	if !s.storage.Remote() || s.leaseLost.Load() {
+		return nil
+	}
+	if err := s.writeRemoteSnapshot(ctx, "shutdown"); err != nil {
+		return fmt.Errorf("final snapshot: %w", err)
+	}
+	return s.storage.ReleaseLease(ctx)
 }
