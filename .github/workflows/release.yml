@@ -65,8 +65,9 @@ jobs:
   binaries:
     needs: version
     runs-on: ubuntu-24.04
+    environment: release
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -102,10 +103,71 @@ jobs:
               -ldflags "-s -w -X main.version=${VERSION}" \
               -o ../../dist/arza-tray-${os}-${arch}${ext} ./cmd/arza-tray
           done
-          (cd dist && sha256sum arza-* > SHA256SUMS)
-      - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@v7
         with:
-          draft: true
+          name: binaries
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    needs: version
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Build the signed APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          signing="$RUNNER_TEMP/android-signing"
+          mkdir -p "$signing" dist
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$signing/release.jks"
+          esc() { printf '%s' "$1" | sed 's/\\/\\\\/g'; }
+          {
+            echo "storeFile=$signing/release.jks"
+            echo "storePassword=$(esc "$ANDROID_KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(esc "$ANDROID_KEY_ALIAS")"
+            echo "keyPassword=$(esc "$ANDROID_KEY_PASSWORD")"
+          } > "$signing/keystore.properties"
+          printf '%s' "$GOOGLE_SERVICES_JSON" > apps/android/app/google-services.json
+          (cd apps/android && ARZA_ANDROID_SIGNING="$signing/keystore.properties" ./gradlew --no-daemon :app:assembleRelease)
+          apk=apps/android/app/build/outputs/apk/release/app-release.apk
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          cert=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^.*[Ss]igner.* certificate SHA-256 digest: //p' | head -1)
+          if [ -z "$ANDROID_CERT_SHA256" ] || [ "$cert" != "$ANDROID_CERT_SHA256" ]; then
+            echo "The APK is signed with $cert, not the release key"; exit 1
+          fi
+          cp "$apk" dist/arza-android.apk
+          rm -rf "$signing" apps/android/app/google-services.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: dist/arza-android.apk
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [image, binaries, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum arza-* > SHA256SUMS
+      - uses: softprops/action-gh-release@v3
+        with:
           generate_release_notes: true
           files: dist/*
