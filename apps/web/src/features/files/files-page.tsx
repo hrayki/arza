@@ -1,314 +1,245 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, File as FileIcon, Folder, FolderPlus, Grid, List, Lock, Trash2, Unlock, Upload, X } from "lucide-react"
-import { useRef, useState } from "react"
-import { toast } from "sonner"
-import { api, unwrap, unwrapList } from "@/api/client"
-import { Card, EmptyState, Page, PageHeader, PageTools } from "@/components/page"
+import { useQuery } from "@tanstack/react-query"
+import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { format } from "date-fns"
+import {
+  FileAudio,
+  FileText,
+  FileVideo,
+  File as FileIcon,
+  FolderPlus,
+  Image as ImageIcon,
+  Loader2,
+  Lock,
+  Search,
+  Upload,
+} from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { searchEntities } from "@/api/hooks"
+import { FilterChips, PageHeader, PageTools } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { fmtBytes } from "@/lib/format"
-import { cn } from "@/lib/utils"
+import { asFileItem, fileMeta, filesKey, fileUrl, formatDuration, kindLabel, listAll, readText, useUpload, type FileItem } from "./api"
+import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions } from "./folders"
 
-type ActiveUpload = {
-  name: string
-  progress: number
-  abort: () => void
-}
+const filters = [
+  { id: "", label: "All" },
+  { id: "image", label: "Photos" },
+  { id: "pdf", label: "PDFs" },
+  { id: "document", label: "Documents" },
+  { id: "video", label: "Videos" },
+  { id: "audio", label: "Audio" },
+  { id: "other", label: "Other" },
+]
 
 export function FilesPage() {
-  const qc = useQueryClient()
-  const [folderId, setFolderId] = useState<string | null>(null)
-  const [newFolderOpen, setNewFolderOpen] = useState(false)
-  const [newFolderName, setNewFolderName] = useState("")
-  const [view, setView] = useState<"list" | "gallery">("list")
-  const [activeUpload, setActiveUpload] = useState<ActiveUpload | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
-
-  const { data: folders = [] } = useQuery({
-    queryKey: ["entities", "file_folder"],
-    queryFn: () => unwrapList(api.GET("/api/v1/entities", { params: { query: { type: "file_folder", limit: 300 } } })),
-  })
-
-  const { data: files = [] } = useQuery({
-    queryKey: ["entities", "file", folderId],
-    queryFn: () =>
-      unwrapList(
-        api.GET("/api/v1/entities", {
-          params: { query: { type: "file", parent_id: folderId ?? undefined, root_only: folderId === null, limit: 300 } },
-        }),
-      ),
-  })
-
-  const currentFolder = folders.find((f) => f.id === folderId)
-  const childFolders = folders.filter((f) => (f.parent_id ?? null) === folderId)
-
-  const createFolder = useMutation({
-    mutationFn: (name: string) =>
-      unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", title: name, parent_id: folderId ?? undefined } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["entities", "file_folder"] }),
-  })
-
-  const toggleLock = useMutation({
-    mutationFn: ({ id, locked }: { id: string; locked: boolean }) =>
-      unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { locked } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["entities"] }),
-  })
-
-  const remove = useMutation({
-    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["entities"] }),
-  })
-
-  const uploadFile = async (file: File) => {
-    const controller = new AbortController()
-    let uploadId: string | null = null
-    setActiveUpload({
-      name: file.name,
-      progress: 0,
-      abort: () => {
-        controller.abort()
-        if (uploadId) {
-          void api.DELETE("/api/v1/uploads/{id}", { params: { path: { id: uploadId } } })
-        }
-      },
-    })
-
-    try {
-      const started = await unwrap(
-        api.POST("/api/v1/uploads", {
-          body: { name: file.name, mime: file.type || "application/octet-stream", size: file.size, folder_id: folderId ?? undefined },
-        }),
+  const [kind, setKind] = useState("")
+  const [q, setQ] = useState("")
+  const [dragging, setDragging] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const { folder } = useSearch({ strict: false }) as { folder?: string }
+  const navigate = useNavigate()
+  const { upload, busy } = useUpload(folder)
+  const browsing = !q && !kind
+  const { data: items = [], isLoading } = useQuery({
+    queryKey: [...filesKey, kind, q, browsing ? (folder ?? "root") : "all"],
+    queryFn: async () =>
+      (q
+        ? await searchEntities(q, ["file"], 100)
+        : await listAll(browsing ? (folder ? { type: "file", parent_id: folder } : { type: "file", root_only: true }) : { type: "file" })
       )
-      uploadId = started.id
-      const chunkSize = started.chunk_size || 8 * 1024 * 1024
-      const totalParts = Math.max(1, Math.ceil(file.size / chunkSize))
-
-      for (let part = 1; part <= totalParts; part++) {
-        if (controller.signal.aborted) throw new Error("Upload cancelled")
-        const slice = file.slice((part - 1) * chunkSize, part * chunkSize)
-        const res = await fetch(`/api/v1/uploads/${started.id}/parts/${part}`, {
-          method: "PUT",
-          body: slice,
-          signal: controller.signal,
-        })
-        if (!res.ok) throw new Error(`Part ${part} failed`)
-        setActiveUpload((prev) => (prev ? { ...prev, progress: Math.round((part / totalParts) * 100) } : null))
-      }
-
-      await unwrap(api.POST("/api/v1/uploads/{id}/finish", { params: { path: { id: started.id } } }))
-      toast.success(`Uploaded ${file.name}`)
-      void qc.invalidateQueries({ queryKey: ["entities"] })
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        toast.error(err instanceof Error ? err.message : "Upload failed")
-      } else {
-        toast.info("Upload cancelled")
-      }
-    } finally {
-      setActiveUpload(null)
-      if (fileInputRef.current) fileInputRef.current.value = ""
-    }
-  }
-
-  const isPhotosView = view === "gallery" || currentFolder?.builtin === "photos"
+        .map(asFileItem)
+        .filter((f) => !kind || fileMeta(f, "kind") === kind)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 300),
+    refetchInterval: (query) => (query.state.data?.some((f) => !fileMeta(f, "indexed")) ? 2000 : false),
+  })
+  const { data: folders = [], isSuccess: foldersLoaded } = useFileFolders()
+  const { move, newFolder } = useFolderActions()
+  const path = folderPath(folders, folder)
+  const here = folders
+    .filter((f) => (f.parent_id ?? undefined) === folder)
+    .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
+  const current = path.at(-1)
+  const gone = Boolean(folder && foldersLoaded && !current)
+  useEffect(() => {
+    if (gone) navigate({ to: "/files", replace: true })
+  }, [gone, navigate])
 
   return (
-    <Page>
-      <PageHeader
-        title={currentFolder ? currentFolder.title : "Files & photos"}
-        count={files.length}
-        actions={
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) void uploadFile(f)
-              }}
-            />
-            <Button variant="outline" size="sm" onClick={() => setNewFolderOpen((v) => !v)}>
-              <FolderPlus className="size-4" />
-              Folder
-            </Button>
-            <Button size="sm" onClick={() => fileInputRef.current?.click()} disabled={Boolean(activeUpload)}>
-              <Upload className="size-4" />
-              {activeUpload ? `Uploading ${activeUpload.progress}%` : "Upload"}
-            </Button>
-          </>
+    <div
+      className="relative h-full overflow-y-auto"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault()
+          setDragging(true)
         }
-      />
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false)
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        upload(e.dataTransfer.files)
+      }}
+    >
+      <div className="w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10">
+        <PageHeader
+          plain
+          repeats={path.length === 0}
+          title={
+            <>
+              <Breadcrumb path={path} onMove={move} />
+              {current?.locked && (
+                <span
+                  title="Hidden from Arza"
+                  className="flex items-center gap-1 self-center font-sans text-xs font-normal tracking-normal text-muted-foreground"
+                >
+                  <Lock className="size-3.5" /> Hidden from Arza
+                </span>
+              )}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="outline" size="sm" className="h-8" onClick={() => newFolder(folder)} title="New folder">
+                <FolderPlus className="size-3.5" />
+                <span className="max-md:hidden">New folder</span>
+              </Button>
+              <Button size="sm" className="h-8" onClick={() => input.current?.click()} disabled={busy > 0}>
+                {busy > 0 ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                {busy > 0 ? `Uploading ${busy}…` : "Upload"}
+              </Button>
+              <input
+                ref={input}
+                type="file"
+                multiple
+                hidden
+                onChange={(e) => {
+                  if (e.target.files) upload(e.target.files)
+                  e.target.value = ""
+                }}
+              />
+            </>
+          }
+        />
+        <PageTools
+          className="mb-0"
+          right={
+            <div className="relative w-64 max-md:w-full">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search names and text inside…" className="h-8 pl-8" />
+            </div>
+          }
+        >
+          <FilterChips value={kind} onChange={setKind} options={filters} />
+        </PageTools>
 
-      <PageTools
-        left={
-          currentFolder ? (
-            <Button variant="outline" size="sm" onClick={() => setFolderId(currentFolder.parent_id ?? null)}>
-              Up one folder
-            </Button>
-          ) : null
-        }
-        right={
-          <div className="flex items-center gap-1">
-            <Button variant={view === "list" ? "secondary" : "ghost"} size="icon-sm" onClick={() => setView("list")} aria-label="List view">
-              <List className="size-4" />
-            </Button>
-            <Button
-              variant={view === "gallery" ? "secondary" : "ghost"}
-              size="icon-sm"
-              onClick={() => setView("gallery")}
-              aria-label="Gallery view"
-            >
-              <Grid className="size-4" />
-            </Button>
-          </div>
-        }
-      />
-
-      {newFolderOpen && (
-        <Card className="mb-4 py-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (newFolderName.trim()) {
-                createFolder.mutate(newFolderName.trim())
-                setNewFolderName("")
-                setNewFolderOpen(false)
-              }
-            }}
-            className="flex items-center gap-2"
+        {!isLoading && items.length === 0 && !(browsing && here.length > 0) ? (
+          <button
+            onClick={() => input.current?.click()}
+            className="mt-10 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed py-20 text-sm text-muted-foreground hover:bg-accent/30"
           >
-            <Input
-              autoFocus
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder="New folder name"
-              className="max-w-xs"
-            />
-            <Button type="submit" size="sm">
-              Create
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setNewFolderOpen(false)}>
-              Cancel
-            </Button>
-          </form>
-        </Card>
-      )}
-
-      {activeUpload && (
-        <Card className="mb-4 flex items-center justify-between gap-3 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">
-              Uploading {activeUpload.name} ({activeUpload.progress}%)
-            </p>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-              <div className="h-full bg-azurite transition-all" style={{ width: `${activeUpload.progress}%` }} />
-            </div>
+            <Upload className="size-6" />
+            {q || kind ? "Nothing matches." : "Drop photos, PDFs and documents here, or click to upload."}
+            {!q && !kind && (
+              <span className="max-w-md text-xs">
+                Arza reads the text in documents and images so you can search for what's inside them.
+              </span>
+            )}
+          </button>
+        ) : (
+          <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+            {browsing && here.map((f) => <FolderTile key={f.id} folder={f} all={folders} />)}
+            {items.map((f) => (
+              <FileTileMenu key={f.id} file={{ ...f, parent_id: browsing ? (folder ?? null) : undefined }} all={folders}>
+                <FileTile f={f} />
+              </FileTileMenu>
+            ))}
           </div>
-          <Button variant="outline" size="sm" onClick={activeUpload.abort}>
-            <X className="size-3.5" />
-            Cancel
-          </Button>
-        </Card>
-      )}
-
-      {childFolders.length > 0 && (
-        <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {childFolders.map((f) => (
-            <div
-              key={f.id}
-              className="flex items-center justify-between gap-2 rounded-xl border bg-card px-3.5 py-3 transition-colors hover:bg-accent/40"
-            >
-              <button type="button" onClick={() => setFolderId(f.id)} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
-                <Folder className="size-4 shrink-0 text-azurite" />
-                <span className="truncate text-sm font-medium">{f.title}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleLock.mutate({ id: f.id, locked: !f.locked })}
-                title={f.locked ? "Locked (hidden from AI)" : "Lock folder"}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                {f.locked ? <Lock className="size-3.5 text-vermilion" /> : <Unlock className="size-3.5" />}
-              </button>
-            </div>
-          ))}
+        )}
+      </div>
+      {dragging && (
+        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-2xl border-2 border-dashed border-foreground/40 bg-background/80 text-sm font-medium">
+          Drop to upload
         </div>
       )}
+    </div>
+  )
+}
 
-      {files.length === 0 && childFolders.length === 0 ? (
-        <EmptyState title="Empty folder" body="Upload documents, photos, archives, or audio files here." />
-      ) : isPhotosView ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-          {files.map((f) => {
-            const md = (f.metadata ?? {}) as Record<string, unknown>
-            const isImg = md.kind === "image"
-            return (
-              <div key={f.id} className="group overflow-hidden rounded-xl border bg-card">
-                <a href={`/api/v1/files/${f.id}/content`} target="_blank" rel="noreferrer" className="block aspect-square bg-secondary">
-                  {isImg ? (
-                    <img src={`/api/v1/files/${f.id}/thumb`} alt={f.title} loading="lazy" className="size-full object-cover" />
-                  ) : (
-                    <div className="flex size-full items-center justify-center">
-                      <FileIcon className="size-8 text-muted-foreground" />
-                    </div>
-                  )}
-                </a>
-                <div className="flex items-center justify-between gap-1 px-2.5 py-2">
-                  <span className="truncate text-xs font-medium">{f.title}</span>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button type="button" onClick={() => toggleLock.mutate({ id: f.id, locked: !f.locked })}>
-                      {f.locked ? <Lock className="size-3.5 text-vermilion" /> : <Unlock className="size-3.5 text-muted-foreground" />}
-                    </button>
-                    <button type="button" onClick={() => remove.mutate(f.id)}>
-                      <Trash2 className="size-3.5 text-muted-foreground hover:text-destructive" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <Card className="divide-y p-0">
-          {files.map((f) => {
-            const md = (f.metadata ?? {}) as Record<string, unknown>
-            const size = typeof md.size === "number" ? md.size : 0
-            return (
-              <div key={f.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <FileIcon className={cn("size-4 shrink-0", f.locked ? "text-vermilion" : "text-azurite")} />
-                  <div className="min-w-0">
-                    <a
-                      href={`/api/v1/files/${f.id}/content`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block truncate text-sm font-medium hover:underline"
-                    >
-                      {f.title}
-                    </a>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {fmtBytes(size)}
-                      {f.locked ? " · Locked (hidden from AI)" : ""}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1">
-                  <a href={`/api/v1/files/${f.id}/content?download=1`} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent">
-                    <Download className="size-4" />
-                  </a>
-                  <Button variant="ghost" size="icon-xs" onClick={() => toggleLock.mutate({ id: f.id, locked: !f.locked })}>
-                    {f.locked ? <Lock className="size-3.5 text-vermilion" /> : <Unlock className="size-3.5 text-muted-foreground" />}
-                  </Button>
-                  <Button variant="ghost" size="icon-xs" onClick={() => remove.mutate(f.id)}>
-                    <Trash2 className="size-3.5 text-muted-foreground" />
-                  </Button>
-                </div>
-              </div>
-            )
-          })}
-        </Card>
-      )}
-    </Page>
+export function KindIcon({ kind, className }: { kind?: string; className?: string }) {
+  const Icon =
+    kind === "image"
+      ? ImageIcon
+      : kind === "video"
+        ? FileVideo
+        : kind === "audio"
+          ? FileAudio
+          : kind === "pdf" || kind === "document" || kind === "text"
+            ? FileText
+            : FileIcon
+  return <Icon className={className} />
+}
+
+// Each kind of file wears one colour where it has no picture of its own.
+const kindColor = (kind?: string) =>
+  ({ image: "var(--chart-5)", pdf: "var(--chart-4)", document: "var(--chart-1)", video: "var(--chart-3)", audio: "var(--chart-2)" })[
+    kind ?? ""
+  ] ?? "var(--muted-foreground)"
+
+function FileTile({ f }: { f: FileItem }) {
+  const kind = fileMeta<string>(f, "kind")
+  const thumb = fileMeta<string>(f, "thumb")
+  const status = fileMeta(f, "indexed") ? undefined : "processing"
+  const taken = fileMeta<string>(f, "taken_at")
+  const duration = fileMeta<number>(f, "duration")
+  const { data: textStart } = useQuery({
+    queryKey: [...filesKey, "text-start", f.id],
+    enabled: kind === "text" && !thumb,
+    staleTime: Infinity,
+    queryFn: async () => (await readText(f.id, 1600)).slice(0, 400),
+  })
+  const [failed, setFailed] = useState(false)
+  return (
+    <Link to="/files/$id" params={{ id: f.id }} className="group block">
+      <div className="relative aspect-square overflow-hidden rounded-xl border bg-muted">
+        {thumb && !failed ? (
+          <img
+            src={fileUrl(f.id, "thumb")}
+            alt=""
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className="absolute inset-0 size-full object-cover transition-transform group-hover:scale-[1.02]"
+          />
+        ) : textStart ? (
+          <div className="absolute inset-0 overflow-hidden bg-background p-3 text-[10px] leading-snug whitespace-pre-wrap text-muted-foreground [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
+            {textStart}
+          </div>
+        ) : (
+          <div
+            className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center"
+            style={{ backgroundColor: `color-mix(in oklab, ${kindColor(kind)} 12%, var(--muted))`, color: kindColor(kind) }}
+          >
+            <KindIcon kind={kind} className="size-9 opacity-70" />
+            <span className="text-[11px] font-medium tracking-wide uppercase opacity-80">
+              {f.title.includes(".") ? f.title.split(".").pop()?.slice(0, 5) : kindLabel[kind ?? "other"]}
+            </span>
+          </div>
+        )}
+        {status === "processing" && (
+          <div className="absolute top-2 right-2 rounded-full bg-background/90 p-1" title="Reading the file…">
+            <Loader2 className="size-3.5 animate-spin" />
+          </div>
+        )}
+        {duration ? (
+          <span className="absolute right-2 bottom-2 rounded-[3px] bg-black/70 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
+            {formatDuration(duration)}
+          </span>
+        ) : null}
+      </div>
+      <div className="mt-1.5 truncate text-sm group-hover:underline">{f.title}</div>
+      <div className="text-xs text-muted-foreground">{format(new Date(taken ?? f.created_at), "d MMM yyyy")}</div>
+    </Link>
   )
 }

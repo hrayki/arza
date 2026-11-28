@@ -39,7 +39,9 @@ export default defineConfig({
     proxy: {
       "/api": api,
       "/mcp": api,
-      "/oauth": api,
+      "/oauth/authorize": api,
+      "/oauth/token": api,
+      "/oauth/register": api,
       "/.well-known": api,
       "/media": api,
     },
