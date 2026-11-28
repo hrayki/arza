@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -52,14 +53,22 @@ func main() {
 	}
 }
 
+const leaseWait = 3 * time.Minute
+
 func boot(cfg config.Config) (*service.Service, func(), error) {
 	mgr, err := storage.New(cfg.DataDir, cfg.S3)
 	if err != nil {
 		return nil, nil, err
 	}
+	return bootWith(cfg, mgr)
+}
+
+func bootWith(cfg config.Config, mgr *storage.Manager) (*service.Service, func(), error) {
 	dbPath := filepath.Join(cfg.DataDir, "arza.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) && mgr.Remote() {
-		_, _ = mgr.RestoreLatestRemote(context.Background(), dbPath)
+		if _, err := mgr.RestoreLatestRemote(context.Background(), dbPath); err != nil {
+			return nil, nil, fmt.Errorf("restore latest snapshot from bucket: %w", err)
+		}
 	}
 	mainDB, err := db.Open(dbPath)
 	if err != nil {
@@ -70,14 +79,7 @@ func boot(cfg config.Config) (*service.Service, func(), error) {
 		mainDB.Close()
 		return nil, nil, err
 	}
-	var handler slog.Handler
-	if cfg.LogFormat == "text" {
-		handler = slog.NewTextHandler(os.Stderr, nil)
-	} else {
-		handler = slog.NewJSONHandler(os.Stderr, nil)
-	}
-	log := slog.New(handler)
-	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), log)
+	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), newLogger(cfg))
 	cleanup := func() {
 		openDB.Close()
 		mainDB.Close()
@@ -85,23 +87,82 @@ func boot(cfg config.Config) (*service.Service, func(), error) {
 	return svc, cleanup, nil
 }
 
+func newLogger(cfg config.Config) *slog.Logger {
+	if cfg.LogFormat == "text" {
+		return slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	return slog.New(slog.NewJSONHandler(os.Stderr, nil))
+}
+
+type switchHandler struct{ h atomic.Pointer[http.Handler] }
+
+func (s *switchHandler) set(h http.Handler) { s.h.Store(&h) }
+
+func (s *switchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h := s.h.Load(); h != nil {
+		(*h).ServeHTTP(w, r)
+		return
+	}
+	w.Header().Set("Retry-After", "5")
+	if r.URL.Path == "/healthz" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"ok":false,"starting":true,"version":"` + httpapi.Version + `"}`))
+		return
+	}
+	http.Error(w, "Arza is starting, try again in a few seconds.", http.StatusServiceUnavailable)
+}
+
 func runServe() {
 	cfg := config.Load()
-	svc, cleanup, err := boot(cfg)
+	log := newLogger(cfg)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	mgr, err := storage.New(cfg.DataDir, cfg.S3)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "boot: %v\n", err)
 		os.Exit(1)
 	}
-	defer cleanup()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	handler := &switchHandler{}
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+
+	if err := mgr.AcquireLease(ctx, leaseWait, func(l storage.Lease) {
+		log.Info("waiting for the previous server to hand over the storage bucket", "holder", l.InstanceID, "last_seen", l.UpdatedAt)
+	}); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "boot: %v\n", err)
+		os.Exit(1)
+	}
+
+	svc, cleanup, err := bootWith(cfg, mgr)
+	if err != nil {
+		_ = mgr.ReleaseLease(context.Background())
+		fmt.Fprintf(os.Stderr, "boot: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
 
 	updateRequested := false
 	updateCtx, cancelUpdate := context.WithCancel(ctx)
 	defer cancelUpdate()
 	svc.SetUpdateTrigger(func() {
 		updateRequested = true
+		cancelUpdate()
+	})
+	leaseLost := false
+	svc.OnLeaseLost(func() {
+		leaseLost = true
 		cancelUpdate()
 	})
 
@@ -118,27 +179,32 @@ func runServe() {
 	}
 
 	svc.StartBackground(updateCtx)
-
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpapi.New(svc),
-		ReadHeaderTimeout: 15 * time.Second,
-	}
-	go func() {
-		<-updateCtx.Done()
-		shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
-	}()
-
+	handler.set(httpapi.New(svc))
 	fmt.Fprintf(os.Stderr, "arza %s listening on %s (data: %s)\n", httpapi.Version, cfg.Addr, cfg.DataDir)
-	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+
+	select {
+	case err := <-serveErr:
 		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
 		os.Exit(1)
+	case <-updateCtx.Done():
 	}
-	if updateRequested {
+	shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	_ = srv.Shutdown(shutCtx)
+	cancel()
+
+	finalCtx, cancelFinal := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := svc.Shutdown(finalCtx); err != nil {
+		log.Error("shutdown", "err", err)
+	}
+	cancelFinal()
+
+	switch {
+	case updateRequested:
 		cleanup()
 		os.Exit(42)
+	case leaseLost:
+		cleanup()
+		os.Exit(1)
 	}
 }
 
