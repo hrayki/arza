@@ -1,319 +1,325 @@
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { Link, useLocation, useNavigate } from "@tanstack/react-router"
-import { Menu, PanelLeftClose, PanelLeftOpen, Search, X } from "lucide-react"
-import { useEffect, useState, type ReactNode } from "react"
-import { api, unwrap, unwrapList } from "@/api/client"
-import { PLACES, placeNameForPath, type PlaceGroup } from "@/components/places"
+import { formatDistanceToNow } from "date-fns"
+import { ChevronDown, NotebookPen, Plus, Search } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { api, unwrap } from "@/api/client"
+import { useCreateEntity, useTree } from "@/api/hooks"
+import { CommandPalette } from "@/components/command-palette"
+import { Page, PageHeader } from "@/components/page"
+import { PhoneSheet } from "@/components/phone-sheet"
+import { placeTo, usePageName, usePlace, usePlaces, useRememberLedger, type PlaceId } from "@/components/places"
+import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
+import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { useLiveUpdates } from "@/lib/live"
+import { NotificationBell } from "@/components/notification-bell"
+import { preloadEditor } from "@/features/editor/lazy-editor"
+import { PlayerBar } from "@/features/music/player-bar"
+import { NoteTree } from "@/features/notes/note-tree"
+import { useLiveUpdates } from "@/lib/live-updates"
+import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
-const GROUPS: { key: PlaceGroup; label?: string }[] = [
-  { key: "top" },
-  { key: "workshop", label: "Workshop" },
-  { key: "library", label: "Library" },
-  { key: "ledgers", label: "Ledgers" },
-  { key: "bottom" },
-]
-
-export function AppShell({ children }: { children: ReactNode }) {
-  const { pathname } = useLocation()
+/**
+ * The frame around every page. On a wide screen a list of Arza's places and their pages stands beside the page; on a
+ * phone the places are the bar at the bottom, and the page's name at the top opens the same list.
+ */
+export function AppShell() {
   const navigate = useNavigate()
-  const [collapsed, setCollapsed] = useState(false)
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [query, setQuery] = useState("")
+  const create = useCreateEntity()
+  const mobile = useIsMobile()
+  const typing = useTyping()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const [finding, setFinding] = useState(false)
+  const [map, setMap] = useState(false)
+  useLiveUpdates()
+  useRememberLedger()
 
-  useLiveUpdates(true)
+  useEffect(() => setMap(false), [path])
 
-  const settingsQuery = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => unwrap(api.GET("/api/v1/settings")),
-  })
-
-  const hiddenLedgers = ((settingsQuery.data?.hidden_ledgers as string[] | undefined) ?? []).map((s) => s.toLowerCase())
-
-  const visiblePlaces = PLACES.filter((p) => !p.ledgerKey || !hiddenLedgers.includes(p.ledgerKey))
-
-  const searchQuery = useQuery({
-    queryKey: ["search", query],
-    enabled: searchOpen && query.trim().length > 0,
-    queryFn: () => unwrapList(api.GET("/api/v1/search", { params: { query: { q: query.trim(), limit: 20 } } })),
-  })
+  useEffect(() => {
+    const editor = window.setTimeout(preloadEditor, 4000)
+    return () => window.clearTimeout(editor)
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault()
-        setSearchOpen((v) => !v)
+        setFinding((f) => !f)
+        return
       }
-      if (e.key === "Escape") setSearchOpen(false)
+      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault()
+        toggleRail()
+        return
+      }
+      if (!e.altKey || e.ctrlKey || e.metaKey) return
+      if (e.code === "KeyN") {
+        e.preventDefault()
+        create
+          .mutateAsync({ type: "note", title: "", body: "" })
+          .then((n) => navigate({ to: "/notes/$noteId", params: { noteId: n.id }, search: { focus: "title" } }))
+      }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  }, [create, navigate])
 
-  const isCompact = collapsed || pathname === "/settings"
-  const currentTitle = placeNameForPath(pathname)
+  const swipe = useDoorSwipe()
+  const search = () => setFinding(true)
 
-  const goToEntity = (type: string, id: string) => {
-    setSearchOpen(false)
-    setQuery("")
-    switch (type) {
-      case "note":
-      case "folder":
-        void navigate({ to: "/notes", search: { id } as never })
-        break
-      case "file":
-      case "file_folder":
-        void navigate({ to: "/files" })
-        break
-      case "event":
-      case "task":
-        void navigate({ to: "/schedule" })
-        break
-      case "book":
-        void navigate({ to: "/books" })
-        break
-      case "movie":
-      case "show":
-      case "episode":
-        void navigate({ to: "/movies" })
-        break
-      case "game":
-        void navigate({ to: "/games" })
-        break
-      case "podcast":
-        void navigate({ to: "/podcasts" })
-        break
-      case "article":
-        void navigate({ to: "/articles" })
-        break
-      case "track":
-      case "album":
-      case "artist":
-      case "playlist":
-        void navigate({ to: "/music" })
-        break
-      case "money_account":
-      case "transaction":
-      case "budget":
-        void navigate({ to: "/money" })
-        break
-      case "food":
-      case "meal":
-      case "recipe":
-        void navigate({ to: "/food" })
-        break
-      default:
-        void navigate({ to: "/training" })
-    }
+  if (mobile) {
+    return (
+      <div className="flex h-full flex-col pt-[env(safe-area-inset-top)] print:block print:h-auto">
+        <MobileTop onSearch={search} onMap={() => setMap(true)} />
+        <main className="relative min-h-0 flex-1" {...swipe}>
+          <Outlet />
+        </main>
+        {!typing && <PlayerBar compact />}
+        {!typing && <MobileBar />}
+        {map && (
+          <PhoneSheet
+            fit
+            label="Go to"
+            onClose={() => setMap(false)}
+            bar={(close) => (
+              <div className="flex h-12 items-center px-5 pt-2">
+                <span className="font-serif text-xl font-medium">Go to</span>
+                <button onClick={close} aria-label="Close" className={cn(headButton, "ml-auto")}>
+                  <ChevronDown className="size-5" />
+                </button>
+              </div>
+            )}
+          >
+            <PlaceMap onGo={() => setMap(false)} />
+          </PhoneSheet>
+        )}
+        <CommandPalette open={finding} onOpenChange={setFinding} />
+      </div>
+    )
   }
 
   return (
-    <div className="flex h-dvh w-full overflow-hidden bg-background text-foreground">
-      <aside className={cn("hidden h-full shrink-0 flex-col border-r bg-sidebar transition-all md:flex", isCompact ? "w-14" : "w-56")}>
-        <div className="flex h-12 items-center justify-between px-3">
-          <Link to="/" className="flex items-center gap-2 font-serif text-[20px] font-medium">
-            <Seal className="size-6 shrink-0" />
-            {!isCompact && <span>Arza</span>}
-          </Link>
-          <button
-            type="button"
-            onClick={() => setCollapsed((v) => !v)}
-            className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-            aria-label={isCompact ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            {isCompact ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-          </button>
-        </div>
-
-        <div className="px-2 pb-2">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md border bg-card px-2.5 py-1.5 text-xs text-muted-foreground hover:text-foreground",
-              isCompact && "justify-center px-0",
-            )}
-          >
-            <Search className="size-3.5 shrink-0" />
-            {!isCompact && (
-              <>
-                <span className="flex-1 text-left">Search</span>
-                <kbd className="rounded-md border px-1 text-[10px]">Ctrl K</kbd>
-              </>
-            )}
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto px-2 py-1">
-          {GROUPS.map((g) => {
-            const items = visiblePlaces.filter((p) => p.group === g.key)
-            if (items.length === 0) return null
-            return (
-              <div key={g.key} className={cn("mb-3", g.key === "bottom" && "mt-4 border-t pt-3")}>
-                {g.label && !isCompact && (
-                  <div className="px-2 pb-1 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{g.label}</div>
-                )}
-                {items.map((p) => {
-                  const Icon = p.icon
-                  const active = p.to === "/" ? pathname === "/" : pathname.startsWith(p.to)
-                  return (
-                    <Link
-                      key={p.id}
-                      to={p.to as "/"}
-                      title={p.label}
-                      className={cn(
-                        "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors",
-                        active ? "bg-accent font-medium text-foreground" : "text-sidebar-foreground hover:bg-accent/60",
-                        isCompact && "justify-center px-0",
-                      )}
-                    >
-                      <Icon className={cn("size-4 shrink-0", p.tone)} />
-                      {!isCompact && <span className="truncate">{p.label}</span>}
-                    </Link>
-                  )
-                })}
-              </div>
-            )
-          })}
-        </nav>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between border-b bg-background px-4 md:hidden">
-          <button type="button" onClick={() => setSheetOpen(true)} className="flex items-center gap-2 font-serif text-[20px] font-medium">
-            <Seal className="size-5" />
-            <span>{currentTitle}</span>
-          </button>
-          <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon-sm" onClick={() => setSearchOpen(true)} aria-label="Search">
-              <Search className="size-4" />
-            </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => setSheetOpen(true)} aria-label="Menu">
-              <Menu className="size-4" />
-            </Button>
-          </div>
-        </header>
-
-        <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
-
-        <nav className="fixed inset-x-0 bottom-0 z-30 flex h-14 items-center justify-around border-t bg-card px-2 md:hidden">
-          {visiblePlaces
-            .filter((p) => ["activity", "schedule", "notes", "books", "settings"].includes(p.id))
-            .slice(0, 5)
-            .map((p) => {
-              const Icon = p.icon
-              const active = p.to === "/" ? pathname === "/" : pathname.startsWith(p.to)
-              return (
-                <Link
-                  key={p.id}
-                  to={p.to as "/"}
-                  className={cn(
-                    "flex flex-col items-center gap-0.5 text-[11px]",
-                    active ? "font-medium text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  <Icon className={cn("size-4", active ? p.tone : "text-muted-foreground")} />
-                  <span>{p.label.split(" ")[0]}</span>
-                </Link>
-              )
-            })}
-        </nav>
+    <div className="flex h-full print:block print:h-auto">
+      <Rail onSearch={search} />
+      <div className="relative flex min-w-0 flex-1 flex-col print:block">
+        <main className="min-h-0 flex-1">
+          <Outlet />
+        </main>
+        <PlayerBar />
       </div>
-
-      {sheetOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur-xs md:hidden">
-          <div className="mb-4 flex items-center justify-between border-b pb-3">
-            <span className="font-serif text-[20px] font-medium">Pages</span>
-            <Button variant="ghost" size="icon-sm" onClick={() => setSheetOpen(false)}>
-              <X className="size-4" />
-            </Button>
-          </div>
-          <div className="flex-1 space-y-1 overflow-y-auto">
-            {visiblePlaces.map((p) => {
-              const Icon = p.icon
-              return (
-                <Link
-                  key={p.id}
-                  to={p.to as "/"}
-                  onClick={() => setSheetOpen(false)}
-                  className="flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] hover:bg-accent"
-                >
-                  <Icon className={cn("size-4", p.tone)} />
-                  <span>{p.label}</span>
-                </Link>
-              )
-            })}
-          </div>
-        </div>
-      )}
-
-      {searchOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-foreground/20 p-4 pt-20 backdrop-blur-xs"
-          onClick={() => setSearchOpen(false)}
-        >
-          <div className="w-full max-w-lg rounded-2xl border bg-card p-3 shadow-lg" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2 border-b pb-2">
-              <Search className="size-4 text-muted-foreground" />
-              <Input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search notes, files, books, games, tasks..."
-                className="border-0 shadow-none focus-visible:ring-0"
-              />
-              <Button variant="ghost" size="icon-xs" onClick={() => setSearchOpen(false)}>
-                <X className="size-4" />
-              </Button>
-            </div>
-            <div className="mt-2 max-h-80 overflow-y-auto">
-              {query.trim() === "" ? (
-                <div className="space-y-1 py-1">
-                  {visiblePlaces.map((p) => {
-                    const Icon = p.icon
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setSearchOpen(false)
-                          void navigate({ to: p.to as "/" })
-                        }}
-                        className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm hover:bg-accent"
-                      >
-                        <Icon className={cn("size-4", p.tone)} />
-                        <span>{p.label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              ) : (searchQuery.data?.length ?? 0) === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">No matches</p>
-              ) : (
-                searchQuery.data?.map((hit) => (
-                  <button
-                    key={hit.id}
-                    type="button"
-                    onClick={() => goToEntity(hit.type, hit.id)}
-                    className="flex w-full flex-col rounded-md px-2.5 py-2 text-left hover:bg-accent"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-medium">{hit.title || "Untitled"}</span>
-                      <span className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">{hit.type}</span>
-                    </div>
-                    {hit.snippet && <span className="truncate text-xs text-muted-foreground">{hit.snippet}</span>}
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <CommandPalette open={finding} onOpenChange={setFinding} />
     </div>
+  )
+}
+
+// What a sideways swipe must leave alone: anything typed in and what has a swipe of its own (the phone's month) refuse
+// it outright; a row that scrolls sideways takes it for as long as it can still scroll that way, so a shelf at its
+// end lets the page turn.
+function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
+  const rows: HTMLElement[] = []
+  for (let el: Element | null = from; el && el !== root; el = el.parentElement) {
+    if (el.matches('input, textarea, select, [contenteditable="true"], .cm-editor, canvas, video, [role="slider"], [data-own-swipe]'))
+      return "refused"
+    if (el.scrollWidth > el.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(el).overflowX)) rows.push(el as HTMLElement)
+  }
+  return rows
+}
+
+/** On a phone, a sideways swipe on a place's own page goes to the page beside it: Books after Everything, Food after
+ * Money. A thing's page doesn't turn, and the screen's edges are left to the phone's own back gesture. */
+function useDoorSwipe() {
+  const navigate = useNavigate()
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const { doors, active } = usePlace()
+  const start = useRef<{ x: number; y: number; at: number; rows: { left: number; room: number }[] } | null>(null)
+  const here = active && path === active.to ? doors.findIndex((d) => d.to === active.to) : -1
+  return {
+    onTouchStart: (e: React.TouchEvent<HTMLElement>) => {
+      const t = e.touches[0]
+      const edge = t.clientX < 24 || t.clientX > window.innerWidth - 24
+      const owners = here < 0 || e.touches.length !== 1 || edge ? "refused" : swipeOwners(e.target as Element, e.currentTarget)
+      start.current =
+        owners === "refused"
+          ? null
+          : {
+              x: t.clientX,
+              y: t.clientY,
+              at: e.timeStamp,
+              rows: owners.map((el) => ({ left: el.scrollLeft, room: el.scrollWidth - el.clientWidth })),
+            }
+    },
+    onTouchEnd: (e: React.TouchEvent<HTMLElement>) => {
+      const from = start.current
+      start.current = null
+      if (!from || window.getSelection()?.toString()) return
+      const dx = e.changedTouches[0].clientX - from.x
+      const dy = e.changedTouches[0].clientY - from.y
+      if (e.timeStamp - from.at > 600 || Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 2) return
+      if (from.rows.some((r) => (dx < 0 ? r.left < r.room - 2 : r.left > 2))) return
+      const next = doors[here + (dx < 0 ? 1 : -1)]
+      if (!next) return
+      void navigate({ to: next.to as "/money" })
+      e.currentTarget.animate(
+        [
+          { opacity: 0.3, transform: `translateX(${dx < 0 ? 28 : -28}px)` },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 200, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
+      )
+    },
+  }
+}
+
+const headButton =
+  "relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+
+/** A phone's top bar: the name of the page, which opens the list of every page, then search, the bell and the person. */
+function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => void }) {
+  const name = usePageName()
+  return (
+    <header className="flex h-12 shrink-0 items-center border-b pr-2 pl-3 print:hidden">
+      <button
+        onClick={onMap}
+        aria-label={`${name}: go to another page`}
+        className="flex h-10 min-w-0 items-center gap-2 rounded-md pr-2 pl-1"
+      >
+        <Seal plain className="size-6 shrink-0" />
+        <span className="truncate font-serif text-[20px] leading-none font-medium tracking-tight">{name}</span>
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+      </button>
+      <div className="ml-auto flex shrink-0 items-center">
+        <button onClick={onSearch} aria-label="Search" className={headButton}>
+          <Search className="size-5" />
+        </button>
+        <NotificationBell sheet className={headButton} iconClassName="size-5" />
+        <YouMenu className="ml-1 size-7.5" full />
+      </div>
+    </header>
+  )
+}
+
+function MobileBar() {
+  const places = usePlaces()
+  const { place } = usePlace()
+  const tab = "flex flex-col items-center gap-0.5 pt-2 text-[11px] font-medium"
+  const link = (id: PlaceId) => {
+    const p = places.find((x) => x.id === id)!
+    return (
+      <Link
+        to={placeTo(p) as "/money"}
+        className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
+        aria-current={place === id ? "page" : undefined}
+      >
+        <span className="relative">
+          <p.icon className="size-5.5" strokeWidth={place === id ? 2 : 1.6} />
+        </span>
+        {p.label}
+      </Link>
+    )
+  }
+  return (
+    <nav
+      aria-label="Places"
+      className="grid shrink-0 grid-cols-3 border-t bg-background/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur print:hidden"
+    >
+      {link("today")}
+      {link("library")}
+      {link("ledgers")}
+    </nav>
+  )
+}
+
+/** Notes: the tree of notes and folders beside the one that's open, like Settings beside its page. On a phone the
+ * tree is the Notes page and a note opens over it. */
+export function NotesLayout() {
+  const mobile = useIsMobile()
+  if (mobile) return <Outlet />
+  return (
+    <div className="flex h-full">
+      <aside className="w-64 shrink-0 overflow-y-auto border-r">
+        <NoteTree panel />
+      </aside>
+      <div className="h-full min-w-0 flex-1">
+        <Outlet />
+      </div>
+    </div>
+  )
+}
+
+export function NotesHome() {
+  const mobile = useIsMobile()
+  const create = useCreateEntity()
+  const navigate = useNavigate()
+  const tree = useTree()
+  const newNote = () =>
+    create
+      .mutateAsync({ type: "note", title: "", body: "" })
+      .then((n) => navigate({ to: "/notes/$noteId", params: { noteId: n.id }, search: { focus: "title" } }))
+  if (mobile)
+    return (
+      <div className="h-full overflow-y-auto">
+        <NoteTree panel />
+      </div>
+    )
+  if (tree.isSuccess && (tree.data?.length ?? 0) === 0)
+    return (
+      <div className="mx-auto max-w-2xl px-8 pt-16">
+        <Teach
+          icon={NotebookPen}
+          title="No notes yet"
+          actions={
+            <Button size="sm" variant="outline" onClick={() => newNote()}>
+              <Plus className="size-3.5" /> New note
+            </Button>
+          }
+        >
+          Plans, lists, meeting notes, journal pages. Type <kbd className="rounded-[3px] border px-1 text-xs">[[</kbd> to link a note to
+          anything else.
+        </Teach>
+      </div>
+    )
+  return <RecentNotes onNew={() => newNote()} />
+}
+
+// The notes landing on a wide screen: the latest notes to pick up where you left off.
+function RecentNotes({ onNew }: { onNew: () => void }) {
+  const { data: notes = [] } = useQuery({
+    queryKey: ["notes", "recent"],
+    queryFn: async () => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "note", limit: 200 } } }))) ?? [],
+  })
+  const recent = [...notes].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12)
+  return (
+    <Page>
+      <PageHeader
+        title="Recently edited"
+        actions={
+          <Button size="sm" onClick={onNew}>
+            <Plus className="size-3.5" /> New note
+          </Button>
+        }
+      />
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+        {recent.map((n) => (
+          <Link
+            key={n.id}
+            to="/notes/$noteId"
+            params={{ noteId: n.id }}
+            className="flex min-h-28 flex-col rounded-2xl border bg-card p-4 hover:bg-accent/40"
+          >
+            <span className="line-clamp-2 font-medium">{n.title || "Untitled"}</span>
+            {n.snippet && <span className="mt-1 line-clamp-3 text-xs text-muted-foreground">{n.snippet}</span>}
+            <span className="mt-auto pt-3 text-xs text-muted-foreground">
+              {formatDistanceToNow(new Date(n.updated_at), { addSuffix: true })}
+            </span>
+          </Link>
+        ))}
+      </div>
+      <p className="mt-8 text-xs text-muted-foreground">
+        <kbd className="rounded-[3px] border px-1">Alt N</kbd> new note · <kbd className="rounded-[3px] border px-1">Ctrl K</kbd> search
+      </p>
+    </Page>
   )
 }

@@ -1,18 +1,22 @@
 import createClient from "openapi-fetch"
+import { forgetCache } from "@/lib/persist"
 import type { components, paths } from "./schema"
 
+export type Entity = components["schemas"]["Entity"]
 export type EntitySummary = components["schemas"]["EntitySummary"]
+export type Activity = components["schemas"]["Activity"]
+export type Me = components["schemas"]["AuthStatus"]
+export type Relation = components["schemas"]["Relation"]
 
 export const api = createClient<paths>({ baseUrl: "" })
 
 api.use({
   onResponse({ request, response }) {
     const path = new URL(request.url).pathname
-    if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
+    if (request.method === "POST" && path.startsWith("/api/v1/auth/") && response.ok) void forgetCache()
+    if (response.status === 401 && !path.startsWith("/api/v1/auth/") && path !== "/api/v1/auth/status") {
       const here = window.location.pathname + window.location.search
-      if (!here.startsWith("/login") && !here.startsWith("/join/")) {
-        window.location.assign(`/login?next=${encodeURIComponent(here)}`)
-      }
+      void forgetCache().finally(() => window.location.assign(`/login?next=${encodeURIComponent(here)}`))
     }
   },
 })
@@ -28,15 +32,19 @@ export class ApiError extends Error {
     this.status = status
     this.problem = problem
   }
+
+  get isConflict() {
+    return this.status === 409
+  }
+
+  // A 429 that isn't the server's own answer came from something in front of it, before the request arrived: safe to send again.
+  get refusedOnTheWay() {
+    return this.status === 429 && (typeof this.problem !== "object" || this.problem === null)
+  }
 }
 
 export async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await p
   if (!response.ok) throw new ApiError(response.status, error as Problem | undefined)
   return data as T
-}
-
-export async function unwrapList<T>(p: Promise<{ data?: T[] | null; error?: unknown; response: Response }>): Promise<T[]> {
-  const res = await unwrap(p)
-  return res ?? []
 }

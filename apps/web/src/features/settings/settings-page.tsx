@@ -1,466 +1,411 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Copy, Download, Laptop, LogOut, Plus, RefreshCw, ShieldCheck, Trash2, Upload } from "lucide-react"
-import { useRef, useState } from "react"
-import { toast } from "sonner"
-import { api, unwrap, unwrapList } from "@/api/client"
-import { Card, Page, PageHeader } from "@/components/page"
+import { formatDistanceToNow } from "date-fns"
+import { Check, ChevronRight, Copy, Laptop, RefreshCw, UserRound, Waypoints, type LucideIcon } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { confirmAction } from "@/components/confirm"
+import { api, unwrap } from "@/api/client"
+import { keys } from "@/api/hooks"
+import { BackLink, Page, PageHeader, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
-import { fmtRelative } from "@/lib/format"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { useIsMobile } from "@/lib/use-mobile"
+import { listHeading, listRow, listRowOn, Mark } from "@/components/rail"
 import { cn } from "@/lib/utils"
+import { AccountSettings } from "./account-settings"
+import { DevicesSettings } from "./devices-settings"
+import { UpdateSettings } from "./update-settings"
 
-const LEDGERS = [
-  { key: "money", label: "Money" },
-  { key: "food", label: "Food" },
-  { key: "training", label: "Training & body" },
-]
+const mcpUrl = `${window.location.origin}/mcp`
 
-export function SettingsPage() {
+function ConnectAI() {
   const qc = useQueryClient()
-  const [curPw, setCurPw] = useState("")
-  const [newPw, setNewPw] = useState("")
-  const [computerName, setComputerName] = useState("")
-  const [deviceToken, setDeviceToken] = useState("")
-  const [totpSetup, setTotpSetup] = useState<{ secret: string; uri: string } | null>(null)
-  const [totpCode, setTotpCode] = useState("")
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([])
-  const [disablePw, setDisablePw] = useState("")
-  const [importing, setImporting] = useState(false)
-  const [updating, setUpdating] = useState(false)
-  const importInputRef = useRef<HTMLInputElement | null>(null)
-
-  const { data: authStatus } = useQuery({
-    queryKey: ["auth-status"],
-    queryFn: () => unwrap(api.GET("/api/v1/auth/status")),
+  const { data: tokens = [] } = useQuery({
+    queryKey: keys.tokens,
+    queryFn: async () => (await unwrap(api.GET("/api/v1/account/tokens"))) ?? [],
   })
+  const [name, setName] = useState("token")
+  const [write, setWrite] = useState(true)
+  const [created, setCreated] = useState<{ name: string; token: string } | null>(null)
 
-  const { data: settings } = useQuery({
-    queryKey: ["settings"],
-    queryFn: () => unwrap(api.GET("/api/v1/settings")),
-  })
-
-  const {
-    data: updateInfo,
-    refetch: refetchUpdate,
-    isFetching: checkingUpdate,
-  } = useQuery({
-    queryKey: ["system-update"],
-    queryFn: () => unwrap(api.GET("/api/v1/system/update")),
-  })
-
-  const { data: devices = [] } = useQuery({
-    queryKey: ["devices"],
-    queryFn: () => unwrapList(api.GET("/api/v1/devices")),
-  })
-
-  const updateSetting = useMutation({
-    mutationFn: ({ key, value }: { key: string; value: unknown }) => unwrap(api.PATCH("/api/v1/settings", { body: { key, value } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["settings"] })
-      toast.success("Saved")
-    },
-  })
-
-  const changePassword = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/account/password", { body: { current_password: curPw, new_password: newPw } })),
-    onSuccess: () => {
-      setCurPw("")
-      setNewPw("")
-      toast.success("Password updated")
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not change password"),
-  })
-
-  const startTotp = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/setup")),
+  const create = useMutation({
+    mutationFn: () => unwrap(api.POST("/api/v1/account/tokens", { body: { name: name.trim(), scope: write ? "write" : "read" } })),
     onSuccess: (res) => {
-      setTotpSetup(res)
-      setTotpCode("")
-      setRecoveryCodes([])
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not start 2FA setup"),
-  })
-
-  const enableTotp = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/enable", { body: { code: totpCode.trim() } })),
-    onSuccess: (res) => {
-      setTotpSetup(null)
-      setTotpCode("")
-      setRecoveryCodes(res.recovery_codes ?? [])
-      void qc.invalidateQueries({ queryKey: ["auth-status"] })
-      toast.success("Two-factor authentication enabled")
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Invalid code"),
-  })
-
-  const disableTotp = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/account/totp/disable", { body: { password: disablePw } })),
-    onSuccess: () => {
-      setDisablePw("")
-      setRecoveryCodes([])
-      void qc.invalidateQueries({ queryKey: ["auth-status"] })
-      toast.success("Two-factor authentication disabled")
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Could not disable 2FA"),
-  })
-
-  const pairDevice = useMutation({
-    mutationFn: () => unwrap(api.POST("/api/v1/devices", { body: { name: computerName.trim(), platform: "desktop" } })),
-    onSuccess: (res) => {
-      setDeviceToken(res.token)
-      setComputerName("")
-      void qc.invalidateQueries({ queryKey: ["devices"] })
+      setCreated({ name: res.item.name, token: res.token })
+      qc.invalidateQueries({ queryKey: keys.tokens })
     },
   })
-
-  const removeDevice = useMutation({
-    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/devices/{id}", { params: { path: { id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["devices"] }),
+  const revoke = useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/tokens/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.tokens }),
   })
-
-  const checkForUpdates = async () => {
-    const res = await unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } }))
-    qc.setQueryData(["system-update"], res)
-    if (res.check_error) {
-      toast.error(res.check_error)
-    } else if (res.update_available) {
-      toast.success(`Update available: ${res.latest_version}`)
-    } else {
-      toast.success("Up to date")
-    }
-  }
-
-  const applyUpdate = async () => {
-    setUpdating(true)
-    try {
-      await unwrap(api.POST("/api/v1/system/update"))
-      toast.info("Updating server and restarting...")
-      const deadline = Date.now() + 90_000
-      while (Date.now() < deadline) {
-        await new Promise((r) => window.setTimeout(r, 2000))
-        try {
-          const res = await fetch("/healthz", { cache: "no-store" })
-          if (res.ok) {
-            window.location.reload()
-            return
-          }
-        } catch {
-          void 0
-        }
-      }
-      setUpdating(false)
-      void refetchUpdate()
-      toast.error("Server did not come back within 90s; check container logs.")
-    } catch (err) {
-      setUpdating(false)
-      toast.error(err instanceof Error ? err.message : "Could not start update")
-    }
-  }
-
-  const importZip = async (file: File) => {
-    setImporting(true)
-    try {
-      const res = await fetch("/api/v1/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/zip" },
-        body: file,
-      })
-      if (!res.ok) throw new Error(await res.text())
-      const data = (await res.json()) as { imported?: number }
-      toast.success(`Imported ${data.imported ?? 0} items`)
-      void qc.invalidateQueries()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Import failed")
-    } finally {
-      setImporting(false)
-      if (importInputRef.current) importInputRef.current.value = ""
-    }
-  }
-
-  const signOut = async () => {
-    await api.POST("/api/v1/auth/logout")
-    window.location.assign("/login")
-  }
-
-  const hiddenLedgers = (settings?.hidden_ledgers as string[] | undefined) ?? []
-  const allowComputers = Boolean(settings?.allow_computers)
-  const twoFactorEnabled = Boolean(authStatus?.two_factor)
-
-  const toggleLedger = (key: string, visible: boolean) => {
-    const next = visible ? hiddenLedgers.filter((k) => k !== key) : [...new Set([...hiddenLedgers, key])]
-    updateSetting.mutate({ key: "hidden_ledgers", value: next })
-  }
+  const { data: apps = [] } = useQuery({
+    queryKey: ["oauth-grants"],
+    queryFn: async () => (await unwrap(api.GET("/api/v1/account/oauth-grants"))) ?? [],
+  })
+  const signOut = useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/oauth-grants/{id}", { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["oauth-grants"] }),
+  })
 
   return (
-    <Page>
-      <PageHeader
-        title="Settings"
-        actions={
-          <Button variant="outline" size="sm" onClick={signOut}>
-            <LogOut className="size-4" />
-            Sign out
-          </Button>
-        }
-      />
-
-      <div className="grid max-w-4xl gap-6">
-        <Card title="Ledgers">
-          <p className="mb-3 text-sm text-muted-foreground">Choose which ledger views appear in the sidebar.</p>
-          <div className="space-y-3">
-            {LEDGERS.map((l) => {
-              const visible = !hiddenLedgers.includes(l.key)
-              return (
-                <div key={l.key} className="flex items-center justify-between">
-                  <Label>{l.label}</Label>
-                  <Switch checked={visible} onCheckedChange={(v) => toggleLedger(l.key, v)} />
-                </div>
-              )
-            })}
+    <div>
+      <div>
+        <section className="rounded-xl border p-5">
+          <h2 className="text-sm font-semibold">Connect with sign-in</h2>
+          <div className="mt-1 space-y-0.5 text-sm text-muted-foreground">
+            <p>In Claude: Settings → Connectors → Add custom connector.</p>
+            <p>In ChatGPT: Settings → Apps → Developer mode → Create.</p>
+            <p>Paste this address and sign in to Arza when asked.</p>
           </div>
-        </Card>
-
-        <Card title="Computers">
-          <div className="mb-4 flex items-center justify-between gap-4 border-b pb-4">
-            <div>
-              <p className="text-sm font-medium">Can use my computers</p>
-              <p className="text-xs text-muted-foreground">
-                Off by default. When enabled, connected AI clients can run commands and read/write files on paired tray computers.
-              </p>
-            </div>
-            <Switch checked={allowComputers} onCheckedChange={(v) => updateSetting.mutate({ key: "allow_computers", value: v })} />
+          <div className="mt-3">
+            <CopyBlock label="Address" value={mcpUrl} />
           </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (computerName.trim()) pairDevice.mutate()
-            }}
-            className="mb-4 flex gap-2"
-          >
-            <Input value={computerName} onChange={(e) => setComputerName(e.target.value)} placeholder="Computer name (e.g. ThinkPad)" />
-            <Button type="submit" disabled={!computerName.trim() || pairDevice.isPending}>
-              <Plus className="size-4" />
-              Pair
-            </Button>
-          </form>
-
-          {deviceToken && (
-            <div className="mb-4 rounded-xl border bg-secondary p-3">
-              <p className="text-xs font-medium">Run on that computer with the Arza tray service:</p>
-              <div className="mt-1.5 flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={`arza-tray --server ${window.location.origin} --token ${deviceToken}`}
-                  className="font-mono text-xs"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(`arza-tray --server ${window.location.origin} --token ${deviceToken}`)
-                    toast.success("Copied")
-                  }}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {devices.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No computers paired.</p>
-          ) : (
-            <div className="divide-y">
-              {devices.map((d) => (
-                <div key={d.id} className="flex items-center justify-between py-2.5 text-sm">
-                  <div className="flex items-center gap-2.5">
-                    <Laptop className={cn("size-4", d.online ? "text-earth" : "text-muted-foreground")} />
-                    <div>
-                      <p className="font-medium">{d.name}</p>
-                      <p className="text-xs text-muted-foreground">{d.online ? "Online" : `Last seen ${fmtRelative(d.last_seen)}`}</p>
+          {apps.length > 0 && (
+            <div className="mt-4 divide-y rounded-xl border">
+              {apps.map((g) => (
+                <div key={g.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                  <div className="flex-1">
+                    <div className="font-medium">{g.client_name}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {g.scope === "write" ? "Read & write" : "Read only"} · signed in{" "}
+                      {formatDistanceToNow(new Date(g.created_at), { addSuffix: true })}
+                      {g.last_used_at && ` · active ${formatDistanceToNow(new Date(g.last_used_at), { addSuffix: true })}`}
                     </div>
                   </div>
-                  <Button variant="ghost" size="icon-xs" onClick={() => removeDevice.mutate(d.id)}>
-                    <Trash2 className="size-3.5 text-destructive" />
+                  <Button variant="ghost" size="sm" disabled={signOut.isPending} onClick={() => signOut.mutate(g.id)}>
+                    Sign out
                   </Button>
                 </div>
               ))}
             </div>
           )}
-        </Card>
+        </section>
 
-        <Card title="Data & server">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
-            <div className="space-y-1 text-sm text-muted-foreground">
-              <p>
-                Version: <span className="font-medium text-foreground">{String(settings?.version ?? "dev")}</span>
-                {updateInfo?.latest_version && (
-                  <span className="ml-2 text-xs">
-                    (latest: <span className="font-medium text-foreground">{updateInfo.latest_version}</span>)
-                  </span>
-                )}
-              </p>
-              <p>
-                Storage: <span className="font-medium text-foreground">{String(settings?.storage_mode ?? "local")}</span>
-              </p>
-              {updateInfo?.last_status?.status === "error" && (
-                <p className="text-xs text-destructive">Last update failed: {updateInfo.last_status.error}</p>
-              )}
-              {updateInfo?.last_status?.status === "updated" && (
-                <p className="text-xs text-earth">
-                  Updated to {updateInfo.last_status.version} {fmtRelative(updateInfo.last_status.at)}
-                </p>
-              )}
+        <section className="mt-8 rounded-xl border p-5">
+          <h2 className="text-sm font-semibold">New token</h2>
+          <div className="mt-4 flex flex-wrap items-end gap-4">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Label htmlFor="token-name">Name</Label>
+              <Input id="token-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="token" />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => void checkForUpdates()} disabled={checkingUpdate || updating}>
-                <RefreshCw className={cn("size-4", checkingUpdate && "animate-spin")} />
-                Check for updates
-              </Button>
-              {updateInfo?.update_available && updateInfo.managed && (
-                <Button size="sm" onClick={() => void applyUpdate()} disabled={updating}>
-                  {updating ? "Updating..." : `Update to ${updateInfo.latest_version}`}
-                </Button>
-              )}
+            <div className="flex h-9 items-center gap-2">
+              <Switch id="token-write" checked={write} onCheckedChange={setWrite} />
+              <Label htmlFor="token-write" className="font-normal">
+                Can make changes
+              </Label>
             </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <a
-              href="/api/v1/export"
-              className="inline-flex h-9 items-center gap-2 rounded-md border bg-card px-3 text-sm font-medium hover:bg-accent"
-            >
-              <Download className="size-4" />
-              Export zip
-            </a>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".zip,application/zip"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                if (f) void importZip(f)
-              }}
-            />
-            <Button variant="outline" size="sm" onClick={() => importInputRef.current?.click()} disabled={importing}>
-              <Upload className="size-4" />
-              {importing ? "Importing..." : "Import zip"}
+            <Button onClick={() => create.mutate()} disabled={!name.trim() || create.isPending}>
+              Create token
             </Button>
           </div>
-        </Card>
 
-        <Card title="Two-factor authentication">
-          {twoFactorEnabled ? (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-sm text-earth">
-                <ShieldCheck className="size-4" />
-                Authenticator app is active.
-              </div>
-              {recoveryCodes.length > 0 && (
-                <div className="rounded-xl border bg-secondary p-3">
-                  <p className="text-xs font-medium">Save these recovery codes now — they are only shown once:</p>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs">
-                    {recoveryCodes.map((c) => (
-                      <span key={c}>{c}</span>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  disableTotp.mutate()
-                }}
-                className="flex max-w-sm gap-2"
-              >
-                <Input
-                  type="password"
-                  value={disablePw}
-                  onChange={(e) => setDisablePw(e.target.value)}
-                  placeholder="Current password to disable"
-                  required
-                />
-                <Button type="submit" variant="outline" disabled={disableTotp.isPending}>
-                  Disable
-                </Button>
-              </form>
-            </div>
-          ) : totpSetup ? (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Add this secret to your authenticator app, then enter the 6-digit code to enable.
+          {created && (
+            <div className="mt-5 space-y-3 rounded-xl bg-muted p-4 text-sm">
+              <p>
+                Token for <b>{created.name}</b>. It is shown only once.
               </p>
-              <div className="flex max-w-md items-center gap-2">
-                <Input readOnly value={totpSetup.secret} className="font-mono text-xs" />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(totpSetup.secret)
-                    toast.success("Copied secret")
-                  }}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  enableTotp.mutate()
-                }}
-                className="flex max-w-sm gap-2"
-              >
-                <Input
-                  value={totpCode}
-                  onChange={(e) => setTotpCode(e.target.value)}
-                  placeholder="6-digit code"
-                  inputMode="numeric"
-                  required
-                />
-                <Button type="submit" disabled={enableTotp.isPending}>
-                  Enable
-                </Button>
-                <Button type="button" variant="ghost" onClick={() => setTotpSetup(null)}>
-                  Cancel
-                </Button>
-              </form>
-            </div>
-          ) : (
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-sm text-muted-foreground">Protect your account with an authenticator app (TOTP) and recovery codes.</p>
-              <Button variant="outline" size="sm" onClick={() => startTotp.mutate()} disabled={startTotp.isPending}>
-                Set up 2FA
-              </Button>
+              <CopyBlock label="Token" value={created.token} />
+              <CopyBlock
+                label="Generic MCP config"
+                value={JSON.stringify(
+                  { mcpServers: { arza: { type: "http", url: mcpUrl, headers: { Authorization: `Bearer ${created.token}` } } } },
+                  null,
+                  2,
+                )}
+              />
             </div>
           )}
-        </Card>
+        </section>
 
-        <Card title="Change password">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              changePassword.mutate()
-            }}
-            className="grid max-w-sm gap-3"
-          >
-            <Input type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} placeholder="Current password" required />
-            <Input
-              type="password"
-              minLength={8}
-              value={newPw}
-              onChange={(e) => setNewPw(e.target.value)}
-              placeholder="New password"
-              required
-            />
-            <Button type="submit" disabled={changePassword.isPending}>
-              Update password
-            </Button>
-          </form>
-        </Card>
+        <section className="mt-8">
+          <h2 className="text-sm font-semibold">Active tokens</h2>
+          <div className="mt-3 divide-y rounded-xl border">
+            {tokens.length === 0 && <p className="p-4 text-sm text-muted-foreground">No tokens yet.</p>}
+            {tokens.map((t) => (
+              <div key={t.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <div className="flex-1">
+                  <div className="font-medium">{t.name}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {t.scope === "write" ? "Read & write" : "Read only"} · created{" "}
+                    {formatDistanceToNow(new Date(t.created_at), { addSuffix: true })} ·{" "}
+                    {t.last_used_at ? `used ${formatDistanceToNow(new Date(t.last_used_at), { addSuffix: true })}` : "never used"}
+                  </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() =>
+                    confirmAction(`Revoke “${t.name}”?`, {
+                      body: "Clients using it stop working.",
+                      action: "Revoke",
+                      destructive: true,
+                    }).then((ok) => ok && revoke.mutate(t.id))
+                  }
+                >
+                  Revoke
+                </Button>
+              </div>
+            ))}
+          </div>
+        </section>
       </div>
-    </Page>
+    </div>
+  )
+}
+
+export function CopyBlock({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div>
+      <div className="mb-1 text-xs text-muted-foreground">{label}</div>
+      <div className="relative">
+        <pre className="overflow-x-auto rounded-md border bg-background p-2.5 pr-10 font-mono text-xs whitespace-pre-wrap break-all">
+          {value}
+        </pre>
+        <button
+          className="absolute top-1.5 right-1.5 rounded-[3px] p-1 hover:bg-accent"
+          onClick={() => {
+            navigator.clipboard.writeText(value)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+          aria-label={`Copy ${label}`}
+        >
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export type SettingsTab = "account" | "devices" | "ai" | "updates"
+
+type SettingsSection = { id: SettingsTab; label: string; icon: LucideIcon; wide?: boolean }
+
+export function SettingsPage() {
+  const { tab } = useSearch({ from: "/app/settings" })
+  const navigate = useNavigate({ from: "/settings" })
+  const mobile = useIsMobile()
+  const groups: { label: string; items: SettingsSection[] }[] = [
+    {
+      label: "You",
+      items: [{ id: "account", label: "Account", icon: UserRound }],
+    },
+    {
+      label: "Connections",
+      items: [
+        { id: "devices", label: "Devices", icon: Laptop },
+        { id: "ai", label: "MCP", icon: Waypoints },
+      ],
+    },
+    {
+      label: "Server",
+      items: [{ id: "updates", label: "Updates", icon: RefreshCw }],
+    },
+  ]
+  const all = groups.flatMap((g) => g.items)
+  const current = all.find((t) => t.id === tab) ?? (mobile ? undefined : all[0])
+  const open = (id: SettingsTab) => navigate({ search: { tab: id } })
+  const [find, setFind] = useState("")
+
+  if (mobile && !current) {
+    return (
+      <Page>
+        <PageHeader title="Settings" />
+        <Input
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+          placeholder="Find a setting…"
+          className="mb-5"
+          aria-label="Find a setting"
+        />
+        <div className="space-y-6">
+          {groups
+            .map((g) => ({ ...g, items: g.items.filter((t) => matches(t, find)) }))
+            .filter((g) => g.items.length)
+            .map((g) => (
+              <div key={g.label}>
+                <div className="mb-1.5 px-1 text-xs font-medium text-muted-foreground">{g.label}</div>
+                <div className="divide-y overflow-hidden rounded-xl border bg-card">
+                  {g.items.map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => open(t.id)}
+                      className="flex h-12 w-full items-center gap-3 px-4 text-left text-[15px] active:bg-accent"
+                    >
+                      <t.icon className="size-4.5 text-muted-foreground" />
+                      {t.label}
+                      <ChevronRight className="ml-auto size-4 text-muted-foreground/60" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+        </div>
+      </Page>
+    )
+  }
+
+  const section = current ?? all[0]!
+  const render = (id: SettingsTab) =>
+    id === "ai" ? <ConnectAI /> : id === "devices" ? <DevicesSettings /> : id === "updates" ? <UpdateSettings /> : <AccountSettings />
+  const content = render(section.id)
+
+  if (mobile) {
+    return (
+      <Page bar={<TopBar back={<BackLink to="/settings" label="Settings" />} />}>
+        <PageHeader title={section.label} />
+        {content}
+      </Page>
+    )
+  }
+
+  return <OnePage groups={groups} start={tab} render={render} onSeen={(id) => navigate({ search: { tab: id }, replace: true })} />
+}
+
+// Words a person might look for, by the section that holds them.
+const holds: Partial<Record<SettingsTab, string>> = {
+  account: "username password two-factor 2fa theme light dark import export download",
+  devices: "devices computer desktop phone browser notifications push pair tray",
+  ai: "mcp claude chatgpt token connect api",
+  updates: "update version release server",
+}
+
+function matches(t: SettingsSection, q: string) {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const text = `${t.label} ${holds[t.id] ?? ""}`.toLowerCase()
+  return words.every((w) => text.includes(w))
+}
+
+// Settings on a wide screen: every section on one page, its contents beside it, and a box that finds a setting by
+// what it's called. A section's own content is fetched when it's first scrolled near, not all at once.
+function OnePage({
+  groups,
+  start,
+  render,
+  onSeen,
+}: {
+  groups: { label: string; items: SettingsSection[] }[]
+  start?: SettingsTab
+  render: (id: SettingsTab) => ReactNode
+  onSeen: (id: SettingsTab) => void
+}) {
+  const all = groups.flatMap((g) => g.items)
+  const pane = useRef<HTMLDivElement>(null)
+  const [find, setFind] = useState("")
+  const [at, setAt] = useState<SettingsTab>(start && all.some((t) => t.id === start) ? start : all[0]!.id)
+  const [shown, setShown] = useState<Set<SettingsTab>>(() => new Set([at]))
+  // Sections above the one gone to grow as their content arrives: it is held at the top until they settle or the
+  // person scrolls.
+  const held = useRef<SettingsTab | null>(null)
+  const put = (id: SettingsTab) => pane.current?.querySelector(`[data-section="${id}"]`)?.scrollIntoView({ block: "start" })
+  const go = (id: SettingsTab) => {
+    setShown((s) => new Set(s).add(id))
+    held.current = id
+    setAt(id)
+    requestAnimationFrame(() => put(id))
+    window.setTimeout(() => held.current === id && (held.current = null), 2500)
+  }
+  useEffect(() => {
+    const root = pane.current
+    const inner = root?.firstElementChild
+    if (!root || !inner) return
+    const settle = new ResizeObserver(() => held.current && put(held.current))
+    settle.observe(inner)
+    const let_go = () => (held.current = null)
+    root.addEventListener("wheel", let_go, { passive: true })
+    root.addEventListener("touchmove", let_go, { passive: true })
+    return () => {
+      settle.disconnect()
+      root.removeEventListener("wheel", let_go)
+      root.removeEventListener("touchmove", let_go)
+    }
+  }, [])
+  useEffect(() => {
+    if (start && start !== all[0]!.id) go(start)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  useEffect(() => {
+    const root = pane.current
+    if (!root) return
+    const near = new IntersectionObserver(
+      (entries) => {
+        const ids = entries.filter((e) => e.isIntersecting).map((e) => (e.target as HTMLElement).dataset.section as SettingsTab)
+        if (ids.length) setShown((s) => (ids.every((id) => s.has(id)) ? s : new Set([...s, ...ids])))
+      },
+      { root, rootMargin: "400px 0px" },
+    )
+    const top = new IntersectionObserver(
+      (entries) => {
+        const e = entries.filter((x) => x.isIntersecting).sort((x, y) => x.boundingClientRect.top - y.boundingClientRect.top)[0]
+        if (e && !held.current) setAt((e.target as HTMLElement).dataset.section as SettingsTab)
+      },
+      { root, rootMargin: "0px 0px -70% 0px" },
+    )
+    for (const el of root.querySelectorAll("[data-section]")) {
+      near.observe(el)
+      top.observe(el)
+    }
+    return () => {
+      near.disconnect()
+      top.disconnect()
+    }
+  }, [all.length])
+  useEffect(() => {
+    onSeen(at)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [at])
+  const found = groups.map((g) => ({ ...g, items: g.items.filter((t) => matches(t, find)) })).filter((g) => g.items.length)
+  return (
+    <div className="flex h-full">
+      <nav className="w-60 shrink-0 overflow-y-auto border-r px-3 pt-5 pb-8" aria-label="Settings">
+        <div className="px-1">
+          <PageHeader title="Settings" className="mb-3" />
+        </div>
+        <div className="px-1">
+          <Input
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && found[0]?.items[0] && go(found[0].items[0].id)}
+            placeholder="Find a setting…"
+            aria-label="Find a setting"
+            className="h-8"
+          />
+        </div>
+        {found.length === 0 && <p className="mt-4 px-2 text-[13px] text-muted-foreground">Nothing by that name.</p>}
+        {found.map((g) => (
+          <div key={g.label} className="mt-3.5">
+            <h2 className={listHeading}>{g.label}</h2>
+            {g.items.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => go(t.id)}
+                aria-current={t.id === at ? "true" : undefined}
+                className={cn(listRow, t.id === at && listRowOn)}
+              >
+                <Mark>
+                  <t.icon className="size-4" strokeWidth={1.7} />
+                </Mark>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div ref={pane} className="min-w-0 flex-1 overflow-y-auto">
+        <div className="max-w-4xl px-10 pt-5 pb-24">
+          {all.map((t) => (
+            <section key={t.id} data-section={t.id} className="scroll-mt-5 pb-12">
+              <PageHeader level={2} title={t.label} />
+              {shown.has(t.id) ? render(t.id) : <div className="h-40" />}
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
   )
 }
