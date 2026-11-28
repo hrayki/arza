@@ -508,3 +508,74 @@ func (s *Service) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
 	}
 	return s.store.Q().RevokeOAuthGrant(ctx, id)
 }
+
+type TOTPSetup struct {
+	Secret string `json:"secret"`
+	URI    string `json:"uri"`
+}
+
+func (s *Service) SetupTOTP(ctx context.Context) (*TOTPSetup, error) {
+	if _, err := writer(ctx); err != nil {
+		return nil, err
+	}
+	acc, err := s.store.Q().GetAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := auth.GenerateTOTPSecret()
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.Q().SetAccountTOTP(ctx, secret, nil, nil); err != nil {
+		return nil, err
+	}
+	return &TOTPSetup{
+		Secret: secret,
+		URI:    auth.TOTPUri(secret, acc.Username),
+	}, nil
+}
+
+func (s *Service) EnableTOTP(ctx context.Context, code string) ([]string, error) {
+	if _, err := writer(ctx); err != nil {
+		return nil, err
+	}
+	acc, err := s.store.Q().GetAccount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if acc.TOTPSecret == "" {
+		return nil, domain.Invalid("code", "start authenticator setup first")
+	}
+	step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), 0)
+	if !ok {
+		return nil, domain.Invalid("code", "invalid 6-digit authenticator code")
+	}
+	plain, hashes, err := auth.GenerateRecoveryCodes(8)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := s.store.Q().SetAccountTOTP(ctx, acc.TOTPSecret, &now, hashes); err != nil {
+		return nil, err
+	}
+	_ = s.store.Q().SetTOTPLastStep(ctx, step)
+	return plain, nil
+}
+
+func (s *Service) DisableTOTP(ctx context.Context, password string) error {
+	if _, err := writer(ctx); err != nil {
+		return err
+	}
+	acc, err := s.store.Q().GetAccount(ctx)
+	if err != nil {
+		return err
+	}
+	if !auth.VerifyPassword(password, acc.PasswordHash) {
+		return domain.Invalid("password", "password is incorrect")
+	}
+	if err := s.store.Q().SetAccountTOTP(ctx, "", nil, nil); err != nil {
+		return err
+	}
+	_ = s.store.Q().SetTOTPLastStep(ctx, 0)
+	return nil
+}
