@@ -1,0 +1,28 @@
+{
+  "name": "arza",
+  "private": true,
+  "packageManager": "pnpm@12.8.1",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,magenta \"pnpm dev:api\" \"pnpm dev:web\"",
+    "dev:api": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev serve",
+    "dev:web": "pnpm --filter web dev",
+    "dev:reset": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev reset",
+    "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && pnpm --filter web gen:api",
+    "check": "pnpm check:server && pnpm check:tray && pnpm check:web && pnpm check:android",
+    "check:server": "cd apps/api && test -z \"$(gofmt -l .)\" && go vet ./... && go vet -tags release ./internal/e2e/ && go build ./... && go test -count=1 ./...",
+    "check:tray": "cd apps/tray && test -z \"$(gofmt -l .)\" && go vet ./... && go build ./... && go test -count=1 ./...",
+    "test:release": "cd apps/api && go test -tags release -count=1 -v ./internal/e2e/",
+    "check:web": "prettier --check \"apps/web/src/**/*.{ts,tsx,css}\" && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && (cd apps/web && pnpm dlx knip@6.44.2) && pnpm --filter web build",
+    "check:android": "cd apps/android && ./gradlew ktfmtCheck :app:assembleDebug :app:lintDebug",
+    "build": "pnpm --filter web build && CGO_ENABLED=0 go -C apps/api build -ldflags \"-X github.com/hrayki/arza/apps/api/internal/httpapi.Version=$(cat VERSION)\" -o ../../.local/bin/arza ./cmd/arza",
+    "build:tray": "CGO_ENABLED=0 go -C apps/tray build -o ../../.local/bin/arza-tray ./cmd/arza-tray",
+    "android": "(adb reverse tcp:7700 tcp:7700 || true) && cd apps/android && ./gradlew -q :app:installDebug",
+    "set-version": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev version",
+    "format": "prettier --write \"apps/web/src/**/*.{ts,tsx,css}\" && gofmt -w apps/api apps/tray && cd apps/android && ./gradlew -q ktfmtFormat",
+    "format:check": "prettier --check \"apps/web/src/**/*.{ts,tsx,css}\" && test -z \"$(gofmt -l apps/api apps/tray)\" && cd apps/android && ./gradlew -q ktfmtCheck"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.0",
+    "prettier": "^3.9.10"
+  }
+}

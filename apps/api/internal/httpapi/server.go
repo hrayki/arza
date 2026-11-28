@@ -1,0 +1,442 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/google/uuid"
+	"golang.org/x/time/rate"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/mcpserver"
+	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/webui"
+)
+
+var Version = "dev"
+
+const sessionCookieName = "arza_session"
+
+type Server struct {
+	svc      *service.Service
+	mux      *http.ServeMux
+	api      huma.API
+	limitMu  sync.Mutex
+	limiters map[string]*rate.Limiter
+}
+
+func New(svc *service.Service) *Server {
+	s := &Server{
+		svc:      svc,
+		mux:      http.NewServeMux(),
+		limiters: map[string]*rate.Limiter{},
+	}
+	cfg := huma.DefaultConfig("Arza API", Version)
+	cfg.DocsPath = "/api/docs"
+	cfg.OpenAPIPath = "/api/openapi"
+	cfg.SchemasPath = "/api/schemas"
+	s.api = humago.New(s.mux, cfg)
+
+	s.registerRoutes()
+	s.registerOAuth()
+	s.registerRawRoutes()
+	return s
+}
+
+func (s *Server) API() huma.API { return s.api }
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	ctx := s.attachPrincipal(r)
+	s.mux.ServeHTTP(w, r.WithContext(ctx))
+}
+
+func (s *Server) attachPrincipal(r *http.Request) context.Context {
+	ctx := r.Context()
+	if authz := r.Header.Get("Authorization"); strings.HasPrefix(authz, "Bearer ") {
+		tok := strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))
+		if p, err := s.svc.AuthenticateBearer(ctx, tok); err == nil {
+			return domain.WithPrincipal(ctx, p)
+		}
+	}
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		if p, err := s.svc.AuthenticateSession(ctx, c.Value); err == nil {
+			return domain.WithPrincipal(ctx, p)
+		}
+	}
+	return ctx
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
+	secure := strings.HasPrefix(s.svc.Config().PublicURL, "https://")
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   30 * 24 * 3600,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		MaxAge:   -1,
+	})
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if h := s.svc.Config().ClientIPHeader; h != "" {
+		if v := r.Header.Get(h); v != "" {
+			ip, _, _ := strings.Cut(v, ",")
+			return strings.TrimSpace(ip)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) allowRate(key string, perMin int) bool {
+	s.limitMu.Lock()
+	defer s.limitMu.Unlock()
+	l, ok := s.limiters[key]
+	if !ok {
+		l = rate.NewLimiter(rate.Every(time.Minute/time.Duration(perMin)), perMin)
+		s.limiters[key] = l
+	}
+	return l.Allow()
+}
+
+func (s *Server) registerRawRoutes() {
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"version":"` + Version + `"}`))
+	})
+
+	s.mux.Handle("GET /media/{key}", media.Handler(func() media.Store {
+		return s.svc.Storage().Files()
+	}))
+
+	mcpHandler := mcpserver.NewHandler(s.svc, Version)
+	s.mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+			pub := s.publicBase(r)
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, pub))
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		mcpHandler.ServeHTTP(w, r)
+	})
+
+	s.mux.HandleFunc("GET /api/v1/events", s.handleSSE)
+	s.mux.HandleFunc("GET /api/v1/tray/ws", s.handleTrayWS)
+	s.mux.HandleFunc("POST /api/v1/files/upload", s.handleFileUpload)
+	s.mux.HandleFunc("PUT /api/v1/uploads/{id}/parts/{part}", s.handleUploadPart)
+	s.mux.HandleFunc("GET /api/v1/files/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+		s.handleFileDownload(w, r, "content")
+	})
+	s.mux.HandleFunc("GET /api/v1/files/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
+		s.handleFileDownload(w, r, "thumb")
+	})
+	s.mux.HandleFunc("GET /api/v1/files/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
+		s.handleFileDownload(w, r, "preview")
+	})
+	s.mux.HandleFunc("GET /api/v1/export", s.handleExportZip)
+	s.mux.HandleFunc("POST /api/v1/import", s.handleImportZip)
+
+	s.mux.Handle("/", s.spaHandler())
+}
+
+func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	ch, cancel := s.svc.Hub().Subscribe()
+	defer cancel()
+	_, _ = w.Write([]byte(": connected\n\n"))
+	flusher.Flush()
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			_, _ = w.Write([]byte(": ping\n\n"))
+			flusher.Flush()
+		case ev := <-ch:
+			b, _ := json.Marshal(ev)
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) handleTrayWS(w http.ResponseWriter, r *http.Request) {
+	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	ver := r.Header.Get("X-Arza-Tray-Version")
+	dev, err := s.svc.AuthenticateDevice(r.Context(), strings.TrimSpace(tok), ver)
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	defer ws.CloseNow()
+
+	conn, detach := s.svc.AttachTray(*dev)
+	defer detach()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case req, ok := <-conn.SendCh():
+				if !ok {
+					return
+				}
+				if err := wsjson.Write(ctx, ws, req); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	for {
+		var resp service.TrayResponse
+		if err := wsjson.Read(ctx, ws, &resp); err != nil {
+			return
+		}
+		conn.Deliver(resp)
+	}
+}
+
+func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		http.Error(w, "invalid multipart form", http.StatusBadRequest)
+		return
+	}
+	f, header, err := r.FormFile("file")
+	if err != nil {
+		http.Error(w, "missing file", http.StatusBadRequest)
+		return
+	}
+	defer f.Close()
+	folderID, err := domain.ParseOptionalID("folder_id", r.FormValue("folder_id"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	ent, dup, err := s.svc.UploadFile(r.Context(), header.Filename, header.Header.Get("Content-Type"), f, header.Size, folderID)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"entity": ent, "duplicate": dup})
+}
+
+func (s *Server) handleUploadPart(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id, err := domain.ParseID("id", r.PathValue("id"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	var part int
+	if _, err := fmt.Sscanf(r.PathValue("part"), "%d", &part); err != nil || part < 1 {
+		http.Error(w, "invalid part number", http.StatusBadRequest)
+		return
+	}
+	if err := s.svc.PutUploadPart(r.Context(), id, part, r.Body, r.ContentLength); err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, variant string) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	blob, err := s.svc.FileVariant(r.Context(), id, variant)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer blob.Body.Close()
+
+	w.Header().Set("Content-Type", blob.Mime)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if strings.Contains(strings.ToLower(blob.Mime), "svg") || strings.EqualFold(filepath.Ext(blob.Name), ".svg") {
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+	}
+	if r.URL.Query().Get("download") == "1" {
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
+	}
+	http.ServeContent(w, r, blob.Name, blob.Body.ModTime(), blob.Body)
+}
+
+func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"arza-export-%s.zip\"", time.Now().UTC().Format("2006-01-02")))
+	if err := s.svc.ExportZip(r.Context(), w); err != nil {
+		writeErr(w, err)
+	}
+}
+
+func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 512<<20))
+	if err != nil {
+		http.Error(w, "failed to read zip", http.StatusBadRequest)
+		return
+	}
+	n, err := s.svc.ImportZip(r.Context(), strings.NewReader(string(data)), int64(len(data)))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"imported": n})
+}
+
+func (s *Server) spaHandler() http.Handler {
+	sub := webui.FS()
+	fileServer := http.FileServer(http.FS(sub))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/")
+		if p != "" {
+			if f, err := sub.Open(p); err == nil {
+				st, _ := f.Stat()
+				f.Close()
+				if st != nil && !st.IsDir() {
+					fileServer.ServeHTTP(w, r)
+					return
+				}
+			}
+		}
+		index, err := fs.ReadFile(sub, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(index)
+	})
+}
+
+func (s *Server) publicBase(r *http.Request) string {
+	if u := s.svc.Config().PublicURL; u != "" {
+		return u
+	}
+	scheme := "http"
+	if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, domain.ErrUnauthorized):
+		status = http.StatusUnauthorized
+	case errors.Is(err, domain.ErrForbidden):
+		status = http.StatusForbidden
+	case errors.Is(err, domain.ErrNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, service.ErrLinkExpired):
+		status = http.StatusGone
+	default:
+		var ve *domain.ValidationError
+		var ce *domain.ConflictError
+		if errors.As(err, &ve) {
+			status = http.StatusUnprocessableEntity
+		} else if errors.As(err, &ce) {
+			status = http.StatusConflict
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func mapErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, domain.ErrUnauthorized):
+		return huma.Error401Unauthorized(err.Error())
+	case errors.Is(err, domain.ErrForbidden):
+		return huma.Error403Forbidden(err.Error())
+	case errors.Is(err, domain.ErrNotFound):
+		return huma.Error404NotFound(err.Error())
+	case errors.Is(err, service.ErrLinkExpired):
+		return huma.Error410Gone(err.Error())
+	}
+	var ve *domain.ValidationError
+	if errors.As(err, &ve) {
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
+	var ce *domain.ConflictError
+	if errors.As(err, &ce) {
+		return huma.Error409Conflict(err.Error())
+	}
+	return huma.Error500InternalServerError(err.Error())
+}

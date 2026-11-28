@@ -1,0 +1,438 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/catalog"
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/store"
+)
+
+func (s *Service) providerFor(kind catalog.Kind) catalog.Provider {
+	for _, p := range s.catalogs {
+		if p.Supports(kind) {
+			return p
+		}
+	}
+	return nil
+}
+
+func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query string) ([]catalog.Result, error) {
+	if _, err := principal(ctx); err != nil {
+		return nil, err
+	}
+	p := s.providerFor(kind)
+	if p == nil {
+		return nil, domain.Invalid("kind", "unsupported catalog kind %q", kind)
+	}
+	return p.Search(ctx, strings.TrimSpace(query), kind)
+}
+
+func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, bool, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	prov := s.providerFor(kind)
+	if prov == nil {
+		return nil, false, domain.Invalid("kind", "unsupported catalog kind %q", kind)
+	}
+	if existingID, ok, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID); err == nil && ok {
+		e, err := s.store.Q().GetEntity(ctx, existingID, false)
+		return e, true, err
+	}
+	t, err := prov.Fetch(ctx, kind, providerID)
+	if err != nil {
+		return nil, false, err
+	}
+	md := map[string]any{
+		"provider":    t.Provider,
+		"provider_id": t.ID,
+		"year":        t.Year,
+		"overview":    t.Overview,
+		"genres":      t.Genres,
+		"runtime":     t.Runtime,
+		"released":    t.Released,
+		"air_status":  t.AirStatus,
+		"network":     t.Network,
+		"authors":     t.Authors,
+		"pages":       t.Pages,
+		"isbn":        t.ISBN,
+		"attribution": t.Attribution,
+	}
+	for k, v := range t.Extra {
+		md[k] = v
+	}
+	if t.Poster != "" {
+		if keys, err := s.cacher.Cache(ctx, t.Poster); err == nil {
+			md["poster"] = keys
+		} else {
+			md["poster_url"] = t.Poster
+		}
+	}
+	if status == "" {
+		status = "want"
+	}
+	entityType, err := domain.LookupType(string(kind))
+	if err != nil {
+		return nil, false, err
+	}
+	props, err := entityType.ApplyProperties(map[string]any{}, map[string]any{"status": status})
+	if err != nil {
+		return nil, false, err
+	}
+	empty := ""
+	src := prov.Name()
+	now := time.Now().UTC()
+	e := &domain.Entity{
+		ID: domain.NewID(), Type: string(kind), Title: t.Title, Body: &empty,
+		Properties: props, Metadata: md, MetadataSource: &src, MetadataFetchedAt: &now,
+	}
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		if err := q.InsertEntity(ctx, e); err != nil {
+			return err
+		}
+		if err := q.SetExternalID(ctx, e.ID, prov.Name(), t.ID); err != nil {
+			return err
+		}
+		if t.Copy != nil && t.Copy.HTML != "" {
+			if err := q.PutArticleCopy(ctx, e.ID, t.Copy.HTML); err != nil {
+				return err
+			}
+			if t.Copy.Text != "" {
+				_ = q.SetFileText(ctx, e.ID, t.Copy.Text)
+			}
+		}
+		for i, ep := range t.Episodes {
+			epBody := ep.Overview
+			epEntity := &domain.Entity{
+				ID: domain.NewID(), Type: "episode", Title: ep.Title, Body: &epBody,
+				ParentID: &e.ID,
+				Properties: map[string]any{
+					"season": float64(ep.Season),
+					"number": float64(max(ep.Number, i+1)),
+					"done":   false,
+				},
+				Metadata: map[string]any{
+					"aired":   ep.Aired,
+					"runtime": ep.Runtime,
+					"image":   ep.Image,
+				},
+			}
+			if err := q.InsertEntity(ctx, epEntity); err != nil {
+				return err
+			}
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID:   &e.ID,
+			ActorKind:  p.Actor.Kind,
+			ActorID:    p.Actor.ID,
+			ActorLabel: p.Actor.Label,
+			Action:     domain.ActionCreated,
+			Changes:    map[string]any{"type": e.Type, "title": e.Title},
+		})
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	s.publish(e.Type, e.ID, nil, domain.ActionCreated)
+	out, err := s.store.Q().GetEntity(ctx, e.ID, false)
+	return out, false, err
+}
+
+func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {
+	if _, err := principal(ctx); err != nil {
+		return "", err
+	}
+	return s.store.Q().GetArticleCopy(ctx, id)
+}
+
+func (s *Service) SetEpisodeDone(ctx context.Context, episodeID uuid.UUID, done bool) (*domain.Entity, error) {
+	return s.UpdateEntity(ctx, episodeID, UpdateEntityInput{
+		Properties: map[string]any{"done": done},
+	})
+}
+
+func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, trackIDs []uuid.UUID) error {
+	if _, err := writer(ctx); err != nil {
+		return err
+	}
+	e, err := s.store.Q().GetEntity(ctx, playlistID, false)
+	if err != nil || e.Type != "playlist" {
+		return domain.ErrNotFound
+	}
+	return s.store.Q().ReplaceRelations(ctx, playlistID, domain.RelationInPlaylist, trackIDs)
+}
+
+type ScheduleItem struct {
+	ID         uuid.UUID      `json:"id"`
+	Kind       string         `json:"kind"`
+	Title      string         `json:"title"`
+	Date       string         `json:"date,omitempty"`
+	Start      string         `json:"start,omitempty"`
+	End        string         `json:"end,omitempty"`
+	AllDay     bool           `json:"all_day,omitempty"`
+	DueTime    string         `json:"due_time,omitempty"`
+	Done       bool           `json:"done,omitempty"`
+	Priority   string         `json:"priority,omitempty"`
+	Location   string         `json:"location,omitempty"`
+	Repeat     string         `json:"repeat,omitempty"`
+	Properties map[string]any `json:"properties"`
+	Occurrence bool           `json:"occurrence,omitempty"`
+}
+
+func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate string) ([]ScheduleItem, error) {
+	if _, err := principal(ctx); err != nil {
+		return nil, err
+	}
+	if fromDate == "" {
+		fromDate = time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
+	}
+	if toDate == "" {
+		toDate = time.Now().UTC().AddDate(0, 1, 7).Format("2006-01-02")
+	}
+	fromT, err1 := time.Parse("2006-01-02", fromDate)
+	toT, err2 := time.Parse("2006-01-02", toDate)
+	if err1 != nil || err2 != nil {
+		return nil, domain.Invalid("date", "from and to must be YYYY-MM-DD")
+	}
+
+	items, err := s.store.Q().ListEntities(ctx, store.ListFilter{
+		Types: []string{"event", "task"},
+		Limit: 500,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := []ScheduleItem{}
+	for _, it := range items {
+		if it.Type == "task" {
+			due, _ := it.Properties["due_date"].(string)
+			done, _ := it.Properties["done"].(bool)
+			dueTime, _ := it.Properties["due_time"].(string)
+			prio, _ := it.Properties["priority"].(string)
+			rep, _ := it.Properties["repeat"].(string)
+			if due == "" || (due >= fromDate && due <= toDate) || (!done && due < fromDate) {
+				out = append(out, ScheduleItem{
+					ID: it.ID, Kind: "task", Title: it.Title, Date: due, DueTime: dueTime,
+					Done: done, Priority: prio, Repeat: rep, Properties: it.Properties,
+				})
+			}
+			continue
+		}
+		out = append(out, expandEvent(it, fromT, toT)...)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Date != out[j].Date {
+			if out[i].Date == "" {
+				return false
+			}
+			if out[j].Date == "" {
+				return true
+			}
+			return out[i].Date < out[j].Date
+		}
+		ti := out[i].Start
+		if ti == "" {
+			ti = out[i].DueTime
+		}
+		tj := out[j].Start
+		if tj == "" {
+			tj = out[j].DueTime
+		}
+		return ti < tj
+	})
+	return out, nil
+}
+
+func expandEvent(it domain.EntitySummary, fromT, toT time.Time) []ScheduleItem {
+	allDay, _ := it.Properties["all_day"].(bool)
+	loc, _ := it.Properties["location"].(string)
+	rep, _ := it.Properties["repeat"].(string)
+	everyF, _ := it.Properties["repeat_every"].(float64)
+	every := max(1, int(everyF))
+	untilStr, _ := it.Properties["repeat_until"].(string)
+
+	var baseDate time.Time
+	var dur time.Duration
+	var startT time.Time
+	var err error
+	if allDay {
+		sd, _ := it.Properties["start_date"].(string)
+		baseDate, err = time.Parse("2006-01-02", sd)
+		if err != nil {
+			return nil
+		}
+	} else {
+		st, _ := it.Properties["start"].(string)
+		et, _ := it.Properties["end"].(string)
+		startT, err = time.Parse(time.RFC3339, st)
+		if err != nil {
+			return nil
+		}
+		endT, _ := time.Parse(time.RFC3339, et)
+		if endT.After(startT) {
+			dur = endT.Sub(startT)
+		} else {
+			dur = time.Hour
+		}
+		baseDate = time.Date(startT.Year(), startT.Month(), startT.Day(), 0, 0, 0, 0, time.UTC)
+	}
+
+	makeItem := func(d time.Time, occ bool) ScheduleItem {
+		si := ScheduleItem{
+			ID: it.ID, Kind: "event", Title: it.Title, Date: d.Format("2006-01-02"),
+			AllDay: allDay, Location: loc, Repeat: rep, Properties: it.Properties, Occurrence: occ,
+		}
+		if !allDay {
+			occStart := time.Date(d.Year(), d.Month(), d.Day(), startT.Hour(), startT.Minute(), startT.Second(), 0, time.UTC)
+			si.Start = occStart.Format(time.RFC3339)
+			si.End = occStart.Add(dur).Format(time.RFC3339)
+		}
+		return si
+	}
+
+	if rep == "" {
+		if !baseDate.Before(fromT) && !baseDate.After(toT) {
+			return []ScheduleItem{makeItem(baseDate, false)}
+		}
+		return nil
+	}
+	var untilT time.Time
+	if untilStr != "" {
+		untilT, _ = time.Parse("2006-01-02", untilStr)
+	}
+	var out []ScheduleItem
+	cur := baseDate
+	for i := 0; i < 400 && !cur.After(toT); i++ {
+		if !untilT.IsZero() && cur.After(untilT) {
+			break
+		}
+		if !cur.Before(fromT) {
+			out = append(out, makeItem(cur, i > 0))
+		}
+		cur = advanceDate(cur, rep, every)
+	}
+	return out
+}
+
+func advanceDate(d time.Time, rep string, every int) time.Time {
+	switch rep {
+	case "daily":
+		return d.AddDate(0, 0, every)
+	case "weekly":
+		return d.AddDate(0, 0, 7*every)
+	case "monthly":
+		return d.AddDate(0, every, 0)
+	case "yearly":
+		return d.AddDate(every, 0, 0)
+	default:
+		return d.AddDate(100, 0, 0)
+	}
+}
+
+func (s *Service) CompleteTask(ctx context.Context, id uuid.UUID, done bool) (*domain.Entity, error) {
+	cur, err := s.GetEntity(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if cur.Type != "task" {
+		return nil, domain.Invalid("id", "not a task")
+	}
+	if !done {
+		return s.UpdateEntity(ctx, id, UpdateEntityInput{
+			Properties: map[string]any{"done": false, "completed_at": nil},
+		})
+	}
+	if rep, ok := cur.Properties["repeat"].(string); ok && rep != "" {
+		dueStr, _ := cur.Properties["due_date"].(string)
+		if d, err := time.Parse("2006-01-02", dueStr); err == nil {
+			everyF, _ := cur.Properties["repeat_every"].(float64)
+			next := advanceDate(d, rep, max(1, int(everyF)))
+			untilStr, _ := cur.Properties["repeat_until"].(string)
+			if untilStr == "" || next.Format("2006-01-02") <= untilStr {
+				return s.UpdateEntity(ctx, id, UpdateEntityInput{
+					Properties: map[string]any{"due_date": next.Format("2006-01-02"), "done": false},
+				})
+			}
+		}
+	}
+	return s.UpdateEntity(ctx, id, UpdateEntityInput{
+		Properties: map[string]any{
+			"done":         true,
+			"completed_at": time.Now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *Service) runReminders(ctx context.Context) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	fired := map[string]bool{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.checkDueReminders(ctx, fired)
+		}
+	}
+}
+
+func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) {
+	tasks, err := s.store.Q().ListEntities(ctx, store.ListFilter{Types: []string{"task"}, Limit: 500})
+	if err != nil {
+		return
+	}
+	defaultTZ := s.GetSettingString(ctx, "time_zone", "UTC")
+	now := time.Now().UTC()
+	for _, t := range tasks {
+		if done, _ := t.Properties["done"].(bool); done {
+			continue
+		}
+		dueDate, _ := t.Properties["due_date"].(string)
+		dueTime, _ := t.Properties["due_time"].(string)
+		if dueDate == "" || dueTime == "" {
+			continue
+		}
+		tzName, _ := t.Properties["time_zone"].(string)
+		if tzName == "" {
+			tzName = defaultTZ
+		}
+		loc, err := time.LoadLocation(tzName)
+		if err != nil {
+			loc = time.UTC
+		}
+		dueAt, err := time.ParseInLocation("2006-01-02 15:04", dueDate+" "+dueTime, loc)
+		if err != nil {
+			continue
+		}
+		key := fmt.Sprintf("%s@%s %s", t.ID, dueDate, dueTime)
+		if fired[key] {
+			continue
+		}
+		if now.After(dueAt) && now.Sub(dueAt) < 10*time.Minute {
+			fired[key] = true
+			id := t.ID
+			_ = s.store.Q().InsertNotification(ctx, store.Notification{
+				Kind: "reminder", Title: t.Title, Body: fmt.Sprintf("Due %s %s", dueDate, dueTime), EntityID: &id,
+			})
+			s.publish("notification", id, nil, "created")
+			if s.push != nil {
+				if tokens, err := s.store.Q().ListPushTokens(ctx); err == nil {
+					for _, tok := range tokens {
+						if err := s.push.Send(ctx, tok, "new"); err != nil {
+							s.log.Warn("push wake", "err", err)
+						}
+					}
+				}
+			}
+		}
+	}
+}

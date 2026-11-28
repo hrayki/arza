@@ -1,0 +1,658 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* size-adjust evens the two faces out against the sizes the app was drawn at: Source Sans and Garamond both sit
+   smaller on the line than the face they replace. */
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 106%;
+  src: url("./fonts/SourceSans3.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122,
+    U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 106%;
+  src: url("./fonts/SourceSans3-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02AF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF, U+0370-03FF, U+0400-045F,
+    U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 106%;
+  src: url("./fonts/SourceSans3-Italic.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122,
+    U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Source Sans 3";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 106%;
+  src: url("./fonts/SourceSans3-Italic-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02AF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF, U+0370-03FF, U+0400-045F,
+    U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "EB Garamond";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 114%;
+  src: url("./fonts/EBGaramond.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122,
+    U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "EB Garamond";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 114%;
+  src: url("./fonts/EBGaramond-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02AF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF, U+0370-03FF, U+0400-045F,
+    U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "EB Garamond";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 114%;
+  src: url("./fonts/EBGaramond-Italic.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122,
+    U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "EB Garamond";
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  size-adjust: 114%;
+  src: url("./fonts/EBGaramond-Italic-ext.woff2") format("woff2");
+  unicode-range:
+    U+0100-02AF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF, U+0370-03FF, U+0400-045F,
+    U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* Paper and ink. The pigments are the fresco's hues, each one thing's colour everywhere: vermilion is today and what
+   needs you, azurite time, ochre food, earth money, madder the body, tyrian and gold Arza's own hand. */
+:root {
+  --radius: 0.5rem;
+  --background: #faf6ee;
+  --foreground: #1c1814;
+  --card: #fffdf8;
+  --card-foreground: #1c1814;
+  --popover: #fffdf8;
+  --popover-foreground: #1c1814;
+  --primary: #1c1814;
+  --primary-foreground: #faf6ee;
+  --secondary: #f1eadb;
+  --secondary-foreground: #1c1814;
+  --muted: #f1eadb;
+  --muted-foreground: #756b5d;
+  --accent: #efe7d6;
+  --accent-foreground: #1c1814;
+  --destructive: #b3261e;
+  --border: #e6dece;
+  --input: #dcd2bf;
+  --ring: #b8ad99;
+  --sidebar: #f3ede0;
+  --sidebar-foreground: #463e35;
+  --sidebar-accent: #e9e0cd;
+  --sidebar-border: #e6dece;
+  --ink-2: #463e35;
+  --faint: #a89f90;
+  --pencil: #8c8273;
+  --rule-2: #d6ccb8;
+  --rubric: #b93e27;
+  --rubric-soft: #f7e3da;
+  --azurite: #3e6a9e;
+  --azurite-soft: #e2eaf3;
+  --ochre: #a87a1f;
+  --ochre-soft: #f6ebd0;
+  --earth: #567753;
+  --earth-soft: #e4ecde;
+  --madder: #a8506a;
+  --madder-soft: #f4e1e6;
+  --tyrian: #66023c;
+  --tyrian-soft: #f0dfe8;
+  --gold: #d8b46a;
+  --gold-ink: #8a6a1c;
+  --seal: #66023c;
+  --seal-gold: #d8b46a;
+  --plate: #fcfcfb;
+  --link: #3e6a9e;
+  --event: #3e6a9e;
+  --event-soft: #e2eaf3;
+  --today: #b93e27;
+  --lift: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 28px rgb(60 40 20 / 0.1);
+  /* Charts: the pigments as categorical slots in a fixed order (azurite, earth, tyrian, ochre, madder), stepped so
+     neighbours stay apart for colour-blind readers, light and dark; a de-emphasis grey and status colours that never
+     stand in for a series. */
+  --chart-1: #2b65a2;
+  --chart-2: #3b8349;
+  --chart-3: #803764;
+  --chart-4: #ba8335;
+  --chart-5: #a95265;
+  --chart-muted: #d6ccb8;
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-critical: #d03b3b;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #15120f;
+  --foreground: #f1e8d8;
+  --card: #1d1915;
+  --card-foreground: #f1e8d8;
+  --popover: #221d18;
+  --popover-foreground: #f1e8d8;
+  --primary: #f1e8d8;
+  --primary-foreground: #1c1814;
+  --secondary: #27211b;
+  --secondary-foreground: #f1e8d8;
+  --muted: #26201a;
+  --muted-foreground: #a69a87;
+  --accent: #2c251f;
+  --accent-foreground: #f6eede;
+  --destructive: #e5604f;
+  --border: #2e2822;
+  --input: #3a332b;
+  --ring: #6b6052;
+  --sidebar: #110e0c;
+  --sidebar-foreground: #d6ccbb;
+  --sidebar-accent: #27211b;
+  --sidebar-border: #2a241e;
+  --ink-2: #d6ccbb;
+  --faint: #74695b;
+  --pencil: #93887a;
+  --rule-2: #3b332b;
+  --rubric: #ec6f50;
+  --rubric-soft: #3b1f17;
+  --azurite: #86abd9;
+  --azurite-soft: #1b2836;
+  --ochre: #e0b050;
+  --ochre-soft: #33290f;
+  --earth: #8fb48a;
+  --earth-soft: #1c2a1b;
+  --madder: #dc8aa2;
+  --madder-soft: #361c24;
+  --tyrian: #d98bb4;
+  --tyrian-soft: #2e1322;
+  --gold: #ffd889;
+  --gold-ink: #ffd889;
+  --link: #86abd9;
+  --event: #86abd9;
+  --event-soft: #1b2836;
+  --today: #ec6f50;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 34px rgb(0 0 0 / 0.5);
+  --chart-1: #5b96d6;
+  --chart-2: #51995d;
+  --chart-3: #a95c8a;
+  --chart-4: #bd8638;
+  --chart-5: #a54f62;
+  --chart-muted: #4a4137;
+}
+
+@theme inline {
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-muted: var(--chart-muted);
+  --color-status-good: var(--status-good);
+  --color-status-warning: var(--status-warning);
+  --color-status-critical: var(--status-critical);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-ink-2: var(--ink-2);
+  --color-faint: var(--faint);
+  --color-pencil: var(--pencil);
+  --color-rule-2: var(--rule-2);
+  --color-rubric: var(--rubric);
+  --color-rubric-soft: var(--rubric-soft);
+  --color-azurite: var(--azurite);
+  --color-azurite-soft: var(--azurite-soft);
+  --color-ochre: var(--ochre);
+  --color-ochre-soft: var(--ochre-soft);
+  --color-earth: var(--earth);
+  --color-earth-soft: var(--earth-soft);
+  --color-madder: var(--madder);
+  --color-madder-soft: var(--madder-soft);
+  --color-tyrian: var(--tyrian);
+  --color-tyrian-soft: var(--tyrian-soft);
+  --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
+  --color-seal: var(--seal);
+  --color-seal-gold: var(--seal-gold);
+  --color-plate: var(--plate);
+  --color-link: var(--link);
+  --color-event: var(--event);
+  --color-event-soft: var(--event-soft);
+  --color-today: var(--today);
+  --shadow-lift: var(--lift);
+  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "EB Garamond", Garamond, "Iowan Old Style", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --font-reading: "EB Garamond", Garamond, "Iowan Old Style", Georgia, serif;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  @media (pointer: fine) {
+    .drawn-bars ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    .drawn-bars ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 9999px;
+      background: color-mix(in oklab, var(--foreground) 16%, transparent) padding-box;
+    }
+    .drawn-bars ::-webkit-scrollbar-thumb:hover {
+      background-color: color-mix(in oklab, var(--foreground) 30%, transparent);
+    }
+    .drawn-bars ::-webkit-scrollbar-track,
+    .drawn-bars ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    @supports not selector(::-webkit-scrollbar) {
+      .drawn-bars * {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent;
+      }
+    }
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([data-disabled]),
+  [role="menuitemradio"]:not([data-disabled]),
+  [role="menuitemcheckbox"]:not([data-disabled]),
+  [role="option"]:not([data-disabled]),
+  [role="radio"],
+  [role="tab"],
+  [role="switch"],
+  [role="checkbox"],
+  summary,
+  label:has(input[type="checkbox"], input[type="radio"]),
+  select {
+    cursor: pointer;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  #root {
+    height: 100dvh;
+  }
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-variant-numeric: lining-nums tabular-nums;
+  }
+  .font-serif,
+  .font-reading {
+    font-variant-numeric: oldstyle-nums proportional-nums;
+  }
+}
+
+/* Small capitals for the few labels that are set in the serif: the headings of the list beside the page, a day's name. */
+.small-caps {
+  font-family: var(--font-serif);
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.09em;
+}
+
+.chat-markdown > * + * {
+  margin-top: 0.7em;
+}
+
+/* What Arza says in the chat is set in the serif, as the brief is; what it counts (tables, code) keeps its own face. */
+.chat-markdown.said {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.5;
+  font-variant-numeric: oldstyle-nums;
+  text-wrap: pretty;
+}
+.chat-markdown.said table {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-markdown.said code {
+  font-size: 0.76em;
+}
+@media (max-width: 767px) {
+  .chat-markdown.said {
+    font-size: 17px;
+    line-height: 1.45;
+  }
+}
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3 {
+  font-weight: 600;
+  margin-top: 1.1em;
+}
+.chat-markdown h1 {
+  font-size: 1.25em;
+}
+.chat-markdown h2 {
+  font-size: 1.12em;
+}
+.chat-markdown ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.chat-markdown ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.chat-markdown li + li {
+  margin-top: 0.2em;
+}
+.chat-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  background: var(--muted);
+  border-radius: 0.3em;
+  padding: 0.1em 0.3em;
+}
+.chat-markdown pre {
+  background: var(--muted);
+  border-radius: 0.5em;
+  padding: 0.75em 1em;
+  overflow-x: auto;
+}
+.chat-markdown pre code {
+  background: none;
+  padding: 0;
+}
+.chat-markdown blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.8em;
+  color: var(--muted-foreground);
+}
+.chat-markdown table {
+  border-collapse: collapse;
+  font-size: 0.92em;
+  display: block;
+  max-width: 100%;
+  width: max-content;
+  overflow-x: auto;
+}
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid var(--border);
+  padding: 0.3em 0.6em;
+  text-align: left;
+  min-width: 5.5em;
+  max-width: 22em;
+}
+.chat-markdown hr {
+  border-color: var(--border);
+}
+
+.article-copy {
+  font-size: 1.125rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.article-copy > * + *,
+.article-copy > div > * + *,
+.article-copy > div > div > * + * {
+  margin-top: 1em;
+}
+.article-copy p + p {
+  margin-top: 1em;
+}
+.article-copy :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  line-height: 1.3;
+  margin-top: 1.6em;
+  margin-bottom: 0.5em;
+}
+.article-copy h1 {
+  font-size: 1.5em;
+}
+.article-copy h2 {
+  font-size: 1.3em;
+}
+.article-copy h3 {
+  font-size: 1.12em;
+}
+.article-copy a {
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 0.18em;
+}
+.article-copy a:hover {
+  text-decoration-color: currentColor;
+}
+.article-copy ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.article-copy ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.article-copy li + li {
+  margin-top: 0.35em;
+}
+.article-copy img,
+.article-copy video {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+  margin: 1.2em auto;
+}
+.article-copy figure {
+  margin: 1.5em 0;
+}
+.article-copy figcaption {
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.article-copy blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 1em;
+  color: var(--muted-foreground);
+}
+.article-copy code {
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  background: var(--muted);
+  border-radius: 0.3em;
+  padding: 0.1em 0.3em;
+}
+.article-copy pre {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  background: var(--muted);
+  border-radius: 0.5em;
+  padding: 0.85em 1em;
+  overflow-x: auto;
+}
+.article-copy pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.article-copy table {
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  border-collapse: collapse;
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.article-copy :is(th, td) {
+  border: 1px solid var(--border);
+  padding: 0.35em 0.6em;
+  text-align: left;
+  vertical-align: top;
+}
+.article-copy hr {
+  border-color: var(--border);
+  margin: 2em 0;
+}
+.article-copy mark[data-hl] {
+  background: color-mix(in oklab, var(--chart-4) 32%, transparent);
+  color: inherit;
+  border-radius: 0.15em;
+  cursor: pointer;
+}
+.article-copy sup {
+  font-size: 0.7em;
+}
+
+@media (hover: none) {
+  .group-hover\:opacity-100,
+  .group-hover\/code\:opacity-100 {
+    opacity: 1;
+  }
+}
+@media (max-width: 767px) {
+  :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select, [contenteditable="true"]):not(
+    [class*="text-lg"],
+    [class*="text-xl"],
+    [class*="text-2xl"],
+    [class*="text-3xl"],
+    [class*="text-4xl"],
+    [class*="text-[2"]
+  ) {
+    font-size: max(16px, 1em);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-markdown[data-streaming] :is(p, li, pre, table, blockquote, h1, h2, h3, h4, h5, h6, hr),
+  .chat-transcript[data-streaming] > :not([data-steady]),
+  .chat-transcript[data-streaming] .chat-outputs > * {
+    transition: opacity 350ms ease-out;
+  }
+  @starting-style {
+    .chat-markdown[data-streaming] :is(p, li, pre, table, blockquote, h1, h2, h3, h4, h5, h6, hr),
+    .chat-transcript[data-streaming] > :not([data-steady]),
+    .chat-transcript[data-streaming] .chat-outputs > * {
+      opacity: 0;
+    }
+  }
+}
+
+/* An exercise's drawings in turn: each shows for a third of the loop, fading in and out. */
+.ex-frames > span {
+  opacity: 0;
+  animation: ex-frame 3.6s infinite;
+}
+.ex-frames > span:nth-child(2) {
+  animation-delay: -2.4s;
+}
+.ex-frames > span:nth-child(3) {
+  animation-delay: -1.2s;
+}
+@keyframes ex-frame {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  4%,
+  31% {
+    opacity: 1;
+  }
+  36% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ex-frames > span {
+    animation: none;
+  }
+  .ex-frames > span:first-child {
+    opacity: 1;
+  }
+}
+
+/* The day's sentence opens with a red initial, the one place the app uses one. */
+.brief {
+  display: flow-root;
+}
+.brief::first-letter,
+.written .chat-markdown > p:first-child::first-letter {
+  float: left;
+  font-size: 2.6em;
+  line-height: 0.8;
+  font-weight: 500;
+  color: var(--rubric);
+  padding: 0.09em 0.06em 0 0;
+}
+
+/* Printing a page prints the page: the frame around it stays behind and nothing is cut at the window's edge. */
+@media print {
+  html,
+  body,
+  #root {
+    height: auto;
+  }
+  body {
+    background: #fff;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

@@ -1,0 +1,60 @@
+# Architecture
+
+How Arza is put together, and why. [Development](development.md) covers running it locally,
+[configuration](configuration.md) lists settings, and [self-hosting](self-hosting.md) covers deployment.
+
+## The pieces
+
+- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
+  server, background jobs (reminders, open-data refreshes, document indexing) and the CLI (`arza serve`, `arza invite`,
+  `arza export`, `arza restore`).
+- **SQLite:** Pure-Go SQLite in WAL mode, split into two files:
+  - `arza.db` holds all user data and full-text search indexes (FTS5 with Porter stemming and trigram matching).
+  - `opendata.db` holds self-updated open datasets (ECB exchange rates, USDA plain foods), kept separate so user backups
+    and pre-migration snapshots stay small.
+- **Storage:** One storage configuration covers both files and database durability:
+  - **Local disk (default):** `arza.db`, `opendata.db` and `files/` live in the data directory.
+  - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
+    replicating snapshots to the same bucket and restoring on boot. Only one server instance may run at a time against a
+    bucket.
+- **The apps:**
+  - **Web (`apps/web`, React):** Built into the server binary.
+  - **Android (`apps/android`, Kotlin/Compose):** Native client with Health Connect, barcode scanning, push reminders
+    and offline music sync and playback.
+  - **Desktop tray (`apps/tray`, Go):** Small background service that bridges a computer to Arza's MCP over an outbound
+    connection. It has no permission UI of its own; access is gated by the server's **Can use my computers** setting.
+- **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
+  `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
+  any schema migration, and rolls back automatically if the new binary fails its health check. Settings shows when a
+  release requires a newer container image.
+- **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
+  TVmaze, Apple Podcasts, MusicBrainz, Open Food Facts) are queried on demand. Phone wakeups use the push relay unless
+  `ARZA_PUSH_RELAY=off`.
+
+## Inside the server
+
+All business logic lives in `internal/service`. The HTTP API (`internal/httpapi`), MCP server (`internal/mcpserver`),
+and background workers call into it so validation, activity logging and undo behave identically everywhere.
+
+- **Single-user model:** A server belongs to one owner account (username and password, created via a first-run
+  invitation link or `arza invite`). Sessions authenticate the web app; OAuth (with a rate-limited `/oauth/register`)
+  and bearer tokens authenticate MCP clients and API callers.
+- **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
+  Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
+  linked to a game).
+- **Activity and undo:** Every mutation is recorded in `activity` with its actor (you, an MCP client, an import) so it
+  can be inspected on Recent activity and undone. Deletes move items to the trash first.
+- **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
+  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. Over
+  MCP, an AI reads a file's text on demand with `read_file`. Files and folders can be locked, which hides them from AI
+  clients. Images get thumbnails and EXIF orientation/dates; SVGs are served with a script-blocking CSP and rendered by
+  clients directly.
+- **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to open web clients over SSE.
+- **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
+  with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders). Every outbound fetch to a
+  user-influenced URL goes through `internal/netguard`, which blocks private addresses.
+
+## Tests
+
+Tests focus on failures that corrupt or lose data or only appear in deployment: stored file handling, full-text search
+and document indexing, export/import round-trips, backup/restore, and pre-migration rollback.

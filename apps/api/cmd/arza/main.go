@@ -1,0 +1,292 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/config"
+	"github.com/hrayki/arza/apps/api/internal/db"
+	"github.com/hrayki/arza/apps/api/internal/httpapi"
+	"github.com/hrayki/arza/apps/api/internal/live"
+	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/storage"
+	"github.com/hrayki/arza/apps/api/internal/store"
+)
+
+func main() {
+	if len(os.Args) < 2 {
+		runServe()
+		return
+	}
+	switch os.Args[1] {
+	case "serve":
+		runServe()
+	case "invite":
+		runInvite()
+	case "reset-password":
+		runResetPassword()
+	case "token":
+		runToken(os.Args[2:])
+	case "snapshot":
+		runSnapshot(os.Args[2:])
+	case "restore":
+		runRestore(os.Args[2:])
+	case "status":
+		runStatus()
+	case "openapi":
+		runOpenAPI()
+	case "version":
+		fmt.Println(httpapi.Version)
+	default:
+		fmt.Fprintf(os.Stderr, "usage: arza [serve|invite|reset-password|token|snapshot|restore|status|openapi|version]\n")
+		os.Exit(2)
+	}
+}
+
+func boot(cfg config.Config) (*service.Service, func(), error) {
+	mgr, err := storage.New(cfg.DataDir, cfg.S3)
+	if err != nil {
+		return nil, nil, err
+	}
+	dbPath := filepath.Join(cfg.DataDir, "arza.db")
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) && mgr.Remote() {
+		_, _ = mgr.RestoreLatestRemote(context.Background(), dbPath)
+	}
+	mainDB, err := db.Open(dbPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	openDB, err := db.OpenData(filepath.Join(cfg.DataDir, "opendata.db"))
+	if err != nil {
+		mainDB.Close()
+		return nil, nil, err
+	}
+	var handler slog.Handler
+	if cfg.LogFormat == "text" {
+		handler = slog.NewTextHandler(os.Stderr, nil)
+	} else {
+		handler = slog.NewJSONHandler(os.Stderr, nil)
+	}
+	log := slog.New(handler)
+	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), log)
+	cleanup := func() {
+		openDB.Close()
+		mainDB.Close()
+	}
+	return svc, cleanup, nil
+}
+
+func runServe() {
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "boot: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if os.Getenv("ARZA_DEV_AUTO_ACCOUNT") == "1" {
+		_ = svc.EnsureDevAccount(ctx, "dev", "arza-dev-password")
+	} else if has, err := svc.HasAccount(ctx); err == nil && !has {
+		if tok, err := svc.CreateSetupInvite(ctx); err == nil {
+			base := cfg.PublicURL
+			if base == "" {
+				base = "http://" + cfg.Addr
+			}
+			fmt.Fprintf(os.Stderr, "\nFirst-time setup link: %s/join/%s\n\n", base, tok)
+		}
+	}
+
+	svc.StartBackground(ctx)
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           httpapi.New(svc),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+	}()
+
+	fmt.Fprintf(os.Stderr, "arza %s listening on %s (data: %s)\n", httpapi.Version, cfg.Addr, cfg.DataDir)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintf(os.Stderr, "serve: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func runInvite() {
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	tok, err := svc.CreateSetupInvite(context.Background())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	base := cfg.PublicURL
+	if base == "" {
+		base = "http://" + cfg.Addr
+	}
+	fmt.Printf("%s/join/%s\n", base, tok)
+}
+
+func runResetPassword() {
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	tok, err := svc.CreatePasswordResetLink(context.Background())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	base := cfg.PublicURL
+	if base == "" {
+		base = "http://" + cfg.Addr
+	}
+	fmt.Printf("%s/reset/%s\n", base, tok)
+}
+
+func runToken(args []string) {
+	if len(args) < 2 || args[0] != "create" {
+		fmt.Fprintf(os.Stderr, "usage: arza token create <name> [read|write]\n")
+		os.Exit(2)
+	}
+	scope := "write"
+	if len(args) >= 3 {
+		scope = args[2]
+	}
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	tok, err := svc.CreateAPITokenCLI(context.Background(), args[1], scope)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(tok)
+}
+
+func runSnapshot(args []string) {
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	if len(args) > 0 {
+		if err := db.Snapshot(context.Background(), svc.Store().DB(), args[0]); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println(args[0])
+		return
+	}
+	out, err := svc.Storage().WriteSnapshot(context.Background(), svc.Store().DB(), "manual")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(out)
+}
+
+func runRestore(args []string) {
+	fs := flag.NewFlagSet("restore", flag.ExitOnError)
+	bucket := fs.Bool("bucket", false, "restore latest snapshot from configured S3 bucket")
+	_ = fs.Parse(args)
+	cfg := config.Load()
+	mgr, err := storage.New(cfg.DataDir, cfg.S3)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	dst := filepath.Join(cfg.DataDir, "arza.db")
+	if *bucket {
+		ok, err := mgr.RestoreLatestRemote(context.Background(), dst)
+		if err != nil || !ok {
+			fmt.Fprintf(os.Stderr, "error restoring from bucket: %v (found=%v)\n", err, ok)
+			os.Exit(1)
+		}
+		fmt.Println("restored latest snapshot from bucket")
+		return
+	}
+	if fs.NArg() < 1 {
+		fmt.Fprintf(os.Stderr, "usage: arza restore [-bucket | FILE]\n")
+		os.Exit(2)
+	}
+	if err := mgr.RestoreFromKey(context.Background(), fs.Arg(0), dst); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println("restored", fs.Arg(0))
+}
+
+func runStatus() {
+	cfg := config.Load()
+	svc, cleanup, err := boot(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+	defer cleanup()
+	ctx := context.Background()
+	has, _ := svc.HasAccount(ctx)
+	counts, _ := svc.Store().Q().EntityCounts(ctx)
+	snaps, _ := svc.Storage().ListSnapshots(ctx)
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(map[string]any{
+		"version":     httpapi.Version,
+		"data_dir":    cfg.DataDir,
+		"remote_s3":   svc.Storage().Remote(),
+		"has_account": has,
+		"counts":      counts,
+		"snapshots":   len(snaps),
+	})
+}
+
+func runOpenAPI() {
+	dir, _ := os.MkdirTemp("", "arza-openapi-")
+	defer os.RemoveAll(dir)
+	mainDB, _ := db.Open(filepath.Join(dir, "arza.db"))
+	defer mainDB.Close()
+	openDB, _ := db.OpenData(filepath.Join(dir, "opendata.db"))
+	defer openDB.Close()
+	mgr, _ := storage.New(dir, storage.S3Config{})
+	svc := service.New(config.Config{DataDir: dir}, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	srv := httpapi.New(svc)
+	b, err := srv.API().OpenAPI().MarshalJSON()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "openapi: %v\n", err)
+		os.Exit(1)
+	}
+	_, _ = os.Stdout.Write(b)
+}

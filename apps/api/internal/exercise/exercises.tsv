@@ -1,0 +1,129 @@
+# id	name	other names	equipment	main muscles	other muscles	measure
+# Written for Arza (CC0). measure: weight (weight × reps), bodyweight (reps, weight added optional), time, cardio (distance and time).
+bench-press	Bench press	barbell bench press,flat bench,bench	barbell	chest	triceps,shoulders	weight
+incline-bench-press	Incline bench press	incline barbell press,incline bench	barbell	chest	shoulders,triceps	weight
+decline-bench-press	Decline bench press	decline bench	barbell	chest	triceps	weight
+close-grip-bench-press	Close-grip bench press	close grip bench,cgbp	barbell	triceps	chest,shoulders	weight
+dumbbell-bench-press	Dumbbell bench press	db bench,dumbbell press	dumbbell	chest	triceps,shoulders	weight
+incline-dumbbell-press	Incline dumbbell press	incline db press	dumbbell	chest	shoulders,triceps	weight
+dumbbell-fly	Dumbbell fly	db fly,dumbbell flye,chest fly	dumbbell	chest	shoulders	weight
+cable-fly	Cable fly	cable crossover,cable flye	cable	chest	shoulders	weight
+pec-deck	Pec deck	machine fly,chest fly machine,butterfly	machine	chest	shoulders	weight
+chest-press-machine	Chest press machine	machine chest press,seated chest press	machine	chest	triceps,shoulders	weight
+push-up	Push-up	pushup,press-up	bodyweight	chest	triceps,shoulders,abs	bodyweight
+dip	Dip	dips,chest dip,parallel bar dip	bodyweight	chest	triceps,shoulders	bodyweight
+bench-dip	Bench dip	bench dips	bodyweight	triceps	chest,shoulders	bodyweight
+overhead-press	Overhead press	ohp,military press,standing press,barbell shoulder press	barbell	shoulders	triceps	weight
+seated-dumbbell-press	Seated dumbbell shoulder press	dumbbell shoulder press,db shoulder press	dumbbell	shoulders	triceps	weight
+arnold-press	Arnold press		dumbbell	shoulders	triceps	weight
+shoulder-press-machine	Shoulder press machine	machine shoulder press	machine	shoulders	triceps	weight
+push-press	Push press		barbell	shoulders	triceps,quads	weight
+lateral-raise	Lateral raise	side raise,side lateral raise,lat raise	dumbbell	shoulders		weight
+cable-lateral-raise	Cable lateral raise		cable	shoulders		weight
+front-raise	Front raise		dumbbell	shoulders		weight
+rear-delt-fly	Rear delt fly	reverse fly,rear fly,bent-over reverse fly	dumbbell	shoulders	back	weight
+reverse-pec-deck	Reverse pec deck	rear delt machine	machine	shoulders	back	weight
+face-pull	Face pull	face pulls	cable	shoulders	back,traps	weight
+upright-row	Upright row		barbell	shoulders	traps	weight
+shrug	Shrug	barbell shrug,shrugs	barbell	traps		weight
+dumbbell-shrug	Dumbbell shrug	db shrug	dumbbell	traps		weight
+deadlift	Deadlift	conventional deadlift,barbell deadlift	barbell	back	hamstrings,glutes,quads,forearms	weight
+sumo-deadlift	Sumo deadlift		barbell	glutes	quads,hamstrings,back	weight
+romanian-deadlift	Romanian deadlift	rdl,stiff-leg deadlift	barbell	hamstrings	glutes,lower_back	weight
+dumbbell-romanian-deadlift	Dumbbell Romanian deadlift	db rdl	dumbbell	hamstrings	glutes,lower_back	weight
+trap-bar-deadlift	Trap bar deadlift	hex bar deadlift	trap_bar	quads	glutes,hamstrings,back	weight
+rack-pull	Rack pull		barbell	back	traps,glutes	weight
+good-morning	Good morning		barbell	hamstrings	lower_back,glutes	weight
+pull-up	Pull-up	pullup,pull ups	bodyweight	back	biceps	bodyweight
+chin-up	Chin-up	chinup,chin ups	bodyweight	back	biceps	bodyweight
+assisted-pull-up	Assisted pull-up	assisted pullup machine	machine	back	biceps	weight
+lat-pulldown	Lat pulldown	pulldown,wide grip pulldown	cable	back	biceps	weight
+close-grip-pulldown	Close-grip pulldown	v-bar pulldown	cable	back	biceps	weight
+straight-arm-pulldown	Straight-arm pulldown	straight arm pushdown,lat pushdown	cable	back		weight
+barbell-row	Barbell row	bent-over row,bent over row,bb row,pendlay row	barbell	back	biceps,lower_back	weight
+dumbbell-row	Dumbbell row	one-arm row,single arm row,db row	dumbbell	back	biceps	weight
+seated-cable-row	Seated cable row	cable row,low row	cable	back	biceps	weight
+t-bar-row	T-bar row	tbar row	barbell	back	biceps	weight
+chest-supported-row	Chest-supported row	seal row,incline row	dumbbell	back	biceps	weight
+machine-row	Machine row	row machine,seated row machine	machine	back	biceps	weight
+inverted-row	Inverted row	body row,australian pull-up	bodyweight	back	biceps	bodyweight
+back-extension	Back extension	hyperextension,45 degree back extension	bodyweight	lower_back	glutes,hamstrings	bodyweight
+barbell-curl	Barbell curl	bb curl,biceps curl	barbell	biceps	forearms	weight
+ez-bar-curl	EZ-bar curl	ez curl	ez_bar	biceps	forearms	weight
+dumbbell-curl	Dumbbell curl	db curl,bicep curl	dumbbell	biceps	forearms	weight
+hammer-curl	Hammer curl	hammer curls	dumbbell	biceps	forearms	weight
+incline-dumbbell-curl	Incline dumbbell curl	incline curl	dumbbell	biceps		weight
+preacher-curl	Preacher curl		ez_bar	biceps		weight
+concentration-curl	Concentration curl		dumbbell	biceps		weight
+cable-curl	Cable curl		cable	biceps	forearms	weight
+triceps-pushdown	Triceps pushdown	tricep pushdown,rope pushdown,cable pushdown	cable	triceps		weight
+overhead-triceps-extension	Overhead triceps extension	overhead extension,french press	dumbbell	triceps		weight
+cable-overhead-extension	Cable overhead triceps extension	overhead rope extension	cable	triceps		weight
+skull-crusher	Skull crusher	lying triceps extension,skullcrushers	ez_bar	triceps		weight
+triceps-kickback	Triceps kickback	kickback	dumbbell	triceps		weight
+wrist-curl	Wrist curl		dumbbell	forearms		weight
+reverse-curl	Reverse curl		barbell	forearms	biceps	weight
+farmers-walk	Farmer's walk	farmers carry,farmer carry	dumbbell	forearms	traps,abs	weight
+squat	Squat	back squat,barbell squat	barbell	quads	glutes,hamstrings,lower_back	weight
+front-squat	Front squat		barbell	quads	glutes,abs	weight
+goblet-squat	Goblet squat		dumbbell	quads	glutes	weight
+hack-squat	Hack squat	hack squat machine	machine	quads	glutes	weight
+smith-machine-squat	Smith machine squat	smith squat	smith_machine	quads	glutes	weight
+bodyweight-squat	Bodyweight squat	air squat	bodyweight	quads	glutes	bodyweight
+leg-press	Leg press		machine	quads	glutes,hamstrings	weight
+bulgarian-split-squat	Bulgarian split squat	rear foot elevated split squat,bss	dumbbell	quads	glutes	weight
+split-squat	Split squat		dumbbell	quads	glutes	weight
+lunge	Lunge	lunges,walking lunge,dumbbell lunge	dumbbell	quads	glutes,hamstrings	weight
+step-up	Step-up	step ups	dumbbell	quads	glutes	weight
+leg-extension	Leg extension	quad extension	machine	quads		weight
+leg-curl	Lying leg curl	leg curl,hamstring curl	machine	hamstrings		weight
+seated-leg-curl	Seated leg curl		machine	hamstrings		weight
+nordic-curl	Nordic curl	nordic hamstring curl	bodyweight	hamstrings		bodyweight
+hip-thrust	Hip thrust	barbell hip thrust	barbell	glutes	hamstrings	weight
+glute-bridge	Glute bridge		bodyweight	glutes	hamstrings	bodyweight
+cable-kickback	Cable glute kickback	glute kickback	cable	glutes		weight
+hip-abduction	Hip abduction machine	abductor machine,hip abduction	machine	glutes		weight
+hip-adduction	Hip adduction machine	adductor machine,hip adduction	machine	quads		weight
+standing-calf-raise	Standing calf raise	calf raise,calf raises	machine	calves		weight
+seated-calf-raise	Seated calf raise		machine	calves		weight
+kettlebell-swing	Kettlebell swing	kb swing	kettlebell	glutes	hamstrings,lower_back	weight
+clean	Power clean	clean,hang clean	barbell	full_body	quads,traps,glutes	weight
+snatch	Snatch	power snatch	barbell	full_body	shoulders,quads	weight
+clean-and-jerk	Clean and jerk		barbell	full_body	shoulders,quads	weight
+thruster	Thruster		barbell	full_body	quads,shoulders	weight
+burpee	Burpee	burpees	bodyweight	full_body	chest,quads	bodyweight
+box-jump	Box jump		bodyweight	quads	glutes,calves	bodyweight
+jump-squat	Jump squat		bodyweight	quads	glutes,calves	bodyweight
+plank	Plank	front plank	bodyweight	abs	shoulders	time
+side-plank	Side plank		bodyweight	abs		time
+crunch	Crunch	crunches,sit-up,situp	bodyweight	abs		bodyweight
+cable-crunch	Cable crunch	kneeling cable crunch	cable	abs		weight
+hanging-leg-raise	Hanging leg raise	leg raise,hanging knee raise	bodyweight	abs		bodyweight
+lying-leg-raise	Lying leg raise		bodyweight	abs		bodyweight
+russian-twist	Russian twist		bodyweight	abs		bodyweight
+ab-wheel	Ab wheel rollout	ab rollout,ab roller	ab_wheel	abs	shoulders	bodyweight
+mountain-climber	Mountain climbers	mountain climber	bodyweight	abs	shoulders	time
+dead-bug	Dead bug		bodyweight	abs		bodyweight
+pallof-press	Pallof press		cable	abs		weight
+dead-hang	Dead hang	hang	bodyweight	forearms	back	time
+wall-sit	Wall sit		bodyweight	quads		time
+run	Running	run,jog,jogging,treadmill	none	cardio	quads,calves	cardio
+walk	Walking	walk,treadmill walk,incline walk	none	cardio	calves	cardio
+cycle	Cycling	bike,stationary bike,spin,cycling	none	cardio	quads	cardio
+rowing-machine	Rowing machine	rower,erg,rowing	machine	cardio	back,quads	cardio
+elliptical	Elliptical	cross trainer	machine	cardio	quads	cardio
+stair-climber	Stair climber	stairmaster,stair machine	machine	cardio	glutes,calves	cardio
+jump-rope	Jump rope	skipping,skipping rope	jump_rope	cardio	calves	cardio
+swim	Swimming	swim,laps	none	cardio	back,shoulders	cardio
+ski-erg	SkiErg	ski erg	machine	cardio	back,triceps	cardio
+assault-bike	Air bike	assault bike,echo bike,fan bike	machine	cardio	quads,shoulders	cardio
+sled-push	Sled push	prowler	sled	quads	glutes,calves	weight
+battle-ropes	Battle ropes		ropes	shoulders	abs	time
+landmine-press	Landmine press		barbell	shoulders	chest,triceps	weight
+cable-woodchop	Cable woodchop	woodchopper	cable	abs		weight
+dumbbell-pullover	Dumbbell pullover	pullover	dumbbell	chest	back	weight
+machine-preacher-curl	Machine preacher curl	biceps curl machine	machine	biceps		weight
+triceps-dip-machine	Seated dip machine	dip machine	machine	triceps	chest	weight
+smith-machine-bench-press	Smith machine bench press	smith bench	smith_machine	chest	triceps	weight
+pendulum-squat	Pendulum squat		machine	quads	glutes	weight
+reverse-hyper	Reverse hyperextension	reverse hyper	machine	glutes	hamstrings,lower_back	weight

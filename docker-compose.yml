@@ -1,0 +1,14 @@
+services:
+  arza:
+    image: ghcr.io/hrayki/arza:${ARZA_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - arza-data:/data
+    env_file:
+      - path: .env
+        required: false
+
+volumes:
+  arza-data:

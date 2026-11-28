@@ -1,0 +1,11 @@
+**/node_modules
+.git
+.local
+.claude
+.mcp.json
+*.md
+apps/web/dist
+apps/api/internal/webui/dist
+!apps/api/internal/webui/dist/.gitkeep
+.env
+.env.*

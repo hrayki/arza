@@ -1,0 +1,431 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/store"
+)
+
+type CreateEntityInput struct {
+	Type       string         `json:"type"`
+	Title      string         `json:"title"`
+	Body       *string        `json:"body,omitempty"`
+	Properties map[string]any `json:"properties,omitempty"`
+	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
+	Tags       []string       `json:"tags,omitempty"`
+	Locked     bool           `json:"locked,omitempty"`
+}
+
+type UpdateEntityInput struct {
+	Title           *string        `json:"title,omitempty"`
+	Body            *string        `json:"body,omitempty"`
+	Properties      map[string]any `json:"properties,omitempty"`
+	MoveTo          *uuid.UUID     `json:"move_to,omitempty"`
+	ClearParent     bool           `json:"clear_parent,omitempty"`
+	Tags            *[]string      `json:"tags,omitempty"`
+	Locked          *bool          `json:"locked,omitempty"`
+	ExpectedVersion *int           `json:"expected_version,omitempty"`
+}
+
+func (s *Service) checkLockedForAI(ctx context.Context, p domain.Principal, id *uuid.UUID) error {
+	if !p.IsAI() || id == nil {
+		return nil
+	}
+	locked, err := s.store.Q().IsLockedOrInLockedFolder(ctx, *id)
+	if err != nil {
+		return err
+	}
+	if locked {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*domain.Entity, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, err := domain.LookupType(in.Type)
+	if err != nil {
+		return nil, err
+	}
+	if t.Managed {
+		return nil, domain.Invalid("type", "%s items are managed automatically", t.Name)
+	}
+	if err := s.checkLockedForAI(ctx, p, in.ParentID); err != nil {
+		return nil, err
+	}
+	if p.IsAI() && in.Locked {
+		return nil, domain.ErrForbidden
+	}
+	props, err := t.ApplyProperties(map[string]any{}, in.Properties)
+	if err != nil {
+		return nil, err
+	}
+	var body *string
+	if t.HasBody {
+		b := ""
+		if in.Body != nil {
+			b = *in.Body
+		}
+		body = &b
+	}
+	e := &domain.Entity{
+		ID:         domain.NewID(),
+		Type:       t.Name,
+		Title:      strings.TrimSpace(in.Title),
+		Body:       body,
+		Properties: props,
+		ParentID:   in.ParentID,
+		Metadata:   map[string]any{},
+		Locked:     in.Locked,
+	}
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		if in.ParentID != nil {
+			parent, err := q.GetEntity(ctx, *in.ParentID, false)
+			if err != nil {
+				return domain.Invalid("parent_id", "parent not found")
+			}
+			if !t.AllowsParent(parent.Type) {
+				return domain.Invalid("parent_id", "%s cannot be placed inside %s", t.Name, parent.Type)
+			}
+		}
+		if err := q.InsertEntity(ctx, e); err != nil {
+			return err
+		}
+		if len(in.Tags) > 0 {
+			if err := q.SetEntityTags(ctx, e.ID, in.Tags); err != nil {
+				return err
+			}
+		}
+		if body != nil {
+			s.syncBodyLinks(ctx, q, e.ID, *body)
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID:   &e.ID,
+			ActorKind:  p.Actor.Kind,
+			ActorID:    p.Actor.ID,
+			ActorLabel: p.Actor.Label,
+			Action:     domain.ActionCreated,
+			Changes:    map[string]any{"type": e.Type, "title": e.Title},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.publish(e.Type, e.ID, e.ParentID, domain.ActionCreated)
+	return s.store.Q().GetEntity(ctx, e.ID, false)
+}
+
+func (s *Service) GetEntity(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	return s.store.Q().GetEntity(ctx, id, false)
+}
+
+func (s *Service) UpdateEntity(ctx context.Context, id uuid.UUID, in UpdateEntityInput) (*domain.Entity, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	if in.MoveTo != nil {
+		if err := s.checkLockedForAI(ctx, p, in.MoveTo); err != nil {
+			return nil, err
+		}
+	}
+	if p.IsAI() && in.Locked != nil {
+		return nil, domain.ErrForbidden
+	}
+
+	var updated *domain.Entity
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		cur, err := q.GetEntity(ctx, id, false)
+		if err != nil {
+			return err
+		}
+		t, err := domain.LookupType(cur.Type)
+		if err != nil {
+			return err
+		}
+		if cur.Type == "file_folder" && cur.Metadata["builtin"] != nil && (in.Title != nil || in.MoveTo != nil || in.ClearParent) {
+			return domain.Invalid("id", "built-in folders cannot be renamed or moved")
+		}
+		before := snapshotEntity(cur)
+
+		if in.Title != nil {
+			cur.Title = strings.TrimSpace(*in.Title)
+		}
+		if in.Body != nil && t.HasBody {
+			b := *in.Body
+			cur.Body = &b
+		}
+		if len(in.Properties) > 0 {
+			props, err := t.ApplyProperties(cur.Properties, in.Properties)
+			if err != nil {
+				return err
+			}
+			cur.Properties = props
+		}
+		if in.ClearParent {
+			cur.ParentID = nil
+		} else if in.MoveTo != nil {
+			if *in.MoveTo == cur.ID {
+				return domain.Invalid("move_to", "cannot move an item into itself")
+			}
+			parent, err := q.GetEntity(ctx, *in.MoveTo, false)
+			if err != nil {
+				return domain.Invalid("move_to", "target folder not found")
+			}
+			if !t.AllowsParent(parent.Type) {
+				return domain.Invalid("move_to", "%s cannot be moved into %s", t.Name, parent.Type)
+			}
+			cur.ParentID = in.MoveTo
+		}
+		if in.Locked != nil {
+			cur.Locked = *in.Locked
+		}
+		if err := q.UpdateEntity(ctx, cur, in.ExpectedVersion); err != nil {
+			return err
+		}
+		if in.Tags != nil {
+			if err := q.SetEntityTags(ctx, cur.ID, *in.Tags); err != nil {
+				return err
+			}
+		}
+		if cur.Body != nil {
+			s.syncBodyLinks(ctx, q, cur.ID, *cur.Body)
+		}
+		updated = cur
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID:   &cur.ID,
+			ActorKind:  p.Actor.Kind,
+			ActorID:    p.Actor.ID,
+			ActorLabel: p.Actor.Label,
+			Action:     domain.ActionUpdated,
+			Changes:    map[string]any{"type": cur.Type, "title": cur.Title, "before": before},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.publish(updated.Type, updated.ID, updated.ParentID, domain.ActionUpdated)
+	return s.store.Q().GetEntity(ctx, id, false)
+}
+
+func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
+	p, err := writer(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return err
+	}
+	var typ string
+	var parentID *uuid.UUID
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		cur, err := q.GetEntity(ctx, id, false)
+		if err != nil {
+			return err
+		}
+		if cur.Type == "file_folder" && cur.Metadata["builtin"] != nil {
+			return domain.Invalid("id", "built-in folders cannot be deleted")
+		}
+		typ, parentID = cur.Type, cur.ParentID
+		if err := q.SoftDeleteEntity(ctx, id); err != nil {
+			return err
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID:   &id,
+			ActorKind:  p.Actor.Kind,
+			ActorID:    p.Actor.ID,
+			ActorLabel: p.Actor.Label,
+			Action:     domain.ActionDeleted,
+			Changes:    map[string]any{"type": cur.Type, "title": cur.Title},
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.publish(typ, id, parentID, domain.ActionDeleted)
+	return nil
+}
+
+func (s *Service) ListEntities(ctx context.Context, f store.ListFilter) ([]domain.EntitySummary, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.IsAI() {
+		f.ExcludeLocked = true
+	}
+	return s.store.Q().ListEntities(ctx, f)
+}
+
+func (s *Service) Search(ctx context.Context, query string, types []string, limit int) ([]domain.EntitySummary, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Q().SearchEntities(ctx, query, types, p.IsAI(), limit)
+}
+
+func (s *Service) LinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string) error {
+	p, err := writer(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.checkLockedForAI(ctx, p, &sourceID); err != nil {
+		return err
+	}
+	if err := s.checkLockedForAI(ctx, p, &targetID); err != nil {
+		return err
+	}
+	if relType == "" {
+		relType = domain.RelationAttachedTo
+	}
+	return s.store.Q().UpsertRelation(ctx, sourceID, targetID, relType, label, nil)
+}
+
+func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
+	p, err := writer(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.checkLockedForAI(ctx, p, &sourceID); err != nil {
+		return err
+	}
+	if relType == "" {
+		relType = domain.RelationAttachedTo
+	}
+	return s.store.Q().DeleteRelation(ctx, sourceID, targetID, relType)
+}
+
+func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]domain.Relation, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &entityID); err != nil {
+		return nil, err
+	}
+	return s.store.Q().ListRelations(ctx, entityID)
+}
+
+func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, limit int) ([]domain.Activity, error) {
+	if _, err := principal(ctx); err != nil {
+		return nil, err
+	}
+	return s.store.Q().ListActivity(ctx, entityID, limit)
+}
+
+func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
+	if _, err := writer(ctx); err != nil {
+		return err
+	}
+	var typ string
+	var eid uuid.UUID
+	err := s.store.InTx(ctx, func(q *store.Queries) error {
+		act, err := q.GetActivity(ctx, activityID)
+		if err != nil {
+			return err
+		}
+		if act.UndoneAt != nil || act.EntityID == nil {
+			return domain.Invalid("id", "activity cannot be undone")
+		}
+		eid = *act.EntityID
+		switch act.Action {
+		case domain.ActionCreated:
+			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
+				typ = cur.Type
+				if err := q.SoftDeleteEntity(ctx, eid); err != nil {
+					return err
+				}
+			}
+		case domain.ActionDeleted:
+			if err := q.RestoreEntity(ctx, eid); err != nil {
+				return err
+			}
+			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
+				typ = cur.Type
+			}
+		case domain.ActionUpdated:
+			beforeRaw, ok := act.Changes["before"]
+			if !ok {
+				return domain.Invalid("id", "no prior snapshot to restore")
+			}
+			b, _ := json.Marshal(beforeRaw)
+			var snap entitySnapshot
+			if err := json.Unmarshal(b, &snap); err != nil {
+				return err
+			}
+			cur, err := q.GetEntity(ctx, eid, true)
+			if err != nil {
+				return err
+			}
+			typ = cur.Type
+			cur.Title = snap.Title
+			cur.Body = snap.Body
+			cur.Properties = snap.Properties
+			cur.ParentID = snap.ParentID
+			cur.Locked = snap.Locked
+			if err := q.UpdateEntity(ctx, cur, nil); err != nil {
+				return err
+			}
+			_ = q.SetEntityTags(ctx, cur.ID, snap.Tags)
+		}
+		return q.MarkActivityUndone(ctx, activityID)
+	})
+	if err != nil {
+		return err
+	}
+	s.publish(typ, eid, nil, "undone")
+	return nil
+}
+
+type entitySnapshot struct {
+	Title      string         `json:"title"`
+	Body       *string        `json:"body,omitempty"`
+	Properties map[string]any `json:"properties"`
+	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
+	Tags       []string       `json:"tags"`
+	Locked     bool           `json:"locked"`
+}
+
+func snapshotEntity(e *domain.Entity) entitySnapshot {
+	return entitySnapshot{
+		Title:      e.Title,
+		Body:       e.Body,
+		Properties: e.Properties,
+		ParentID:   e.ParentID,
+		Tags:       e.Tags,
+		Locked:     e.Locked,
+	}
+}
+
+func (s *Service) syncBodyLinks(ctx context.Context, q *store.Queries, entityID uuid.UUID, body string) {
+	targets := domain.ExtractLinks(body)
+	var valid []uuid.UUID
+	for _, tid := range targets {
+		if tid == entityID {
+			continue
+		}
+		if _, err := q.GetEntity(ctx, tid, false); err == nil {
+			valid = append(valid, tid)
+		}
+	}
+	_ = q.ReplaceRelations(ctx, entityID, domain.RelationLinksTo, valid)
+}
