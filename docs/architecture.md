@@ -15,8 +15,10 @@ How Arza is put together, and why. [Development](development.md) covers running 
 - **Storage:** One storage configuration covers both files and database durability:
   - **Local disk (default):** `arza.db`, `opendata.db` and `files/` live in the data directory.
   - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
-    replicating snapshots to the same bucket and restoring on boot. Only one server instance may run at a time against a
-    bucket.
+    replicating snapshots to the same bucket: about 30 seconds after changes settle, at most 2 minutes behind, and once
+    more on shutdown. A lease in the bucket keeps it to one server: a new server answers 503 until the previous one has
+    saved its last snapshot and let go (or its lease has gone 90 seconds without a refresh), and a server that finds
+    another has taken over stops.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
   - **Android (`apps/android`, Kotlin/Compose):** Native client with Health Connect, barcode scanning, push reminders
@@ -26,7 +28,9 @@ How Arza is put together, and why. [Development](development.md) covers running 
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
   any schema migration, and rolls back automatically if the new binary fails its health check. Settings shows when a
-  release requires a newer container image.
+  release requires a newer container image. With a bucket, it keeps each verified update in the bucket so a fresh disk
+  runs it, and it always runs whichever of the image's binary and the updated one is newer. It stops the server with
+  SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
   TVmaze, Apple Podcasts, MusicBrainz, Open Food Facts) are queried on demand. Phone wakeups use the push relay unless
   `ARZA_PUSH_RELAY=off`.
