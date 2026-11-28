@@ -64,9 +64,13 @@ With local disk storage, your entire server is `arza.db` and `files/` inside `AR
 creates a consistent SQLite snapshot while the server is running.
 
 When you configure an S3-compatible bucket (see [configuration](configuration.md#storage-local-or-s3-compatible-bucket)),
-Arza stores files in the bucket and periodically writes `arza.db` snapshots to the same bucket. On a disk-less host, a
-fresh container restores the latest `arza.db` snapshot from the bucket on boot. Run only one server instance at a time
-against a bucket.
+Arza stores files in the bucket and writes `arza.db` snapshots to the same bucket shortly after changes and on shutdown,
+keeping the newest 24, one per hour for two days and one per day for 30 days. On a disk-less host, a fresh container
+restores the latest snapshot on boot, and an update installed from Settings is kept in the bucket too. Give the
+container at least a minute to stop so its last snapshot uploads (the Compose file sets `stop_grace_period: 1m`; on
+Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`). Run only one server at a time against a bucket. During a
+redeploy the new one waits for the old one to hand over, so if your platform keeps the old container until the new one
+passes a health check, don't point that check at `/healthz`.
 
 To restore manually:
 
