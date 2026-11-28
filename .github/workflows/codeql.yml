@@ -47,9 +47,11 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
       - if: matrix.language == 'go'
-        run: |
-          go -C apps/api build ./...
-          go -C apps/tray build ./...
+        working-directory: apps/api
+        run: go build ./...
+      - if: matrix.language == 'go'
+        working-directory: apps/tray
+        run: go build ./...
       - if: matrix.language == 'java-kotlin'
         working-directory: apps/android
         run: ./gradlew --no-daemon --no-build-cache :app:assembleDebug
