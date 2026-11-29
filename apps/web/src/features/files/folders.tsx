@@ -121,19 +121,35 @@ function Step({
   )
 }
 
+const insideKey = (id: string) => [...filesKey, "inside", id] as const
+
+const filesInside = async (id: string) =>
+  ((await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "file", parent_id: id, limit: 200 } } }))) ?? []).map(asFileItem)
+
 export function FolderTile({ folder, all }: { folder: EntitySummary; all: EntitySummary[] }) {
   const navigate = useNavigate()
   const { move } = useFolderActions()
   const [over, setOver] = useState(false)
-  const { data: inside = [] } = useQuery({
-    queryKey: [...filesKey, "inside", folder.id],
-    queryFn: async () =>
-      ((await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "file", parent_id: folder.id, limit: 200 } } }))) ?? []).map(
-        asFileItem,
-      ),
-  })
+  const qc = useQueryClient()
+  const { data: inside = [] } = useQuery({ queryKey: insideKey(folder.id), queryFn: () => filesInside(folder.id) })
   const subfolders = all.filter((f) => f.parent_id === folder.id).length
-  const pictures = inside.filter((f) => fileMeta<string>(f, "thumb")).slice(0, 4)
+  const own = inside.filter((f) => fileMeta<string>(f, "thumb")).slice(0, 4)
+  const { data: deeper = [] } = useQuery({
+    queryKey: [...filesKey, "pictures-below", folder.id],
+    enabled: own.length < 4 && subfolders > 0,
+    queryFn: async () => {
+      const found: FileItem[] = []
+      const queue = all.filter((f) => f.parent_id === folder.id)
+      for (let looked = 0; queue.length > 0 && found.length < 4 && looked < 12; looked++) {
+        const next = queue.shift()!
+        const files = await qc.fetchQuery({ queryKey: insideKey(next.id), queryFn: () => filesInside(next.id), staleTime: 10_000 })
+        found.push(...files.filter((f) => fileMeta<string>(f, "thumb")))
+        queue.push(...all.filter((f) => f.parent_id === next.id))
+      }
+      return found.slice(0, 4)
+    },
+  })
+  const pictures = [...own, ...deeper].slice(0, 4)
   const count = inside.length + subfolders
   const open = () => navigate({ to: "/files", search: { folder: folder.id } })
   return (
