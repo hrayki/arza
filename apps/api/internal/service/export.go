@@ -147,9 +147,6 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 			if err := q.InsertEntity(ctx, &ent); err != nil {
 				return err
 			}
-			if len(e.Tags) > 0 {
-				_ = q.SetEntityTags(ctx, e.ID, e.Tags)
-			}
 			if html, ok := articles[e.ID.String()]; ok {
 				_ = q.PutArticleCopy(ctx, e.ID, html)
 			}

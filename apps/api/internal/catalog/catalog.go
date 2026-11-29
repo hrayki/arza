@@ -70,6 +70,10 @@ type Episode struct {
 	Image    string
 }
 
+type FeedReader interface {
+	FeedEpisodes(ctx context.Context, feed string) ([]Episode, error)
+}
+
 type Provider interface {
 	Name() string
 	Supports(kind Kind) bool

@@ -97,11 +97,6 @@ func (q *Queries) GetEntity(ctx context.Context, id uuid.UUID, includeDeleted bo
 		pid, _ := uuid.Parse(parentStr.String)
 		e.ParentID = &pid
 	}
-	tags, err := q.EntityTags(ctx, eid)
-	if err != nil {
-		return nil, err
-	}
-	e.Tags = tags
 	return e, nil
 }
 
@@ -256,11 +251,34 @@ type ListFilter struct {
 	Types          []string
 	ParentID       *uuid.UUID
 	RootOnly       bool
-	Tag            string
 	ExcludeLocked  bool
 	IncludeDeleted bool
 	Limit          int
 	Offset         int
+}
+
+func (q *Queries) ChildEpisodeKeys(ctx context.Context, parentID uuid.UUID) (map[string]bool, int, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT COALESCE(json_extract(metadata, '$.provider_id'), ''), COALESCE(json_extract(properties, '$.number'), 0)
+		 FROM entities WHERE parent_id = ? AND type = 'episode'`, parentID.String())
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	keys := map[string]bool{}
+	highest := 0
+	for rows.Next() {
+		var key string
+		var number float64
+		if err := rows.Scan(&key, &number); err != nil {
+			return nil, 0, err
+		}
+		if key != "" {
+			keys[key] = true
+		}
+		highest = max(highest, int(number))
+	}
+	return keys, highest, rows.Err()
 }
 
 func (q *Queries) ListEntities(ctx context.Context, f ListFilter) ([]domain.EntitySummary, error) {
@@ -282,10 +300,6 @@ func (q *Queries) ListEntities(ctx context.Context, f ListFilter) ([]domain.Enti
 		args = append(args, f.ParentID.String())
 	} else if f.RootOnly {
 		conds = append(conds, "e.parent_id IS NULL")
-	}
-	if f.Tag != "" {
-		conds = append(conds, `EXISTS (SELECT 1 FROM entity_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entity_id = e.id AND lower(t.name) = lower(?))`)
-		args = append(args, f.Tag)
 	}
 	if f.ExcludeLocked {
 		conds = append(conds, "e.locked = 0")
@@ -349,10 +363,6 @@ func (q *Queries) scanSummaries(ctx context.Context, rows *sql.Rows, excludeLock
 	rows.Close()
 	if err != nil {
 		return nil, err
-	}
-	for i := range out {
-		tags, _ := q.EntityTags(ctx, out[i].ID)
-		out[i].Tags = tags
 	}
 	return out, nil
 }
@@ -514,10 +524,6 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 			tRows.Close()
 		}
 	}
-	for i := range out {
-		tags, _ := q.EntityTags(ctx, out[i].ID)
-		out[i].Tags = tags
-	}
 	return out, nil
 }
 
@@ -549,55 +555,6 @@ func (q *Queries) BuiltinFolder(ctx context.Context, name string) (*domain.Entit
 	}
 	id, _ := uuid.Parse(idStr)
 	return q.GetEntity(ctx, id, false)
-}
-
-func (q *Queries) SetEntityTags(ctx context.Context, entityID uuid.UUID, names []string) error {
-	if _, err := q.db.ExecContext(ctx, `DELETE FROM entity_tags WHERE entity_id = ?`, entityID.String()); err != nil {
-		return err
-	}
-	now := formatTime(time.Now())
-	seen := map[string]bool{}
-	for _, raw := range names {
-		name := strings.TrimSpace(raw)
-		if name == "" || seen[strings.ToLower(name)] {
-			continue
-		}
-		seen[strings.ToLower(name)] = true
-		var tagID string
-		err := q.db.QueryRowContext(ctx, `SELECT id FROM tags WHERE name = ? COLLATE NOCASE`, name).Scan(&tagID)
-		if isNoRows(err) {
-			tagID = domain.NewID().String()
-			if _, err := q.db.ExecContext(ctx, `INSERT INTO tags (id, name, created_at) VALUES (?, ?, ?)`, tagID, name, now); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return err
-		}
-		if _, err := q.db.ExecContext(ctx, `INSERT OR IGNORE INTO entity_tags (entity_id, tag_id, created_at) VALUES (?, ?, ?)`,
-			entityID.String(), tagID, now); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (q *Queries) EntityTags(ctx context.Context, entityID uuid.UUID) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT t.name FROM entity_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entity_id = ? ORDER BY t.name`,
-		entityID.String())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		out = append(out, name)
-	}
-	return out, rows.Err()
 }
 
 func (q *Queries) UpsertRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string, pos *float64) error {

@@ -162,6 +162,7 @@ var allowedSettings = map[string]bool{
 	"time_zone":        true,
 	"calorie_target":   true,
 	"protein_target":   true,
+	"weight_unit":      true,
 	"hidden_ledgers":   true,
 	"allow_computers":  true,
 	"last_note_id":     true,

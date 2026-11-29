@@ -260,6 +260,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["validatePasswordReset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/status": {
         parameters: {
             query?: never;
@@ -452,6 +484,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/oauth/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getOAuthClient"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/playlists/{id}/tracks": {
         parameters: {
             query?: never;
@@ -462,6 +510,22 @@ export interface paths {
         get?: never;
         put: operations["setPlaylistTracks"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/podcasts/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshPodcast"];
         delete?: never;
         options?: never;
         head?: never;
@@ -825,7 +889,6 @@ export interface components {
             properties?: {
                 [key: string]: unknown;
             };
-            tags?: string[] | null;
             title: string;
             type: string;
         };
@@ -919,7 +982,6 @@ export interface components {
             properties: {
                 [key: string]: unknown;
             };
-            tags: string[] | null;
             title: string;
             type: string;
             /** Format: date-time */
@@ -939,7 +1001,6 @@ export interface components {
                 [key: string]: unknown;
             };
             snippet?: string;
-            tags?: string[] | null;
             title: string;
             type: string;
             /** Format: date-time */
@@ -1102,6 +1163,15 @@ export interface components {
             entity: components["schemas"]["Entity"];
             relations: components["schemas"]["Relation"][] | null;
         };
+        GetOAuthClientResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/GetOAuthClientResponse.json
+             */
+            readonly $schema?: string;
+            name: string;
+        };
         ImportRecipeRequest: {
             /**
              * Format: uri
@@ -1170,6 +1240,16 @@ export interface components {
             redirect_uri: string;
             scope: string;
         };
+        RefreshPodcastResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RefreshPodcastResponse.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            added: number;
+        };
         RegisterDeviceRequest: {
             /**
              * Format: uri
@@ -1211,6 +1291,16 @@ export interface components {
             source_id: string;
             target_id: string;
             type: string;
+        };
+        ResetPasswordRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ResetPasswordRequest.json
+             */
+            readonly $schema?: string;
+            password: string;
+            token: string;
         };
         Result: {
             byline?: string;
@@ -1370,7 +1460,6 @@ export interface components {
             properties?: {
                 [key: string]: unknown;
             };
-            tags?: string[];
             title?: string;
         };
         UpdateInfo: {
@@ -1410,6 +1499,15 @@ export interface components {
              * Format: uri
              * @description A URL to the JSON Schema for this object.
              * @example https://example.com/api/schemas/ValidateInviteResponse.json
+             */
+            readonly $schema?: string;
+            valid: boolean;
+        };
+        ValidatePasswordResetResponse: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ValidatePasswordResetResponse.json
              */
             readonly $schema?: string;
             valid: boolean;
@@ -1721,6 +1819,7 @@ export interface operations {
             query?: {
                 entity_id?: string;
                 limit?: number;
+                offset?: number;
             };
             header?: never;
             path?: never;
@@ -1975,6 +2074,68 @@ export interface operations {
             };
         };
     };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    validatePasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidatePasswordResetResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     authStatus: {
         parameters: {
             query?: never;
@@ -2166,7 +2327,6 @@ export interface operations {
                 type?: string;
                 parent_id?: string;
                 root_only?: boolean;
-                tag?: string;
                 limit?: number;
                 offset?: number;
             };
@@ -2482,6 +2642,37 @@ export interface operations {
             };
         };
     };
+    getOAuthClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GetOAuthClientResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     setPlaylistTracks: {
         parameters: {
             query?: never;
@@ -2503,6 +2694,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    refreshPodcast: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshPodcastResponse"];
+                };
             };
             /** @description Error */
             default: {

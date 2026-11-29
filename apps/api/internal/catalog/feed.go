@@ -3,6 +3,8 @@ package catalog
 import (
 	"encoding/xml"
 	"io"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +20,62 @@ type feedInfo struct {
 	Oldest, Newest                                             time.Time
 	// Complete is false when the feed ended early (too long, or broken): its episodes weren't all counted.
 	Complete bool
+	Items    []feedItem
+}
+
+type feedItem struct {
+	GUID, Title, Description, Duration string
+	Published                          time.Time
+}
+
+const (
+	maxFeedItems = 1000
+	maxEpisodes  = 500
+)
+
+func feedMinutes(s string) int {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0
+	}
+	secs := 0
+	for _, part := range strings.Split(s, ":") {
+		n, err := strconv.Atoi(strings.TrimSpace(part))
+		if err != nil || n < 0 {
+			return 0
+		}
+		secs = secs*60 + n
+	}
+	return (secs + 30) / 60
+}
+
+func (f *feedInfo) episodes() []Episode {
+	items := append([]feedItem(nil), f.Items...)
+	sort.SliceStable(items, func(i, j int) bool { return items[i].Published.Before(items[j].Published) })
+	if len(items) > maxEpisodes {
+		items = items[len(items)-maxEpisodes:]
+	}
+	out := make([]Episode, 0, len(items))
+	for _, it := range items {
+		title := strings.TrimSpace(it.Title)
+		if title == "" {
+			continue
+		}
+		aired := ""
+		if !it.Published.IsZero() {
+			aired = it.Published.UTC().Format("2006-01-02")
+		}
+		id := strings.TrimSpace(it.GUID)
+		if id == "" {
+			id = aired + " " + title
+		}
+		overview := tidyText(plainText(it.Description))
+		if r := []rune(overview); len(r) > 2000 {
+			overview = strings.TrimSpace(string(r[:2000])) + "…"
+		}
+		out = append(out, Episode{ID: id, Season: 1, Title: title, Overview: overview, Aired: aired, Runtime: feedMinutes(it.Duration)})
+	}
+	return out
 }
 
 var feedDates = []string{
@@ -54,6 +112,7 @@ func parseFeed(r io.Reader) (*feedInfo, error) {
 	var text strings.Builder
 	capture, captureAt := "", 0
 	sawChannel := false
+	var item *feedItem
 	isItunes := func(n xml.Name) bool { return strings.EqualFold(n.Space, itunesNS) }
 	for {
 		tok, err := dec.Token()
@@ -81,8 +140,19 @@ func parseFeed(r io.Reader) (*feedInfo, error) {
 			switch {
 			case depth == 3 && t.Name.Space == "" && t.Name.Local == "item":
 				f.Episodes++
+				item = nil
+				if len(f.Items) < maxFeedItems {
+					f.Items = append(f.Items, feedItem{})
+					item = &f.Items[len(f.Items)-1]
+				}
 			case depth == 4 && stack[2].Local == "item" && t.Name.Space == "" && t.Name.Local == "pubDate":
 				capture, captureAt = "pubDate", depth
+			case depth == 4 && stack[2].Local == "item" && item != nil && t.Name.Space == "" &&
+				(t.Name.Local == "title" || t.Name.Local == "guid" || t.Name.Local == "description"):
+				capture, captureAt = "item:"+t.Name.Local, depth
+			case depth == 4 && stack[2].Local == "item" && item != nil && isItunes(t.Name) &&
+				(t.Name.Local == "duration" || t.Name.Local == "summary"):
+				capture, captureAt = "item:itunes:"+t.Name.Local, depth
 			case depth == 3 && t.Name.Space == "" && (t.Name.Local == "title" || t.Name.Local == "description" ||
 				t.Name.Local == "link" || t.Name.Local == "language"):
 				capture, captureAt = t.Name.Local, depth
@@ -122,7 +192,20 @@ func parseFeed(r io.Reader) (*feedInfo, error) {
 						if d.After(f.Newest) {
 							f.Newest = d
 						}
+						if item != nil {
+							item.Published = d
+						}
 					}
+				case "item:title":
+					item.Title = firstNonEmpty(item.Title, v)
+				case "item:guid":
+					item.GUID = v
+				case "item:description":
+					item.Description = firstNonEmpty(v, item.Description)
+				case "item:itunes:summary":
+					item.Description = firstNonEmpty(item.Description, v)
+				case "item:itunes:duration":
+					item.Duration = v
 				case "title":
 					f.Title = firstNonEmpty(f.Title, v)
 				case "description":

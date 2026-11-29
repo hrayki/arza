@@ -86,6 +86,57 @@ func (s *Server) registerRoutes() {
 			return out, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "validatePasswordReset", Method: http.MethodGet, Path: "/api/v1/auth/reset/{token}"},
+		func(ctx context.Context, in *struct {
+			Token string `path:"token"`
+		}) (*struct {
+			Body struct {
+				Valid bool `json:"valid"`
+			}
+		}, error) {
+			if err := s.svc.ValidatePasswordReset(ctx, in.Token); err != nil {
+				return nil, mapErr(err)
+			}
+			out := &struct {
+				Body struct {
+					Valid bool `json:"valid"`
+				}
+			}{}
+			out.Body.Valid = true
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "resetPassword", Method: http.MethodPost, Path: "/api/v1/auth/reset"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Token    string `json:"token"`
+				Password string `json:"password"`
+			}
+		}) (*struct{}, error) {
+			return &struct{}{}, mapErr(s.svc.AcceptPasswordReset(ctx, in.Body.Token, in.Body.Password))
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "getOAuthClient", Method: http.MethodGet, Path: "/api/v1/oauth/clients/{id}"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct {
+			Body struct {
+				Name string `json:"name"`
+			}
+		}, error) {
+			name, err := s.svc.OAuthClientName(ctx, in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			out := &struct {
+				Body struct {
+					Name string `json:"name"`
+				}
+			}{}
+			out.Body.Name = name
+			return out, nil
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "signIn", Method: http.MethodPost, Path: "/api/v1/auth/login"},
 		func(ctx context.Context, in *struct {
 			UserAgent string `header:"User-Agent"`
@@ -322,7 +373,6 @@ func (s *Server) registerRoutes() {
 			Type     string `query:"type"`
 			ParentID string `query:"parent_id"`
 			RootOnly bool   `query:"root_only"`
-			Tag      string `query:"tag"`
 			Limit    int    `query:"limit"`
 			Offset   int    `query:"offset"`
 		}) (*struct{ Body []domain.EntitySummary }, error) {
@@ -339,7 +389,7 @@ func (s *Server) registerRoutes() {
 				return nil, mapErr(err)
 			}
 			res, err := s.svc.ListEntities(ctx, store.ListFilter{
-				Types: types, ParentID: pid, RootOnly: in.RootOnly, Tag: in.Tag, Limit: in.Limit, Offset: in.Offset,
+				Types: types, ParentID: pid, RootOnly: in.RootOnly, Limit: in.Limit, Offset: in.Offset,
 			})
 			if err != nil {
 				return nil, mapErr(err)
@@ -470,12 +520,13 @@ func (s *Server) registerRoutes() {
 		func(ctx context.Context, in *struct {
 			EntityID string `query:"entity_id"`
 			Limit    int    `query:"limit"`
+			Offset   int    `query:"offset"`
 		}) (*struct{ Body []domain.Activity }, error) {
 			eid, err := domain.ParseOptionalID("entity_id", in.EntityID)
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			res, err := s.svc.ListActivity(ctx, eid, in.Limit)
+			res, err := s.svc.ListActivity(ctx, eid, in.Limit, in.Offset)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -632,6 +683,31 @@ func (s *Server) registerRoutes() {
 			}{}
 			out.Body.Entity = e
 			out.Body.Existed = existed
+			return out, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "refreshPodcast", Method: http.MethodPost, Path: "/api/v1/podcasts/{id}/refresh"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct {
+			Body struct {
+				Added int `json:"added"`
+			}
+		}, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			added, err := s.svc.RefreshPodcast(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			out := &struct {
+				Body struct {
+					Added int `json:"added"`
+				}
+			}{}
+			out.Body.Added = added
 			return out, nil
 		})
 
