@@ -154,12 +154,16 @@ const musicItemRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/music/music-item-page"), "MusicItemPage"),
 })
 
-const watchRoute = createRoute({
+const moviesRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: "/library/watch",
-  component: lazyRouteComponent(() => import("@/features/library/library-page"), "WatchPage"),
-  validateSearch: (s: Record<string, unknown>): { only?: "movie" | "show" } =>
-    s.only === "movie" || s.only === "show" ? { only: s.only } : {},
+  path: "/library/movies",
+  component: lazyRouteComponent(() => import("@/features/library/library-page"), "MoviesPage"),
+})
+
+const showsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/library/shows",
+  component: lazyRouteComponent(() => import("@/features/library/library-page"), "ShowsPage"),
 })
 
 const booksRoute = createRoute({
@@ -210,9 +214,7 @@ const healthRoute = createRoute({
 const libraryRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library",
-  beforeLoad: () => {
-    throw redirect({ to: "/library/watch", replace: true })
-  },
+  component: lazyRouteComponent(() => import("@/features/library/library-page"), "MediaPage"),
 })
 
 const gamesRoute = createRoute({
@@ -255,7 +257,8 @@ const routeTree = rootRoute.addChildren([
     musicItemRoute,
     photosRoute,
     photoAlbumRoute,
-    watchRoute,
+    moviesRoute,
+    showsRoute,
     booksRoute,
     libraryRoute,
     gamesRoute,

@@ -12,6 +12,7 @@ import {
   Music,
   Newspaper,
   NotebookPen,
+  Tv,
   Wallet,
   type LucideIcon,
 } from "lucide-react"
@@ -19,33 +20,46 @@ import { useEffect, useSyncExternalStore } from "react"
 
 export type PlaceId = "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos" | "money" | "health"
 
-export type Door = { label: string; to: string; view?: string; icon: LucideIcon; color: string }
+export type Door = { label: string; to: string; view?: string; exact?: boolean; icon: LucideIcon; color: string }
 
 export type Place = { id: PlaceId; label: string; to: string; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
 
 const TIME = "var(--event)"
-const LIBRARY = "var(--chart-3)"
-const FILES = "var(--chart-1)"
+const NOTES = "var(--chart-3)"
+const ARTICLES = "var(--slate)"
+const MEDIA = "var(--indigo)"
+const MUSIC = "var(--verdigris)"
+const FILES = "var(--ochre)"
+const PHOTOS = "var(--sap)"
 const MONEY = "var(--chart-2)"
 const BODY = "var(--chart-5)"
 
 const under = (path: string, root: string) => path === root || path.startsWith(root + "/")
 
 export const mediaDoors: Door[] = [
-  { label: "Movies & shows", to: "/library/watch", icon: Clapperboard, color: LIBRARY },
-  { label: "Books", to: "/library/books", icon: BookOpen, color: LIBRARY },
-  { label: "Games", to: "/library/games", icon: Gamepad2, color: LIBRARY },
-  { label: "Podcasts", to: "/library/podcasts", icon: Mic, color: LIBRARY },
+  { label: "Movies", to: "/library/movies", icon: Clapperboard, color: MEDIA },
+  { label: "Shows", to: "/library/shows", icon: Tv, color: MEDIA },
+  { label: "Books", to: "/library/books", icon: BookOpen, color: MEDIA },
+  { label: "Games", to: "/library/games", icon: Gamepad2, color: MEDIA },
+  { label: "Podcasts", to: "/library/podcasts", icon: Mic, color: MEDIA },
 ]
 
 const places: Place[] = [
   { id: "calendar", label: "Calendar", to: "/calendar", icon: CalendarDays, color: TIME, roots: ["/calendar"], doors: [] },
-  { id: "notes", label: "Notes", to: "/notes", icon: NotebookPen, color: LIBRARY, roots: ["/notes"], doors: [] },
-  { id: "articles", label: "Articles", to: "/library/articles", icon: Newspaper, color: LIBRARY, roots: ["/library/articles"], doors: [] },
-  { id: "media", label: "Media", to: "/library/watch", icon: Library, color: LIBRARY, roots: ["/library"], doors: mediaDoors },
-  { id: "music", label: "Music", to: "/music", icon: Music, color: LIBRARY, roots: ["/music"], doors: [] },
+  { id: "notes", label: "Notes", to: "/notes", icon: NotebookPen, color: NOTES, roots: ["/notes"], doors: [] },
+  { id: "articles", label: "Articles", to: "/library/articles", icon: Newspaper, color: ARTICLES, roots: ["/library/articles"], doors: [] },
+  {
+    id: "media",
+    label: "Media",
+    to: "/library",
+    icon: Library,
+    color: MEDIA,
+    roots: ["/library"],
+    doors: [{ label: "Media", to: "/library", exact: true, icon: Library, color: MEDIA }, ...mediaDoors],
+  },
+  { id: "music", label: "Music", to: "/music", icon: Music, color: MUSIC, roots: ["/music"], doors: [] },
   { id: "files", label: "Files", to: "/files", icon: FolderOpen, color: FILES, roots: ["/files"], doors: [] },
-  { id: "photos", label: "Photos", to: "/photos", icon: Image, color: FILES, roots: ["/photos"], doors: [] },
+  { id: "photos", label: "Photos", to: "/photos", icon: Image, color: PHOTOS, roots: ["/photos"], doors: [] },
   {
     id: "money",
     label: "Money",
@@ -77,22 +91,6 @@ export function usePlaces(): Place[] {
   return places
 }
 
-const mediaKey = "arza.media"
-
-/** Where a page's own button leads: Media opens on the tab last looked at. */
-export function placeTo(p: Place) {
-  if (p.id !== "media") return p.to
-  const last = sessionStorage.getItem(mediaKey)
-  return mediaDoors.some((d) => d.to === last) ? (last as string) : p.to
-}
-
-export function useRememberMedia() {
-  const { place, active } = usePlace()
-  useEffect(() => {
-    if (place === "media" && active) sessionStorage.setItem(mediaKey, active.to)
-  }, [place, active])
-}
-
 let belongs: string | null = null
 const listeners = new Set<() => void>()
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
@@ -121,7 +119,9 @@ export function usePlace(): { place: PlaceId | null; doors: Door[]; active?: Doo
   const view = useRouterState({ select: (s) => (s.location.search as { view?: string }).view })
   const here = places.find((p) => p.roots.some((r) => under(path, r)))
   const doors = here?.doors ?? []
-  const active = doors.find((d) => under(path, d.to) && d.view === (doors.some((x) => x.view === view) ? view : undefined))
+  const active = doors.find(
+    (d) => (d.exact ? path === d.to : under(path, d.to)) && d.view === (doors.some((x) => x.view === view) ? view : undefined),
+  )
   return { place: here?.id ?? null, doors, active }
 }
 

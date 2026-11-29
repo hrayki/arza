@@ -23,12 +23,13 @@ import {
 import { KINDS, type MediaKind } from "@/features/library/kinds"
 
 const TRAINING = "var(--chart-5)"
-const FILES = "var(--chart-1)"
+const FILES = "var(--ochre)"
 const FOOD = "var(--chart-4)"
-const MUSIC = "var(--chart-3)"
+const MUSIC = "var(--verdigris)"
 const MONEY = "var(--chart-2)"
 const WRITING = "var(--chart-3)"
-const LIBRARY = "var(--chart-3)"
+const LIBRARY = "var(--indigo)"
+const ARTICLES = "var(--slate)"
 const CALENDAR = "var(--event)"
 const PLAIN = "var(--muted-foreground)"
 
@@ -47,7 +48,7 @@ const others: Record<string, { name: string; icon: LucideIcon; color: string }> 
   workout: { name: "Workout", icon: Dumbbell, color: TRAINING },
   routine: { name: "Routine", icon: ClipboardList, color: TRAINING },
   activity: { name: "Activity", icon: Timer, color: TRAINING },
-  measurement: { name: "Measurement", icon: Scale, color: LIBRARY },
+  measurement: { name: "Measurement", icon: Scale, color: TRAINING },
   meal: { name: "Meal", icon: Utensils, color: FOOD },
   food: { name: "Food", icon: Apple, color: FOOD },
   recipe: { name: "Recipe", icon: ChefHat, color: FOOD },
@@ -66,6 +67,7 @@ export function typeIcon(type: string): LucideIcon {
 
 export function typeColor(type: string): string {
   if (type === "album") return MUSIC
+  if (type === "article") return ARTICLES
   if (type in KINDS) return LIBRARY
   return others[type]?.color ?? PLAIN
 }

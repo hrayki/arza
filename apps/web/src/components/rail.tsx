@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
 import { useSyncExternalStore, type ReactNode } from "react"
 import { api, unwrap } from "@/api/client"
-import { placeTo, usePlace, usePlaces } from "@/components/places"
+import { usePlace, usePlaces } from "@/components/places"
 import { Seal } from "@/components/seal"
 import {
   DropdownMenu,
@@ -101,7 +101,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
           {places.map((p) => (
             <Link
               key={p.id}
-              to={placeTo(p) as "/money"}
+              to={p.to as "/money"}
               search={{} as never}
               title={p.label}
               aria-label={p.label}
@@ -145,7 +145,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
       </div>
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Places">
         {places.map((p) => (
-          <Row key={p.id} to={placeTo(p)} on={place === p.id}>
+          <Row key={p.id} to={p.to} on={place === p.id}>
             <Mark>
               <p.icon className="size-4" strokeWidth={1.7} style={{ color: p.color }} />
             </Mark>
@@ -291,7 +291,7 @@ export function PlaceMap({ onGo }: { onGo: () => void }) {
           return (
             <Link
               key={p.id}
-              to={placeTo(p) as "/money"}
+              to={p.to as "/money"}
               search={{} as never}
               onClick={onGo}
               aria-current={on ? "page" : undefined}
