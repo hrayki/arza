@@ -1,28 +1,18 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { Check, LayoutGrid, List, MoreHorizontal, Plus, Table2 } from "lucide-react"
+import { Check, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { FilterChips, Page, PageHeader, PageTools } from "@/components/page"
+import { mediaDoors } from "@/components/places"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { SegmentedControl, Select } from "@/components/ui/select"
-import { useIsMobile } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 import { AddTitleDialog } from "./add-title-dialog"
 import { mediaMeta, statusesFor, useLibrary, useLogViewings, useUpNext, type LibraryItem, type MediaKind } from "./api"
 import { Attribution, Poster, Progress } from "./bits"
-import { CollectionSkeleton, CollectionView, type ViewMode } from "./collection-view"
+import { CollectionSkeleton, CollectionView } from "./collection-view"
 import { kindInfo } from "./kinds"
-import { useShownTypes } from "./library-types"
 
 type Sort = "added" | "title" | "year"
 
@@ -74,6 +64,9 @@ const teach: Record<MediaKind, { body: string }> = {
   book: {
     body: "What you've read, what you're reading and what's next.",
   },
+  game: {
+    body: "The games you've played and the ones you want to.",
+  },
   album: {
     body: "The albums you've listened to and want to hear. Your own music files go in Music.",
   },
@@ -85,10 +78,14 @@ const teach: Record<MediaKind, { body: string }> = {
   },
 }
 
-/** A list of the library: one kind of title, or two that are browsed together (movies and shows), each a tab. */
+type WatchFilter = "all" | "movie" | "show"
+
+/** A list of the library: one kind of title, or two that are browsed together (movies and shows). The kinds kept as
+ * media share one page, a tab for each. */
 export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind[]; only?: MediaKind; onOnly?: (k?: MediaKind) => void }) {
   const first = useLibrary(kinds[0])
   const second = useLibrary(kinds[1] ?? kinds[0])
+  const navigate = useNavigate()
   const kind = only && kinds.includes(only) ? only : kinds[0]
   const both = kinds.length > 1 && !(only && kinds.includes(only))
   const all = useMemo(
@@ -100,17 +97,14 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
   )
   const items = useMemo(() => (both || kinds.length === 1 ? all : all.filter((it) => it.type === kind)), [all, both, kinds.length, kind])
   const isLoading = first.isLoading || second.isLoading
-  const [mode, setMode] = useState<ViewMode>(() => stored(`arza.library.${kind}.view`, "gallery", ["gallery", "list", "table"]))
   const [sort, setSort] = useState<Sort>(() => stored(`arza.library.${kind}.sort`, "added", ["added", "title", "year"]))
   const [status, setStatus] = useState<string>("all")
   const [adding, setAdding] = useState(false)
-  const mobile = useIsMobile()
 
   const shown = useMemo(() => {
     const filtered = status === "all" ? items : items.filter((it) => (it.properties as Record<string, unknown>).status === status)
     return sortItems(filtered, sort)
   }, [items, status, sort])
-  const entries = useMemo(() => shown.map((item) => ({ kind: "item" as const, item })), [shown])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -122,95 +116,56 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
   }, [items])
 
   const info = kindInfo(kind)
-  const title =
-    kinds.length > 1 ? kinds.map((k, i) => (i ? kindInfo(k).plural.toLowerCase() : kindInfo(k).plural)).join(" & ") : info.plural
+  const media = kinds[0] !== "article"
+  const plurals = kinds.map((k, i) => (i ? kindInfo(k).plural.toLowerCase() : kindInfo(k).plural)).join(" & ")
   const noun = both ? "" : info.noun
   const sortOptions = sorts.map((s) => ({ value: s.id, label: s.label }))
   const pickSort = (v: Sort) => {
     setSort(v)
     remember(`arza.library.${kind}.sort`, v)
   }
-  const pickMode = (m: ViewMode) => {
-    setMode(m)
-    remember(`arza.library.${kind}.view`, m)
-  }
 
   return (
     <Page>
       <PageHeader
-        title={title}
-        count={kinds.length > 1 ? undefined : items.length}
+        title={media ? "Media" : info.plural}
+        count={media ? undefined : items.length}
         tabs={
-          kinds.length > 1 && onOnly
+          media
             ? {
-                value: both ? "all" : kind,
-                onChange: (v: string) => onOnly(v === "all" ? undefined : (v as MediaKind)),
-                options: [["all", "All"], ...kinds.map((k) => [k, kindInfo(k).plural] as [string, string])],
+                value: kindInfo(kinds[0]).path,
+                onChange: (to: string) => navigate({ to }),
+                options: mediaDoors.map((d) => [d.to, d.label] as const),
               }
             : undefined
         }
         actions={
           <>
-            {mobile && (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    title="More"
-                    aria-label="More"
-                    className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground max-md:size-9"
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuLabel>Sort</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup value={sort} onValueChange={(v) => pickSort(v as Sort)}>
-                    {sortOptions.map((o) => (
-                      <DropdownMenuRadioItem key={o.value} value={o.value}>
-                        {o.label}
-                      </DropdownMenuRadioItem>
-                    ))}
-                  </DropdownMenuRadioGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel>Show as</DropdownMenuLabel>
-                  <DropdownMenuRadioGroup value={mode} onValueChange={(v) => pickMode(v as ViewMode)}>
-                    <DropdownMenuRadioItem value="gallery">Gallery</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="list">List</DropdownMenuRadioItem>
-                    <DropdownMenuRadioItem value="table">Table</DropdownMenuRadioItem>
-                  </DropdownMenuRadioGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-            <Button size="sm" className="h-8" onClick={() => setAdding(true)}>
+            <Button
+              size="sm"
+              className="h-8 max-sm:w-8 max-sm:px-0"
+              onClick={() => setAdding(true)}
+              aria-label={noun ? `Add ${noun}` : "Add"}
+            >
               <Plus className="size-3.5" />
-              {noun ? `Add ${noun}` : "Add"}
+              <span className="max-sm:hidden">{noun ? `Add ${noun}` : "Add"}</span>
             </Button>
           </>
         }
       />
       <PageTools
-        className={cn(items.length === 0 && "hidden")}
+        className={cn(all.length === 0 && "hidden")}
         right={
           <>
-            <Select
-              value={sort}
-              onChange={(v) => pickSort(v as Sort)}
-              size="sm"
-              align="end"
-              aria-label="Sort"
-              className="max-md:hidden"
-              options={sortOptions}
-            />
-            <SegmentedControl
-              className="max-md:hidden"
-              value={mode}
-              onChange={pickMode}
-              options={[
-                { value: "gallery", label: <LayoutGrid />, title: "Gallery" },
-                { value: "list", label: <List />, title: "List" },
-                { value: "table", label: <Table2 />, title: "Table" },
-              ]}
-            />
+            {kinds.length > 1 && onOnly && (
+              <SegmentedControl<WatchFilter>
+                size="sm"
+                value={both ? "all" : (kind as WatchFilter)}
+                onChange={(v) => onOnly(v === "all" ? undefined : v)}
+                options={[{ value: "all", label: "All" }, ...kinds.map((k) => ({ value: k as WatchFilter, label: kindInfo(k).plural }))]}
+              />
+            )}
+            <Select value={sort} onChange={(v) => pickSort(v as Sort)} size="sm" align="end" aria-label="Sort" options={sortOptions} />
           </>
         }
       >
@@ -228,19 +183,23 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
 
       <div className="mt-6">
         {isLoading ? (
-          <CollectionSkeleton kind={kind} mode={mode} />
+          <CollectionSkeleton kind={kind} />
         ) : items.length === 0 ? (
-          <Teach icon={info.icon} title={`No ${(both ? title : info.plural).toLowerCase()} yet`}>
+          <Teach icon={info.icon} title={`No ${(both ? plurals : info.plural).toLowerCase()} yet`}>
             {teach[kind].body}
           </Teach>
         ) : shown.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing with this status.</p>
         ) : (
-          <CollectionView entries={entries} mode={mode} />
+          <CollectionView items={shown} />
         )}
       </div>
 
-      <Attribution className="mt-10" source={both && kinds.includes("movie") && kinds.includes("show") ? "watch" : info.source} />
+      <Attribution
+        className="mt-10"
+        source={both && kinds.includes("movie") && kinds.includes("show") ? "watch" : info.source}
+        kind={kind}
+      />
       <AddTitleDialog open={adding} onOpenChange={setAdding} initialKind={kind} />
     </Page>
   )
@@ -287,16 +246,14 @@ function UpNext() {
 
 const watched = ["movie", "show"] as const
 
-/** Movies and shows together: what's kept of either, with a tab for each. Hidden from the library, a kind is left out. */
+/** Movies and shows together, with a filter for either. */
 export function WatchPage() {
   const search = useSearch({ strict: false }) as { only?: MediaKind }
   const navigate = useNavigate()
-  const shown = useShownTypes().map((t) => t.kind)
-  const kinds = watched.filter((k) => shown.includes(k))
   return (
     <LibraryPage
-      key={kinds.join()}
-      kinds={kinds.length ? kinds : watched}
+      key="watch"
+      kinds={watched}
       only={search.only}
       onOnly={(k) => navigate({ to: "/library/watch", search: k === "movie" || k === "show" ? { only: k } : {} })}
     />
@@ -304,5 +261,6 @@ export function WatchPage() {
 }
 
 export const BooksPage = () => <LibraryPage key="book" kinds={["book"]} />
+export const GamesPage = () => <LibraryPage key="game" kinds={["game"]} />
 export const PodcastsPage = () => <LibraryPage key="podcast" kinds={["podcast"]} />
 export const ArticlesPage = () => <LibraryPage key="article" kinds={["article"]} />

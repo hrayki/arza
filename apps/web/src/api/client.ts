@@ -6,7 +6,6 @@ export type Entity = components["schemas"]["Entity"]
 export type EntitySummary = components["schemas"]["EntitySummary"]
 export type Activity = components["schemas"]["Activity"]
 export type Me = components["schemas"]["AuthStatus"]
-export type Relation = components["schemas"]["Relation"]
 
 export const api = createClient<paths>({ baseUrl: "" })
 

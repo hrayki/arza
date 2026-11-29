@@ -202,9 +202,7 @@ const healthRoute = createRoute({
         date: str(s.date),
         workout: str(s.workout),
         routine: str(s.routine),
-        exercise: str(s.exercise),
-        recipe: str(s.recipe),
-        view: s.view === "body" || s.view === "workouts" ? s.view : s.view === "things" ? "workouts" : undefined,
+        view: s.view === "workouts" ? "workouts" : undefined,
       }).filter(([, v]) => v !== undefined),
     ) as HealthSearch,
 })

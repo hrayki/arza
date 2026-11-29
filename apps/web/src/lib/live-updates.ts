@@ -3,21 +3,7 @@ import { useEffect } from "react"
 
 type Change = { id?: string; type: string; parent_id?: string; action?: string }
 
-const broad = [
-  ["tree"],
-  ["calendar"],
-  ["library"],
-  ["tasks"],
-  ["stats"],
-  ["search"],
-  ["activity"],
-  ["backlinks"],
-  ["trash"],
-  ["today"],
-  ["files"],
-  ["hall"],
-  ["notes"],
-]
+const broad = [["tree"], ["calendar"], ["library"], ["tasks"], ["stats"], ["search"], ["activity"], ["today"], ["files"], ["notes"]]
 
 export function useLiveUpdates() {
   const qc = useQueryClient()

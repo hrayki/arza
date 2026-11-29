@@ -1,27 +1,23 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router"
-import { BookOpen, MoreHorizontal, Plus, Trash2 } from "lucide-react"
+import { BookOpen, MoreHorizontal, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { useBacklinks, useEntity, useUpdateEntity } from "@/api/hooks"
-import { Clamp, Detail, Facts, History, type HistoryRow } from "@/components/detail"
+import { useEntity, useUpdateEntity } from "@/api/hooks"
+import { Clamp, Detail, Fact, Facts } from "@/components/detail"
 import { BackLink, barButton, Page, Section, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { mediaDoors, useBelongsTo } from "@/components/places"
 import { EntityNotes } from "@/features/editor/entity-notes"
-import { backlinkRows } from "@/features/people/item-page"
-import { HistoryButton, EntityMargin } from "@/features/history/history-button"
-import { TagEditor } from "@/features/notes/note-page"
-import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { libraryKeys, mediaMeta, statusesFor } from "./api"
 import { Attribution, Poster, StatusPicker } from "./bits"
 import { kindInfo } from "./kinds"
-import { WorkLinks } from "./works"
 import { LogViewingButton } from "./title-viewings"
-import { Episodes } from "./title-episodes"
-import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, Tracklist } from "./title-parts"
+import { Episodes, PodcastEpisodes } from "./title-episodes"
+import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, SeriesLine, Tracklist } from "./title-parts"
 
 const md = mediaMeta
 
@@ -51,14 +47,14 @@ function Title({ entity }: { entity: Entity }) {
   const update = useUpdateEntity()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { data: backlinks = [] } = useBacklinks(entity.id)
-  const openEntity = useOpenEntity()
   const isShow = entity.type === "show"
   const isBook = entity.type === "book"
+  const isGame = entity.type === "game"
   const info = kindInfo(entity.type)
-  const back = [info.path, info.plural] as const
+  const back = [info.path, mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural] as const
   const props = entity.properties as Record<string, unknown>
   const [title, setTitle] = useState(entity.title)
+  useBelongsTo(info.path)
 
   const setProp = (patch: Record<string, unknown>) =>
     update.mutate(
@@ -84,10 +80,13 @@ function Title({ entity }: { entity: Entity }) {
     })
   }
 
+  const list = (key: string) => ((md(entity, key) as string[] | undefined) ?? []).join(", ")
   const facts = [
     isBook || entity.type === "album" || entity.type === "podcast" || entity.type === "article"
-      ? ((md(entity, "authors") as string[] | undefined) ?? []).join(", ")
-      : null,
+      ? list("authors")
+      : isGame
+        ? list("developers")
+        : null,
     md(entity, "year"),
     isBook && md(entity, "pages") ? `${md(entity, "pages")} pages` : null,
     md(entity, "runtime") ? `${md(entity, "runtime")} min` : null,
@@ -99,7 +98,6 @@ function Title({ entity }: { entity: Entity }) {
 
   const bar = (
     <TopBar back={<BackLink to={back[0]} label={back[1]} />}>
-      <HistoryButton entityId={entity.id} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button className={barButton} title="More" aria-label="More">
@@ -117,10 +115,6 @@ function Title({ entity }: { entity: Entity }) {
   )
 
   const done = info.doneVerb.toLowerCase()
-  const rows: HistoryRow[] = [
-    ...backlinkRows(backlinks, openEntity),
-    { key: "added", date: entity.created_at, icon: Plus, text: `Added to your ${info.plural.toLowerCase()}` },
-  ]
   const page = typeof props.current_page === "number" ? props.current_page : 0
   const setPage = (current_page: number) =>
     setProp(
@@ -134,7 +128,6 @@ function Title({ entity }: { entity: Entity }) {
   return (
     <Page bar={bar}>
       <Detail
-        margin={<EntityMargin id={entity.id} />}
         picture={
           <Poster
             src={md(entity, "poster")}
@@ -186,7 +179,7 @@ function Title({ entity }: { entity: Entity }) {
                 </Link>
               </Button>
             )}
-            {!isShow && props.status !== "done" && (
+            {!isShow && entity.type !== "podcast" && props.status !== "done" && (
               <LogViewingButton ids={[entity.id]} label={`Mark ${done}`} main={entity.type !== "article"} />
             )}
             <ExternalLinks entity={entity} />
@@ -196,25 +189,22 @@ function Title({ entity }: { entity: Entity }) {
         {reading && <PageProgress page={props.current_page} pages={md(entity, "pages")} onChange={setPage} />}
         <Facts className={cn(reading && "mt-4")}>
           {isBook && !reading && props.status !== "done" && <PageCell pages={md(entity, "pages")} onChange={setPage} />}
+          {isGame && list("publishers") && <Fact label="Publisher">{list("publishers")}</Fact>}
+          {isGame && list("platforms") && <Fact label="Platforms">{list("platforms")}</Fact>}
         </Facts>
 
         {overview && <Clamp text={overview} className="mt-5" />}
 
-        <div className="mt-4 flex items-center gap-2 text-sm">
-          <span className="text-xs text-muted-foreground">Tags</span>
-          <TagEditor entity={entity} className="min-h-8 flex-1" onSaved={() => qc.invalidateQueries({ queryKey: libraryKeys.all })} />
-        </div>
-
+        {(entity.type === "movie" || isGame) && <SeriesLine entity={entity} />}
         {isShow && <Episodes show={entity} />}
+        {entity.type === "podcast" && <PodcastEpisodes podcast={entity} />}
         {entity.type === "album" && <Tracklist entity={entity} />}
 
         <Section title="Your notes" className="mt-10">
-          <EntityNotes entity={entity} short placeholder={`Your thoughts on ${entity.title}…  Type [[ to link anything.`} />
+          <EntityNotes entity={entity} short placeholder={`Your thoughts on ${entity.title}…`} />
         </Section>
 
-        <History rows={rows} className="mt-10" />
-        <WorkLinks entity={entity} />
-        {entity.metadata_source && <Attribution className="mt-10" source={entity.metadata_source} />}
+        {entity.metadata_source && <Attribution className="mt-10" source={entity.metadata_source} kind={entity.type} />}
       </Detail>
     </Page>
   )

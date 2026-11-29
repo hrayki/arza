@@ -3,7 +3,7 @@ import { addDays, format, isToday, isTomorrow, nextDay, parseISO, differenceInCa
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { keys } from "@/api/hooks"
 
-export type TaskItem = EntitySummary & { overdue: boolean; subtasks_total: number; subtasks_done: number }
+export type TaskItem = EntitySummary & { overdue: boolean }
 export type TaskView = "upcoming" | "done"
 
 export const tp = (t: { properties: unknown }) => t.properties as Record<string, unknown>
@@ -27,19 +27,9 @@ const str = (t: EntitySummary, k: string) => {
 }
 const rank: Record<string, number> = { high: 0, medium: 1, low: 2 }
 
-function arrange(all: EntitySummary[], view: "open" | "done" | "today"): TaskItem[] {
+function arrange(all: EntitySummary[], view: "open" | "done"): TaskItem[] {
   const today = ymd(new Date())
-  const children = new Map<string, EntitySummary[]>()
-  const roots: EntitySummary[] = []
-  for (const t of all) {
-    if (t.parent_id) children.set(t.parent_id, [...(children.get(t.parent_id) ?? []), t])
-    else roots.push(t)
-  }
-  let picked = roots.filter((t) => {
-    if (view === "done") return isDone(t)
-    const due = str(t, "due_date")
-    return !isDone(t) && (view === "open" || (due !== "" && due <= today))
-  })
+  const picked = all.filter((t) => isDone(t) === (view === "done"))
   picked.sort((a, b) => {
     if (view === "done") return cmp(str(b, "completed_at"), str(a, "completed_at"))
     for (const k of ["due_date", "due_time"]) {
@@ -52,33 +42,18 @@ function arrange(all: EntitySummary[], view: "open" | "done" | "today"): TaskIte
     if (pa !== pb) return pa - pb
     return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
   })
-  if (view === "done") picked = picked.slice(0, 200)
-  const out: TaskItem[] = []
-  const added = new Set<string>()
-  const add = (t: EntitySummary) => {
-    if (added.has(t.id)) return
-    added.add(t.id)
-    const subs = [...(children.get(t.id) ?? [])].sort((a, b) => cmp(a.id, b.id))
+  return (view === "done" ? picked.slice(0, 200) : picked).map((t) => {
     const due = str(t, "due_date")
-    out.push({
-      ...t,
-      overdue: !isDone(t) && due !== "" && due < today,
-      subtasks_total: subs.length,
-      subtasks_done: subs.filter(isDone).length,
-    })
-    for (const c of subs) add(c)
-  }
-  for (const t of picked) add(t)
-  return out
+    return { ...t, overdue: !isDone(t) && due !== "" && due < today }
+  })
 }
 
 const pick = {
   open: (all: EntitySummary[]) => arrange(all, "open"),
   done: (all: EntitySummary[]) => arrange(all, "done"),
-  today: (all: EntitySummary[]) => arrange(all, "today"),
 }
 
-export function useTasks(view: "open" | "done" | "today") {
+export function useTasks(view: "open" | "done") {
   return useQuery({
     queryKey: ["tasks", "all"],
     queryFn: allTasks,
@@ -90,7 +65,6 @@ function useRefreshTasks() {
   const qc = useQueryClient()
   return () => {
     qc.invalidateQueries({ queryKey: ["tasks"] })
-    qc.invalidateQueries({ queryKey: ["today"] })
     qc.invalidateQueries({ queryKey: ["entity"] })
     qc.invalidateQueries({ queryKey: ["activity"] })
     qc.invalidateQueries({ queryKey: keys.calendarAll })
@@ -113,7 +87,7 @@ export function useCompleteTask() {
   })
 }
 
-export type NewTask = { title: string; properties?: Record<string, unknown>; parent_id?: string }
+export type NewTask = { title: string; properties?: Record<string, unknown> }
 
 export function useAddTask() {
   const refresh = useRefreshTasks()
@@ -122,7 +96,7 @@ export function useAddTask() {
     mutationFn: (t: NewTask) =>
       unwrap(
         api.POST("/api/v1/entities", {
-          body: { type: "task", title: t.title, properties: t.properties ?? {}, parent_id: t.parent_id },
+          body: { type: "task", title: t.title, properties: t.properties ?? {} },
         }),
       ),
     onSuccess: (e) => {

@@ -141,7 +141,7 @@ export function AddTitleDialog({
             )
           })}
         </div>
-        <Attribution className="border-t px-4 py-2.5" source={info.source} />
+        <Attribution className="border-t px-4 py-2.5" source={info.source} kind={kind} />
       </DialogContent>
     </Dialog>
   )

@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { api, ApiError, unwrap, type Entity } from "@/api/client"
 import { keys, useEntity } from "@/api/hooks"
 import { BackLink, barButton, TopBar } from "@/components/page"
+import { useBelongsTo } from "@/components/places"
 import { Button } from "@/components/ui/button"
 import { mediaMeta as md } from "./api"
 
@@ -13,6 +14,7 @@ const copyKey = (id: string) => ["article-copy", id] as const
 
 export function ArticleReader() {
   const { id } = useParams({ from: "/app/library/$id/read" })
+  useBelongsTo("/library/articles")
   const { data: entity, error } = useEntity(id)
   if (error instanceof ApiError && error.status === 404) {
     return <div className="p-10 text-sm text-muted-foreground">This article doesn’t exist (or was deleted).</div>
@@ -208,7 +210,6 @@ function Copy({ entity, html }: { entity: Entity; html: string }) {
     },
     onSuccess: (e) => {
       qc.setQueryData(keys.entity(e.id), e)
-      qc.invalidateQueries({ queryKey: keys.activity(e.id) })
     },
     onError: (e) => toast.error(e.message),
   })

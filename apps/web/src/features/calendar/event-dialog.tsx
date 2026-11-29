@@ -13,7 +13,6 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select } from "@/components/ui/select"
 import { restoreDeleted } from "@/features/tasks/api"
 import { toCalEvent } from "./events"
-import { defaultCurrency, rememberCurrency } from "./subscriptions"
 
 export type EventTarget = { kind: "new"; day: Date; start?: Date } | { kind: "edit"; id: string }
 
@@ -35,6 +34,42 @@ type Form = {
 }
 
 const unit = { daily: "day", weekly: "week", monthly: "month", yearly: "year" } as const
+
+const CURRENCY_KEY = "arza.currency"
+
+function defaultCurrency(): string {
+  try {
+    const saved = localStorage.getItem(CURRENCY_KEY)
+    if (saved) return saved
+  } catch {
+    /* storage unavailable */
+  }
+  const region = new Intl.Locale(navigator.language).maximize().region ?? ""
+  const euro = ["AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK"]
+  const byRegion: Record<string, string> = {
+    GB: "GBP",
+    CA: "CAD",
+    AU: "AUD",
+    JP: "JPY",
+    CH: "CHF",
+    IN: "INR",
+    BR: "BRL",
+    MX: "MXN",
+    SE: "SEK",
+    NO: "NOK",
+    DK: "DKK",
+    PL: "PLN",
+  }
+  return euro.includes(region) ? "EUR" : (byRegion[region] ?? "USD")
+}
+
+function rememberCurrency(c: string) {
+  try {
+    localStorage.setItem(CURRENCY_KEY, c)
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")

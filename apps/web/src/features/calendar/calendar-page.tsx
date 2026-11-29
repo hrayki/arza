@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMinutes, addMonths, addWeeks, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from "date-fns"
-import { PanelLeftClose, PanelLeftOpen, Plus, Repeat } from "lucide-react"
+import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useCalendar } from "@/api/hooks"
 import { useTasks } from "@/features/tasks/api"
@@ -11,10 +11,8 @@ import { SegmentedControl } from "@/components/ui/select"
 import { useIsMobile, useMedia } from "@/lib/use-mobile"
 import { EventDialog, type EventTarget } from "./event-dialog"
 import { dayKey, toCalEvent, WEEK_STARTS_ON, type CalEvent } from "./events"
-import { useLived } from "./lived"
 import { MonthView } from "./month-view"
 import { PhoneMonth } from "./phone-month"
-import { SubscriptionsDialog } from "./subscriptions"
 import { WeekView } from "./week-view"
 
 const VIEW_KEY = "arza.calendar.view"
@@ -45,7 +43,6 @@ export function CalendarPage() {
   const view = mobile ? "month" : (search.view ?? storedView())
   const anchor = search.date ? parseISO(search.date) : new Date()
   const [target, setTarget] = useState<EventTarget | null>(null)
-  const [subs, setSubs] = useState(false)
 
   useEffect(() => {
     if (search.event) setTarget({ kind: "edit", id: search.event })
@@ -62,13 +59,12 @@ export function CalendarPage() {
   }, [view, anchor.toDateString()])
 
   const { data = [] } = useCalendar(dayKey(range.start), dayKey(range.end))
-  const lived = useLived(startOfWeek(startOfMonth(anchor), { weekStartsOn: WEEK_STARTS_ON }), anchor)
   const { data: tasks = [] } = useTasks("open")
   const taskEvents = useMemo(() => {
     const out: CalEvent[] = []
     for (const t of tasks) {
       const p = t.properties as Record<string, unknown>
-      if (t.parent_id || typeof p.due_date !== "string") continue
+      if (typeof p.due_date !== "string") continue
       const day = parseISO(p.due_date)
       if (day < range.start || day >= range.end) continue
       const base = { key: `task:${t.id}`, id: t.id, recurring: typeof p.repeat === "string", title: `○ ${t.title}` }
@@ -160,27 +156,15 @@ export function CalendarPage() {
                 : { value: pane, onChange: (v: string) => setPane(v as typeof pane), options: paneTabs }
             }
             actions={
-              <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 text-muted-foreground max-md:size-9 max-md:p-0"
-                  onClick={() => setSubs(true)}
-                  title="Subscriptions"
-                >
-                  <Repeat className="size-3.5 max-md:size-4" />
-                  <span className="max-2xl:hidden">Subscriptions</span>
-                </Button>
-                <Button
-                  size="sm"
-                  className="h-8 max-md:w-8 max-md:px-0"
-                  onClick={() => setTarget({ kind: "new", day: anchor })}
-                  title="New event"
-                >
-                  <Plus className="size-3.5" />
-                  <span className="max-md:hidden">Event</span>
-                </Button>
-              </>
+              <Button
+                size="sm"
+                className="h-8 max-md:w-8 max-md:px-0"
+                onClick={() => setTarget({ kind: "new", day: anchor })}
+                title="New event"
+              >
+                <Plus className="size-3.5" />
+                <span className="max-md:hidden">Event</span>
+              </Button>
             }
           />
           {(wide || pane === "calendar") && (
@@ -251,8 +235,6 @@ export function CalendarPage() {
                   onCreate={(day) => setTarget({ kind: "new", day })}
                   onOpen={openItem}
                   onShowDay={(day) => go({ view: "week", date: day })}
-                  lived={lived}
-                  onOpenDay={(day) => navigate({ to: "/today", search: { date: dayKey(day) } })}
                 />
               ) : (
                 <WeekView
@@ -266,10 +248,9 @@ export function CalendarPage() {
           </div>
         )}
       </div>
-      {search.task && <TaskDetail key={search.task} id={search.task} onClose={() => openTask(undefined)} onOpen={openTask} popup />}
+      {search.task && <TaskDetail key={search.task} id={search.task} onClose={() => openTask(undefined)} />}
 
       <EventDialog target={target} onClose={closeDialog} />
-      <SubscriptionsDialog open={subs} onOpenChange={setSubs} onOpen={(id) => (setSubs(false), setTarget({ kind: "edit", id }))} />
     </div>
   )
 }

@@ -1,6 +1,4 @@
-import { format, parseISO } from "date-fns"
-import { X } from "lucide-react"
-import { Children, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react"
+import { Children, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
 /**
@@ -93,63 +91,5 @@ export function Clamp({ text, className }: { text: string; className?: string })
         </button>
       )}
     </div>
-  )
-}
-
-export type HistoryRow = {
-  key: string
-  date: string
-  at?: string
-  icon: ComponentType<{ className?: string }>
-  text: ReactNode
-  note?: ReactNode
-  onOpen?: () => void
-  onRemove?: () => void
-}
-
-/** What happened with a thing, newest first: each time it was read or watched, what quotes it and what mentions it. */
-export function History({ rows, className }: { rows: HistoryRow[]; className?: string }) {
-  if (rows.length === 0) return null
-  const day = (r: HistoryRow) => format(parseISO(r.date), "yyyy-MM-dd")
-  const sorted = [...rows].sort((a, b) => day(b).localeCompare(day(a)) || (b.at ?? b.date).localeCompare(a.at ?? a.date))
-  return (
-    <section className={className}>
-      <h2 className="mb-2 font-serif text-xl leading-none font-medium">History</h2>
-      <ul className="divide-y border-y">
-        {sorted.map((r) => {
-          const body = (
-            <>
-              <span className="min-w-0">{r.text}</span>
-              {r.note && <span className="ml-2 text-xs text-muted-foreground">{r.note}</span>}
-            </>
-          )
-          return (
-            <li key={r.key} className="group flex items-start gap-3 py-2.5 text-sm">
-              <time dateTime={r.date} className="w-22 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
-                {format(parseISO(r.date), "d MMM yyyy")}
-              </time>
-              <r.icon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-              {r.onOpen ? (
-                <button onClick={r.onOpen} className="min-w-0 flex-1 text-left hover:underline">
-                  {body}
-                </button>
-              ) : (
-                <div className="min-w-0 flex-1">{body}</div>
-              )}
-              {r.onRemove && (
-                <button
-                  aria-label="Remove"
-                  title="Remove"
-                  onClick={r.onRemove}
-                  className="-my-1 shrink-0 rounded-[3px] p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </section>
   )
 }

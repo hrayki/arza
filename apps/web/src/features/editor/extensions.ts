@@ -1,17 +1,9 @@
-import {
-  autocompletion,
-  closeBrackets,
-  closeBracketsKeymap,
-  completionKeymap,
-  type Completion,
-  type CompletionContext,
-  type CompletionResult,
-} from "@codemirror/autocomplete"
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language"
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
-import { Annotation, EditorSelection, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state"
+import { Annotation, EditorSelection, type Extension, RangeSetBuilder } from "@codemirror/state"
 import {
   Decoration,
   type DecorationSet,
@@ -25,14 +17,8 @@ import {
 } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
 
-type LinkTarget = { id: string; title: string; type: string }
-type LinkInfo = { id: string; title: string; deleted: boolean }
-
 export type EditorHooks = {
   onOpenEntity: (id: string) => void
-  searchLinks: (query: string) => Promise<LinkTarget[]>
-  createLinkedNote: (title: string) => Promise<LinkTarget>
-  resolveLinks: (ids: string[]) => Promise<LinkInfo[]>
 }
 
 const highlight = HighlightStyle.define([
@@ -72,57 +58,26 @@ const theme = EditorView.theme({
   },
   ".cm-arza-link:hover": { textDecorationColor: "var(--link)" },
   ".cm-arza-link-raw": { color: "var(--link)" },
-  ".cm-arza-link-deleted": { color: "var(--muted-foreground)", textDecoration: "line-through" },
-  ".cm-tooltip": {
-    border: "1px solid var(--border)",
-    backgroundColor: "var(--popover)",
-    borderRadius: "8px",
-    overflow: "hidden",
-    boxShadow: "0 8px 24px rgb(0 0 0 / 0.12)",
-  },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-sans)", maxHeight: "16rem" },
-  ".cm-tooltip.cm-tooltip-autocomplete > ul > li": { padding: "4px 10px", lineHeight: "1.5" },
-  ".cm-tooltip-autocomplete ul li[aria-selected]": {
-    backgroundColor: "var(--accent)",
-    color: "var(--accent-foreground)",
-  },
-  ".cm-completionDetail": { marginLeft: "0.75em", fontStyle: "normal", opacity: "0.55", fontSize: "0.85em" },
-  ".cm-completionIcon": { display: "none" },
 })
 
 const LINK_RE = /\[([^\]\n]*)\]\(arza:([0-9a-fA-F-]{36})\)/g
-
-const setLinkInfo = StateEffect.define<LinkInfo[]>()
-const linkInfo = StateField.define<Map<string, LinkInfo>>({
-  create: () => new Map(),
-  update(value, tr) {
-    for (const e of tr.effects) {
-      if (e.is(setLinkInfo)) {
-        value = new Map(value)
-        for (const info of e.value) value.set(info.id, info)
-      }
-    }
-    return value
-  },
-})
 
 class LinkWidget extends WidgetType {
   constructor(
     readonly id: string,
     readonly text: string,
-    readonly deleted: boolean,
   ) {
     super()
   }
   eq(other: LinkWidget) {
-    return other.id === this.id && other.text === this.text && other.deleted === this.deleted
+    return other.id === this.id && other.text === this.text
   }
   toDOM() {
     const el = document.createElement("span")
-    el.className = this.deleted ? "cm-arza-link cm-arza-link-deleted" : "cm-arza-link"
+    el.className = "cm-arza-link"
     el.textContent = this.text
     el.dataset.arzaId = this.id
-    el.title = this.deleted ? "In the trash · Alt+click to edit" : "Open · Alt+click to edit"
+    el.title = "Open · Alt+click to edit"
     return el
   }
   ignoreEvent() {
@@ -136,19 +91,15 @@ function arzaLinks(hooks: EditorHooks): Extension {
   const build = (view: EditorView): DecorationSet => {
     const builder = new RangeSetBuilder<Decoration>()
     const sel = view.state.selection.main
-    const infos = view.state.field(linkInfo)
     for (const { from, to } of view.visibleRanges) {
       const text = view.state.doc.sliceString(from, to)
       for (const m of text.matchAll(LINK_RE)) {
         const start = from + m.index!
         const end = start + m[0].length
-        const editing = sel.from <= end && sel.to >= start
-        const info = infos.get(m[2].toLowerCase())
-        const label = info?.title || m[1] || "Untitled"
-        if (editing) {
+        if (sel.from <= end && sel.to >= start) {
           builder.add(start, end, rawMark)
         } else {
-          builder.add(start, end, Decoration.replace({ widget: new LinkWidget(m[2], label, !!info?.deleted) }))
+          builder.add(start, end, Decoration.replace({ widget: new LinkWidget(m[2], m[1] || "Untitled") }))
         }
       }
     }
@@ -158,40 +109,11 @@ function arzaLinks(hooks: EditorHooks): Extension {
   const plugin = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet
-      requested = new Set<string>()
-      timer: number | undefined
-      constructor(readonly view: EditorView) {
+      constructor(view: EditorView) {
         this.decorations = build(view)
-        this.resolve()
       }
       update(u: ViewUpdate) {
-        const infoChanged = u.startState.field(linkInfo) !== u.state.field(linkInfo)
-        if (u.docChanged || u.viewportChanged || u.selectionSet || infoChanged) this.decorations = build(u.view)
-        if (u.docChanged) {
-          window.clearTimeout(this.timer)
-          this.timer = window.setTimeout(() => this.resolve(), 400)
-        }
-      }
-      resolve() {
-        const ids = new Set<string>()
-        for (const m of this.view.state.doc.toString().matchAll(LINK_RE)) ids.add(m[2].toLowerCase())
-        const missing = [...ids].filter((id) => !this.requested.has(id))
-        if (!missing.length) return
-        missing.forEach((id) => this.requested.add(id))
-        hooks
-          .resolveLinks(missing)
-          .then((infos) => {
-            const found = new Set(infos.map((i) => i.id.toLowerCase()))
-            const all = [
-              ...infos.map((i) => ({ ...i, id: i.id.toLowerCase() })),
-              ...missing.filter((id) => !found.has(id)).map((id) => ({ id, title: "", deleted: true })),
-            ]
-            this.view.dispatch({ effects: setLinkInfo.of(all) })
-          })
-          .catch(() => missing.forEach((id) => this.requested.delete(id)))
-      }
-      destroy() {
-        window.clearTimeout(this.timer)
+        if (u.docChanged || u.viewportChanged || u.selectionSet) this.decorations = build(u.view)
       }
     },
     { decorations: (v) => v.decorations },
@@ -207,48 +129,7 @@ function arzaLinks(hooks: EditorHooks): Extension {
     },
   })
 
-  return [linkInfo, plugin, clicks]
-}
-
-function linkCompletion(hooks: EditorHooks) {
-  const insertLink = (view: EditorView, target: LinkTarget, from: number, to: number) => {
-    const after = view.state.sliceDoc(to, to + 2)
-    const end = after === "]]" ? to + 2 : after.startsWith("]") ? to + 1 : to
-    const label = (target.title || "Untitled").replace(/[[\]]/g, "")
-    const text = `[${label}](arza:${target.id})`
-    view.dispatch({
-      changes: { from, to: end, insert: text },
-      selection: EditorSelection.cursor(from + text.length),
-      userEvent: "input.complete",
-    })
-  }
-
-  return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
-    const m = ctx.matchBefore(/\[\[[^\]\n]*$/)
-    if (!m) return null
-    const query = m.text.slice(2)
-    const results = await hooks.searchLinks(query)
-    if (ctx.aborted) return null
-    const options: Completion[] = results.map((r) => ({
-      label: r.title || "Untitled",
-      detail: r.type,
-      apply: (view, _c, from, to) => insertLink(view, r, from, to),
-    }))
-    const trimmed = query.trim()
-    if (trimmed && !results.some((r) => r.title.toLowerCase() === trimmed.toLowerCase())) {
-      options.push({
-        label: `Create note “${trimmed}”`,
-        detail: "new",
-        apply: (view, _c, from, to) => {
-          hooks.createLinkedNote(trimmed).then((target) => {
-            const current = view.state.sliceDoc(from, to)
-            if (current.startsWith("[[")) insertLink(view, target, from, to)
-          })
-        },
-      })
-    }
-    return { from: m.from, options, filter: false }
-  }
+  return [plugin, clicks]
 }
 
 function wrap(marker: string) {
@@ -328,11 +209,7 @@ function livePreview(): Extension {
   )
 }
 
-export function editorExtensions(
-  hooks: EditorHooks,
-  onChange: (value: string) => void,
-  placeholderText = "Start writing…  Type [[ to link to anything in Arza.",
-): Extension[] {
+export function editorExtensions(hooks: EditorHooks, onChange: (value: string) => void, placeholderText = "Start writing…"): Extension[] {
   return [
     history(),
     drawSelection(),
@@ -341,13 +218,11 @@ export function editorExtensions(
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(highlight),
     highlightSelectionMatches(),
-    autocompletion({ override: [linkCompletion(hooks)], icons: false }),
     placeholder(placeholderText),
     keymap.of([
       { key: "Mod-b", run: wrap("**") },
       { key: "Mod-i", run: wrap("*") },
       ...closeBracketsKeymap,
-      ...completionKeymap,
       ...defaultKeymap,
       ...historyKeymap,
       ...searchKeymap,

@@ -9,7 +9,6 @@ import { BackLink, BarButton, barButton, Page, Section, TopBar } from "@/compone
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
 import { EntityNotes } from "@/features/editor/entity-notes"
-import { HistoryButton } from "@/features/history/history-button"
 import { fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText } from "./api"
 import { KindIcon } from "./files-page"
 
@@ -66,7 +65,6 @@ export function FilePage() {
   const folderName = f.parent_id ? folders.find((x) => x.id === f.parent_id)?.title : undefined
   const bar = (
     <TopBar back={<BackLink to="/files" search={f.parent_id ? { folder: f.parent_id } : undefined} label={folderName ?? "Files"} />}>
-      <HistoryButton entityId={f.id} />
       <a href={fileUrl(f.id, "content", true)} className={barButton} title="Download">
         <Download /> <span className="max-md:hidden">Download</span>
       </a>
@@ -128,7 +126,7 @@ export function FilePage() {
       </div>
 
       <Section title="Your notes" className="mt-10">
-        <EntityNotes entity={f} placeholder="Notes about this file…  Type [[ to link anything." />
+        <EntityNotes entity={f} placeholder="Notes about this file…" />
       </Section>
     </Page>
   )

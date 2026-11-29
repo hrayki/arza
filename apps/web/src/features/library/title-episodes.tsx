@@ -7,26 +7,26 @@ import { api, unwrap, type Entity } from "@/api/client"
 import { keys } from "@/api/hooks"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn, plural } from "@/lib/utils"
-import { today, useLogViewings, useRemoveViewing, useShowEpisodes, type EpisodeItem } from "./api"
+import { mediaMeta, today, useLogViewings, useRefreshPodcast, useRemoveViewing, useShowEpisodes, type EpisodeItem } from "./api"
 import { Progress } from "./bits"
-import { mediaMeta } from "./api"
 
 const md = mediaMeta
 
 const isDone = (e: EpisodeItem) => (e.properties as Record<string, unknown>).done === true
 
+const airedBy = (on: string) => (e: EpisodeItem) => {
+  const a = md(e, "aired") as string | undefined
+  return !!a && a <= on
+}
+
 export function Episodes({ show }: { show: Entity }) {
   const { data: episodes = [], isLoading } = useShowEpisodes(show.id)
-  const todayStr = today()
+  const isAired = airedBy(today())
   const seasons = useMemo(() => {
     const map = new Map<number, EpisodeItem[]>()
     for (const e of episodes) map.set(e.season, [...(map.get(e.season) ?? []), e])
     return [...map.entries()]
   }, [episodes])
-  const isAired = (e: EpisodeItem) => {
-    const a = md(e, "aired") as string | undefined
-    return !!a && a <= todayStr
-  }
   const regular = episodes.filter((e) => e.season > 0 && isAired(e))
   const watchedCount = regular.filter(isDone).length
 
@@ -52,6 +52,47 @@ export function Episodes({ show }: { show: Entity }) {
         )}
       </section>
     </>
+  )
+}
+
+const olderStep = 50
+
+export function PodcastEpisodes({ podcast }: { podcast: Entity }) {
+  const { data: episodes = [], isLoading } = useShowEpisodes(podcast.id)
+  useRefreshPodcast(podcast.id)
+  const [count, setCount] = useState(20)
+  const newest = useMemo(() => [...episodes].reverse(), [episodes])
+  const isAired = airedBy(today())
+  const heard = episodes.filter(isDone).length
+
+  if (isLoading) return null
+  return (
+    <section className="mt-10">
+      <div className="mb-3 flex items-baseline gap-3">
+        <h2 className="text-sm font-semibold">Episodes</h2>
+        {episodes.length > 0 && (
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {heard}/{episodes.length} listened
+          </span>
+        )}
+      </div>
+      {episodes.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No episodes known yet.</p>
+      ) : (
+        <>
+          <ul className="divide-y rounded-xl border">
+            {newest.slice(0, count).map((e) => (
+              <EpisodeRow key={e.id} episode={e} aired={isAired(e)} podcast />
+            ))}
+          </ul>
+          {newest.length > count && (
+            <button onClick={() => setCount((c) => c + olderStep)} className="mt-2 text-xs text-muted-foreground hover:text-foreground">
+              Show older
+            </button>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 
@@ -102,7 +143,7 @@ function Season({ season, episodes, isAired }: { season: number; episodes: Episo
   )
 }
 
-function EpisodeRow({ episode: e, aired }: { episode: EpisodeItem; aired: boolean }) {
+function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aired: boolean; podcast?: boolean }) {
   const log = useLogViewings()
   const remove = useRemoveViewing()
   const [expanded, setExpanded] = useState(false)
@@ -113,6 +154,7 @@ function EpisodeRow({ episode: e, aired }: { episode: EpisodeItem; aired: boolea
   })
   const airedOn = md(e, "aired") as string | undefined
   const watched = isDone(e)
+  const runtime = md(e, "runtime")
   const overview = expanded ? String(full?.body || md(e, "overview") || "").trim() : ""
 
   const logOn = () => log.mutate({ ids: [e.id] })
@@ -124,19 +166,21 @@ function EpisodeRow({ episode: e, aired }: { episode: EpisodeItem; aired: boolea
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                title="Watched"
+                title={podcast ? "Listened" : "Watched"}
                 className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
               >
                 <Check className="size-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => remove.mutate(e.id)}>Remove last viewing</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => remove.mutate(e.id)}>
+                {podcast ? "Mark not listened" : "Remove last viewing"}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
           <button
-            title={aired ? "Mark watched today" : "Not aired yet"}
+            title={podcast ? "Mark listened" : aired ? "Mark watched today" : "Not aired yet"}
             disabled={log.isPending}
             onClick={logOn}
             className="flex size-6 shrink-0 items-center justify-center rounded-full border hover:border-foreground hover:bg-accent"
@@ -145,7 +189,7 @@ function EpisodeRow({ episode: e, aired }: { episode: EpisodeItem; aired: boolea
           </button>
         )}
         <button onClick={() => setExpanded((x) => !x)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
-          <span className="w-8 shrink-0 text-xs text-muted-foreground tabular-nums">{e.number}</span>
+          {!podcast && <span className="w-8 shrink-0 text-xs text-muted-foreground tabular-nums">{e.number}</span>}
           <span className="truncate">{e.title}</span>
         </button>
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -154,6 +198,7 @@ function EpisodeRow({ episode: e, aired }: { episode: EpisodeItem; aired: boolea
               ? format(parseISO(airedOn), "MMM d, yyyy")
               : `Airs ${formatDistanceToNow(parseISO(airedOn), { addSuffix: true })}`
             : "TBA"}
+          {podcast && typeof runtime === "number" && runtime > 0 && ` · ${runtime} min`}
         </span>
       </div>
       {expanded && overview && (
