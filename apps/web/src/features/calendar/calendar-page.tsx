@@ -123,6 +123,7 @@ export function CalendarPage() {
               onView={(v) => navigate({ search: (s) => ({ ...s, tasks: v }) })}
               selected={search.task}
               onOpen={openTask}
+              onOpenEvent={(id) => setTarget({ kind: "edit", id })}
             />
           </div>
         </aside>
@@ -184,6 +185,7 @@ export function CalendarPage() {
               onView={(v) => navigate({ search: (s) => ({ ...s, tasks: v }) })}
               selected={search.task}
               onOpen={openTask}
+              onOpenEvent={(id) => setTarget({ kind: "edit", id })}
             />
           </div>
         ) : mobile ? (
