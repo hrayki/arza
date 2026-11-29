@@ -33,9 +33,9 @@ import {
   pickedFromDrop,
   pickedFromInput,
   readText,
-  useUpload,
   type FileItem,
 } from "./api"
+import { useUpload } from "./uploads"
 import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions } from "./folders"
 
 const filters = [
@@ -57,7 +57,7 @@ export function FilesPage() {
   const mobile = useIsMobile()
   const { folder } = useSearch({ strict: false }) as { folder?: string }
   const navigate = useNavigate()
-  const { upload, busy } = useUpload(folder)
+  const upload = useUpload(folder)
   const browsing = !q && !kind
   const { data: items = [], isLoading } = useQuery({
     queryKey: [...filesKey, kind, q, browsing ? (folder ?? "root") : "all"],
@@ -85,13 +85,13 @@ export function FilesPage() {
   }, [gone, navigate])
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) void upload(pickedFromInput(e.target.files))
+    if (e.target.files) upload(pickedFromInput(e.target.files))
     e.target.value = ""
   }
   const uploadLabel = (
     <>
-      {busy > 0 ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-      {busy > 0 ? `Uploading ${busy}…` : "Upload"}
+      <Upload className="size-3.5" />
+      Upload
     </>
   )
 
@@ -110,7 +110,7 @@ export function FilesPage() {
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
-        void pickedFromDrop(e.dataTransfer).then(upload)
+        upload(pickedFromDrop(e.dataTransfer))
       }}
     >
       <div className="w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10">
@@ -139,7 +139,7 @@ export function FilesPage() {
               {canPickFolders && !mobile ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button size="sm" className="h-8" disabled={busy > 0}>
+                    <Button size="sm" className="h-8">
                       {uploadLabel}
                     </Button>
                   </DropdownMenuTrigger>
@@ -155,7 +155,7 @@ export function FilesPage() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : (
-                <Button size="sm" className="h-8" onClick={() => input.current?.click()} disabled={busy > 0}>
+                <Button size="sm" className="h-8" onClick={() => input.current?.click()}>
                   {uploadLabel}
                 </Button>
               )}

@@ -1,6 +1,5 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
-import { Check, ChevronLeft, FolderInput, Images, Loader2, Play, Plus, Upload, X } from "lucide-react"
+import { Check, ChevronLeft, FolderInput, Images, Loader2, Play, Plus, Upload } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useEntity } from "@/api/hooks"
@@ -8,10 +7,11 @@ import { askValue } from "@/components/confirm"
 import { Page, PageHeader } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
+import { pickedFromInput } from "@/features/files/api"
+import { useUpload } from "@/features/files/uploads"
 import { clock } from "@/features/music/player-bar"
-import { uploadFile } from "@/lib/upload"
 import { cn } from "@/lib/utils"
-import { type Photo, type PhotoView, photosKey, thumbUrl, useAlbums, useNewAlbum, useOnThisDay, usePhotos, usePhotoYears } from "./api"
+import { type Photo, type PhotoView, thumbUrl, useAlbums, useNewAlbum, useOnThisDay, usePhotos, usePhotoYears } from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoViewer } from "./viewer"
 
@@ -444,38 +444,8 @@ function Days({
 }
 
 function UploadPhotos({ folder }: { folder: string }) {
-  const qc = useQueryClient()
+  const upload = useUpload(folder)
   const input = useRef<HTMLInputElement>(null)
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
-  const stop = useRef<AbortController | null>(null)
-  const pick = async (files: FileList | null) => {
-    const list = [...(files ?? [])].filter(
-      (f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(heic|heif)$/i.test(f.name),
-    )
-    if (!list.length) return
-    setProgress({ done: 0, total: list.length })
-    const ctl = new AbortController()
-    stop.current = ctl
-    let failed = 0
-    let done = 0
-    for (const [i, f] of list.entries()) {
-      if (ctl.signal.aborted) break
-      try {
-        await uploadFile(f, { folder, signal: ctl.signal })
-        done++
-      } catch {
-        if (!ctl.signal.aborted) failed++
-      }
-      setProgress({ done: i + 1, total: list.length })
-    }
-    stop.current = null
-    setProgress(null)
-    if (ctl.signal.aborted) toast(done ? `Stopped. ${done} of ${list.length} uploaded` : "Upload cancelled")
-    else if (failed) toast.error(`${failed} of ${list.length} didn't upload`)
-    else toast.success(list.length === 1 ? "Uploaded" : `${list.length} uploaded`)
-    // Photos show once read: look again in a moment.
-    for (const ms of [0, 2000, 6000]) setTimeout(() => qc.invalidateQueries({ queryKey: photosKey }), ms)
-  }
   return (
     <>
       <input
@@ -485,19 +455,20 @@ function UploadPhotos({ folder }: { folder: string }) {
         multiple
         hidden
         onChange={(e) => {
-          void pick(e.target.files)
+          upload(
+            pickedFromInput(
+              [...(e.target.files ?? [])].filter(
+                (f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(heic|heif)$/i.test(f.name),
+              ),
+            ),
+          )
           e.target.value = ""
         }}
       />
-      <Button size="sm" disabled={!!progress} onClick={() => input.current?.click()}>
-        {progress ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-        {progress ? `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}` : "Upload"}
+      <Button size="sm" onClick={() => input.current?.click()}>
+        <Upload className="size-3.5" />
+        Upload
       </Button>
-      {progress && (
-        <Button size="sm" variant="outline" onClick={() => stop.current?.abort()}>
-          <X className="size-3.5" /> Cancel
-        </Button>
-      )}
     </>
   )
 }
