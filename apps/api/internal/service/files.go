@@ -36,6 +36,7 @@ type FileBlob struct {
 	Mime string
 	Name string
 	Hash string
+	Key  string
 }
 
 func fileKey(id uuid.UUID, variant, ext string) string {
@@ -260,7 +261,7 @@ func (s *Service) FileVariant(ctx context.Context, id uuid.UUID, variant string)
 	if err != nil {
 		return nil, domain.ErrNotFound
 	}
-	return &FileBlob{Body: f, Size: f.Size(), Mime: mimeType, Name: e.Title, Hash: hash}, nil
+	return &FileBlob{Body: f, Size: f.Size(), Mime: mimeType, Name: e.Title, Hash: hash, Key: key}, nil
 }
 
 type FileTextPage struct {
