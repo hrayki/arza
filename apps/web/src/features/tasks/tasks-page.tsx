@@ -1,13 +1,14 @@
-import { format, parseISO } from "date-fns"
-import { CalendarDays, Flag, Plus, Repeat, Trash2, X } from "lucide-react"
+import { addDays, format, parseISO } from "date-fns"
+import { CalendarDays, Flag, MapPin, Plus, Repeat, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import type { Entity } from "@/api/client"
-import { useEntity } from "@/api/hooks"
+import { useCalendar, useEntity } from "@/api/hooks"
 import { PageHeader } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/select"
+import { timeLabel, toCalEvent, type CalEvent } from "@/features/calendar/events"
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { cn } from "@/lib/utils"
 import {
@@ -32,15 +33,29 @@ const views: { id: TaskView; label: string }[] = [
   { id: "done", label: "Done" },
 ]
 
-function upcoming(items: TaskItem[], today: string) {
-  const groups = new Map<string, TaskItem[]>()
-  for (const t of items) {
-    const due = tp(t).due_date as string | undefined
-    const key = !due ? "~" : due < today ? "!" : due
-    groups.set(key, [...(groups.get(key) ?? []), t])
+const AHEAD_DAYS = 30
+
+type Entry = { at: string; task?: TaskItem; event?: CalEvent }
+
+function upcoming(tasks: TaskItem[], events: CalEvent[], today: string) {
+  const groups = new Map<string, Entry[]>()
+  const put = (key: string, entry: Entry) => groups.set(key, [...(groups.get(key) ?? []), entry])
+  for (const task of tasks) {
+    const due = tp(task).due_date as string | undefined
+    const time = tp(task).due_time as string | undefined
+    put(!due ? "~" : due < today ? "!" : due, { at: time ? `1${time}` : "2", task })
+  }
+  for (const event of events) {
+    const day = ymd(event.start)
+    put(day < today ? today : day, { at: event.allDay || day < today ? "0" : `1${timeLabel(event.start)}`, event })
   }
   const rank = (k: string) => (k === "!" ? "0" : k === "~" ? "2" : "1" + k)
-  return [...groups.entries()].sort(([a], [b]) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
+  return [...groups.entries()]
+    .sort(([a], [b]) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
+    .map(
+      ([key, entries]) =>
+        [key, key === "!" || key === "~" ? entries : entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))] as const,
+    )
 }
 
 export function TasksPanel({
@@ -48,19 +63,30 @@ export function TasksPanel({
   onView,
   selected,
   onOpen,
+  onOpenEvent,
   pane,
 }: {
   view: TaskView
   onView: (v: TaskView) => void
   selected?: string
   onOpen: (id?: string) => void
+  onOpenEvent: (id: string) => void
   pane?: boolean
 }) {
   const { data: open = [], isLoading } = useTasks("open")
   const { data: done = [] } = useTasks("done")
   const today = ymd(new Date())
-  const groups = useMemo(() => upcoming(open, today), [open, today])
-  const rows = view === "done" ? done : open
+  const { data: schedule = [] } = useCalendar(today, ymd(addDays(parseISO(today), AHEAD_DAYS)))
+  const events = useMemo(
+    () =>
+      schedule
+        .filter((i) => i.kind === "event")
+        .map(toCalEvent)
+        .filter((e): e is CalEvent => !!e),
+    [schedule],
+  )
+  const groups = useMemo(() => upcoming(open, events, today), [open, events, today])
+  const empty = view === "done" ? done.length === 0 : groups.length === 0
   const counts = { upcoming: open.length, done: 0 }
 
   return (
@@ -88,13 +114,13 @@ export function TasksPanel({
       {view !== "done" && <QuickAdd />}
 
       <div className="mt-3">
-        {isLoading ? null : rows.length === 0 ? (
+        {isLoading ? null : empty ? (
           <EmptyState view={view} none={open.length === 0 && done.length === 0} />
         ) : view === "upcoming" ? (
-          <Grouped groups={groups} today={today} selected={selected} onOpen={onOpen} />
+          <Grouped groups={groups} today={today} selected={selected} onOpen={onOpen} onOpenEvent={onOpenEvent} />
         ) : (
           <div>
-            {rows.map((t) => (
+            {done.map((t) => (
               <TaskRow key={t.id} task={t} selected={selected === t.id} onOpen={onOpen} />
             ))}
           </div>
@@ -120,16 +146,18 @@ function Grouped({
   today,
   selected,
   onOpen,
+  onOpenEvent,
 }: {
-  groups: [string, TaskItem[]][]
+  groups: (readonly [string, Entry[]])[]
   today: string
   selected?: string
   onOpen: (id: string) => void
+  onOpenEvent: (id: string) => void
 }) {
-  const tomorrow = ymd(new Date(Date.now() + 86_400_000))
+  const tomorrow = ymd(addDays(parseISO(today), 1))
   return (
     <div className="space-y-5">
-      {groups.map(([key, tasks]) => (
+      {groups.map(([key, entries]) => (
         <div key={key}>
           <h3 className={cn("mb-1 flex items-baseline gap-2 px-2 text-xs font-medium", key === "!" && "text-rose-500")}>
             {key === "!"
@@ -143,12 +171,57 @@ function Grouped({
                     : format(parseISO(key), "EEEE")}
             {key !== "!" && key !== "~" && <span className="font-normal text-muted-foreground">{format(parseISO(key), "d MMM")}</span>}
           </h3>
-          {tasks.map((t) => (
-            <TaskRow key={t.id} task={t} selected={selected === t.id} onOpen={onOpen} showDue={key === "!"} />
-          ))}
+          {entries.map(({ task, event }) =>
+            task ? (
+              <TaskRow key={task.id} task={task} selected={selected === task.id} onOpen={onOpen} showDue={key === "!"} />
+            ) : event ? (
+              <EventRow key={event.key} event={event} day={key} onOpen={onOpenEvent} />
+            ) : null,
+          )}
         </div>
       ))}
     </div>
+  )
+}
+
+function EventRow({ event, day, onOpen }: { event: CalEvent; day: string; onOpen: (id: string) => void }) {
+  const started = ymd(event.start) < day
+  const lastDay = ymd(event.allDay ? addDays(event.end, -1) : event.end)
+  const when = event.allDay
+    ? lastDay > day
+      ? `All day, until ${format(parseISO(lastDay), "d MMM")}`
+      : "All day"
+    : started
+      ? `Until ${lastDay > day ? format(event.end, "d MMM, ") : ""}${timeLabel(event.end)}`
+      : event.end > event.start
+        ? `${timeLabel(event.start)} – ${lastDay > day ? format(event.end, "d MMM, ") : ""}${timeLabel(event.end)}`
+        : timeLabel(event.start)
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(event.id)}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-accent/50",
+        !event.allDay && event.end < new Date() && "opacity-50",
+      )}
+    >
+      <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
+        <span className={cn("size-2 rounded-full", event.allDay ? "bg-event/40" : "bg-event")} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm leading-snug">{event.title || "Untitled"}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">
+          <span className="tabular-nums">{when}</span>
+          {event.recurring && <Repeat className="size-3" />}
+          {event.location && (
+            <span className="flex min-w-0 items-center gap-1">
+              <MapPin className="size-3 shrink-0" />
+              <span className="truncate">{event.location}</span>
+            </span>
+          )}
+        </span>
+      </span>
+    </button>
   )
 }
 
