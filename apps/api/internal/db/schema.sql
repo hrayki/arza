@@ -36,21 +36,6 @@ CREATE TABLE IF NOT EXISTS login_challenges (
     expires_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS locked_pin (
-    id            INTEGER PRIMARY KEY CHECK (id = 1),
-    hash          TEXT NOT NULL,
-    failures      INTEGER NOT NULL DEFAULT 0,
-    blocked_until TEXT,
-    updated_at    TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS locked_devices (
-    token_hash BLOB PRIMARY KEY,
-    name       TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    used_at    TEXT
-);
-
 CREATE TABLE IF NOT EXISTS oauth_clients (
     id                 TEXT PRIMARY KEY,
     name               TEXT NOT NULL,

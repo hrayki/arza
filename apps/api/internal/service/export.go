@@ -153,6 +153,9 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 			if _, err := q.GetEntity(ctx, e.ID, true); err == nil {
 				continue
 			}
+			if _, err := domain.LookupType(e.Type); err != nil {
+				continue
+			}
 			ent := e
 			if ent.Type == "file" {
 				for _, field := range []string{"key", "thumb", "preview"} {

@@ -10,8 +10,8 @@ How Arza is put together, and why. [Development](development.md) covers running 
   `arza export`, `arza restore`).
 - **SQLite:** Pure-Go SQLite in WAL mode, split into two files:
   - `arza.db` holds all user data and full-text search indexes (FTS5 with Porter stemming and trigram matching).
-  - `opendata.db` holds self-updated open datasets (ECB exchange rates, USDA plain foods), kept separate so user backups
-    and pre-migration snapshots stay small.
+  - `opendata.db` holds self-updated open datasets (ECB exchange rates), kept separate so user backups and
+    pre-migration snapshots stay small.
 - **Storage:** One storage configuration covers both files and database durability:
   - **Local disk (default):** `arza.db`, `opendata.db` and `files/` live in the data directory.
   - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
@@ -21,8 +21,8 @@ How Arza is put together, and why. [Development](development.md) covers running 
     another has taken over stops.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
-  - **Android (`apps/android`, Kotlin/Compose):** Native client with Health Connect, barcode scanning, push reminders
-    and offline music sync and playback.
+  - **Android (`apps/android`, Kotlin/Compose):** Native client with Health Connect, push reminders and offline music
+    sync and playback.
   - **Desktop tray (`apps/tray`, Go):** Small background service that bridges a computer to Arza's MCP over an outbound
     connection. It has no permission UI of its own; access is gated by the server's **Can use my computers** setting.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
@@ -32,7 +32,7 @@ How Arza is put together, and why. [Development](development.md) covers running 
   runs it, and it always runs whichever of the image's binary and the updated one is newer. It stops the server with
   SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
-  TVmaze, Apple Podcasts, MusicBrainz, Open Food Facts) are queried on demand. Phone wakeups use the push relay unless
+  TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless
   `ARZA_PUSH_RELAY=off`.
 
 ## Inside the server

@@ -134,18 +134,6 @@ class Api(private val session: SessionStore) {
         withContext(Dispatchers.IO) { httpClient.newCall(req).execute().use { if (!it.isSuccessful) throw IOException("HTTP ${it.code}") } }
     }
 
-    suspend fun foodDay(date: String): FoodDaySummary {
-        val u = url("/api/v1/food/day").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("date", date).build()
-        return call(Request.Builder().url(u).get().build())
-    }
-
-    suspend fun foodLookup(q: String = "", barcode: String = ""): List<FoodSearchResult> {
-        val b = url("/api/v1/food/lookup").toHttpUrlOrNull()!!.newBuilder()
-        if (q.isNotBlank()) b.addQueryParameter("q", q)
-        if (barcode.isNotBlank()) b.addQueryParameter("barcode", barcode)
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
     suspend fun uploadFile(file: File, fileName: String, mime: String, folderId: String? = null) {
         withContext(Dispatchers.IO) {
             val mp =

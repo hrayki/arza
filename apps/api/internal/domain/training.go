@@ -11,7 +11,7 @@ import (
 var workoutType = &EntityType{
 	Name:  "workout",
 	Label: "Workout",
-	Description: "A training session: the sets the user did, at the gym or anywhere. Log one with log_workout. " +
+	Description: "A training session: the sets the user did, at the gym or anywhere. " +
 		"sets lists every set in order, with its exercise, weight in kilograms and reps (or seconds and distance for holds and cardio); " +
 		"set_count and volume (kilograms lifted, warm-ups left out) are added up from them. A workout with started_at and no ended_at is still going. " +
 		"The body holds the user's notes.",
@@ -161,27 +161,6 @@ func RoutineDays(v string) ([]string, error) {
 	return out, nil
 }
 
-var activityType = &EntityType{
-	Name:  "activity",
-	Label: "Activity",
-	Description: "Exercise that isn't sets at the gym: a run, a ride, a swim, a hike, a match, a class. Log one with log_activity. " +
-		"kind says what it was; kcal is the energy it burned, worked out from the user's weight when not given. The body holds the user's notes.",
-	HasBody:     true,
-	ParentTypes: []string{},
-	Fields: []Field{
-		{Key: "kind", Label: "Activity", Kind: KindText, Description: "What it was, e.g. 'running', 'cycling', 'football', 'yoga'."},
-		{Key: "date", Label: "Day", Kind: KindDate, Description: "The day, YYYY-MM-DD, in the user's time zone."},
-		{Key: "started_at", Label: "Started", Kind: KindInstant, Description: "When it started, when known."},
-		{Key: "duration_minutes", Label: "Duration", Kind: KindInteger, Min: ptr(0), Description: "How long it took in minutes."},
-		{Key: "distance", Label: "Distance", Kind: KindNumber, Min: ptr(0), Description: "Kilometers, when it covered a distance."},
-		{Key: "kcal", Label: "Calories burned", Kind: KindNumber, Min: ptr(0), Description: "Energy burned in kcal."},
-		{Key: "intensity", Label: "Intensity", Kind: KindEnum, Options: []string{"light", "moderate", "hard"}, Description: "How hard it was."},
-		{Key: "avg_heart_rate", Label: "Average heart rate", Kind: KindInteger, Min: ptr(0), Description: "Beats per minute, when known."},
-		{Key: "source", Label: "Source", Kind: KindText, Description: "Where it came from when not logged by hand, e.g. 'Health Connect'."},
-		{Key: "external_id", Label: "Source id", Kind: KindText, Description: "Its id where it came from, so it isn't imported twice."},
-	},
-}
-
 var healthDayType = &EntityType{
 	Name:  "health_day",
 	Label: "Daily health",
@@ -202,10 +181,9 @@ var healthDayType = &EntityType{
 }
 
 var measurementType = &EntityType{
-	Name:  "measurement",
-	Label: "Measurement",
-	Description: "A body measurement on a day: weight, body fat, waist, resting heart rate. Log one with log_measurement. " +
-		"Weight feeds the calorie estimates and the suggested calorie target.",
+	Name:        "measurement",
+	Label:       "Measurement",
+	Description: "A body measurement on a day: weight, body fat, waist, resting heart rate.",
 	HasBody:     true,
 	ParentTypes: []string{},
 	Fields: []Field{

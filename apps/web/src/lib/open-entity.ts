@@ -66,9 +66,6 @@ export function useOpenEntity() {
         case "routine":
           navigate({ to: "/health", search: { routine: e.id } })
           break
-        case "activity":
-          navigate({ to: "/health", search: {} })
-          break
         case "measurement":
           navigate({ to: "/health", search: {} })
           break

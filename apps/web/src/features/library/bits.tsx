@@ -177,13 +177,6 @@ export function Attribution({ className, source, kind }: { className?: string; s
           Book data from <Ext href="https://openlibrary.org">Open Library</Ext>, a project of the Internet Archive.
         </p>
       )
-    case "musicbrainz":
-      return (
-        <p className={cls}>
-          Music data from <Ext href="https://musicbrainz.org">MusicBrainz</Ext>, cover art from the{" "}
-          <Ext href="https://coverartarchive.org">Cover Art Archive</Ext>.
-        </p>
-      )
     case "applepodcasts":
       return (
         <p className={cls}>

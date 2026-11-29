@@ -246,12 +246,35 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 		t.Fatalf("expected 2fa challenge, got %+v", lout)
 	}
 
-	vBody, _ := json.Marshal(map[string]string{"challenge_token": lout.ChallengeToken, "code": enOut.RecoveryCodes[0]})
-	vr, err := http.Post(ts.URL+"/api/v1/auth/login/totp", "application/json", bytes.NewReader(vBody))
-	if err != nil || vr.StatusCode != http.StatusOK {
-		t.Fatalf("verify recovery code failed: status=%v err=%v", vr, err)
+	tryCode := func(challenge, code string) int {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"challenge_token": challenge, "code": code})
+		res, err := http.Post(ts.URL+"/api/v1/auth/login/totp", "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("verify code: %v", err)
+		}
+		res.Body.Close()
+		return res.StatusCode
 	}
-	vr.Body.Close()
+	if code := tryCode(lout.ChallengeToken, "000000"); code != http.StatusUnauthorized {
+		t.Fatalf("a wrong code got status %d", code)
+	}
+	if code := tryCode(lout.ChallengeToken, enOut.RecoveryCodes[0]); code != http.StatusOK {
+		t.Fatalf("the right code after one mistyped code got status %d", code)
+	}
+
+	lr, err = http.Post(ts.URL+"/api/v1/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || lr.StatusCode != http.StatusOK {
+		t.Fatalf("second login with 2fa: err=%v", err)
+	}
+	_ = json.NewDecoder(lr.Body).Decode(&lout)
+	lr.Body.Close()
+	for range 5 {
+		tryCode(lout.ChallengeToken, "000000")
+	}
+	if code := tryCode(lout.ChallengeToken, enOut.RecoveryCodes[1]); code != http.StatusUnauthorized {
+		t.Fatalf("a sign-in attempt still took a code after five wrong ones: status %d", code)
+	}
 
 	r = doJSON(http.MethodPost, "/api/v1/account/totp/disable", map[string]string{"password": "arza-dev-password"})
 	if r.StatusCode != http.StatusNoContent && r.StatusCode != http.StatusOK {

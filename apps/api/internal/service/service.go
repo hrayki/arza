@@ -15,7 +15,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/food"
 	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/netguard"
@@ -33,7 +32,6 @@ type Service struct {
 	log             *slog.Logger
 	catalogs        []catalog.Provider
 	cacher          *media.Cacher
-	foodIndex       *food.Index
 	push            push.Sender
 	trays           *trayHub
 	fileNudge       chan struct{}
@@ -43,6 +41,8 @@ type Service struct {
 	updateCache     *UpdateInfo
 	updateCheckedAt time.Time
 	updateTrigger   func()
+	codeMu          sync.Mutex
+	codeTries       map[string]int
 	leaseLost       atomic.Bool
 	leaseLostHook   func()
 	snapMu          sync.Mutex
@@ -71,13 +71,12 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 			&catalog.Wikipedia{AppName: ua, Client: httpClient},
 			&catalog.TVmaze{AppName: ua, Client: httpClient},
 			&catalog.ApplePodcasts{AppName: ua, Client: httpClient},
-			&catalog.MusicBrainz{AppName: ua, Client: httpClient},
 			&catalog.Web{AppName: ua, Client: httpClient},
 		},
 		cacher:     &media.Cacher{Store: mgr.Files(), UserAgent: ua, Client: httpClient},
-		foodIndex:  &food.Index{},
 		trays:      newTrayHub(),
 		fileNudge:  make(chan struct{}, 1),
+		codeTries:  map[string]int{},
 		httpClient: httpClient,
 	}
 	if cfg.PushRelay != "" && cfg.PushRelay != "off" {
@@ -158,24 +157,11 @@ func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action 
 }
 
 var allowedSettings = map[string]bool{
-	"currency":         true,
-	"time_zone":        true,
-	"calorie_target":   true,
-	"protein_target":   true,
-	"weight_unit":      true,
-	"hidden_ledgers":   true,
-	"allow_computers":  true,
-	"last_note_id":     true,
-	"theme":            true,
-	"s3_endpoint":      true,
-	"s3_region":        true,
-	"s3_bucket":        true,
-	"s3_access_key_id": true,
-	"s3_secret_key":    true,
-}
-
-var secretSettings = map[string]bool{
-	"s3_secret_key": true,
+	"currency":        true,
+	"time_zone":       true,
+	"weight_unit":     true,
+	"allow_computers": true,
+	"theme":           true,
 }
 
 func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
@@ -189,7 +175,6 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	out := map[string]any{
 		"currency":        "USD",
 		"time_zone":       "UTC",
-		"hidden_ledgers":  []string{},
 		"allow_computers": false,
 		"storage_mode":    "local",
 	}
@@ -197,11 +182,9 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 		out["storage_mode"] = "s3"
 	}
 	for k, v := range raw {
-		if secretSettings[k] {
-			out[k+"_set"] = v != nil && v != ""
-			continue
+		if allowedSettings[k] {
+			out[k] = v
 		}
-		out[k] = v
 	}
 	return out, nil
 }
@@ -234,7 +217,7 @@ func (s *Service) UpdateSetting(ctx context.Context, key string, value any) erro
 	if !allowedSettings[key] {
 		return domain.Invalid("key", "unknown setting %q", key)
 	}
-	if p.IsAI() && (secretSettings[key] || key == "allow_computers" || key == "s3_endpoint" || key == "s3_bucket" || key == "s3_access_key_id") {
+	if p.IsAI() && key == "allow_computers" {
 		return domain.ErrForbidden
 	}
 	if err := s.store.Q().SetSetting(ctx, key, value); err != nil {
@@ -265,9 +248,6 @@ func (s *Service) refreshOpenData(ctx context.Context) {
 		if rates, err := opendata.Rates(ctx, ua, since); err == nil && len(rates) > 0 {
 			_ = s.store.Q().SaveFXRates(ctx, rates)
 		}
-	}
-	if foods, err := food.USDAFoods(ctx, s.storage.DataDir()+"/opendata", ua); err == nil && len(foods) > 0 {
-		s.foodIndex.Set(foods)
 	}
 }
 

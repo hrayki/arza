@@ -20,7 +20,21 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 1
+const CurrentSchemaVersion = 2
+
+var migrations = map[int]string{
+	2: `
+DELETE FROM entities_fts WHERE entity_id IN (SELECT id FROM entities WHERE type IN ('recipe', 'meal', 'food', 'activity'));
+DELETE FROM entities_trgm WHERE entity_id IN (SELECT id FROM entities WHERE type IN ('recipe', 'meal', 'food', 'activity'));
+DELETE FROM entities WHERE type IN ('recipe', 'meal', 'food', 'activity');
+DELETE FROM settings WHERE key IN ('calorie_target', 'protein_target', 'hidden_ledgers', 'last_note_id',
+	's3_endpoint', 's3_region', 's3_bucket', 's3_access_key_id', 's3_secret_key');
+DROP TABLE IF EXISTS entity_tags;
+DROP TABLE IF EXISTS tags;
+DROP TABLE IF EXISTS locked_pin;
+DROP TABLE IF EXISTS locked_devices;
+`,
+}
 
 func openSQLite(path string) (*sql.DB, error) {
 	if path != ":memory:" {
@@ -86,6 +100,23 @@ func migrate(d *sql.DB) error {
 	}
 	if ver > CurrentSchemaVersion {
 		return fmt.Errorf("database schema version %d is newer than supported version %d", ver, CurrentSchemaVersion)
+	}
+	for v := ver + 1; v <= CurrentSchemaVersion; v++ {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[v]); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migrate to schema version %d: %w", v, err)
+		}
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", v)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("set user_version: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

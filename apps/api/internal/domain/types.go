@@ -263,65 +263,8 @@ var registry = []*EntityType{
 		ParentTypes: []string{},
 		Fields:      []Field{},
 	},
-	{
-		Name:        "recipe",
-		Label:       "Recipe",
-		Description: "A recipe with ingredients, steps, and per-serving nutrients.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: append([]Field{
-			{Key: "status", Label: "Status", Kind: KindEnum, Options: []string{"want_to_try", "made"}, Description: "Whether you have cooked it."},
-			{Key: "servings", Label: "Servings", Kind: KindText, Description: "How much it makes."},
-			{Key: "prep_minutes", Label: "Prep time", Kind: KindInteger, Min: ptr(0), Description: "Preparation time in minutes."},
-			{Key: "cook_minutes", Label: "Cook time", Kind: KindInteger, Min: ptr(0), Description: "Cooking time in minutes."},
-			{Key: "total_minutes", Label: "Total time", Kind: KindInteger, Min: ptr(0), Description: "Total time in minutes."},
-			{Key: "cuisine", Label: "Cuisine", Kind: KindText, Description: "Cuisine."},
-			{Key: "course", Label: "Course", Kind: KindText, Description: "Course."},
-			{Key: "source_url", Label: "Source", Kind: KindText, Description: "Source URL."},
-			{Key: "image", Label: "Photo", Kind: KindText, Description: "Photo URL."},
-			{Key: "times_made", Label: "Times made", Kind: KindInteger, Min: ptr(0), Description: "Times cooked."},
-			{Key: "last_made", Label: "Last made", Kind: KindDate, Description: "Last cooked date."},
-			{Key: "ingredients", Label: "Ingredients", Kind: KindList, Columns: FoodItemColumns, Description: "Matched ingredients."},
-			{Key: "servings_count", Label: "Makes", Kind: KindNumber, Min: ptr(0), Description: "Number of servings."},
-			{Key: "cooked_grams", Label: "Cooked weight", Kind: KindNumber, Min: ptr(0), Description: "Total cooked grams."},
-		}, nutrientFields("Per serving")...),
-		normalize: normalizeRecipe,
-	},
-	{
-		Name:        "meal",
-		Label:       "Meal",
-		Description: "A logged meal, snack, or drink with calculated nutrients.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: append([]Field{
-			{Key: "date", Label: "Day", Kind: KindDate, Description: "Day eaten, YYYY-MM-DD."},
-			{Key: "meal", Label: "Meal", Kind: KindEnum, Options: MealOptions, Description: "breakfast, lunch, dinner, or snack."},
-			{Key: "eaten_at", Label: "Time", Kind: KindInstant, Description: "When it was eaten."},
-			{Key: "items", Label: "Foods", Kind: KindList, Columns: FoodItemColumns, Description: "Foods in this meal."},
-			{Key: "photo", Label: "Photo", Kind: KindRef, Targets: []string{"file"}, Description: "Meal photo file id."},
-		}, nutrientFields("Total")...),
-		normalize: normalizeFoodTotals,
-	},
-	{
-		Name:        "food",
-		Label:       "Food",
-		Description: "A personal or scanned food item with nutrients per serving.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: append([]Field{
-			{Key: "brand", Label: "Brand", Kind: KindText, Description: "Brand name."},
-			{Key: "barcode", Label: "Barcode", Kind: KindText, Description: "Product barcode digits."},
-			{Key: "serving", Label: "Serving", Kind: KindText, Description: "Serving description."},
-			{Key: "serving_grams", Label: "Serving weight", Kind: KindNumber, Min: ptr(0), Description: "Grams per serving."},
-			{Key: "items", Label: "Made of", Kind: KindList, Columns: FoodItemColumns, Description: "Component foods."},
-			{Key: "times_eaten", Label: "Times eaten", Kind: KindInteger, Min: ptr(0), Description: "Times logged."},
-			{Key: "last_eaten", Label: "Last eaten", Kind: KindDate, Description: "Last date logged."},
-		}, nutrientFields("Per serving")...),
-		normalize: normalizeFoodTotals,
-	},
 	workoutType,
 	routineType,
-	activityType,
 	measurementType,
 	healthDayType,
 	{
@@ -370,87 +313,6 @@ var registry = []*EntityType{
 		},
 		normalize: normalizeMoney,
 	},
-}
-
-var MealOptions = []string{"breakfast", "lunch", "dinner", "snack"}
-
-var NutrientFields = []Field{
-	{Key: "kcal", Label: "Calories", Kind: KindNumber, Min: ptr(0), Description: "Calories (kcal)."},
-	{Key: "protein", Label: "Protein", Kind: KindNumber, Min: ptr(0), Description: "Protein in grams."},
-	{Key: "carbs", Label: "Carbs", Kind: KindNumber, Min: ptr(0), Description: "Carbohydrates in grams."},
-	{Key: "fat", Label: "Fat", Kind: KindNumber, Min: ptr(0), Description: "Fat in grams."},
-	{Key: "fiber", Label: "Fiber", Kind: KindNumber, Min: ptr(0), Description: "Fiber in grams."},
-	{Key: "sugar", Label: "Sugar", Kind: KindNumber, Min: ptr(0), Description: "Sugars in grams."},
-	{Key: "sat_fat", Label: "Saturated fat", Kind: KindNumber, Min: ptr(0), Description: "Saturated fat in grams."},
-	{Key: "sodium", Label: "Sodium", Kind: KindNumber, Min: ptr(0), Description: "Sodium in milligrams."},
-}
-
-var FoodItemColumns = append([]Field{
-	{Key: "name", Label: "Food", Kind: KindText, Description: "Food name."},
-	{Key: "amount", Label: "Amount", Kind: KindText, Description: "Amount description."},
-	{Key: "grams", Label: "Grams", Kind: KindNumber, Min: ptr(0), Description: "Weight in grams."},
-	{Key: "food", Label: "Source", Kind: KindText, Description: "Food source id (usda:…, food uuid, or empty)."},
-}, NutrientFields...)
-
-func nutrientFields(prefix string) []Field {
-	out := make([]Field, len(NutrientFields))
-	for i, f := range NutrientFields {
-		f.Description = prefix + ": " + strings.ToLower(f.Description[:1]) + f.Description[1:]
-		out[i] = f
-	}
-	return out
-}
-
-func normalizeRecipe(p map[string]any) error {
-	rows, _ := p["ingredients"].([]any)
-	servings, _ := p["servings_count"].(float64)
-	if servings <= 0 {
-		servings = 1
-	}
-	for _, f := range NutrientFields {
-		total, found := 0.0, false
-		for _, r := range rows {
-			if v, ok := r.(map[string]any)[f.Key].(float64); ok {
-				total += v
-				found = true
-			}
-		}
-		if found {
-			p[f.Key] = roundNutrient(total / servings)
-		} else {
-			delete(p, f.Key)
-		}
-	}
-	return nil
-}
-
-func normalizeFoodTotals(p map[string]any) error {
-	rows, _ := p["items"].([]any)
-	if len(rows) == 0 {
-		return nil
-	}
-	for _, f := range NutrientFields {
-		total, found := 0.0, false
-		for _, r := range rows {
-			if v, ok := r.(map[string]any)[f.Key].(float64); ok {
-				total += v
-				found = true
-			}
-		}
-		if found {
-			p[f.Key] = roundNutrient(total)
-		} else {
-			delete(p, f.Key)
-		}
-	}
-	return nil
-}
-
-func roundNutrient(v float64) float64 {
-	if v >= 10 {
-		return math.Round(v)
-	}
-	return math.Round(v*10) / 10
 }
 
 func ptr(f float64) *float64 { return &f }

@@ -230,7 +230,7 @@ func (q *Queries) CreateLoginChallenge(ctx context.Context, tokenHash []byte, ex
 	return err
 }
 
-func (q *Queries) ConsumeLoginChallenge(ctx context.Context, tokenHash []byte) (bool, error) {
+func (q *Queries) LoginChallengeValid(ctx context.Context, tokenHash []byte) (bool, error) {
 	var exp string
 	err := q.db.QueryRowContext(ctx, `SELECT expires_at FROM login_challenges WHERE token_hash = ?`, tokenHash).Scan(&exp)
 	if isNoRows(err) {
@@ -239,8 +239,16 @@ func (q *Queries) ConsumeLoginChallenge(ctx context.Context, tokenHash []byte) (
 	if err != nil {
 		return false, err
 	}
-	_, _ = q.db.ExecContext(ctx, `DELETE FROM login_challenges WHERE token_hash = ?`, tokenHash)
-	return time.Now().Before(parseTime(exp)), nil
+	if !time.Now().Before(parseTime(exp)) {
+		_ = q.DeleteLoginChallenge(ctx, tokenHash)
+		return false, nil
+	}
+	return true, nil
+}
+
+func (q *Queries) DeleteLoginChallenge(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.ExecContext(ctx, `DELETE FROM login_challenges WHERE token_hash = ?`, tokenHash)
+	return err
 }
 
 type APIToken struct {

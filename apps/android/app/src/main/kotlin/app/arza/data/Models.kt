@@ -65,27 +65,3 @@ data class ActivityEntry(
     @SerialName("undone_at") val undoneAt: String? = null,
     @SerialName("created_at") val createdAt: String = "",
 )
-
-@Serializable
-data class FoodDaySummary(
-    val date: String = "",
-    val kcal: Double = 0.0,
-    val protein: Double = 0.0,
-    val carbs: Double = 0.0,
-    val fat: Double = 0.0,
-    @SerialName("calorie_target") val calorieTarget: Double = 2000.0,
-    @SerialName("protein_target") val proteinTarget: Double = 140.0,
-    val meals: List<EntitySummary> = emptyList(),
-)
-
-@Serializable
-data class FoodSearchResult(
-    val id: String = "",
-    val source: String = "",
-    val name: String = "",
-    val brand: String = "",
-    val kcal: Double = 0.0,
-    val protein: Double = 0.0,
-    val carbs: Double = 0.0,
-    val fat: Double = 0.0,
-)

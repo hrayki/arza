@@ -24,6 +24,7 @@ const (
 	oauthCodeTTL   = 5 * time.Minute
 	oauthAccessTTL = time.Hour
 	challengeTTL   = 5 * time.Minute
+	maxCodeTries   = 5
 )
 
 var (
@@ -178,7 +179,8 @@ func (s *Service) SignIn(ctx context.Context, username, password, userAgent stri
 }
 
 func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgent string) (string, *store.Account, error) {
-	ok, err := s.store.Q().ConsumeLoginChallenge(ctx, auth.HashToken(challenge))
+	hash := auth.HashToken(challenge)
+	ok, err := s.store.Q().LoginChallengeValid(ctx, hash)
 	if err != nil || !ok {
 		return "", nil, domain.ErrUnauthorized
 	}
@@ -199,14 +201,27 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgen
 			verified = true
 		}
 	}
+	key := hex.EncodeToString(hash)
+	s.codeMu.Lock()
+	if verified {
+		delete(s.codeTries, key)
+	} else {
+		s.codeTries[key]++
+		if s.codeTries[key] >= maxCodeTries {
+			delete(s.codeTries, key)
+			_ = s.store.Q().DeleteLoginChallenge(ctx, hash)
+		}
+	}
+	s.codeMu.Unlock()
 	if !verified {
 		return "", nil, domain.ErrUnauthorized
 	}
-	raw, hash, err := auth.RandomToken("arz_s_")
+	_ = s.store.Q().DeleteLoginChallenge(ctx, hash)
+	raw, sessionHash, err := auth.RandomToken("arz_s_")
 	if err != nil {
 		return "", nil, err
 	}
-	if _, err := s.store.Q().CreateSession(ctx, hash, userAgent, time.Now().Add(sessionTTL)); err != nil {
+	if _, err := s.store.Q().CreateSession(ctx, sessionHash, userAgent, time.Now().Add(sessionTTL)); err != nil {
 		return "", nil, err
 	}
 	return raw, acc, nil

@@ -1,6 +1,6 @@
-import { BookOpen, Clapperboard, Disc3, Gamepad2, Mic, Newspaper, Tv, type LucideIcon } from "lucide-react"
+import { BookOpen, Clapperboard, Gamepad2, Mic, Newspaper, Tv, type LucideIcon } from "lucide-react"
 
-export type MediaKind = "movie" | "show" | "book" | "game" | "album" | "podcast" | "article"
+export type MediaKind = "movie" | "show" | "book" | "game" | "podcast" | "article"
 
 type Status = { readonly id: string; readonly label: string; readonly auto?: boolean }
 
@@ -92,25 +92,6 @@ export const KINDS: Record<MediaKind, KindInfo> = {
     logLabel: "Played",
     doneVerb: "Played",
     shape: "aspect-[2/3]",
-  },
-  album: {
-    label: "Album",
-    plural: "Albums",
-    noun: "album",
-    path: "/library/music",
-    source: "musicbrainz",
-    sourceName: "MusicBrainz",
-    search: "Search albums by title or artist…",
-    icon: Disc3,
-    statuses: [
-      { id: "want", label: "Want to listen" },
-      { id: "in_progress", label: "On rotation" },
-      { id: "done", label: "Listened" },
-      { id: "dropped", label: "Stopped" },
-    ],
-    logLabel: "Listened",
-    doneVerb: "Listened",
-    shape: "aspect-square",
   },
   podcast: {
     label: "Podcast",

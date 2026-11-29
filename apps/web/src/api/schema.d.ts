@@ -420,38 +420,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  "/api/v1/food/day": {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: operations["foodDay"]
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  "/api/v1/food/lookup": {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get: operations["foodLookup"]
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   "/api/v1/money/summary": {
     parameters: {
       query?: never
@@ -542,22 +510,6 @@ export interface paths {
     get?: never
     put?: never
     post: operations["registerPushDevice"]
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  "/api/v1/recipes/import": {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post: operations["importRecipe"]
     delete?: never
     options?: never
     head?: never
@@ -1094,56 +1046,6 @@ export interface components {
       duplicate: boolean
       entity: components["schemas"]["Entity"]
     }
-    FoodDaySummary: {
-      /**
-       * Format: uri
-       * @description A URL to the JSON Schema for this object.
-       * @example https://example.com/api/schemas/FoodDaySummary.json
-       */
-      readonly $schema?: string
-      /** Format: double */
-      calorie_target: number
-      /** Format: double */
-      carbs: number
-      date: string
-      /** Format: double */
-      fat: number
-      /** Format: double */
-      fiber: number
-      /** Format: double */
-      kcal: number
-      meals: components["schemas"]["EntitySummary"][] | null
-      /** Format: double */
-      protein: number
-      /** Format: double */
-      protein_target: number
-    }
-    FoodSearchResult: {
-      barcode?: string
-      brand?: string
-      /** Format: double */
-      carbs: number
-      /** Format: double */
-      fat: number
-      /** Format: double */
-      fiber?: number
-      /** Format: double */
-      grams?: number
-      id: string
-      /** Format: double */
-      kcal: number
-      name: string
-      /** Format: double */
-      protein: number
-      /** Format: double */
-      sat_fat?: number
-      serving?: string
-      /** Format: double */
-      sodium?: number
-      source: string
-      /** Format: double */
-      sugar?: number
-    }
     GetArticleCopyResponse: {
       /**
        * Format: uri
@@ -1171,15 +1073,6 @@ export interface components {
        */
       readonly $schema?: string
       name: string
-    }
-    ImportRecipeRequest: {
-      /**
-       * Format: uri
-       * @description A URL to the JSON Schema for this object.
-       * @example https://example.com/api/schemas/ImportRecipeRequest.json
-       */
-      readonly $schema?: string
-      url: string
     }
     LinkEntitiesRequest: {
       /**
@@ -2521,69 +2414,6 @@ export interface operations {
       }
     }
   }
-  foodDay: {
-    parameters: {
-      query?: {
-        date?: string
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/json": components["schemas"]["FoodDaySummary"]
-        }
-      }
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/problem+json": components["schemas"]["ErrorModel"]
-        }
-      }
-    }
-  }
-  foodLookup: {
-    parameters: {
-      query?: {
-        q?: string
-        barcode?: string
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/json": components["schemas"]["FoodSearchResult"][] | null
-        }
-      }
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/problem+json": components["schemas"]["ErrorModel"]
-        }
-      }
-    }
-  }
   moneySummary: {
     parameters: {
       query?: {
@@ -2770,39 +2600,6 @@ export interface operations {
       }
     }
   }
-  importRecipe: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ImportRecipeRequest"]
-      }
-    }
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/json": components["schemas"]["Entity"]
-        }
-      }
-      /** @description Error */
-      default: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          "application/problem+json": components["schemas"]["ErrorModel"]
-        }
-      }
-    }
-  }
   linkEntities: {
     parameters: {
       query?: never
@@ -2870,6 +2667,8 @@ export interface operations {
       query?: {
         from?: string
         to?: string
+        /** @description IANA time zone the days are in. Defaults to the time_zone setting. */
+        tz?: string
       }
       header?: never
       path?: never
