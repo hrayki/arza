@@ -254,7 +254,7 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: Entit
           variant="destructive"
           onSelect={async () => {
             const ok = await confirmAction(`Delete “${folder.title || "Untitled"}”?`, {
-              body: "The folder and everything in it go to the trash.",
+              body: "The folder and everything in it are deleted. You can restore them from Recent activity.",
               action: "Delete",
               destructive: true,
             })
@@ -395,7 +395,7 @@ function FileMenu({
       </P.Item>
       <P.Separator />
       <P.Item variant="destructive" onSelect={() => remove.mutate({ id: file.id, type: "file" }, { onSuccess: refresh })}>
-        Move to trash
+        Delete
       </P.Item>
     </>
   )

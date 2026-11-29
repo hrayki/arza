@@ -68,7 +68,7 @@ function Title({ entity }: { entity: Entity }) {
     await unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: entity.id } } }))
     qc.invalidateQueries({ queryKey: libraryKeys.all })
     navigate({ to: back[0] })
-    toast(`Moved “${entity.title}” to the trash`, {
+    toast(`Deleted “${entity.title}”`, {
       action: {
         label: "Undo",
         onClick: async () => {
@@ -107,7 +107,7 @@ function Title({ entity }: { entity: Entity }) {
         <DropdownMenuContent align="end">
           <DropdownMenuItem variant="destructive" onSelect={remove}>
             <Trash2 />
-            Move to trash
+            Delete
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

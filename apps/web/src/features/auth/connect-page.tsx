@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { ApiError } from "@/api/client"
+import { api, ApiError, unwrap } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/select"
 import { AuthLayout } from "./auth-layout"
@@ -17,6 +17,11 @@ export function ConnectPage() {
   const scopes = ask.scope.split(" ").filter(Boolean)
   const readOnly = scopes.length > 0 && !scopes.includes("write")
   const returnsTo = URL.parse(ask.redirect_uri)?.host ?? ask.redirect_uri
+  const { data: client, error: unknown } = useQuery({
+    queryKey: ["oauth-client", ask.client_id],
+    queryFn: () => unwrap(api.GET("/api/v1/oauth/clients/{id}", { params: { path: { id: ask.client_id } } })),
+    retry: false,
+  })
   const [access, setAccess] = useState<"write" | "read" | null>(null)
   const level = access ?? (readOnly ? "read" : "write")
   const answer = useMutation({
@@ -33,20 +38,23 @@ export function ConnectPage() {
     onSuccess: (redirect) => window.location.assign(redirect),
   })
 
-  if (answer.error) {
+  const error = answer.error ?? unknown
+  if (error) {
     return (
       <AuthLayout title="This sign-in link doesn't work" footer={null}>
         <p className="text-center text-sm text-muted-foreground">
-          {answer.error instanceof Error ? answer.error.message : "Try connecting again from the app."}
+          {error instanceof Error ? error.message : "Try connecting again from the app."}
         </p>
       </AuthLayout>
     )
   }
+  if (!client) return null
   return (
-    <AuthLayout title="Connect to Arza" footer={`You can sign it out any time in Settings → MCP.`}>
+    <AuthLayout title={`Connect ${client.name} to Arza`} footer={`You can sign it out any time in Settings → Connect your AI.`}>
       <div className="flex flex-col gap-4 rounded-xl border bg-background p-5 text-sm">
         <p>
-          The app will be able to use your library through Arza's tools. You'll go back to <span className="font-medium">{returnsTo}</span>.
+          <span className="font-medium">{client.name}</span> will be able to use your library through Arza's tools. You'll go back to{" "}
+          <span className="font-medium">{returnsTo}</span>.
         </p>
         <SegmentedControl
           className="w-full"

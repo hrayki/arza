@@ -73,13 +73,13 @@ export function FilePage() {
       </a>
       <BarButton
         icon={<Trash2 />}
-        label="Move to the trash"
+        label="Delete"
         showLabel={false}
         className="hover:text-destructive"
         onClick={() =>
           remove.mutate(f, {
             onSuccess: () => {
-              toast.success("Moved to the trash")
+              toast.success("Deleted")
               qc.invalidateQueries({ queryKey: filesKey })
               navigate({ to: "/files" })
             },
