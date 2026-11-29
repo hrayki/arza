@@ -16,7 +16,7 @@ export type Photo = {
 type Row = Photo & { parent: string; at: number; thumb: boolean }
 type Library = { root?: string; folders: EntitySummary[]; photos: Row[] }
 
-export const photosKey = ["photos"] as const
+const photosKey = ["photos"] as const
 
 /** Which photos: all, an album (at any depth), or loose: the ones directly in Photos (or the album), in no album. */
 export type PhotoView = { album?: string; loose?: boolean; to?: string }

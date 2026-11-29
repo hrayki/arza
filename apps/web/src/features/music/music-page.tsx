@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { Disc3, ListMusic, Loader2, Play, Plus, Shuffle, Upload, Volume2, X } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
-import { toast } from "sonner"
+import { Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
+import { useRef, type ReactNode } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { Page, PageHeader, PageTools } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
+import { pickedFromInput } from "@/features/files/api"
+import { useUpload } from "@/features/files/uploads"
 import { listAll, mediaMeta } from "@/features/library/api"
-import { uploadFile } from "@/lib/upload"
 import { cn } from "@/lib/utils"
 import { clock } from "./player-bar"
 import { playList, usePlayer, type Track } from "./player"
@@ -189,36 +189,8 @@ export function MusicPage() {
 }
 
 function UploadMusic({ folder }: { folder: string }) {
-  const qc = useQueryClient()
+  const upload = useUpload(folder)
   const input = useRef<HTMLInputElement>(null)
-  const stop = useRef<AbortController | null>(null)
-  const [progress, setProgress] = useState<{ done: number; total: number; part: number } | null>(null)
-  const pick = async (files: FileList | null) => {
-    const list = [...(files ?? [])].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i.test(f.name))
-    if (!list.length) return
-    const ctrl = new AbortController()
-    stop.current = ctrl
-    setProgress({ done: 0, total: list.length, part: 0 })
-    let failed = 0
-    let sent = 0
-    for (const [i, f] of list.entries()) {
-      if (ctrl.signal.aborted) break
-      try {
-        await uploadFile(f, { folder, signal: ctrl.signal, onProgress: (part) => setProgress({ done: i, total: list.length, part }) })
-        sent++
-      } catch {
-        if (!ctrl.signal.aborted) failed++
-      }
-      setProgress({ done: i + 1, total: list.length, part: 0 })
-    }
-    stop.current = null
-    setProgress(null)
-    if (ctrl.signal.aborted) toast(sent ? `Stopped after ${sent} of ${list.length}` : "Upload cancelled")
-    else if (failed) toast.error(`${failed} of ${list.length} didn't upload`)
-    else toast.success(list.length === 1 ? "Uploaded: Arza is reading it" : `${list.length} songs uploaded: Arza is reading them`)
-    // Songs become tracks once read: look again in a moment.
-    if (sent) for (const ms of [1500, 5000, 12000]) setTimeout(() => qc.invalidateQueries({ queryKey: musicKey }), ms)
-  }
   return (
     <>
       <input
@@ -228,29 +200,17 @@ function UploadMusic({ folder }: { folder: string }) {
         multiple
         hidden
         onChange={(e) => {
-          void pick(e.target.files)
+          upload(
+            pickedFromInput(
+              [...(e.target.files ?? [])].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i.test(f.name)),
+            ),
+          )
           e.target.value = ""
         }}
       />
-      {progress && (
-        <Button size="sm" variant="ghost" onClick={() => stop.current?.abort()}>
-          <X className="size-3.5" /> Cancel
-        </Button>
-      )}
-      <Button
-        size="sm"
-        className="h-8"
-        disabled={!!progress}
-        onClick={() => input.current?.click()}
-        aria-label="Upload music"
-        title="Upload music"
-      >
-        {progress ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-        {progress ? (
-          `Uploading ${Math.min(progress.done + 1, progress.total)} of ${progress.total}${progress.part > 0 ? ` · ${Math.round(progress.part * 100)}%` : ""}`
-        ) : (
-          <span className="max-sm:hidden">Upload</span>
-        )}
+      <Button size="sm" className="h-8" onClick={() => input.current?.click()} aria-label="Upload music" title="Upload music">
+        <Upload className="size-3.5" />
+        <span className="max-sm:hidden">Upload</span>
       </Button>
     </>
   )

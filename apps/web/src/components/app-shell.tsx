@@ -14,6 +14,7 @@ import { Seal } from "@/components/seal"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { preloadEditor } from "@/features/editor/lazy-editor"
+import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
 import { NoteTree } from "@/features/notes/note-tree"
 import { useLiveUpdates } from "@/lib/live-updates"
@@ -82,6 +83,7 @@ export function AppShell() {
         <main className="relative min-h-0 flex-1" {...swipe}>
           <Outlet />
         </main>
+        {!typing && <UploadBar compact />}
         {!typing && <PlayerBar compact />}
         {!typing && <MobileBar />}
         {map && (
@@ -113,6 +115,7 @@ export function AppShell() {
         <main className="min-h-0 flex-1">
           <Outlet />
         </main>
+        <UploadBar />
         <PlayerBar />
       </div>
       <CommandPalette open={finding} onOpenChange={setFinding} />

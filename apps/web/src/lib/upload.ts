@@ -34,27 +34,54 @@ export async function uploadFile(
   let sent = 0
   onProgress?.(0)
 
+  const partial = new Map<number, number>()
+  const report = () => onProgress?.(file.size ? Math.min(1, (sent + [...partial.values()].reduce((a, b) => a + b, 0)) / file.size) : 1)
+
+  const send = (n: number, body: Blob) =>
+    new Promise<{ status: number; problem?: unknown }>((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      const stop = () => xhr.abort()
+      xhr.open("PUT", `/api/v1/uploads/${up.id}/parts/${n}`)
+      xhr.upload.onprogress = (e) => {
+        partial.set(n, e.loaded)
+        report()
+      }
+      xhr.onload = () => {
+        let problem: unknown
+        try {
+          problem = xhr.status >= 400 ? JSON.parse(xhr.responseText) : undefined
+        } catch {
+          problem = undefined
+        }
+        resolve({ status: xhr.status, problem })
+      }
+      xhr.onerror = () => reject(new TypeError("Network error"))
+      xhr.onabort = () => reject(signal?.reason ?? new DOMException("Aborted", "AbortError"))
+      xhr.onloadend = () => signal?.removeEventListener("abort", stop)
+      signal?.addEventListener("abort", stop)
+      xhr.send(body)
+    })
+
   const put = async (n: number) => {
     const body = file.slice((n - 1) * up.chunk_size, n * up.chunk_size)
     for (let attempt = 1; ; attempt++) {
       let problem: ApiError | undefined
       try {
-        const res = await fetch(`/api/v1/uploads/${up.id}/parts/${n}`, {
-          method: "PUT",
-          body,
-          credentials: "same-origin",
-          signal,
-        })
-        if (res.ok) {
+        if (signal?.aborted) throw signal.reason
+        const res = await send(n, body)
+        partial.delete(n)
+        if (res.status >= 200 && res.status < 300) {
           sent += body.size
-          onProgress?.(sent / file.size)
+          report()
           return
         }
-        problem = new ApiError(res.status, await res.json().catch(() => undefined))
+        problem = new ApiError(res.status, res.problem as ConstructorParameters<typeof ApiError>[1])
         if (res.status < 500 && res.status !== 408 && res.status !== 429) throw problem
       } catch (err) {
+        partial.delete(n)
         if (signal?.aborted || err === problem) throw err
       }
+      report()
       if (attempt >= tries) throw problem ?? new Error(`${file.name}: the connection keeps dropping`)
       await pause(1000 * 2 ** (attempt - 1), signal)
     }
