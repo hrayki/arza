@@ -8,7 +8,6 @@ import { LoginPage } from "@/features/auth/login-page"
 import { InvitePage } from "@/features/auth/setup-pages"
 import type { SettingsTab } from "@/features/settings/settings-page"
 import type { HealthSearch } from "@/features/health/health-page"
-import type { FoodSearch } from "@/features/food/food-hub"
 import type { MusicSearch } from "@/features/music/music-page"
 import type { MoneySearch } from "@/features/money/money-page"
 
@@ -25,6 +24,12 @@ const inviteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/join/$token",
   component: InvitePage,
+})
+
+const resetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reset/$token",
+  component: lazyRouteComponent(() => import("@/features/auth/password-reset-page"), "ResetPasswordPage"),
 })
 
 const connectRoute = createRoute({
@@ -47,7 +52,7 @@ const homeRoute = createRoute({
   component: () => null,
   beforeLoad: async ({ context }) => {
     const me = await context.queryClient.ensureQueryData(meQuery).catch(() => null)
-    if (me) throw redirect({ to: "/today" })
+    if (me) throw redirect({ to: "/calendar" })
     throw redirect({ to: "/login" })
   },
 })
@@ -123,12 +128,6 @@ const fileRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/files/file-page"), "FilePage"),
 })
 
-const trashRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/trash",
-  component: lazyRouteComponent(() => import("@/features/history/trash-page"), "TrashPage"),
-})
-
 const ownMusicRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/music",
@@ -163,35 +162,10 @@ const watchRoute = createRoute({
     s.only === "movie" || s.only === "show" ? { only: s.only } : {},
 })
 
-const moviesRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/library/movies",
-  beforeLoad: () => {
-    throw redirect({ to: "/library/watch", search: { only: "movie" }, replace: true })
-  },
-})
-
-const showsRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/library/shows",
-  beforeLoad: () => {
-    throw redirect({ to: "/library/watch", search: { only: "show" }, replace: true })
-  },
-})
-
 const booksRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library/books",
   component: lazyRouteComponent(() => import("@/features/library/library-page"), "BooksPage"),
-})
-
-// Albums are part of Music: the old list lands there.
-const musicRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/library/music",
-  beforeLoad: () => {
-    throw redirect({ to: "/music", replace: true })
-  },
 })
 
 const podcastsRoute = createRoute({
@@ -235,80 +209,24 @@ const healthRoute = createRoute({
     ) as HealthSearch,
 })
 
-const foodRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/food",
-  component: lazyRouteComponent(() => import("@/features/food/food-hub"), "FoodPage"),
-  validateSearch: (s: Record<string, unknown>): FoodSearch =>
-    Object.fromEntries(
-      Object.entries({
-        tab: s.tab === "recipes" || s.tab === "foods" ? "recipes" : undefined,
-        date: str(s.date),
-        recipe: str(s.recipe),
-      }).filter(([, v]) => v !== undefined),
-    ) as FoodSearch,
-})
-
-const cookRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/food/cook/$id",
-  component: lazyRouteComponent(() => import("@/features/kitchen/cook-page"), "CookPage"),
-})
-
-// The Kitchen and recipes became part of Food: old links land there.
-const toFood = (path: string, search: (s: Record<string, unknown>, params: Record<string, string>) => FoodSearch) =>
-  createRoute({
-    getParentRoute: () => appRoute,
-    path,
-    beforeLoad: ({ search: s, params }) => {
-      throw redirect({ to: "/food", search: search(s as Record<string, unknown>, params as Record<string, string>), replace: true })
-    },
-  })
-
-const kitchenRoute = toFood("/kitchen", () => ({}))
-const oldCookRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/kitchen/cook/$id",
-  beforeLoad: ({ params }) => {
-    throw redirect({ to: "/food/cook/$id", params: { id: (params as { id: string }).id }, replace: true })
-  },
-})
-
-// Food, Recipes, Training and Body became Health: old links land there.
-const toHealth = (path: string, search: (s: Record<string, unknown>, params: Record<string, string>) => HealthSearch) =>
-  createRoute({
-    getParentRoute: () => appRoute,
-    path,
-    beforeLoad: ({ search: s, params }) => {
-      throw redirect({ to: "/health", search: search(s as Record<string, unknown>, params as Record<string, string>), replace: true })
-    },
-  })
-
-const recipesRoute = toFood("/recipes", () => ({ tab: "recipes" }))
-const recipesItemRoute = toFood("/recipes/$id", (_, p) => ({ recipe: p.id }))
-const trainingRoute = toHealth("/training", (s) => ({ workout: str(s.workout), routine: str(s.routine) }))
-const bodyRoute = toHealth("/body", () => ({ view: "body" }))
-
-const todayRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/today",
-  component: lazyRouteComponent(() => import("@/features/today/today-page"), "TodayPage"),
-  validateSearch: (s: Record<string, unknown>): { date?: string } =>
-    typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? { date: s.date } : {},
-})
-
-const weekRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/week",
-  component: lazyRouteComponent(() => import("@/features/today/week-page"), "WeekPage"),
-  validateSearch: (s: Record<string, unknown>): { date?: string } =>
-    typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? { date: s.date } : {},
-})
-
 const libraryRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library",
-  component: lazyRouteComponent(() => import("@/features/library/hall"), "LibraryHall"),
+  beforeLoad: () => {
+    throw redirect({ to: "/library/watch", replace: true })
+  },
+})
+
+const gamesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/library/games",
+  component: lazyRouteComponent(() => import("@/features/library/library-page"), "GamesPage"),
+})
+
+const activityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/activity",
+  component: lazyRouteComponent(() => import("@/features/history/activity-page"), "ActivityPage"),
 })
 
 const titleRoute = createRoute({
@@ -328,37 +246,26 @@ const routeTree = rootRoute.addChildren([
   homeRoute,
   loginRoute,
   inviteRoute,
+  resetRoute,
   appRoute.addChildren([
     filesRoute,
     fileRoute,
     notesRoute.addChildren([notesIndexRoute, noteRoute]),
     calendarRoute,
     settingsRoute,
-    trashRoute,
     ownMusicRoute,
     musicItemRoute,
     photosRoute,
     photoAlbumRoute,
     watchRoute,
-    moviesRoute,
-    showsRoute,
     booksRoute,
-    todayRoute,
-    weekRoute,
     libraryRoute,
+    gamesRoute,
+    activityRoute,
     titleRoute,
     articleReadRoute,
-    kitchenRoute,
-    cookRoute,
-    oldCookRoute,
-    musicRoute,
     podcastsRoute,
     articlesRoute,
-    recipesRoute,
-    recipesItemRoute,
-    foodRoute,
-    trainingRoute,
-    bodyRoute,
     healthRoute,
     moneyRoute,
   ]),

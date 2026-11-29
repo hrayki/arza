@@ -519,6 +519,7 @@ func (s *Server) registerRoutes() {
 	huma.Register(api, huma.Operation{OperationID: "listActivity", Method: http.MethodGet, Path: "/api/v1/activity"},
 		func(ctx context.Context, in *struct {
 			EntityID string `query:"entity_id"`
+			Action   string `query:"action" enum:"created,updated,deleted" doc:"Only changes of this kind that haven't been undone."`
 			Limit    int    `query:"limit"`
 			Offset   int    `query:"offset"`
 		}) (*struct{ Body []domain.Activity }, error) {
@@ -526,7 +527,7 @@ func (s *Server) registerRoutes() {
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			res, err := s.svc.ListActivity(ctx, eid, in.Limit, in.Offset)
+			res, err := s.svc.ListActivity(ctx, eid, in.Action, in.Limit, in.Offset)
 			if err != nil {
 				return nil, mapErr(err)
 			}

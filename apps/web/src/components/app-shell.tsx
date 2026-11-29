@@ -8,12 +8,11 @@ import { useCreateEntity, useTree } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
 import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
-import { placeTo, usePageName, usePlace, usePlaces, useRememberLedger, type PlaceId } from "@/components/places"
+import { placeTo, usePageName, usePlace, usePlaces, useRememberMedia, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { NotificationBell } from "@/components/notification-bell"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { PlayerBar } from "@/features/music/player-bar"
 import { NoteTree } from "@/features/notes/note-tree"
@@ -34,7 +33,7 @@ export function AppShell() {
   const [finding, setFinding] = useState(false)
   const [map, setMap] = useState(false)
   useLiveUpdates()
-  useRememberLedger()
+  useRememberMedia()
 
   useEffect(() => setMap(false), [path])
 
@@ -128,14 +127,15 @@ function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
   return rows
 }
 
-/** On a phone, a sideways swipe on a place's own page goes to the page beside it: Books after Everything, Food after
- * Money. A thing's page doesn't turn, and the screen's edges are left to the phone's own back gesture. */
+/** On a phone, a sideways swipe on a page with tabs goes to the tab beside it: Books after Movies & shows,
+ * Transactions after Overview. A thing's page doesn't turn, and the screen's edges are left to the phone's own back
+ * gesture. */
 function useDoorSwipe() {
   const navigate = useNavigate()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const { doors, active } = usePlace()
   const start = useRef<{ x: number; y: number; at: number; rows: { left: number; room: number }[] } | null>(null)
-  const here = active && path === active.to ? doors.findIndex((d) => d.to === active.to) : -1
+  const here = active && path === active.to ? doors.indexOf(active) : -1
   return {
     onTouchStart: (e: React.TouchEvent<HTMLElement>) => {
       const t = e.touches[0]
@@ -161,7 +161,7 @@ function useDoorSwipe() {
       if (from.rows.some((r) => (dx < 0 ? r.left < r.room - 2 : r.left > 2))) return
       const next = doors[here + (dx < 0 ? 1 : -1)]
       if (!next) return
-      void navigate({ to: next.to as "/money" })
+      void navigate({ to: next.to as "/money", search: ((prev: Record<string, unknown>) => ({ ...prev, view: next.view })) as never })
       e.currentTarget.animate(
         [
           { opacity: 0.3, transform: `translateX(${dx < 0 ? 28 : -28}px)` },
@@ -194,7 +194,6 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
         <button onClick={onSearch} aria-label="Search" className={headButton}>
           <Search className="size-5" />
         </button>
-        <NotificationBell sheet className={headButton} iconClassName="size-5" />
         <YouMenu className="ml-1 size-7.5" full />
       </div>
     </header>
@@ -210,6 +209,7 @@ function MobileBar() {
     return (
       <Link
         to={placeTo(p) as "/money"}
+        search={{} as never}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}
       >
@@ -223,11 +223,12 @@ function MobileBar() {
   return (
     <nav
       aria-label="Places"
-      className="grid shrink-0 grid-cols-3 border-t bg-background/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur print:hidden"
+      className="grid shrink-0 grid-cols-4 border-t bg-background/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur print:hidden"
     >
-      {link("today")}
-      {link("library")}
-      {link("ledgers")}
+      {link("calendar")}
+      {link("notes")}
+      {link("media")}
+      {link("money")}
     </nav>
   )
 }

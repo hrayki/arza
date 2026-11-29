@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,17 +31,25 @@ func (q *Queries) RecordActivity(ctx context.Context, a domain.Activity) error {
 	return err
 }
 
-func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, limit, offset int) ([]domain.Activity, error) {
+func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	if offset < 0 {
 		offset = 0
 	}
-	where, args := "", []any{}
+	conds, args := []string{}, []any{}
 	if entityID != nil {
-		where = "WHERE entity_id = ?"
+		conds = append(conds, "entity_id = ?")
 		args = append(args, entityID.String())
+	}
+	if action != "" {
+		conds = append(conds, "action = ?", "undone_at IS NULL")
+		args = append(args, action)
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
 	}
 	args = append(args, limit, offset)
 	rows, err := q.db.QueryContext(ctx,
