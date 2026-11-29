@@ -1,4 +1,4 @@
-import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { ChevronDown, NotebookPen, Plus, Search } from "lucide-react"
@@ -36,10 +36,17 @@ export function AppShell() {
 
   useEffect(() => setMap(false), [path])
 
+  const router = useRouter()
   useEffect(() => {
+    const pages = window.setTimeout(() => {
+      for (const route of Object.values(router.routesById)) void router.loadRouteChunk(route)?.catch(() => {})
+    }, 1500)
     const editor = window.setTimeout(preloadEditor, 4000)
-    return () => window.clearTimeout(editor)
-  }, [])
+    return () => {
+      window.clearTimeout(pages)
+      window.clearTimeout(editor)
+    }
+  }, [router])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

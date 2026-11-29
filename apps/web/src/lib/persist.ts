@@ -18,6 +18,8 @@ const kept = new Set([
   "types",
   "notifications",
   "notes",
+  "files",
+  "file-folders",
 ])
 
 type Saved = { build: string; user: string; at: number; state: DehydratedState }
@@ -66,6 +68,7 @@ function lockedFolders(qc: QueryClient) {
 function keep(q: Query, locked: Set<string>) {
   const head = q.queryKey[0]
   if (q.state.status !== "success" || q.state.data === undefined || typeof head !== "string" || !kept.has(head)) return false
+  if (head === "files" && (q.queryKey[1] === "text" || (q.queryKey.length === 4 && q.queryKey[2]))) return false
   if (head === "entity") {
     const e = q.state.data as { id?: string; parent_id?: string }
     if ((e.parent_id && locked.has(e.parent_id)) || (e.id && locked.has(e.id))) return false
@@ -73,18 +76,15 @@ function keep(q: Query, locked: Set<string>) {
   return true
 }
 
-/** Draws what was kept, once the server confirms the same person is still signed in. */
-export async function restoreCache(qc: QueryClient) {
+/** Draws what was kept, at once, and says whose it was: the caller asks the server whether that person is still signed in. */
+export async function restoreCache(qc: QueryClient): Promise<string | undefined> {
+  for (const head of kept) qc.setQueryDefaults([head], { gcTime: maxAge })
   try {
-    const [saved, me] = await Promise.all([
-      request<Saved | undefined>((await store("readonly")).get("queries")),
-      fetch("/api/v1/auth/status", { credentials: "same-origin" }).then((r) =>
-        r.ok ? (r.json() as Promise<{ signed_in: boolean; username?: string }>) : null,
-      ),
-    ])
+    const saved = await request<Saved | undefined>((await store("readonly")).get("queries"))
     if (!saved) return
-    if (!me?.signed_in || saved.user !== me.username || saved.build !== build || Date.now() - saved.at > maxAge) return void forgetCache()
+    if (saved.build !== build || Date.now() - saved.at > maxAge) return void forgetCache()
     hydrate(qc, saved.state)
+    return saved.user
   } catch {
     return
   }

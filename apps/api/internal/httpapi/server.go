@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -61,8 +60,13 @@ func New(svc *service.Service) *Server {
 func (s *Server) API() huma.API { return s.api }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	ctx := s.attachPrincipal(r)
-	s.mux.ServeHTTP(w, r.WithContext(ctx))
+	r = r.WithContext(s.attachPrincipal(r))
+	if compressesAPI(r) {
+		gz := &gzipResponse{ResponseWriter: w}
+		defer gz.finish()
+		w = gz
+	}
+	s.mux.ServeHTTP(w, r)
 }
 
 func (s *Server) attachPrincipal(r *http.Request) context.Context {
@@ -166,7 +170,7 @@ func (s *Server) registerRawRoutes() {
 	s.mux.HandleFunc("GET /api/v1/export", s.handleExportZip)
 	s.mux.HandleFunc("POST /api/v1/import", s.handleImportZip)
 
-	s.mux.Handle("/", s.spaHandler())
+	s.mux.Handle("/", newStaticSite(webui.FS()))
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
@@ -318,6 +322,8 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, vari
 	if strings.Contains(strings.ToLower(blob.Mime), "svg") || strings.EqualFold(filepath.Ext(blob.Name), ".svg") {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
 	}
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	w.Header().Set("ETag", `"`+blob.Key+`"`)
 	if r.URL.Query().Get("download") == "1" {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
 	}
@@ -353,35 +359,6 @@ func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"imported": n})
-}
-
-func (s *Server) spaHandler() http.Handler {
-	sub := webui.FS()
-	fileServer := http.FileServer(http.FS(sub))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/")
-		if p != "" {
-			if f, err := sub.Open(p); err == nil {
-				st, _ := f.Stat()
-				f.Close()
-				if st != nil && !st.IsDir() {
-					fileServer.ServeHTTP(w, r)
-					return
-				}
-			}
-		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			http.NotFound(w, r)
-			return
-		}
-		index, err := fs.ReadFile(sub, "index.html")
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(index)
-	})
 }
 
 func (s *Server) publicBase(r *http.Request) string {
