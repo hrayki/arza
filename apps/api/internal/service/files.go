@@ -122,12 +122,14 @@ func (s *Service) PutUploadPart(ctx context.Context, uploadID uuid.UUID, partNum
 	if err != nil {
 		return err
 	}
+	if partNum > u.PartCount() {
+		return domain.Invalid("part", "this upload has %d parts", u.PartCount())
+	}
 	etag, err := s.storage.Files().PutPart(ctx, u.Key, u.StoreUpload, partNum, r, size, false)
 	if err != nil {
 		return err
 	}
-	u.Parts[partNum] = etag
-	return s.store.Q().UpdateUploadParts(ctx, u.ID, u.Parts)
+	return s.store.Q().RecordUploadPart(ctx, u.ID, partNum, etag)
 }
 
 func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain.Entity, bool, error) {
@@ -139,8 +141,8 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 	if err != nil {
 		return nil, false, err
 	}
-	parts := make([]string, len(u.Parts))
-	for i := 1; i <= len(u.Parts); i++ {
+	parts := make([]string, u.PartCount())
+	for i := 1; i <= len(parts); i++ {
 		etag, ok := u.Parts[i]
 		if !ok {
 			return nil, false, domain.Invalid("parts", "missing part %d", i)
@@ -158,6 +160,10 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 	_, _ = io.Copy(h, rc)
 	rc.Close()
 	_ = s.store.Q().DeleteUpload(ctx, u.ID)
+	if actualSize != u.Size {
+		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
+		return nil, false, domain.Invalid("size", "the file arrived incomplete: %d of %d bytes", actualSize, u.Size)
+	}
 	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID)
 	if err != nil || dup {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -132,6 +133,13 @@ type Upload struct {
 	ExpiresAt   time.Time
 }
 
+func (u *Upload) PartCount() int {
+	if u.ChunkSize <= 0 {
+		return 1
+	}
+	return int((u.Size + int64(u.ChunkSize) - 1) / int64(u.ChunkSize))
+}
+
 func (q *Queries) InsertUpload(ctx context.Context, u *Upload) error {
 	var fid any
 	if u.FolderID != nil {
@@ -175,9 +183,9 @@ func (q *Queries) GetUpload(ctx context.Context, id uuid.UUID) (*Upload, error) 
 	return u, nil
 }
 
-func (q *Queries) UpdateUploadParts(ctx context.Context, id uuid.UUID, parts map[int]string) error {
-	b, _ := json.Marshal(parts)
-	_, err := q.db.ExecContext(ctx, `UPDATE uploads SET parts_json = ? WHERE id = ?`, string(b), id.String())
+func (q *Queries) RecordUploadPart(ctx context.Context, id uuid.UUID, part int, etag string) error {
+	_, err := q.db.ExecContext(ctx,
+		fmt.Sprintf(`UPDATE uploads SET parts_json = json_set(parts_json, '$."%d"', ?) WHERE id = ?`, part), etag, id.String())
 	return err
 }
 
