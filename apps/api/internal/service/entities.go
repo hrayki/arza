@@ -307,11 +307,14 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 	return s.store.Q().ListRelations(ctx, entityID)
 }
 
-func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, limit, offset int) ([]domain.Activity, error) {
+func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
 	if _, err := principal(ctx); err != nil {
 		return nil, err
 	}
-	return s.store.Q().ListActivity(ctx, entityID, limit, offset)
+	if action != "" && action != domain.ActionCreated && action != domain.ActionUpdated && action != domain.ActionDeleted {
+		return nil, domain.Invalid("action", "unknown action %q", action)
+	}
+	return s.store.Q().ListActivity(ctx, entityID, action, limit, offset)
 }
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {

@@ -370,7 +370,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Description: "View recent changes made in the library by you or AI clients.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in actIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.ListActivity(ctx, nil, in.Limit, 0)
+		res, err := svc.ListActivity(ctx, nil, "", in.Limit, 0)
 		if err != nil {
 			return nil, nil, err
 		}

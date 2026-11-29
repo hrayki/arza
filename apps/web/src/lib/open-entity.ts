@@ -40,6 +40,7 @@ export function useOpenEntity() {
         case "show":
         case "book":
         case "podcast":
+        case "game":
         case "article":
         case "episode":
           navigate({
@@ -56,19 +57,8 @@ export function useOpenEntity() {
         case "event":
           navigate({ to: "/calendar", search: { date: eventDate(e.properties), event: e.id } })
           break
-        case "recipe":
-          navigate({ to: "/food", search: { recipe: e.id } })
-          break
         case "file":
           navigate({ to: "/files/$id", params: { id: e.id } })
-          break
-        case "meal": {
-          const date = (e.properties as Record<string, unknown> | undefined)?.date
-          navigate({ to: "/health", search: typeof date === "string" ? { date } : {} })
-          break
-        }
-        case "food":
-          navigate({ to: "/health", search: { view: "workouts" } })
           break
         case "workout":
           navigate({ to: "/health", search: { workout: e.id } })
@@ -80,7 +70,7 @@ export function useOpenEntity() {
           navigate({ to: "/health", search: {} })
           break
         case "measurement":
-          navigate({ to: "/health", search: { view: "body" } })
+          navigate({ to: "/health", search: {} })
           break
         default:
           navigate({ to: "/notes/$noteId", params: { noteId: e.id } })

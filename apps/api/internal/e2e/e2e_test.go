@@ -147,7 +147,7 @@ func TestActivityUndoAndExportImportRoundTrip(t *testing.T) {
 	if _, err := svc1.UpdateEntity(uctx, note.ID, service.UpdateEntityInput{Body: &body2}); err != nil {
 		t.Fatalf("update note: %v", err)
 	}
-	acts, err := svc1.ListActivity(uctx, &note.ID, 10, 0)
+	acts, err := svc1.ListActivity(uctx, &note.ID, "", 10, 0)
 	if err != nil || len(acts) < 2 {
 		t.Fatalf("expected >=2 activity entries, got %d err=%v", len(acts), err)
 	}

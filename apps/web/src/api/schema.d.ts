@@ -1818,6 +1818,8 @@ export interface operations {
         parameters: {
             query?: {
                 entity_id?: string;
+                /** @description Only changes of this kind that haven't been undone. */
+                action?: "created" | "updated" | "deleted";
                 limit?: number;
                 offset?: number;
             };

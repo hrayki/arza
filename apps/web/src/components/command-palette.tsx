@@ -1,8 +1,8 @@
 import { useNavigate } from "@tanstack/react-router"
-import { CalendarPlus, CircleCheckBig, FolderPlus, KeyRound, Moon, Plus, Settings, Trash2, type LucideIcon } from "lucide-react"
+import { CalendarPlus, CircleCheckBig, FolderPlus, History, KeyRound, Moon, Plus, Settings, type LucideIcon } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useCreateEntity, useSearch } from "@/api/hooks"
-import { usePlaces } from "@/components/places"
+import { mediaDoors, usePlaces } from "@/components/places"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { AddTitleDialog } from "@/features/library/add-title-dialog"
 import { parseQuickAdd } from "@/features/tasks/api"
@@ -47,14 +47,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const named = (label: string) => words.every((w) => label.toLowerCase().includes(w))
 
   const pages: Action[] = [
-    ...places.flatMap((p) => [
-      ...(p.doors.some((d) => d.to === p.to)
-        ? []
-        : [{ key: p.to, label: p.label, icon: p.icon, run: () => navigate({ to: p.to as "/money" }) }]),
-      ...p.doors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to as "/money" }) })),
-    ]),
+    ...places.map((p) => ({ key: p.id, label: p.label, icon: p.icon, run: () => navigate({ to: p.to as "/money" }) })),
+    ...mediaDoors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to as "/money" }) })),
     { key: "/settings", label: "Settings", icon: Settings, run: () => navigate({ to: "/settings" }) },
-    { key: "/trash", label: "Trash", icon: Trash2, run: () => navigate({ to: "/trash" }) },
+    { key: "/activity", label: "Recent activity", icon: History, run: () => navigate({ to: "/activity" }) },
   ]
   const makes: Action[] = [
     { key: "new-note", label: "New note", icon: Plus, hint: "Alt N", run: () => void newNote() },
