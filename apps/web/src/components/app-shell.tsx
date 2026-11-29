@@ -8,7 +8,7 @@ import { useCreateEntity, useTree } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
 import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
-import { placeTo, usePageName, usePlace, usePlaces, useRememberMedia, type PlaceId } from "@/components/places"
+import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
 import { Teach } from "@/components/teach"
@@ -33,7 +33,6 @@ export function AppShell() {
   const [finding, setFinding] = useState(false)
   const [map, setMap] = useState(false)
   useLiveUpdates()
-  useRememberMedia()
 
   useEffect(() => setMap(false), [path])
 
@@ -208,7 +207,7 @@ function MobileBar() {
     const p = places.find((x) => x.id === id)!
     return (
       <Link
-        to={placeTo(p) as "/money"}
+        to={p.to as "/money"}
         search={{} as never}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}

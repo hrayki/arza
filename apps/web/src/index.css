@@ -95,7 +95,8 @@
 }
 
 /* Paper and ink. The pigments are the fresco's hues, each one thing's colour everywhere: vermilion is today and what
-   needs you, azurite time, ochre food, earth money, madder the body, tyrian and gold Arza's own hand. */
+   needs you, azurite time, earth money, madder the body, ochre files, slate articles, indigo media, verdigris music,
+   sap photos, tyrian and gold Arza's own hand. */
 :root {
   --radius: 0.5rem;
   --background: #faf6ee;
@@ -136,6 +137,10 @@
   --madder-soft: #f4e1e6;
   --tyrian: #66023c;
   --tyrian-soft: #f0dfe8;
+  --slate: #5d6a78;
+  --indigo: #5b4fa0;
+  --verdigris: #2f7d78;
+  --sap: #77802a;
   --gold: #d8b46a;
   --gold-ink: #8a6a1c;
   --seal: #66023c;
@@ -200,6 +205,10 @@
   --madder-soft: #361c24;
   --tyrian: #d98bb4;
   --tyrian-soft: #2e1322;
+  --slate: #a3b0be;
+  --indigo: #a99fe6;
+  --verdigris: #7cc4bd;
+  --sap: #b9c26a;
   --gold: #ffd889;
   --gold-ink: #ffd889;
   --link: #86abd9;

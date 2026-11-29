@@ -1,15 +1,15 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { Check, Plus } from "lucide-react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { Check, Library, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { FilterChips, Page, PageHeader, PageTools } from "@/components/page"
 import { mediaDoors } from "@/components/places"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { SegmentedControl, Select } from "@/components/ui/select"
+import { Select } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { AddTitleDialog } from "./add-title-dialog"
-import { mediaMeta, statusesFor, useLibrary, useLogViewings, useUpNext, type LibraryItem, type MediaKind } from "./api"
+import { mediaMeta, statusesFor, useLibraries, useLogViewings, useUpNext, type LibraryItem, type MediaKind } from "./api"
 import { Attribution, Poster, Progress } from "./bits"
 import { CollectionSkeleton, CollectionView } from "./collection-view"
 import { kindInfo } from "./kinds"
@@ -78,26 +78,22 @@ const teach: Record<MediaKind, { body: string }> = {
   },
 }
 
-type WatchFilter = "all" | "movie" | "show"
+const mixedStatuses = [
+  { id: "want", label: "Want" },
+  { id: "in_progress", label: "In progress" },
+  { id: "done", label: "Done" },
+  { id: "dropped", label: "Stopped" },
+]
 
-/** A list of the library: one kind of title, or two that are browsed together (movies and shows). The kinds kept as
- * media share one page, a tab for each. */
-export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind[]; only?: MediaKind; onOnly?: (k?: MediaKind) => void }) {
-  const first = useLibrary(kinds[0])
-  const second = useLibrary(kinds[1] ?? kinds[0])
+/** A list of the library: one kind of title, or every kind kept as media together. Those kinds share one page: its
+ * title shows them all, and a tab shows each. */
+export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
+  const { data: items, isLoading } = useLibraries(kinds)
   const navigate = useNavigate()
-  const kind = only && kinds.includes(only) ? only : kinds[0]
-  const both = kinds.length > 1 && !(only && kinds.includes(only))
-  const all = useMemo(
-    () =>
-      kinds.length > 1
-        ? [...(first.data ?? []), ...(second.data ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at))
-        : (first.data ?? []),
-    [kinds.length, first.data, second.data],
-  )
-  const items = useMemo(() => (both || kinds.length === 1 ? all : all.filter((it) => it.type === kind)), [all, both, kinds.length, kind])
-  const isLoading = first.isLoading || second.isLoading
-  const [sort, setSort] = useState<Sort>(() => stored(`arza.library.${kind}.sort`, "added", ["added", "title", "year"]))
+  const mixed = kinds.length > 1
+  const kind = kinds[0]
+  const sortKey = `arza.library.${mixed ? "all" : kind}.sort`
+  const [sort, setSort] = useState<Sort>(() => stored(sortKey, "added", ["added", "title", "year"]))
   const [status, setStatus] = useState<string>("all")
   const [adding, setAdding] = useState(false)
 
@@ -116,24 +112,35 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
   }, [items])
 
   const info = kindInfo(kind)
-  const media = kinds[0] !== "article"
-  const plurals = kinds.map((k, i) => (i ? kindInfo(k).plural.toLowerCase() : kindInfo(k).plural)).join(" & ")
-  const noun = both ? "" : info.noun
+  const media = kind !== "article"
+  const noun = mixed ? "" : info.noun
   const sortOptions = sorts.map((s) => ({ value: s.id, label: s.label }))
   const pickSort = (v: Sort) => {
     setSort(v)
-    remember(`arza.library.${kind}.sort`, v)
+    remember(sortKey, v)
   }
+  const sources = mixed ? [...new Map(items.map((it) => [kindInfo(it.type).source + it.type, it.type as MediaKind])).values()] : [kind]
 
   return (
     <Page>
       <PageHeader
-        title={media ? "Media" : info.plural}
+        title={
+          !media ? (
+            info.plural
+          ) : mixed ? (
+            "Media"
+          ) : (
+            <Link to="/library" className="text-muted-foreground hover:text-foreground">
+              Media
+            </Link>
+          )
+        }
+        repeats={media}
         count={media ? undefined : items.length}
         tabs={
           media
             ? {
-                value: kindInfo(kinds[0]).path,
+                value: mixed ? "" : info.path,
                 onChange: (to: string) => navigate({ to }),
                 options: mediaDoors.map((d) => [d.to, d.label] as const),
               }
@@ -154,40 +161,34 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
         }
       />
       <PageTools
-        className={cn(all.length === 0 && "hidden")}
-        right={
-          <>
-            {kinds.length > 1 && onOnly && (
-              <SegmentedControl<WatchFilter>
-                size="sm"
-                value={both ? "all" : (kind as WatchFilter)}
-                onChange={(v) => onOnly(v === "all" ? undefined : v)}
-                options={[{ value: "all", label: "All" }, ...kinds.map((k) => ({ value: k as WatchFilter, label: kindInfo(k).plural }))]}
-              />
-            )}
-            <Select value={sort} onChange={(v) => pickSort(v as Sort)} size="sm" align="end" aria-label="Sort" options={sortOptions} />
-          </>
-        }
+        className={cn(items.length === 0 && "hidden")}
+        right={<Select value={sort} onChange={(v) => pickSort(v as Sort)} size="sm" align="end" aria-label="Sort" options={sortOptions} />}
       >
         <FilterChips
           value={status}
           onChange={setStatus}
           options={[
             { id: "all", label: "All", count: items.length },
-            ...statusesFor(kind).map((x) => ({ id: x.id, label: x.label, count: counts[x.id] ?? 0 })),
+            ...(mixed ? mixedStatuses : statusesFor(kind)).map((x) => ({ id: x.id, label: x.label, count: counts[x.id] ?? 0 })),
           ].filter((o) => o.id === "all" || o.count > 0)}
         />
       </PageTools>
 
-      {(kind === "show" || (both && kinds.includes("show"))) && <UpNext />}
+      {kind === "show" && !mixed && <UpNext />}
 
       <div className="mt-6">
         {isLoading ? (
           <CollectionSkeleton kind={kind} />
         ) : items.length === 0 ? (
-          <Teach icon={info.icon} title={`No ${(both ? plurals : info.plural).toLowerCase()} yet`}>
-            {teach[kind].body}
-          </Teach>
+          mixed ? (
+            <Teach icon={Library} title="Nothing here yet">
+              The movies, shows, books, games and podcasts you keep track of.
+            </Teach>
+          ) : (
+            <Teach icon={info.icon} title={`No ${info.plural.toLowerCase()} yet`}>
+              {teach[kind].body}
+            </Teach>
+          )
         ) : shown.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing with this status.</p>
         ) : (
@@ -195,11 +196,9 @@ export function LibraryPage({ kinds, only, onOnly }: { kinds: readonly MediaKind
         )}
       </div>
 
-      <Attribution
-        className="mt-10"
-        source={both && kinds.includes("movie") && kinds.includes("show") ? "watch" : info.source}
-        kind={kind}
-      />
+      {sources.map((k, i) => (
+        <Attribution key={k} className={i === 0 ? "mt-10" : "mt-1 text-xs text-muted-foreground"} source={kindInfo(k).source} kind={k} />
+      ))}
       <AddTitleDialog open={adding} onOpenChange={setAdding} initialKind={kind} />
     </Page>
   )
@@ -244,22 +243,11 @@ function UpNext() {
   )
 }
 
-const watched = ["movie", "show"] as const
+const everything = ["movie", "show", "book", "game", "podcast"] as const
 
-/** Movies and shows together, with a filter for either. */
-export function WatchPage() {
-  const search = useSearch({ strict: false }) as { only?: MediaKind }
-  const navigate = useNavigate()
-  return (
-    <LibraryPage
-      key="watch"
-      kinds={watched}
-      only={search.only}
-      onOnly={(k) => navigate({ to: "/library/watch", search: k === "movie" || k === "show" ? { only: k } : {} })}
-    />
-  )
-}
-
+export const MediaPage = () => <LibraryPage key="all" kinds={everything} />
+export const MoviesPage = () => <LibraryPage key="movie" kinds={["movie"]} />
+export const ShowsPage = () => <LibraryPage key="show" kinds={["show"]} />
 export const BooksPage = () => <LibraryPage key="book" kinds={["book"]} />
 export const GamesPage = () => <LibraryPage key="game" kinds={["game"]} />
 export const PodcastsPage = () => <LibraryPage key="podcast" kinds={["podcast"]} />

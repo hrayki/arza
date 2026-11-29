@@ -157,7 +157,7 @@ export function FolderTile({ folder, all }: { folder: EntitySummary; all: Entity
             <div
               className={cn(
                 "absolute inset-x-0 bottom-0 flex items-center gap-1.5 px-2.5 pt-6 pb-2",
-                pictures.length > 0 ? "bg-gradient-to-t from-black/60 to-transparent text-white" : "text-chart-1",
+                pictures.length > 0 ? "bg-gradient-to-t from-black/60 to-transparent text-white" : "text-ochre",
               )}
             >
               <Folder className="size-4 shrink-0" />
@@ -198,8 +198,8 @@ function Collage({ pictures }: { pictures: FileItem[] }) {
   if (pictures.length === 0)
     return (
       <div
-        className="absolute inset-0 flex items-center justify-center text-chart-1"
-        style={{ backgroundColor: "color-mix(in oklab, var(--chart-1) 12%, var(--muted))" }}
+        className="absolute inset-0 flex items-center justify-center text-ochre"
+        style={{ backgroundColor: "color-mix(in oklab, var(--ochre) 12%, var(--muted))" }}
       >
         <Folder className="size-14 fill-current opacity-25" strokeWidth={1.25} />
       </div>

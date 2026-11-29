@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { useEffect, useRef } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
@@ -81,9 +81,8 @@ function byShow(episodes: EpisodeItem[]) {
   return map
 }
 
-export function useLibrary(kind: MediaKind) {
-  const qc = useQueryClient()
-  return useQuery({
+function libraryList(qc: QueryClient, kind: MediaKind) {
+  return {
     queryKey: libraryKeys.list(kind),
     queryFn: async (): Promise<LibraryItem[]> => {
       const [items, episodes] = await Promise.all([listAll(kind), kind === "show" ? fetchEpisodes(qc) : Promise.resolve([])])
@@ -96,6 +95,22 @@ export function useLibrary(kind: MediaKind) {
         })
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
     },
+  }
+}
+
+export function useLibrary(kind: MediaKind) {
+  const qc = useQueryClient()
+  return useQuery(libraryList(qc, kind))
+}
+
+export function useLibraries(kinds: readonly MediaKind[]) {
+  const qc = useQueryClient()
+  return useQueries({
+    queries: kinds.map((k) => libraryList(qc, k)),
+    combine: (results) => ({
+      data: results.flatMap((r) => r.data ?? []).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      isLoading: results.some((r) => r.isLoading),
+    }),
   })
 }
 
