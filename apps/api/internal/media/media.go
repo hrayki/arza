@@ -60,19 +60,33 @@ type Reader interface {
 
 type Dir string
 
+func (d Dir) at(key string) (string, error) {
+	local := filepath.FromSlash(key)
+	if !filepath.IsLocal(local) {
+		return "", fmt.Errorf("%w: key %q is outside the store", ErrStorage, key)
+	}
+	return filepath.Join(string(d), local), nil
+}
+
 func (d Dir) Put(_ context.Context, key string, data []byte, _ string) error {
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(string(d), key)), 0o755); err != nil {
+	path, err := d.at(key)
+	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(string(d), key+".tmp")
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(string(d), key))
+	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 func (d Dir) PutStream(_ context.Context, key string, r io.Reader, _ string) error {
-	path := filepath.Join(string(d), key)
+	path, err := d.at(key)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -93,7 +107,11 @@ func (d Dir) PutStream(_ context.Context, key string, r io.Reader, _ string) err
 }
 
 func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
-	f, err := os.Open(filepath.Join(string(d), key))
+	path, err := d.at(key)
+	if err != nil {
+		return nil, 0, ErrNotFound
+	}
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, 0, ErrNotFound
 	}
@@ -109,7 +127,11 @@ func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
 }
 
 func (d Dir) Has(_ context.Context, key string) (bool, error) {
-	_, err := os.Stat(filepath.Join(string(d), key))
+	path, err := d.at(key)
+	if err != nil {
+		return false, nil
+	}
+	_, err = os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -119,7 +141,14 @@ func (d Dir) Has(_ context.Context, key string) (bool, error) {
 func (d Dir) List(_ context.Context, prefix string) ([]string, error) {
 	var keys []string
 	root := string(d)
-	err := filepath.WalkDir(filepath.Join(root, prefix), func(path string, e os.DirEntry, err error) error {
+	start := root
+	if prefix != "" {
+		var err error
+		if start, err = d.at(prefix); err != nil {
+			return nil, err
+		}
+	}
+	err := filepath.WalkDir(start, func(path string, e os.DirEntry, err error) error {
 		if err != nil || e.IsDir() || strings.HasSuffix(path, ".tmp") {
 			return nil
 		}
@@ -132,15 +161,26 @@ func (d Dir) List(_ context.Context, prefix string) ([]string, error) {
 }
 
 func (d Dir) Move(_ context.Context, from, to string) error {
-	dst := filepath.Join(string(d), to)
+	src, err := d.at(from)
+	if err != nil {
+		return err
+	}
+	dst, err := d.at(to)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(filepath.Join(string(d), from), dst)
+	return os.Rename(src, dst)
 }
 
 func (d Dir) Delete(_ context.Context, key string) error {
-	err := os.Remove(filepath.Join(string(d), key))
+	path, err := d.at(key)
+	if err != nil {
+		return err
+	}
+	err = os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -156,7 +196,11 @@ func (f dirFile) Size() int64        { return f.info.Size() }
 func (f dirFile) ModTime() time.Time { return f.info.ModTime() }
 
 func (d Dir) Open(_ context.Context, key string) (Reader, error) {
-	f, err := os.Open(filepath.Join(string(d), key))
+	path, err := d.at(key)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -204,7 +248,10 @@ func (d Dir) PutPart(_ context.Context, _, upload string, n int, r io.Reader, si
 }
 
 func (d Dir) FinishParts(_ context.Context, key, upload string, parts []string) error {
-	dst := filepath.Join(string(d), key)
+	dst, err := d.at(key)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}

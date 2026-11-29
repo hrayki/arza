@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -90,9 +91,15 @@ func (s *Service) ExportZip(ctx context.Context, w io.Writer) error {
 	return nil
 }
 
+var importedFileKey = regexp.MustCompile(`^files/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(original|thumb|preview)(\.[^/\\\x00]{1,64})?$`)
+
 func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int, error) {
-	if _, err := writer(ctx); err != nil {
+	p, err := writer(ctx)
+	if err != nil {
 		return 0, err
+	}
+	if p.IsAI() {
+		return 0, domain.ErrForbidden
 	}
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
@@ -122,6 +129,9 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 			}
 		case len(f.Name) > 6 && f.Name[:6] == "blobs/":
 			key := f.Name[6:]
+			if !importedFileKey.MatchString(key) {
+				continue
+			}
 			rc, err := f.Open()
 			if err == nil {
 				data, _ := io.ReadAll(rc)
@@ -144,6 +154,13 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 				continue
 			}
 			ent := e
+			if ent.Type == "file" {
+				for _, field := range []string{"key", "thumb", "preview"} {
+					if k, ok := ent.Metadata[field].(string); ok && !importedFileKey.MatchString(k) {
+						delete(ent.Metadata, field)
+					}
+				}
+			}
 			if err := q.InsertEntity(ctx, &ent); err != nil {
 				return err
 			}
