@@ -1,6 +1,6 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMinutes, addMonths, addWeeks, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from "date-fns"
-import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react"
+import { Plus } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { useCalendar } from "@/api/hooks"
 import { useTasks } from "@/features/tasks/api"
@@ -16,15 +16,6 @@ import { PhoneMonth } from "./phone-month"
 import { WeekView } from "./week-view"
 
 const VIEW_KEY = "arza.calendar.view"
-const PANEL_KEY = "arza.calendar.panel"
-
-function storedPanel(): boolean {
-  try {
-    return localStorage.getItem(PANEL_KEY) !== "hidden"
-  } catch {
-    return true
-  }
-}
 
 function storedView(): "month" | "week" {
   try {
@@ -93,15 +84,6 @@ export function CalendarPage() {
     if (taskIds.has(id)) openTask(id)
     else setTarget({ kind: "edit", id })
   }
-  const [panel, setPanel] = useState(storedPanel)
-  const togglePanel = () => {
-    setPanel(!panel)
-    try {
-      localStorage.setItem(PANEL_KEY, panel ? "hidden" : "shown")
-    } catch {
-      /* storage unavailable */
-    }
-  }
 
   const go = (next: Partial<{ view: "month" | "week"; date: Date }>) => {
     if (next.view) {
@@ -133,7 +115,7 @@ export function CalendarPage() {
 
   return (
     <div className="flex h-full">
-      {panel && wide && (
+      {wide && (
         <aside className="flex w-[22rem] shrink-0 flex-col border-r">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <TasksPanel
@@ -190,16 +172,6 @@ export function CalendarPage() {
                   Today
                 </Button>
               </Stepper>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="hidden h-8 text-muted-foreground xl:inline-flex"
-                onClick={togglePanel}
-                title={panel ? "Hide tasks" : "Show tasks"}
-              >
-                {panel ? <PanelLeftClose className="size-3.5" /> : <PanelLeftOpen className="size-3.5" />}
-                Tasks
-              </Button>
             </PageTools>
           )}
         </div>
