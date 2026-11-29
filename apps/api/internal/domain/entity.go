@@ -14,7 +14,6 @@ type Entity struct {
 	Body              *string        `json:"body,omitempty"`
 	Properties        map[string]any `json:"properties"`
 	ParentID          *uuid.UUID     `json:"parent_id,omitempty"`
-	Tags              []string       `json:"tags"`
 	Metadata          map[string]any `json:"metadata"`
 	MetadataSource    *string        `json:"metadata_source,omitempty"`
 	MetadataFetchedAt *time.Time     `json:"metadata_fetched_at,omitempty"`
@@ -35,7 +34,6 @@ type EntitySummary struct {
 	Snippet    string         `json:"snippet,omitempty"`
 	Locked     bool           `json:"locked,omitempty"`
 	Builtin    string         `json:"builtin,omitempty"`
-	Tags       []string       `json:"tags,omitempty"`
 }
 
 type Relation struct {
@@ -67,7 +65,6 @@ const (
 )
 
 const (
-	RelationLinksTo    = "links_to"
 	RelationReferences = "references"
 	RelationAttachedTo = "attached_to"
 	RelationInPlaylist = "in_playlist"

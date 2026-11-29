@@ -110,22 +110,11 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 			}
 		}
 		for i, ep := range t.Episodes {
-			epBody := ep.Overview
-			epEntity := &domain.Entity{
-				ID: domain.NewID(), Type: "episode", Title: ep.Title, Body: &epBody,
-				ParentID: &e.ID,
-				Properties: map[string]any{
-					"season": float64(ep.Season),
-					"number": float64(max(ep.Number, i+1)),
-					"done":   false,
-				},
-				Metadata: map[string]any{
-					"aired":   ep.Aired,
-					"runtime": ep.Runtime,
-					"image":   ep.Image,
-				},
+			number := ep.Number
+			if number <= 0 {
+				number = i + 1
 			}
-			if err := q.InsertEntity(ctx, epEntity); err != nil {
+			if err := q.InsertEntity(ctx, episodeEntity(e.ID, ep, number)); err != nil {
 				return err
 			}
 		}
@@ -144,6 +133,80 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 	s.publish(e.Type, e.ID, nil, domain.ActionCreated)
 	out, err := s.store.Q().GetEntity(ctx, e.ID, false)
 	return out, false, err
+}
+
+func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.Entity {
+	body := ep.Overview
+	return &domain.Entity{
+		ID: domain.NewID(), Type: "episode", Title: ep.Title, Body: &body,
+		ParentID: &parentID,
+		Properties: map[string]any{
+			"season": float64(ep.Season),
+			"number": float64(number),
+			"done":   false,
+		},
+		Metadata: map[string]any{
+			"provider_id": ep.ID,
+			"aired":       ep.Aired,
+			"runtime":     ep.Runtime,
+			"image":       ep.Image,
+		},
+	}
+}
+
+const podcastRefreshEvery = 30 * time.Minute
+
+func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error) {
+	if _, err := writer(ctx); err != nil {
+		return 0, err
+	}
+	e, err := s.store.Q().GetEntity(ctx, id, false)
+	if err != nil || e.Type != "podcast" {
+		return 0, domain.ErrNotFound
+	}
+	feed, _ := e.Metadata["feed_url"].(string)
+	reader, ok := s.providerFor(catalog.KindPodcast).(catalog.FeedReader)
+	if feed == "" || !ok {
+		return 0, nil
+	}
+	if e.MetadataFetchedAt != nil && time.Since(*e.MetadataFetchedAt) < podcastRefreshEvery {
+		if keys, _, err := s.store.Q().ChildEpisodeKeys(ctx, id); err == nil && len(keys) > 0 {
+			return 0, nil
+		}
+	}
+	episodes, err := reader.FeedEpisodes(ctx, feed)
+	if err != nil {
+		return 0, fmt.Errorf("read the podcast's feed: %w", err)
+	}
+	added := 0
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		have, highest, err := q.ChildEpisodeKeys(ctx, id)
+		if err != nil {
+			return err
+		}
+		for _, ep := range episodes {
+			if have[ep.ID] {
+				continue
+			}
+			highest++
+			if err := q.InsertEntity(ctx, episodeEntity(id, ep, highest)); err != nil {
+				return err
+			}
+			added++
+		}
+		source := ""
+		if e.MetadataSource != nil {
+			source = *e.MetadataSource
+		}
+		return q.SetMetadata(ctx, id, e.Metadata, source)
+	})
+	if err != nil {
+		return 0, err
+	}
+	if added > 0 {
+		s.publish("episode", uuid.Nil, &id, domain.ActionCreated)
+	}
+	return added, nil
 }
 
 func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {

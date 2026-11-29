@@ -119,9 +119,9 @@ var registry = []*EntityType{
 	{
 		Name:        "task",
 		Label:       "Task",
-		Description: "A to-do or reminder, with optional due_date, due_time (triggers reminder notification), priority, repeat, and subtasks.",
+		Description: "A to-do or reminder, with optional due_date, due_time (triggers reminder notification), priority, and repeat.",
 		HasBody:     true,
-		ParentTypes: []string{"task"},
+		ParentTypes: []string{},
 		Fields: []Field{
 			{Key: "done", Label: "Done", Kind: KindBool, Description: "True once completed."},
 			{Key: "completed_at", Label: "Completed at", Kind: KindInstant, Description: "When it was completed."},

@@ -209,6 +209,7 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 		return t, nil
 	}
 	t.Overview = tidyText(plainText(firstNonEmpty(f.Description, f.Summary)))
+	t.Episodes = f.episodes()
 	if f.Language != "" {
 		t.Extra["language"] = strings.ToLower(f.Language)
 	}
@@ -236,6 +237,14 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 		}
 	}
 	return t, nil
+}
+
+func (a *ApplePodcasts) FeedEpisodes(ctx context.Context, feed string) ([]Episode, error) {
+	f, err := a.readFeed(ctx, feed)
+	if err != nil {
+		return nil, err
+	}
+	return f.episodes(), nil
 }
 
 func (a *ApplePodcasts) readFeed(ctx context.Context, feed string) (*feedInfo, error) {

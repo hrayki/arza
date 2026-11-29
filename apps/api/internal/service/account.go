@@ -302,6 +302,14 @@ func (s *Service) CreatePasswordResetLink(ctx context.Context) (string, error) {
 	return raw, nil
 }
 
+func (s *Service) ValidatePasswordReset(ctx context.Context, token string) error {
+	link, err := s.store.Q().GetAccountLink(ctx, "password_reset", auth.HashToken(token))
+	if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
+		return ErrLinkExpired
+	}
+	return nil
+}
+
 func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword string) error {
 	pwHash, err := auth.HashPassword(newPassword)
 	if err != nil {
@@ -385,6 +393,17 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 		return nil, err
 	}
 	return &c, nil
+}
+
+func (s *Service) OAuthClientName(ctx context.Context, clientID string) (string, error) {
+	if _, err := principal(ctx); err != nil {
+		return "", err
+	}
+	client, err := s.store.Q().GetOAuthClient(ctx, clientID)
+	if err != nil {
+		return "", domain.Invalid("client_id", "unknown client")
+	}
+	return client.Name, nil
 }
 
 func (s *Service) AuthorizeOAuth(ctx context.Context, clientID, redirectURI, scope, codeChallenge string) (string, error) {

@@ -56,12 +56,11 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	type listIn struct {
 		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, recipe, meal, food, workout, routine, activity, measurement, health_day, money_account, transaction, budget)"`
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
-		Tag      string   `json:"tag,omitempty" jsonschema:"Optional tag name"`
 		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 100)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_items",
-		Description: "List items in your library by type, parent folder/show, or tag.",
+		Description: "List items in your library by type or parent folder/show.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -69,7 +68,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		res, err := svc.ListEntities(ctx, store.ListFilter{
-			Types: in.Types, ParentID: pid, Tag: in.Tag, Limit: in.Limit,
+			Types: in.Types, ParentID: pid, Limit: in.Limit,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -103,7 +102,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Body       *string        `json:"body,omitempty" jsonschema:"Optional markdown body"`
 		Properties map[string]any `json:"properties,omitempty" jsonschema:"Typed properties for the entity type"`
 		ParentID   string         `json:"parent_id,omitempty" jsonschema:"Optional parent folder, task, or show UUID"`
-		Tags       []string       `json:"tags,omitempty" jsonschema:"Optional tags"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_item",
@@ -115,7 +113,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		e, err := svc.CreateEntity(ctx, service.CreateEntityInput{
-			Type: in.Type, Title: in.Title, Body: in.Body, Properties: in.Properties, ParentID: pid, Tags: in.Tags,
+			Type: in.Type, Title: in.Title, Body: in.Body, Properties: in.Properties, ParentID: pid,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -130,11 +128,10 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Properties  map[string]any `json:"properties,omitempty" jsonschema:"Property updates (set a key to null to clear)"`
 		MoveTo      string         `json:"move_to,omitempty" jsonschema:"Move into folder or parent UUID"`
 		ClearParent bool           `json:"clear_parent,omitempty" jsonschema:"Move out of its current folder"`
-		Tags        *[]string      `json:"tags,omitempty" jsonschema:"Replace tags"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_item",
-		Description: "Update an existing item's title, body, typed properties, folder, or tags.",
+		Description: "Update an existing item's title, body, typed properties, or folder.",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -146,7 +143,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		e, err := svc.UpdateEntity(ctx, id, service.UpdateEntityInput{
-			Title: in.Title, Body: in.Body, Properties: in.Properties, MoveTo: moveTo, ClearParent: in.ClearParent, Tags: in.Tags,
+			Title: in.Title, Body: in.Body, Properties: in.Properties, MoveTo: moveTo, ClearParent: in.ClearParent,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -373,7 +370,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Description: "View recent changes made in the library by you or AI clients.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in actIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.ListActivity(ctx, nil, in.Limit)
+		res, err := svc.ListActivity(ctx, nil, in.Limit, 0)
 		if err != nil {
 			return nil, nil, err
 		}

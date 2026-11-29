@@ -17,7 +17,6 @@ type CreateEntityInput struct {
 	Body       *string        `json:"body,omitempty"`
 	Properties map[string]any `json:"properties,omitempty"`
 	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
-	Tags       []string       `json:"tags,omitempty"`
 	Locked     bool           `json:"locked,omitempty"`
 }
 
@@ -27,7 +26,6 @@ type UpdateEntityInput struct {
 	Properties      map[string]any `json:"properties,omitempty"`
 	MoveTo          *uuid.UUID     `json:"move_to,omitempty"`
 	ClearParent     bool           `json:"clear_parent,omitempty"`
-	Tags            *[]string      `json:"tags,omitempty"`
 	Locked          *bool          `json:"locked,omitempty"`
 	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
@@ -98,14 +96,6 @@ func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*doma
 		}
 		if err := q.InsertEntity(ctx, e); err != nil {
 			return err
-		}
-		if len(in.Tags) > 0 {
-			if err := q.SetEntityTags(ctx, e.ID, in.Tags); err != nil {
-				return err
-			}
-		}
-		if body != nil {
-			s.syncBodyLinks(ctx, q, e.ID, *body)
 		}
 		return q.RecordActivity(ctx, domain.Activity{
 			EntityID:   &e.ID,
@@ -200,14 +190,6 @@ func (s *Service) UpdateEntity(ctx context.Context, id uuid.UUID, in UpdateEntit
 		}
 		if err := q.UpdateEntity(ctx, cur, in.ExpectedVersion); err != nil {
 			return err
-		}
-		if in.Tags != nil {
-			if err := q.SetEntityTags(ctx, cur.ID, *in.Tags); err != nil {
-				return err
-			}
-		}
-		if cur.Body != nil {
-			s.syncBodyLinks(ctx, q, cur.ID, *cur.Body)
 		}
 		updated = cur
 		return q.RecordActivity(ctx, domain.Activity{
@@ -325,11 +307,11 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 	return s.store.Q().ListRelations(ctx, entityID)
 }
 
-func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, limit int) ([]domain.Activity, error) {
+func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, limit, offset int) ([]domain.Activity, error) {
 	if _, err := principal(ctx); err != nil {
 		return nil, err
 	}
-	return s.store.Q().ListActivity(ctx, entityID, limit)
+	return s.store.Q().ListActivity(ctx, entityID, limit, offset)
 }
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
@@ -385,7 +367,6 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			if err := q.UpdateEntity(ctx, cur, nil); err != nil {
 				return err
 			}
-			_ = q.SetEntityTags(ctx, cur.ID, snap.Tags)
 		}
 		return q.MarkActivityUndone(ctx, activityID)
 	})
@@ -401,7 +382,6 @@ type entitySnapshot struct {
 	Body       *string        `json:"body,omitempty"`
 	Properties map[string]any `json:"properties"`
 	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
-	Tags       []string       `json:"tags"`
 	Locked     bool           `json:"locked"`
 }
 
@@ -411,21 +391,6 @@ func snapshotEntity(e *domain.Entity) entitySnapshot {
 		Body:       e.Body,
 		Properties: e.Properties,
 		ParentID:   e.ParentID,
-		Tags:       e.Tags,
 		Locked:     e.Locked,
 	}
-}
-
-func (s *Service) syncBodyLinks(ctx context.Context, q *store.Queries, entityID uuid.UUID, body string) {
-	targets := domain.ExtractLinks(body)
-	var valid []uuid.UUID
-	for _, tid := range targets {
-		if tid == entityID {
-			continue
-		}
-		if _, err := q.GetEntity(ctx, tid, false); err == nil {
-			valid = append(valid, tid)
-		}
-	}
-	_ = q.ReplaceRelations(ctx, entityID, domain.RelationLinksTo, valid)
 }

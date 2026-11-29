@@ -415,6 +415,12 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 		Attribution: wikipediaAttribution, Extra: map[string]any{},
 	}
 	t.Year, t.Released = e.released()
+	if series := e.items("P179"); len(series) > 0 {
+		if names := w.labels(ctx, series[:1], 1); len(names) > 0 {
+			t.Extra["series"] = names[0]
+			t.Extra["series_id"] = series[0]
+		}
+	}
 	if kind == KindMovie {
 		t.Runtime = e.minutes()
 		t.IMDbID = e.text("P345")

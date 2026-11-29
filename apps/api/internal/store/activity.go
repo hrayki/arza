@@ -30,21 +30,22 @@ func (q *Queries) RecordActivity(ctx context.Context, a domain.Activity) error {
 	return err
 }
 
-func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, limit int) ([]domain.Activity, error) {
+func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, limit, offset int) ([]domain.Activity, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	var rows *sql.Rows
-	var err error
-	if entityID != nil {
-		rows, err = q.db.QueryContext(ctx,
-			`SELECT id, entity_id, actor_kind, actor_id, actor_label, action, changes_json, undone_at, created_at
-			 FROM activity WHERE entity_id = ? ORDER BY created_at DESC LIMIT ?`, entityID.String(), limit)
-	} else {
-		rows, err = q.db.QueryContext(ctx,
-			`SELECT id, entity_id, actor_kind, actor_id, actor_label, action, changes_json, undone_at, created_at
-			 FROM activity ORDER BY created_at DESC LIMIT ?`, limit)
+	if offset < 0 {
+		offset = 0
 	}
+	where, args := "", []any{}
+	if entityID != nil {
+		where = "WHERE entity_id = ?"
+		args = append(args, entityID.String())
+	}
+	args = append(args, limit, offset)
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT id, entity_id, actor_kind, actor_id, actor_label, action, changes_json, undone_at, created_at
+		 FROM activity `+where+` ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`, args...)
 	if err != nil {
 		return nil, err
 	}

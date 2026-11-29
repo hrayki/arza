@@ -142,21 +142,6 @@ CREATE TABLE IF NOT EXISTS relations (
 CREATE INDEX IF NOT EXISTS idx_relations_source ON relations(source_id, type);
 CREATE INDEX IF NOT EXISTS idx_relations_target ON relations(target_id, type);
 
-CREATE TABLE IF NOT EXISTS tags (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL COLLATE NOCASE UNIQUE,
-    created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS entity_tags (
-    entity_id  TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-    tag_id     TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (entity_id, tag_id)
-);
-
-CREATE INDEX IF NOT EXISTS idx_entity_tags_tag ON entity_tags(tag_id);
-
 CREATE TABLE IF NOT EXISTS external_ids (
     entity_id   TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
     provider    TEXT NOT NULL,
