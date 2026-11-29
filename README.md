@@ -22,8 +22,7 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
   Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Simple status and episode or page progress,
   with your own notes.
 - **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates), food and recipes (USDA
-  plain foods and barcode scanning on Android), and training and body (workouts and Android Health Connect). Hide any
-  ledger you don't use.
+  plain foods and barcode scanning on Android), and training and body (workouts and Android Health Connect).
 
 ## Connect your AI
 
