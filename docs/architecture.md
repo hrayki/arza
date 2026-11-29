@@ -54,6 +54,11 @@ and background workers call into it so validation, activity logging and undo beh
   clients. Images get thumbnails and EXIF orientation/dates; SVGs are served with a script-blocking CSP and rendered by
   clients directly.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to open web clients over SSE.
+- **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
+  them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail
+  and preview never change, so browsers keep them too. The web app keeps what its main pages showed in the browser for
+  a week and draws that first, then asks the server whether the session still stands; signing out, or a session the
+  server no longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
   with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders). Every outbound fetch to a
   user-influenced URL goes through `internal/netguard`, which blocks private addresses.
