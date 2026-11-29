@@ -192,15 +192,15 @@ export function SettingsPage() {
   const mobile = useIsMobile()
   const groups: { label: string; items: SettingsSection[] }[] = [
     {
-      label: "You",
-      items: [{ id: "account", label: "Account", icon: UserRound }],
-    },
-    {
       label: "Connections",
       items: [
+        { id: "ai", label: "Connect your AI", icon: Waypoints },
         { id: "devices", label: "Devices", icon: Laptop },
-        { id: "ai", label: "MCP", icon: Waypoints },
       ],
+    },
+    {
+      label: "You",
+      items: [{ id: "account", label: "Account", icon: UserRound }],
     },
     {
       label: "Server",
@@ -271,7 +271,7 @@ export function SettingsPage() {
 const holds: Partial<Record<SettingsTab, string>> = {
   account: "username password two-factor 2fa theme light dark import export download",
   devices: "devices computer desktop phone browser notifications push pair tray",
-  ai: "mcp claude chatgpt token connect api",
+  ai: "mcp claude chatgpt codex cursor token connect api",
   updates: "update version release server",
 }
 

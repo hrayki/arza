@@ -335,7 +335,7 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
             onClick={async () => {
               await remove.mutateAsync(entity)
               onClose()
-              toast(`Moved “${entity.title || "Untitled"}” to the trash`, {
+              toast(`Deleted “${entity.title || "Untitled"}”`, {
                 action: {
                   label: "Undo",
                   onClick: async () => {

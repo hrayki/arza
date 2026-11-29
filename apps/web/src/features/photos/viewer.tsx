@@ -82,7 +82,13 @@ export function PhotoViewer({
           className={action}
           aria-label="Delete"
           onClick={async () => {
-            if (!(await confirmAction(`Delete “${p.title}”?`, { body: "It goes to the trash.", action: "Delete", destructive: true })))
+            if (
+              !(await confirmAction(`Delete “${p.title}”?`, {
+                body: "You can restore it from Recent activity.",
+                action: "Delete",
+                destructive: true,
+              }))
+            )
               return
             remove.mutate({ id: p.id, type: "file" })
             if (photos.length <= 1) onClose()

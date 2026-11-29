@@ -107,7 +107,7 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
         const deleted = [node, ...inner].map((n) => n.id)
         if (params.noteId && deleted.includes(params.noteId)) navigate({ to: "/notes" })
         const n = deleted.length
-        toast(`Moved “${node.title || "Untitled"}”${n > 1 ? ` and ${n - 1} more` : ""} to the trash`, {
+        toast(`Deleted “${node.title || "Untitled"}”${n > 1 ? ` and ${n - 1} more` : ""}`, {
           action: {
             label: "Undo",
             onClick: async () => {
