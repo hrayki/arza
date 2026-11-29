@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, getDaysInMonth, parseISO } from "date-fns"
 import { Check, ChevronDown, Paperclip, Pencil, Plus, Wallet } from "lucide-react"
@@ -6,7 +6,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import type { components } from "@/api/schema"
-import { keys, useCalendar, useUpdateEntity } from "@/api/hooks"
+import { useCalendar, useUpdateEntity } from "@/api/hooks"
 import { Card, CardLink, IconChip, Page, PageHeader, PageTools, Stepper } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { SegmentedControl, Select } from "@/components/ui/select"
-import { ColumnChart, LineChart } from "@/components/charts"
+import { LineChart } from "@/components/charts"
 import { cn } from "@/lib/utils"
 import { look } from "./categories"
 
@@ -56,13 +56,11 @@ type Summary = {
   monthly_budget?: number
   left?: number
   daily: number[]
-  categories: { name: string; spent: number; budget?: number; budget_id?: string; usual?: number }[]
+  categories: { name: string; spent: number; budget?: number; budget_id?: string }[]
   transactions: Tx[]
   accounts: { id: string; name: string; currency: string; closed?: boolean }[]
   known_categories: string[]
   bills: Bill[]
-  suggested_bills: { key: string; title: string; amount: number; currency: string; day: number; months: number; last: string }[]
-  months: { month: string; spent: number; received: number }[]
 }
 type Kind = "spending" | "income" | "transfer"
 
@@ -89,7 +87,6 @@ const incomeCategories = ["Salary", "Other income"]
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 const num = (v: unknown) => (typeof v === "number" ? v : 0)
 const round2 = (v: number) => Math.round(v * 100) / 100
-const shift = (month: string, n: number) => format(addMonths(parseISO(`${month}-01`), n), "yyyy-MM")
 const dayOf = (d: Date) => format(d, "yyyy-MM-dd")
 
 async function ledger() {
@@ -155,52 +152,7 @@ function billsDue(occurrences: Occurrence[], txs: Tx[], main: string): Bill[] {
   return out.sort((a, b) => a.due.localeCompare(b.due))
 }
 
-function suggestBills(txs: Tx[], subscriptions: Raw["subscriptions"], month: string, main: string): Summary["suggested_bills"] {
-  const now = new Date()
-  const since = dayOf(addMonths(now, -6))
-  const groups = new Map<string, Tx[]>()
-  for (const p of txs) {
-    if (p.kind !== "spending" || p.currency !== main || p.date < since || p.date.slice(0, 7) > month) continue
-    const key = billWords(p.title).slice(0, 3).join(" ")
-    if (key) groups.set(key, [...(groups.get(key) ?? []), p])
-  }
-  const bills = (subscriptions ?? []).map((b) => ({ ...b, words: billWords(b.title) }))
-  const out: Summary["suggested_bills"] = []
-  for (const [key, list] of groups) {
-    const byMonth = new Map<string, Tx>()
-    for (const p of list) {
-      const cur = byMonth.get(p.date.slice(0, 7))
-      if (!cur || p.date > cur.date) byMonth.set(p.date.slice(0, 7), p)
-    }
-    if (byMonth.size < 3) continue
-    const picked = [...byMonth.values()]
-    const amounts = picked.map((p) => p.amount).sort((a, b) => a - b)
-    const days = picked.map((p) => Number(p.date.slice(8, 10))).sort((a, b) => a - b)
-    const last = picked.reduce((a, b) => (b.date > a.date ? b : a))
-    const median = amounts[Math.floor(amounts.length / 2)]
-    if (median <= 0 || amounts[0] < 0.8 * median || amounts[amounts.length - 1] > 1.2 * median) continue
-    if (days[days.length - 1] - days[0] > 7 || last.date < dayOf(addDays(now, -45))) continue
-    const words = billWords(last.title)
-    const known = bills.some(
-      (b) => shareWord(words, b.words) || ((!b.currency || b.currency === main) && Math.abs(b.cost - median) <= 0.02 * median),
-    )
-    if (known) continue
-    out.push({
-      key,
-      title: last.title,
-      amount: round2(median),
-      currency: main,
-      day: days[Math.floor(days.length / 2)],
-      months: byMonth.size,
-      last: last.date,
-    })
-  }
-  return out.sort((a, b) => b.amount - a.amount).slice(0, 5)
-}
-
-function build(month: string, raw: Map<string, Raw>, items: EntitySummary[], occurrences?: Occurrence[]): Summary | undefined {
-  const r = raw.get(month)
-  if (!r) return undefined
+function build(month: string, r: Raw, items: EntitySummary[], occurrences: Occurrence[]): Summary {
   const main = r.currency
   const accounts = (r.accounts ?? []).map((a) => ({ id: a.id, name: a.title, currency: a.currency, closed: a.closed }))
   const names = new Map(accounts.map((a) => [a.id, a.name]))
@@ -224,17 +176,10 @@ function build(month: string, raw: Map<string, Raw>, items: EntitySummary[], occ
     const d = Number(t.date.slice(8, 10))
     if (t.kind === "spending" && t.currency === main && d >= 1 && d <= daily.length) daily[d - 1] = round2(daily[d - 1] + t.amount)
   }
-  const before = [1, 2, 3].map((i) => spentBy(raw.get(shift(month, -i))))
   const categories = [...spentBy(r).values()]
     .map((c) => {
       const b = budgets.find((e) => str(e.properties.category).toLowerCase() === c.name.toLowerCase())
-      const usual = before.reduce((n, m) => n + (m.get(c.name.toLowerCase())?.spent ?? 0), 0)
-      return {
-        name: c.name,
-        spent: round2(c.spent),
-        ...(b ? { budget: round2(c.budget), budget_id: b.id } : {}),
-        ...(usual > 0 ? { usual: round2(usual / 3) } : {}),
-      }
+      return { name: c.name, spent: round2(c.spent), ...(b ? { budget: round2(c.budget), budget_id: b.id } : {}) }
     })
     .sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name))
   const known = [...spendingCategories, ...incomeCategories]
@@ -253,12 +198,7 @@ function build(month: string, raw: Map<string, Raw>, items: EntitySummary[], occ
     transactions,
     accounts,
     known_categories: known,
-    bills: occurrences ? billsDue(occurrences, all, main) : [],
-    suggested_bills: occurrences && month === format(new Date(), "yyyy-MM") ? suggestBills(all, r.subscriptions, month, main) : [],
-    months: Array.from({ length: 12 }, (_, i) => {
-      const m = shift(month, i - 11)
-      return { month: m, spent: raw.get(m)?.spent ?? 0, received: raw.get(m)?.income ?? 0 }
-    }),
+    bills: billsDue(occurrences, all, main),
   }
 }
 
@@ -280,20 +220,16 @@ export function MoneyPage() {
   const navigate = useNavigate({ from: "/money" })
   const month = search.month ?? format(new Date(), "yyyy-MM")
   const view = search.view ?? "overview"
-  const prevMonth = format(addMonths(parseISO(`${month}-01`), -1), "yyyy-MM")
-  const span = Array.from({ length: 12 }, (_, i) => shift(month, i - 11))
-  const summaries = useQueries({
-    queries: span.map((m) => ({
-      queryKey: moneyKey(m),
-      queryFn: () => unwrap(api.GET("/api/v1/money/summary", { params: { query: { month: m } } })),
-    })),
+  const summary = useQuery({
+    queryKey: moneyKey(month),
+    queryFn: () => unwrap(api.GET("/api/v1/money/summary", { params: { query: { month } } })),
   })
   const items = useQuery({ queryKey: ledgerKey, queryFn: ledger })
   const calendar = useCalendar(`${month}-01`, dayOf(endOfMonth(parseISO(`${month}-01`))))
-  const raw = new Map(summaries.flatMap((q, i) => (q.data ? [[span[i], q.data] as const] : [])))
-  const ready = raw.size === span.length && items.data && calendar.data && !calendar.isPlaceholderData
-  const data = ready ? build(month, raw, items.data, calendar.data) : undefined
-  const prev = ready ? build(prevMonth, raw, items.data) : undefined
+  const data =
+    summary.data && items.data && calendar.data && !calendar.isPlaceholderData
+      ? build(month, summary.data, items.data, calendar.data)
+      : undefined
   const [logging, setLogging] = useState(false)
   const step = (n: number) => navigate({ search: (s) => ({ ...s, month: format(addMonths(parseISO(`${month}-01`), n), "yyyy-MM") }) })
   const show = (v: (typeof views)[number][0]) => navigate({ search: (s) => ({ ...s, view: v === "overview" ? undefined : v }) })
@@ -323,21 +259,21 @@ export function MoneyPage() {
           }
         />
       </PageTools>
-      {data && view === "overview" && <Overview data={data} prev={prev} month={month} onAll={() => show("transactions")} />}
+      {data && view === "overview" && <Overview data={data} onAll={() => show("transactions")} />}
       {data && view === "transactions" && <AllTransactions data={data} />}
       {logging && data && <LogDialog data={data} onClose={() => setLogging(false)} />}
     </Page>
   )
 }
 
-function Overview({ data, prev, month, onAll }: { data: Summary; prev?: Summary; month: string; onAll: () => void }) {
-  const hasBills = data.bills.length > 0 || data.suggested_bills.length > 0
+function Overview({ data, onAll }: { data: Summary; onAll: () => void }) {
+  const hasBills = data.bills.length > 0
   return (
     <div className="flex flex-col gap-6">
-      <Hero data={data} prev={prev} />
+      <Hero data={data} />
       <div className={cn("grid grid-cols-1 items-start gap-6", (hasBills || data.transactions.length > 0) && "lg:grid-cols-2")}>
         <Card title="Spending by category">
-          <Categories data={data} month={month} />
+          <Categories data={data} />
         </Card>
         {(hasBills || data.transactions.length > 0) && (
           <div className="flex flex-col gap-6">
@@ -350,7 +286,7 @@ function Overview({ data, prev, month, onAll }: { data: Summary; prev?: Summary;
                 </ul>
               </Card>
             )}
-            {hasBills && <Bills data={data} month={month} />}
+            {hasBills && <Bills data={data} />}
           </div>
         )}
       </div>
@@ -359,21 +295,17 @@ function Overview({ data, prev, month, onAll }: { data: Summary; prev?: Summary;
   )
 }
 
-// Where the month stands: what's left of what there is to spend, how fast it's going against an even pace and last
-// month, and the month's totals.
-function Hero({ data, prev }: { data: Summary; prev?: Summary }) {
+// Where the month stands: what's left of what there is to spend, how fast it's going against an even pace, and the
+// month's totals.
+function Hero({ data }: { data: Summary }) {
   const cur = data.currency
   const now = new Date()
-  const days = data.daily?.length ?? 30
+  const days = data.daily.length
   const current = data.month === format(now, "yyyy-MM")
-  const past = data.month < format(now, "yyyy-MM")
-  const elapsed = current ? now.getDate() : past ? days : 0
-  const lastByNow = prev ? (prev.daily ?? []).slice(0, elapsed).reduce((a, b) => a + b, 0) : 0
-  const diff = data.spent - lastByNow
   const budget = data.monthly_budget
   const left = data.left ?? null
   const daysLeft = current ? days - now.getDate() + 1 : 0
-  const chart = data.spent > 0 || (prev?.spent ?? 0) > 0
+  const chart = data.spent > 0
   const perDay = left != null && daysLeft > 0 ? Math.floor((left / daysLeft) * 100) / 100 : 0
   return (
     <section className={cn("grid items-end gap-x-12 gap-y-6", chart && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}>
@@ -402,51 +334,30 @@ function Hero({ data, prev }: { data: Summary; prev?: Summary }) {
                   {daysLeft === 1 ? "day" : "days"} left.{" "}
                 </>
               )}
-              {prev && prev.spent > 0 && (current || past) && Math.abs(diff) >= 1 && (
-                <>
-                  {amount(Math.abs(Math.round(diff)), cur)} {diff > 0 ? "more" : "less"} than {format(parseISO(`${prev.month}-01`), "MMMM")}
-                  {current ? " had taken by now" : ""}.{" "}
-                </>
-              )}
               {data.received > 0 && <>{amount(data.received, cur)} came in.</>}
             </p>
           </>
         ) : (
-          <>
-            <p className="mt-4 font-serif text-[20px] text-ink-2">
-              <b className="font-medium text-foreground">{amount(data.spent, cur)}</b> spent this month
-              {data.received > 0 ? `, ${amount(data.received, cur)} came in` : ""}.
-            </p>
-          </>
+          <p className="mt-4 font-serif text-[20px] text-ink-2">
+            <b className="font-medium text-foreground">{amount(data.spent, cur)}</b> spent this month
+            {data.received > 0 ? `, ${amount(data.received, cur)} came in` : ""}.
+          </p>
         )}
       </div>
-      {chart && <Pace data={data} prev={prev} />}
+      {chart && <Pace data={data} />}
     </section>
   )
 }
 
-function Figure({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("mt-0.5 truncate font-semibold tabular-nums", tone)}>{value}</dd>
-    </div>
-  )
-}
-
-// Spending added up through the month, beside an even pace to the budget and last month's.
-function Pace({ data, prev }: { data: Summary; prev?: Summary }) {
-  const days = data.daily?.length ?? 0
+// Spending added up through the month, beside an even pace to the budget.
+function Pace({ data }: { data: Summary }) {
+  const days = data.daily.length
   if (!days) return null
   const now = new Date()
   const current = data.month === format(now, "yyyy-MM")
   const upTo = current ? now.getDate() : data.month < format(now, "yyyy-MM") ? days : 0
-  const sum = (list: number[], until: number) => {
-    let t = 0
-    return Array.from({ length: days }, (_, i) => (i < until && i < list.length ? (t += list[i]) : i < until ? t : null))
-  }
-  const lastDaily = prev?.daily ?? []
-  const name = (m: string) => format(parseISO(`${m}-01`), "MMMM")
+  let total = 0
+  const spent = data.daily.map((v, i) => (i < upTo ? (total += v) : null))
   const budget = data.monthly_budget
   const series = [
     ...(budget
@@ -459,8 +370,7 @@ function Pace({ data, prev }: { data: Summary; prev?: Summary }) {
           },
         ]
       : []),
-    ...(prev && prev.spent > 0 ? [{ name: name(prev.month), values: sum(lastDaily, lastDaily.length), color: "var(--chart-muted)" }] : []),
-    { name: name(data.month), values: sum(data.daily ?? [], upTo), color: "var(--foreground)", wash: true },
+    { name: format(parseISO(`${data.month}-01`), "MMMM"), values: spent, color: "var(--foreground)", wash: true },
   ]
   return (
     <div className="min-w-0">
@@ -486,19 +396,7 @@ function Pace({ data, prev }: { data: Summary; prev?: Summary }) {
   )
 }
 
-// How a category compares with its usual month (the three before), only when it's well off; a month still under way
-// is only compared once it's past the usual.
-function Usual({ spent, usual, currency, partial }: { spent: number; usual: number; currency: string; partial: boolean }) {
-  const change = (spent - usual) / usual
-  if (Math.abs(change) < 0.15 || (partial && change < 0)) return null
-  return (
-    <div className={cn("mt-1 text-xs", change > 0 ? "text-status-critical" : "text-muted-foreground")}>
-      {change > 0 ? "↑" : "↓"} {Math.round(Math.abs(change) * 100)}% on the usual {amount(Math.round(usual), currency)}
-    </div>
-  )
-}
-
-function Categories({ data, month }: { data: Summary; month: string }) {
+function Categories({ data }: { data: Summary }) {
   const qc = useQueryClient()
   const update = useUpdateEntity()
   const create = useMutation({
@@ -524,7 +422,6 @@ function Categories({ data, month }: { data: Summary; month: string }) {
     else create.mutate({ category: c.name, amount: n, currency: data.currency }, { onSuccess: done })
   }
   const rows = data.categories
-  const partial = month === format(new Date(), "yyyy-MM")
   return (
     <>
       {rows.length === 0 && <p className="text-sm text-muted-foreground">Nothing spent yet this month.</p>}
@@ -580,7 +477,6 @@ function Categories({ data, month }: { data: Summary; month: string }) {
                     />
                   </div>
                 )}
-                {c.usual != null && <Usual spent={c.spent} usual={c.usual} currency={data.currency} partial={partial} />}
               </div>
             </li>
           )
@@ -646,39 +542,8 @@ function Categories({ data, month }: { data: Summary; month: string }) {
   )
 }
 
-// The month's bills, the ones still to pay first, and payments that look like bills not kept as one yet.
-function Bills({ data, month }: { data: Summary; month: string }) {
-  const qc = useQueryClient()
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: ["money"] })
-    qc.invalidateQueries({ queryKey: keys.calendarAll })
-  }
-  const keep = useMutation({
-    mutationFn: (b: Summary["suggested_bills"][number]) =>
-      unwrap(
-        api.POST("/api/v1/entities", {
-          body: {
-            type: "event",
-            title: b.title,
-            properties: {
-              all_day: true,
-              start_date: b.last,
-              end_date: b.last,
-              repeat: "monthly",
-              cost: b.amount,
-              currency: b.currency,
-              subscription: true,
-            },
-          },
-        }),
-      ),
-    onSuccess: (_, b) => {
-      toast.success(`${b.title} is kept as a monthly bill`)
-      refresh()
-    },
-    onError: (e) => toast.error(e.message),
-  })
-  const thisMonth = month === format(new Date(), "yyyy-MM")
+// The month's bills, the ones still to pay first.
+function Bills({ data }: { data: Summary }) {
   const total = data.bills.reduce((n, b) => n + (b.currency && b.currency !== data.currency ? 0 : b.cost), 0)
   const order = { missed: 0, due: 1, coming: 2, paid: 3 } as Record<string, number>
   const bills = [...data.bills].sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2) || a.due.localeCompare(b.due))
@@ -727,26 +592,6 @@ function Bills({ data, month }: { data: Summary; month: string }) {
           })}
         </ul>
       )}
-      {thisMonth && data.suggested_bills.length > 0 && (
-        <div className={cn(data.bills.length > 0 && "mt-3 border-t pt-3")}>
-          <div className="mb-1 text-xs font-medium text-muted-foreground">Look like bills</div>
-          <ul>
-            {data.suggested_bills.map((b) => (
-              <li key={b.key} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-sm">
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate">{b.title}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {amount(b.amount, b.currency)} around the {ordinal(b.day)}, {b.months} months running
-                  </span>
-                </span>
-                <Button size="sm" variant="outline" className="h-7" disabled={keep.isPending} onClick={() => keep.mutate(b)}>
-                  Keep
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </Card>
   )
 }
@@ -778,16 +623,9 @@ function TxRow({ t, day }: { t: Tx; day?: boolean }) {
 }
 
 // The month's transactions by day, narrowed to a category with a tap.
-// The month's transactions by day, filtered by category, beside where the money went, each day, and the year.
 function AllTransactions({ data }: { data: Summary }) {
   const [only, setOnly] = useState<string | null>(null)
-  if (!data.transactions.length)
-    return (
-      <div className="flex flex-col gap-6">
-        <TeachMoney />
-        <Year data={data} />
-      </div>
-    )
+  if (!data.transactions.length) return <TeachMoney />
   const key = (t: Tx) => (t.kind === "transfer" ? "Transfers" : t.category || "Other")
   const counts = new Map<string, number>()
   for (const t of data.transactions) counts.set(key(t), (counts.get(key(t)) ?? 0) + 1)
@@ -797,145 +635,37 @@ function AllTransactions({ data }: { data: Summary }) {
   const chip = (on: boolean) =>
     cn("rounded-full border px-3 py-1 text-xs", on ? "border-foreground bg-foreground text-background" : "hover:bg-accent")
   return (
-    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-      <div>
-        <div className="mb-6 flex flex-wrap gap-1.5">
-          <button className={chip(only === null)} onClick={() => setOnly(null)}>
-            All <span className="opacity-60">{data.transactions.length}</span>
+    <div>
+      <div className="mb-6 flex flex-wrap gap-1.5">
+        <button className={chip(only === null)} onClick={() => setOnly(null)}>
+          All <span className="opacity-60">{data.transactions.length}</span>
+        </button>
+        {[...counts.entries()].map(([name, n]) => (
+          <button key={name} className={chip(only === name)} onClick={() => setOnly(only === name ? null : name)}>
+            {name} <span className="opacity-60">{n}</span>
           </button>
-          {[...counts.entries()].map(([name, n]) => (
-            <button key={name} className={chip(only === name)} onClick={() => setOnly(only === name ? null : name)}>
-              {name} <span className="opacity-60">{n}</span>
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-col gap-6">
-          {[...days.entries()].map(([d, list]) => {
-            const out = list.filter((t) => t.kind === "spending" && t.currency === data.currency).reduce((n, t) => n + t.amount, 0)
-            return (
-              <section key={d}>
-                <div className="mb-1 flex items-baseline justify-between border-b pb-1.5 text-xs text-muted-foreground">
-                  <span className="font-medium">{format(parseISO(d), "EEEE d MMMM")}</span>
-                  {out > 0 && <span className="tabular-nums">−{amount(out, data.currency)}</span>}
-                </div>
-                <ul>
-                  {list.map((t) => (
-                    <TxRow key={t.id} t={t} />
-                  ))}
-                </ul>
-              </section>
-            )
-          })}
-        </div>
+        ))}
       </div>
       <div className="flex flex-col gap-6">
-        <WhereItWent data={data} only={only} onPick={(name) => setOnly(only === name ? null : name)} />
-        <EachDay data={data} />
-        <Year data={data} />
+        {[...days.entries()].map(([d, list]) => {
+          const out = list.filter((t) => t.kind === "spending" && t.currency === data.currency).reduce((n, t) => n + t.amount, 0)
+          return (
+            <section key={d}>
+              <div className="mb-1 flex items-baseline justify-between border-b pb-1.5 text-xs text-muted-foreground">
+                <span className="font-medium">{format(parseISO(d), "EEEE d MMMM")}</span>
+                {out > 0 && <span className="tabular-nums">−{amount(out, data.currency)}</span>}
+              </div>
+              <ul>
+                {list.map((t) => (
+                  <TxRow key={t.id} t={t} />
+                ))}
+              </ul>
+            </section>
+          )
+        })}
       </div>
     </div>
   )
-}
-
-function WhereItWent({ data, only, onPick }: { data: Summary; only: string | null; onPick: (name: string) => void }) {
-  const cats = data.categories.filter((c) => c.spent > 0)
-  const total = cats.reduce((n, c) => n + c.spent, 0)
-  return (
-    <Card title="Where it went">
-      {total > 0 ? (
-        <>
-          <div className="flex h-3 gap-0.5 overflow-hidden rounded-full">
-            {cats.map((c) => (
-              <div key={c.name} title={c.name} style={{ flexGrow: c.spent, backgroundColor: look(c.name).color }} />
-            ))}
-          </div>
-          <ul className="mt-4 flex flex-col gap-1">
-            {cats.map((c) => {
-              const { icon, color } = look(c.name)
-              return (
-                <li key={c.name}>
-                  <button
-                    onClick={() => onPick(c.name)}
-                    className={cn(
-                      "-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-1 text-left text-sm hover:bg-accent",
-                      only === c.name && "bg-accent",
-                    )}
-                  >
-                    <IconChip icon={icon} color={color} className="size-7 rounded-md [&_svg]:size-3.5" />
-                    <span className="min-w-0 flex-1 truncate">{c.name}</span>
-                    <span className="w-12 text-right text-xs text-muted-foreground tabular-nums">
-                      {Math.round((c.spent / total) * 100)}%
-                    </span>
-                    <span className="w-24 text-right tabular-nums">{amount(c.spent, data.currency)}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      ) : (
-        <p className="text-sm text-muted-foreground">Nothing spent this month.</p>
-      )}
-    </Card>
-  )
-}
-
-function EachDay({ data }: { data: Summary }) {
-  const days = data.daily ?? []
-  if (!(data.spent > 0)) return null
-  return (
-    <Card title="Each day">
-      <ColumnChart
-        values={days}
-        labels={days.map((_, i) => format(parseISO(`${data.month}-${String(i + 1).padStart(2, "0")}`), "EEE d MMM"))}
-        tick={(i) => format(parseISO(`${data.month}-${String(i + 1).padStart(2, "0")}`), "d MMM")}
-        format={(n) => amount(n, data.currency)}
-        xTicks={[0, 7, 14, 21, days.length - 1]}
-        height={200}
-      />
-    </Card>
-  )
-}
-
-// The twelve months up to this one: spending each month against the monthly budget, and the averages of the finished
-// months with anything logged.
-function Year({ data }: { data: Summary }) {
-  const months = data.months
-  const current = format(new Date(), "yyyy-MM")
-  const logged = months.filter((m) => m.month !== current && (m.spent > 0 || m.received > 0))
-  if (logged.length < 2) return null
-  const avg = (f: (m: (typeof months)[number]) => number) => logged.reduce((n, m) => n + f(m), 0) / logged.length
-  const spent = avg((m) => m.spent)
-  const received = avg((m) => m.received)
-  return (
-    <Card title="Over the year" action="A month on average">
-      <dl className="mb-5 grid max-w-xl grid-cols-3 gap-4">
-        <Figure label="Spent" value={amount(Math.round(spent), data.currency)} />
-        <Figure label="Came in" value={amount(Math.round(received), data.currency)} />
-        <Figure
-          label="Kept"
-          value={amount(Math.round(received - spent), data.currency)}
-          tone={received - spent < 0 ? "text-status-critical" : undefined}
-        />
-      </dl>
-      <ColumnChart
-        values={months.map((m) => m.spent)}
-        labels={months.map((m) => format(parseISO(`${m.month}-01`), "MMMM yyyy"))}
-        tick={(i) => format(parseISO(`${months[i].month}-01`), "MMM")}
-        xTicks={months.map((_, i) => i).filter((i) => i % 2 === months.length % 2)}
-        format={(n) => amount(Math.round(n), data.currency)}
-        reference={
-          data.monthly_budget ? { value: data.monthly_budget, label: `Budget ${amount(data.monthly_budget, data.currency)}` } : undefined
-        }
-        height={200}
-      />
-    </Card>
-  )
-}
-
-function ordinal(n: number) {
-  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] || "th"
-  return `${n}${s}`
 }
 
 // What to do when the month is empty: an example of what to say, and a way to log by hand.

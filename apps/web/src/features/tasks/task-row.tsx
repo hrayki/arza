@@ -1,4 +1,4 @@
-import { Check, ListTree, Repeat } from "lucide-react"
+import { Check, Repeat } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { dueLabel, isDone, repeatLabel, tp, useCompleteTask, type TaskItem } from "./api"
@@ -9,7 +9,7 @@ const ring: Record<string, string> = {
   low: "border-sky-500 hover:bg-sky-500/15",
 }
 
-export function TaskCheck({ task, size = "md" }: { task: TaskItem; size?: "sm" | "md" }) {
+export function TaskCheck({ task }: { task: Pick<TaskItem, "id" | "properties"> }) {
   const complete = useCompleteTask()
   const p = tp(task)
   const done = isDone(task)
@@ -33,8 +33,7 @@ export function TaskCheck({ task, size = "md" }: { task: TaskItem; size?: "sm" |
         toggle()
       }}
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors",
-        size === "sm" ? "size-4" : "size-[18px]",
+        "flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors",
         done
           ? "border-foreground/40 bg-foreground/40 text-background"
           : (ring[p.priority as string] ?? "border-foreground/40 hover:bg-accent"),
@@ -47,13 +46,11 @@ export function TaskCheck({ task, size = "md" }: { task: TaskItem; size?: "sm" |
 
 export function TaskRow({
   task,
-  depth = 0,
   selected,
   onOpen,
   showDue = true,
 }: {
   task: TaskItem
-  depth?: number
   selected?: boolean
   onOpen?: (id: string) => void
   showDue?: boolean
@@ -67,10 +64,9 @@ export function TaskRow({
       onClick={() => onOpen?.(task.id)}
       onKeyDown={(e) => e.key === "Enter" && onOpen?.(task.id)}
       className={cn("group flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent/50", selected && "bg-accent")}
-      style={{ paddingLeft: 8 + depth * 26 }}
     >
       <div className="pt-0.5">
-        <TaskCheck task={task} size={depth > 0 ? "sm" : "md"} />
+        <TaskCheck task={task} />
       </div>
       <div className="min-w-0 flex-1">
         <div className={cn("text-sm leading-snug", done && "text-muted-foreground line-through")}>{task.title || "Untitled task"}</div>
@@ -83,12 +79,6 @@ export function TaskRow({
             <span className="flex items-center gap-1" title={repeatLabel(p)}>
               <Repeat className="size-3" />
               {repeatLabel(p)}
-            </span>
-          )}
-          {task.subtasks_total > 0 && (
-            <span className="flex items-center gap-1">
-              <ListTree className="size-3" />
-              {task.subtasks_done}/{task.subtasks_total}
             </span>
           )}
           {done && typeof p.completed_at === "string" && <span>Done {dueLabel(p.completed_at.slice(0, 10))}</span>}

@@ -1,22 +1,19 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { Check, ChevronLeft, ChevronRight, Loader2, Play, Plus, Search, Timer, Trash2, Trophy, X } from "lucide-react"
+import { useNavigate } from "@tanstack/react-router"
+import { Check, ChevronLeft, Loader2, Play, Plus, Search, Settings2, Timer, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import type { components } from "@/api/schema"
 import { useEntity } from "@/api/hooks"
 import { confirmAction } from "@/components/confirm"
-import { BodyMap } from "@/components/body-map"
 import { ExerciseDrawing } from "@/components/exercise-drawing"
-import { listAll } from "@/features/people/api"
-import { drawingOf } from "./drawings"
-import { LineChart } from "@/components/charts"
 import { BackLink, Page, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
-type Settings = { unit: "kg" | "lb"; rest_seconds: number }
+export type Unit = "kg" | "lb"
 type Exercise = components["schemas"]["Exercise"]
 type Entity = components["schemas"]["Entity"]
 
@@ -57,50 +54,34 @@ type WorkoutSummary = {
   exercises: string[]
   active?: boolean
 }
-type ActivitySummary = {
-  id: string
-  title: string
-  kind: string
-  date: string
-  minutes?: number
-  distance?: number
-  kcal?: number
-  source?: string
-}
 type RoutineSummary = { id: string; title: string; days: string[]; exercises: string[]; times_done?: number; last_done?: string }
 type Summary = {
   workouts: WorkoutSummary[]
-  activities: ActivitySummary[]
   routines: RoutineSummary[]
-  muscles: { muscle: string; sets: number }[]
-  settings: Settings
-  week: { workouts: number; sets: number; volume: number; activities: number; minutes: number; burned: number }
+  week: { workouts: number }
 }
 type History = {
-  exercise: string
-  exercise_id?: string
   info?: Exercise
-  unit: string
-  sessions: { workout_id: string; date: string; sets: string[]; best: string; e1rm?: number }[]
+  sessions: { workout_id: string; date: string; sets: string[] }[]
   heaviest?: string
-  best_e1rm?: number
   most_reps?: string
   last?: { weight?: number; reps?: number; seconds?: number }[]
 }
 
 const LB = 0.45359237
+const REST_SECONDS = 90
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone() }).format(new Date())
-const dayLabel = (date: string) => {
+export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: zone() }).format(new Date())
+export const dayLabel = (date: string) => {
   if (date === today()) return "Today"
   const y = new Date()
   y.setDate(y.getDate() - 1)
   if (date === new Intl.DateTimeFormat("en-CA", { timeZone: zone() }).format(y)) return "Yesterday"
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
 }
-const toUnit = (kg: number | undefined, unit: string) =>
+export const toUnit = (kg: number | undefined, unit: Unit) =>
   kg === undefined ? undefined : Math.round((unit === "lb" ? kg / LB : kg) * 10) / 10
-const toKg = (v: number, unit: string) => (unit === "lb" ? Math.round(v * LB * 100) / 100 : v)
+export const toKg = (v: number, unit: Unit) => (unit === "lb" ? Math.round(v * LB * 100) / 100 : v)
 const fmt = (n: number | undefined) => (n === undefined ? "" : n.toLocaleString(undefined, { maximumFractionDigits: 1 }))
 const mmss = (sec: number) => {
   const s = Math.max(0, Math.round(sec))
@@ -112,7 +93,21 @@ const mmss = (sec: number) => {
 
 const trainingKey = ["training"] as const
 const workoutsKey = ["training", "workouts"] as const
-const settings: Settings = { unit: "kg", rest_seconds: 90 }
+const settingsKey = ["settings"] as const
+
+export async function listAll(type: string) {
+  const out: EntitySummary[] = []
+  for (let offset = 0; ; offset += 500) {
+    const page = (await unwrap(api.GET("/api/v1/entities", { params: { query: { type, limit: 500, offset } } }))) ?? []
+    out.push(...page)
+    if (page.length < 500) return out
+  }
+}
+
+export function useWeightUnit(): Unit {
+  const { data } = useQuery({ queryKey: settingsKey, queryFn: () => unwrap(api.GET("/api/v1/settings")) })
+  return data?.weight_unit === "lb" ? "lb" : "kg"
+}
 
 const shift = (date: string, days: number) => {
   const d = new Date(`${date}T12:00:00Z`)
@@ -154,23 +149,12 @@ function exerciseInfo(qc: QueryClient, id: string | undefined, name?: string) {
     .then((e) => e ?? undefined)
 }
 
-const e1rm = (weight: number, reps: number) => (reps <= 0 || weight <= 0 ? 0 : reps === 1 ? weight : weight * (1 + reps / 30))
-
-function strength(r: SetRow, info?: Exercise) {
-  const w = r.weight ?? 0
-  const reps = r.reps ?? 0
-  if (w > 0 && reps > 0 && (!info || info.measure === "weight")) return e1rm(w, reps)
-  if (reps > 0) return (reps + w / 1000) / 1000
-  if (r.distance) return r.distance / 1000
-  return (r.seconds ?? 0) / 1e6
-}
-
 const clock = (sec: number) =>
   sec >= 3600
     ? `${Math.floor(sec / 3600)}:${String(Math.floor(sec / 60) % 60).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`
     : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`
 
-function setLabel(r: SetRow, unit: string) {
+function setLabel(r: SetRow, unit: Unit) {
   const w = r.weight ?? 0
   const reps = r.reps ?? 0
   const sec = r.seconds ?? 0
@@ -184,19 +168,11 @@ function setLabel(r: SetRow, unit: string) {
 }
 
 async function trainingSummary(qc: QueryClient): Promise<Summary> {
-  const [all, acts, plans] = await Promise.all([fetchWorkouts(qc), listAll("activity"), listAll("routine")])
+  const [all, plans] = await Promise.all([fetchWorkouts(qc), listAll("routine")])
   const now = today()
   const from = shift(now, -89)
   const weekFrom = shift(now, -6)
-  const out: Summary = {
-    workouts: [],
-    activities: [],
-    routines: [],
-    muscles: [],
-    settings,
-    week: { workouts: 0, sets: 0, volume: 0, activities: 0, minutes: 0, burned: 0 },
-  }
-  const counted: SetRow[] = []
+  const out: Summary = { workouts: [], routines: [], week: { workouts: 0 } }
   for (const w of [...all].reverse()) {
     const p = w.properties
     if (text(p.date) < from) continue
@@ -213,34 +189,8 @@ async function trainingSummary(qc: QueryClient): Promise<Summary> {
       active: inProgress(w) || undefined,
     }
     for (const r of setsOf(w)) if (!sameFold(ws.exercises, r.exercise ?? "")) ws.exercises.push(r.exercise ?? "")
-    if (ws.date >= weekFrom && !ws.active) {
-      out.week.workouts++
-      out.week.sets += ws.set_count
-      out.week.volume += ws.volume
-      counted.push(...setsOf(w).filter((r) => !r.warmup))
-    }
+    if (ws.date >= weekFrom && !ws.active) out.week.workouts++
     out.workouts.push(ws)
-  }
-  for (const a of acts
-    .filter((a) => text(a.properties.date) >= from)
-    .sort((a, b) => text(b.properties.date).localeCompare(text(a.properties.date)))) {
-    const p = a.properties
-    const as: ActivitySummary = {
-      id: a.id,
-      title: a.title,
-      kind: text(p.kind),
-      date: text(p.date),
-      minutes: numOf(p.duration_minutes),
-      distance: numOf(p.distance),
-      kcal: numOf(p.kcal),
-      source: text(p.source) || undefined,
-    }
-    out.activities.push(as)
-    if (as.date >= weekFrom) {
-      out.week.activities++
-      out.week.minutes += as.minutes ?? 0
-      out.week.burned += as.kcal ?? 0
-    }
   }
   out.routines = plans
     .map((r) => {
@@ -255,19 +205,6 @@ async function trainingSummary(qc: QueryClient): Promise<Summary> {
       }
     })
     .sort((a, b) => (b.last_done ?? "").localeCompare(a.last_done ?? ""))
-  const ids = [...new Map(counted.filter((r) => r.exercise_id).map((r) => [r.exercise_id!, r.exercise])).entries()]
-  const infos = new Map(await Promise.all(ids.map(async ([id, name]) => [id, await exerciseInfo(qc, id, name)] as const)))
-  const muscles: Record<string, number> = {}
-  for (const r of counted) {
-    const ex = infos.get(r.exercise_id ?? "")
-    if (!ex) continue
-    for (const m of ex.muscles ?? []) muscles[m] = (muscles[m] ?? 0) + 1
-    for (const m of ex.secondary ?? []) muscles[m] = (muscles[m] ?? 0) + 0.5
-  }
-  out.muscles = Object.entries(muscles)
-    .filter(([m]) => m !== "cardio" && m !== "full_body")
-    .map(([muscle, sets]) => ({ muscle, sets }))
-    .sort((a, b) => b.sets - a.sets || a.muscle.localeCompare(b.muscle))
   return out
 }
 
@@ -279,118 +216,33 @@ export function useTraining() {
   })
 }
 
-async function exerciseHistory(qc: QueryClient, q: { id?: string; name?: string; limit: number; skip?: string }): Promise<History> {
+async function exerciseHistory(qc: QueryClient, q: { id?: string; name: string; skip: string }, unit: Unit): Promise<History> {
   const all = await fetchWorkouts(qc)
-  const unit = settings.unit
   const key = keyOf({ exercise: q.name, exercise_id: q.id })
-  const named = q.name || all.flatMap(setsOf).find((r) => keyOf(r) === key)?.exercise || ""
-  const info = await exerciseInfo(qc, q.id, named)
-  const out: History = { exercise: info?.name ?? named, exercise_id: q.id, info, unit, sessions: [] }
+  const info = await exerciseInfo(qc, q.id, q.name)
+  const out: History = { info, sessions: [] }
   let heavy: SetRow | undefined
   let most: SetRow | undefined
-  let best = 0
   for (const w of [...all].reverse()) {
     if (inProgress(w) || w.id === q.skip) continue
     const sets = setsOf(w).filter((r) => keyOf(r) === key && isDone(r) && !r.warmup)
     if (!sets.length) continue
-    let top = 0
-    let bestLabel = ""
     for (const r of sets) {
-      const st = strength(r, info)
-      if (st > top || !bestLabel) ((top = st), (bestLabel = setLabel(r, unit)))
       if ((r.weight ?? 0) > (heavy?.weight ?? 0) || ((r.weight ?? 0) === (heavy?.weight ?? 0) && (r.reps ?? 0) > (heavy?.reps ?? 0)))
         heavy = r
       if ((r.reps ?? 0) > (most?.reps ?? 0)) most = r
     }
-    best = Math.max(best, top)
     out.last ??= sets.map((r) => ({
       weight: r.weight ? toUnit(r.weight, unit) : undefined,
       reps: r.reps || undefined,
       seconds: r.seconds || undefined,
     }))
-    if (out.sessions.length < Math.min(Math.max(q.limit, 1), 200))
-      out.sessions.push({
-        workout_id: w.id,
-        date: text(w.properties.date),
-        sets: sets.map((r) => setLabel(r, unit)),
-        best: bestLabel,
-        e1rm: top >= 1 ? toUnit(top, unit) : undefined,
-      })
+    if (out.sessions.length < 5)
+      out.sessions.push({ workout_id: w.id, date: text(w.properties.date), sets: sets.map((r) => setLabel(r, unit)) })
   }
   if (heavy?.weight) out.heaviest = setLabel(heavy, unit)
-  if (best >= 1) out.best_e1rm = toUnit(best, unit)
   if (most?.reps) out.most_reps = setLabel(most, unit)
   return out
-}
-
-export async function exerciseProgress(qc: QueryClient) {
-  const unit = settings.unit
-  const now = today()
-  const from = shift(now, -89)
-  const recent = shift(now, -27)
-  const before = shift(now, -55)
-  const all = (await fetchWorkouts(qc)).filter((w) => text(w.properties.date) >= from && !inProgress(w))
-  const ids = new Map(all.flatMap(setsOf).flatMap((r) => (r.exercise_id ? [[r.exercise_id, r.exercise] as const] : [])))
-  const infos = new Map(await Promise.all([...ids].map(async ([id, name]) => [id, await exerciseInfo(qc, id, name)] as const)))
-  type Acc = {
-    exercise: string
-    exercise_id?: string
-    muscles: string[]
-    workouts: number
-    last: string
-    best?: SetRow
-    top: number
-    prev: number
-    lastBest?: SetRow
-    lastScore: number
-  }
-  const byKey = new Map<string, Acc>()
-  for (const w of all) {
-    const date = text(w.properties.date)
-    const tops = new Map<string, SetRow>()
-    for (const r of setsOf(w)) {
-      if (!isDone(r) || r.warmup || !r.exercise) continue
-      const k = keyOf(r)
-      const t = tops.get(k)
-      if (!t || strength(r, infos.get(r.exercise_id ?? "")) > strength(t, infos.get(t.exercise_id ?? ""))) tops.set(k, r)
-    }
-    for (const [k, r] of tops) {
-      const info = infos.get(r.exercise_id ?? "")
-      let a = byKey.get(k)
-      if (!a) {
-        a = {
-          exercise: info?.name ?? r.exercise,
-          exercise_id: r.exercise_id,
-          muscles: info?.muscles ?? [],
-          workouts: 0,
-          last: "",
-          top: 0,
-          prev: 0,
-          lastScore: 0,
-        }
-        byKey.set(k, a)
-      }
-      const st = strength(r, info)
-      if (date >= recent) {
-        if (st > a.top) ((a.top = st), (a.best = r))
-      } else if (date >= before) a.prev = Math.max(a.prev, st)
-      a.workouts++
-      if (date > a.last) ((a.last = date), (a.lastBest = r), (a.lastScore = st))
-      else if (date === a.last && st > a.lastScore) ((a.lastBest = r), (a.lastScore = st))
-    }
-  }
-  return [...byKey.values()]
-    .map((a) => ({
-      exercise: a.exercise,
-      exercise_id: a.exercise_id,
-      muscles: a.muscles,
-      workouts: a.workouts,
-      last: a.last,
-      best: setLabel((a.top > 0 ? a.best : a.lastBest)!, unit),
-      e1rm: a.top >= 1 ? Math.round(toUnit(a.top, unit)! * 10) / 10 : undefined,
-      change: a.top >= 1 && a.prev >= 1 ? Math.round((toUnit(a.top, unit)! - toUnit(a.prev, unit)!) * 10) / 10 : undefined,
-    }))
-    .sort((x, y) => y.workouts - x.workouts || y.last.localeCompare(x.last))
 }
 
 function lastSets(all: EntitySummary[]) {
@@ -477,6 +329,39 @@ export function Elapsed({ since }: { since?: string }) {
   return <span className="tabular-nums">{mmss((now - new Date(since).getTime()) / 1000)}</span>
 }
 
+export function UnitButton() {
+  const qc = useQueryClient()
+  const unit = useWeightUnit()
+  const [open, setOpen] = useState(false)
+  const save = useMutation({
+    mutationFn: (value: Unit) => unwrap(api.PATCH("/api/v1/settings", { body: { key: "weight_unit", value } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: settingsKey }),
+    onError: (e) => toast.error(e.message),
+  })
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="outline" className="ml-auto h-8">
+          <Settings2 className="size-3.5" />
+          {unit}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64">
+        <div className="text-sm">
+          <p className="font-medium">Weights in</p>
+          <div className="mt-1.5 flex gap-1.5">
+            {(["kg", "lb"] as const).map((u) => (
+              <Button key={u} size="sm" variant={unit === u ? "default" : "outline"} className="h-8 flex-1" onClick={() => save.mutate(u)}>
+                {u}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 // Consecutive sets of the same exercise, shown as one block.
 function groups(rows: SetRow[]) {
   const out: { exercise: string; exercise_id?: string; idx: number[] }[] = []
@@ -491,7 +376,7 @@ function groups(rows: SetRow[]) {
 export function WorkoutView({ id }: { id: string }) {
   const { data: entity, isLoading, error } = useEntity(id)
   const { data: summary } = useTraining()
-  const settings = summary?.settings ?? { unit: "kg", rest_seconds: 90 }
+  const unit = useWeightUnit()
   if (isLoading || !summary)
     return (
       <Page bar={<Bar />}>
@@ -506,7 +391,7 @@ export function WorkoutView({ id }: { id: string }) {
         <p className="text-sm text-muted-foreground">This workout isn't there anymore.</p>
       </Page>
     )
-  return <WorkoutEditor key={entity.id} entity={entity} settings={settings} />
+  return <WorkoutEditor key={entity.id} entity={entity} unit={unit} />
 }
 
 function Bar({ children }: { children?: ReactNode }) {
@@ -517,12 +402,11 @@ function Bar({ children }: { children?: ReactNode }) {
   )
 }
 
-function WorkoutEditor({ entity, settings }: { entity: Entity; settings: Settings }) {
+function WorkoutEditor({ entity, unit }: { entity: Entity; unit: Unit }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const props = entity.properties as Record<string, unknown>
   const active = !!props.started_at && !props.ended_at
-  const unit = settings.unit
   const [rows, setRows] = useState<SetRow[]>(() => (props.sets as SetRow[] | undefined) ?? [])
   const [title, setTitle] = useState(entity.title)
   const [rest, setRest] = useState<{ until: number; total: number } | null>(null)
@@ -558,8 +442,7 @@ function WorkoutEditor({ entity, settings }: { entity: Entity; settings: Setting
   const toggleDone = (i: number) => {
     const done = rows[i].done === false
     update(i, { done })
-    if (done && active && settings.rest_seconds > 0)
-      setRest({ until: Date.now() + settings.rest_seconds * 1000, total: settings.rest_seconds })
+    if (done && active) setRest({ until: Date.now() + REST_SECONDS * 1000, total: REST_SECONDS })
   }
   const addSet = (g: number[]) => {
     const last = rows[g.at(-1)!]
@@ -744,7 +627,7 @@ function ExerciseBlock({
   exerciseId?: string
   workoutId: string
   rows: SetRow[]
-  unit: string
+  unit: Unit
   active: boolean
   onChange: (k: number, change: Partial<SetRow>) => void
   onToggle: (k: number) => void
@@ -753,8 +636,8 @@ function ExerciseBlock({
 }) {
   const qc = useQueryClient()
   const { data: history } = useQuery({
-    queryKey: ["exercise-history", exerciseId ?? name, workoutId],
-    queryFn: () => exerciseHistory(qc, exerciseId ? { id: exerciseId, limit: 5, skip: workoutId } : { name, limit: 5, skip: workoutId }),
+    queryKey: ["exercise-history", exerciseId ?? name, workoutId, unit],
+    queryFn: () => exerciseHistory(qc, { id: exerciseId, name, skip: workoutId }, unit),
     staleTime: 60_000,
   })
   const [showHistory, setShowHistory] = useState(false)
@@ -774,12 +657,6 @@ function ExerciseBlock({
       <button className="flex w-full items-center gap-3 px-3 pt-3 pb-2 text-left" onClick={() => setShowHistory((v) => !v)}>
         <ExerciseDrawing id={exerciseId ?? history?.info?.id} name={name} className="size-11 rounded-md bg-muted" />
         <span className="font-medium text-sky-700 dark:text-sky-400">{name}</span>
-        {history?.best_e1rm ? (
-          <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
-            <Trophy className="size-3" />
-            {fmt(history.best_e1rm)} {unit} 1RM
-          </span>
-        ) : null}
       </button>
       {showHistory && history && (
         <div className="mx-4 mb-2 rounded-xl bg-muted/50 p-3 text-xs">
@@ -801,13 +678,6 @@ function ExerciseBlock({
               </ul>
             </>
           )}
-          <Link
-            to="/health"
-            search={{ exercise: exerciseId || name }}
-            className="mt-2 inline-flex items-center gap-1 font-medium text-foreground hover:underline"
-          >
-            Progress and muscles <ChevronRight className="size-3.5" />
-          </Link>
         </div>
       )}
       <div className="grid grid-cols-[2rem_1fr_5rem_4.5rem_2.5rem] items-center gap-x-2 px-3 pb-1 text-[11px] text-muted-foreground max-md:grid-cols-[1.5rem_1fr_4.5rem_4rem_2.5rem]">
@@ -1068,7 +938,7 @@ function RoutineDays({ value, onChange }: { value: string; onChange: (days: stri
 function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const unit = summary.settings.unit
+  const unit = useWeightUnit()
   const [rows, setRows] = useState<PlanRow[]>(
     () => ((entity.properties as Record<string, unknown>).exercises as PlanRow[] | undefined) ?? [],
   )
@@ -1225,204 +1095,6 @@ function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }
         </Button>
       )}
       {entity.body && <p className="mt-6 text-sm whitespace-pre-wrap text-muted-foreground">{entity.body}</p>}
-    </Page>
-  )
-}
-
-export function LogActivityForm({ onDone }: { onDone: () => void }) {
-  const qc = useQueryClient()
-  const [kind, setKind] = useState("")
-  const [minutes, setMinutes] = useState("")
-  const [km, setKm] = useState("")
-  const log = useMutation({
-    mutationFn: async () => {
-      const k = kind.trim().toLowerCase()
-      const distance = Number(km.replace(",", ".")) || undefined
-      const name = k.charAt(0).toUpperCase() + k.slice(1)
-      const activity = await unwrap(
-        api.POST("/api/v1/entities", {
-          body: {
-            type: "activity",
-            title: distance ? `${name}, ${Math.round(distance * 10) / 10} km` : name,
-            properties: { kind: k, date: today(), duration_minutes: Number(minutes) || undefined, distance },
-          },
-        }),
-      )
-      return { activity }
-    },
-    onSuccess: (r) => {
-      toast.success(r.activity.title + (r.activity.properties.kcal ? `: ${fmt(r.activity.properties.kcal as number)} kcal` : ""))
-      qc.invalidateQueries({ queryKey: trainingKey })
-      qc.invalidateQueries({ queryKey: ["nutrition"] })
-      onDone()
-    },
-    onError: (e) => toast.error(e.message),
-  })
-  const field = "h-9 min-w-0 rounded-md border bg-transparent px-3 text-sm"
-  return (
-    <form
-      className="flex flex-wrap items-center gap-2"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (kind.trim()) log.mutate()
-      }}
-    >
-      <input
-        autoFocus
-        className={cn(field, "w-40")}
-        placeholder="Running, football…"
-        value={kind}
-        onChange={(e) => setKind(e.target.value)}
-      />
-      <input
-        inputMode="numeric"
-        className={cn(field, "w-24")}
-        placeholder="Minutes"
-        value={minutes}
-        onChange={(e) => setMinutes(e.target.value.replace(/\D/g, ""))}
-      />
-      <input
-        inputMode="decimal"
-        className={cn(field, "w-24")}
-        placeholder="km"
-        value={km}
-        onChange={(e) => setKm(e.target.value.replace(/[^\d.,]/g, ""))}
-      />
-      <Button size="sm" type="submit" disabled={!kind.trim() || log.isPending}>
-        Log
-      </Button>
-    </form>
-  )
-}
-
-const muscleLabel = (m: string) => (m.charAt(0).toUpperCase() + m.slice(1)).replaceAll("_", " ")
-
-/** One exercise: the muscles it works on the body, its estimated one-rep max over time, its bests and every session. */
-export function ExerciseView({ exercise }: { exercise: string }) {
-  const byId = exercise.startsWith("ex:")
-  const qc = useQueryClient()
-  const { data: h } = useQuery({
-    queryKey: ["exercise-history", exercise, "all"],
-    queryFn: () => exerciseHistory(qc, byId ? { id: exercise, limit: 200 } : { name: exercise, limit: 200 }),
-  })
-  if (!h) return null
-  const sessions = [...(h.sessions ?? [])].reverse()
-  const withE1 = sessions.filter((s) => s.e1rm)
-  const info = h.info
-  const load: Record<string, number> = {}
-  for (const m of info?.secondary ?? []) load[m] = 0.45
-  for (const m of info?.muscles ?? []) load[m] = 1
-  return (
-    <Page bar={<Bar />}>
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-semibold tracking-tight max-md:text-xl">{h.exercise || info?.name || exercise}</h1>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {info?.equipment && (
-              <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">{muscleLabel(info.equipment)}</span>
-            )}
-            {(info?.muscles ?? []).map((m) => (
-              <span key={m} className="rounded-full bg-chart-5/15 px-2.5 py-0.5 text-xs font-medium text-chart-5">
-                {muscleLabel(m)}
-              </span>
-            ))}
-            {(info?.secondary ?? []).map((m) => (
-              <span key={m} className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground">
-                {muscleLabel(m)}
-              </span>
-            ))}
-          </div>
-          <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[
-              ["Best 1RM", h.best_e1rm ? `${fmt(h.best_e1rm)} ${h.unit}` : "–"],
-              ["Heaviest", h.heaviest || "–"],
-              ["Most reps", h.most_reps || "–"],
-              ["Sessions", String(sessions.length)],
-            ].map(([k, v]) => (
-              <div key={k} className="rounded-2xl border bg-card p-3">
-                <dt className="text-xs text-muted-foreground">{k}</dt>
-                <dd className="mt-0.5 truncate font-semibold tabular-nums">{v}</dd>
-              </div>
-            ))}
-          </dl>
-          {withE1.length >= 2 && (
-            <section className="mt-6 rounded-2xl border bg-card p-5">
-              <h2 className="mb-3 text-sm font-semibold">Estimated one-rep max</h2>
-              <LineChart
-                series={[{ name: "1RM", values: withE1.map((s) => s.e1rm ?? null), color: "var(--chart-5)", wash: true }]}
-                labels={withE1.map((s) => dayLabel(s.date))}
-                format={(n) => `${fmt(n)} ${h.unit}`}
-                zeroBased={false}
-                height={200}
-              />
-            </section>
-          )}
-          <section className="mt-6 rounded-2xl border bg-card p-5">
-            <h2 className="mb-2 text-sm font-semibold">Sessions</h2>
-            {sessions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Not done yet.</p>
-            ) : (
-              <ul className="divide-y">
-                {[...sessions].reverse().map((s) => (
-                  <li key={s.workout_id} className="flex items-baseline gap-3 py-2 text-sm">
-                    <Link
-                      to="/health"
-                      search={{ workout: s.workout_id }}
-                      className="w-24 shrink-0 text-muted-foreground hover:text-foreground"
-                    >
-                      {dayLabel(s.date)}
-                    </Link>
-                    <span className="min-w-0 flex-1 truncate">{(s.sets ?? []).join(", ")}</span>
-                    {s.e1rm ? (
-                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {fmt(s.e1rm)} {h.unit}
-                      </span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-        {info && (
-          <aside className="flex flex-col gap-4 lg:sticky lg:top-6">
-            {drawingOf(info.id) && (
-              <figure className="rounded-2xl border bg-card p-4">
-                <ExerciseDrawing id={info.id} name={info.name} animate className="mx-auto w-full max-w-64 rounded-xl bg-muted" />
-                <figcaption className="mt-3 text-[11px] text-muted-foreground">
-                  Drawing:{" "}
-                  <a
-                    href="https://github.com/bryllim/workout-guide"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-2"
-                  >
-                    Workout Guide
-                  </a>{" "}
-                  from{" "}
-                  <a href="https://github.com/everkinetic/data" target="_blank" rel="noreferrer" className="underline underline-offset-2">
-                    Everkinetic
-                  </a>
-                  ,{" "}
-                  <a
-                    href="https://creativecommons.org/licenses/by-sa/4.0/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-2"
-                  >
-                    CC BY-SA 4.0
-                  </a>
-                </figcaption>
-              </figure>
-            )}
-            <div className="rounded-2xl border bg-card p-5">
-              <h2 className="mb-3 text-sm font-semibold">What it works</h2>
-              <BodyMap load={load} />
-              <p className="mt-3 text-xs text-muted-foreground">Darker: the main muscles. Lighter: the ones that help.</p>
-            </div>
-          </aside>
-        )}
-      </div>
     </Page>
   )
 }

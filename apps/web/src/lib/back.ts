@@ -1,6 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router"
-import { COLLECTIONS } from "@/features/people/kinds"
 import { KINDS } from "@/features/library/kinds"
 
 const visitedKey = "arza.visited"
@@ -28,27 +27,16 @@ export function trackHistory(router: AnyRouter) {
 }
 
 const sections: Record<string, string> = {
-  "/": "Home",
-  "/today": "Today",
-  "/chat": "Chat",
   "/calendar": "Calendar",
   "/notes": "Notes",
   "/files": "Files",
   "/photos": "Photos",
   "/music": "Music",
-  "/approvals": "Approvals",
-  "/agents": "Agents",
-  "/trash": "Trash",
-  "/shared": "Shared with me",
-  "/household": "Household",
-  "/series": "Series",
   "/health": "Health",
-  "/food": "Food",
   "/money": "Money",
-  "/review": "Your year",
+  "/activity": "Recent activity",
   "/settings": "Settings",
   ...Object.fromEntries(Object.values(KINDS).map((k) => [k.path, k.plural])),
-  ...Object.fromEntries(Object.values(COLLECTIONS).flatMap((k) => (k.path === "/health" ? [] : [[k.path, k.plural]]))),
 }
 
 const idPattern = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i

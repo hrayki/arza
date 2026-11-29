@@ -1,14 +1,45 @@
+import { Link } from "@tanstack/react-router"
 import { format, parseISO } from "date-fns"
 import { useState } from "react"
 import { type Entity } from "@/api/client"
 import { Fact } from "@/components/detail"
 import { inlineField } from "@/components/page"
 import { cn } from "@/lib/utils"
-import { Progress } from "./bits"
-import { languageName } from "./works"
-import { mediaMeta } from "./api"
+import { Poster, Progress } from "./bits"
+import { mediaMeta, useLibrary, type MediaKind } from "./api"
 
 const md = mediaMeta
+
+const marc: Record<string, string> = {
+  fre: "fr",
+  ger: "de",
+  dut: "nl",
+  chi: "zh",
+  gre: "el",
+  cze: "cs",
+  per: "fa",
+  rum: "ro",
+  wel: "cy",
+  arm: "hy",
+  baq: "eu",
+  geo: "ka",
+  ice: "is",
+  mac: "mk",
+  may: "ms",
+  bur: "my",
+  slo: "sk",
+  tib: "bo",
+  alb: "sq",
+}
+
+function languageName(code?: string) {
+  if (!code) return ""
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(marc[code] ?? code) ?? code
+  } catch {
+    return code
+  }
+}
 
 const factField = cn(inlineField, "-mx-2 h-6 w-[calc(100%+1rem)] font-medium placeholder:font-normal max-md:text-sm")
 
@@ -102,7 +133,10 @@ export function ExternalLinks({ entity }: { entity: Entity }) {
   const links: [string, string][] = []
   const m = (k: string) => md(entity, k)
   if (entity.type === "article" && typeof m("url") === "string") links.push(["Open article", m("url") as string])
-  if (entity.type === "movie" && typeof m("wikipedia") === "string") links.push(["On Wikipedia", m("wikipedia") as string])
+  if ((entity.type === "movie" || entity.type === "game") && typeof m("wikipedia") === "string" && m("wikipedia"))
+    links.push(["On Wikipedia", m("wikipedia") as string])
+  if (entity.type === "game" && typeof m("steam_app_id") === "string" && m("steam_app_id"))
+    links.push(["On Steam", `https://store.steampowered.com/app/${m("steam_app_id")}`])
   if (entity.type === "podcast" && typeof m("website") === "string" && m("website")) links.push(["Website", m("website") as string])
   if (entity.type === "album" && typeof m("musicbrainz_id") === "string")
     links.push(["On MusicBrainz", `https://musicbrainz.org/release-group/${m("musicbrainz_id")}`])
@@ -121,6 +155,35 @@ export function ExternalLinks({ entity }: { entity: Entity }) {
         </a>
       ))}
     </div>
+  )
+}
+
+const releasedOn = (e: { metadata?: unknown }) => String(md(e, "released") || md(e, "year") || "")
+
+export function SeriesLine({ entity }: { entity: Entity }) {
+  const series = md(entity, "series")
+  const seriesId = md(entity, "series_id")
+  const { data: items = [] } = useLibrary(entity.type as MediaKind)
+  if (typeof series !== "string" || !series || !seriesId) return null
+  const others = items
+    .filter((it) => it.id !== entity.id && md(it, "series_id") === seriesId)
+    .sort((a, b) => releasedOn(a).localeCompare(releasedOn(b)))
+  if (!others.length) return null
+  return (
+    <section className="mt-10">
+      <h2 className="mb-3 text-sm font-semibold">Part of {series}</h2>
+      <ul className="space-y-1.5">
+        {others.map((it) => (
+          <li key={it.id} className="flex items-center gap-2 text-sm">
+            <Link to="/library/$id" params={{ id: it.id }} className="flex min-w-0 items-center gap-1.5 font-medium hover:underline">
+              <Poster src={md(it, "thumb")} title={it.title} kind={it.type} className="w-4 shrink-0" />
+              <span className="truncate">{it.title}</span>
+            </Link>
+            {Boolean(md(it, "year")) && <span className="shrink-0 text-xs text-muted-foreground">{String(md(it, "year"))}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

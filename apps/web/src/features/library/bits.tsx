@@ -25,7 +25,7 @@ function madeCover(title: string) {
   return { colour: pigments[h % pigments.length], motif: (h >>> 3) % 3 }
 }
 
-export function tint(s: string) {
+function tint(s: string) {
   let h = 0
   for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return `color-mix(in oklab, var(--${soft[h % soft.length]}) 20%, var(--card))`
@@ -168,7 +168,7 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
   )
 }
 
-export function Attribution({ className, source }: { className?: string; source?: string | null }) {
+export function Attribution({ className, source, kind }: { className?: string; source?: string | null; kind?: string }) {
   const cls = cn("text-xs text-muted-foreground", className)
   switch (source) {
     case "openlibrary":
@@ -202,7 +202,7 @@ export function Attribution({ className, source }: { className?: string; source?
     case "wikipedia":
       return (
         <p className={cls}>
-          Movie data from <Ext href="https://en.wikipedia.org">Wikipedia</Ext>, under{" "}
+          {kind === "game" ? "Game" : "Movie"} data from <Ext href="https://en.wikipedia.org">Wikipedia</Ext>, under{" "}
           <Ext href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA</Ext>, and{" "}
           <Ext href="https://www.wikidata.org">Wikidata</Ext>.
         </p>

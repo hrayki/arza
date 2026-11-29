@@ -2,7 +2,6 @@ import { Repeat } from "lucide-react"
 import { addDays, format, isSameDay, isSameMonth, isToday } from "date-fns"
 import { cn } from "@/lib/utils"
 import { dayKey, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
-import type { Lived } from "./lived"
 
 type Props = {
   gridStart: Date
@@ -11,13 +10,11 @@ type Props = {
   onCreate: (day: Date) => void
   onOpen: (id: string) => void
   onShowDay: (day: Date) => void
-  lived?: Map<string, Lived>
-  onOpenDay?: (day: Date) => void
 }
 
 const MAX_VISIBLE = 3
 
-export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowDay, lived, onOpenDay }: Props) {
+export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowDay }: Props) {
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -32,7 +29,6 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
         {days.map((day) => {
           const dayEvents = events.filter((e) => onDay(e, day)).sort(sortEvents)
           const hidden = dayEvents.length - MAX_VISIBLE
-          const was = lived?.get(dayKey(day))
           return (
             <div
               key={dayKey(day)}
@@ -42,24 +38,7 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
                 !isSameMonth(day, anchor) && "bg-muted/40",
               )}
             >
-              <div className="flex items-center justify-between">
-                {was && (was.ate || was.spent || was.trained) ? (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onOpenDay?.(day)
-                    }}
-                    title={`What was written down on ${format(day, "d MMMM")}: ${[was.ate && "food", was.spent && "spending", was.trained && "training"].filter(Boolean).join(", ")}`}
-                    aria-label={`Open ${format(day, "d MMMM")}`}
-                    className="flex h-6 items-center gap-1 rounded-full px-1.5 hover:bg-accent"
-                  >
-                    {was.ate && <span className="size-1.5 rounded-full bg-ochre" />}
-                    {was.spent && <span className="size-1.5 rounded-full bg-earth" />}
-                    {was.trained && <span className="size-1.5 rounded-full bg-madder" />}
-                  </button>
-                ) : (
-                  <span />
-                )}
+              <div className="flex justify-end">
                 <button
                   onClick={(e) => {
                     e.stopPropagation()

@@ -5,15 +5,12 @@ export const keys = {
   me: ["me"] as const,
   tree: ["tree"] as const,
   entity: (id: string) => ["entity", id] as const,
-  backlinks: (id: string) => ["backlinks", id] as const,
   relations: (id: string) => ["relations", id] as const,
-  activity: (id: string) => ["activity", id] as const,
   search: (q: string, types: string[]) => ["search", q, types] as const,
   calendar: (from: string, to: string) => ["calendar", from, to] as const,
   calendarAll: ["calendar"] as const,
   types: ["types"] as const,
   tokens: ["tokens"] as const,
-  tags: ["tags"] as const,
 }
 
 export const meQuery = queryOptions({
@@ -54,32 +51,6 @@ async function fetchEntity(qc: ReturnType<typeof useQueryClient>, id: string) {
   return res.entity
 }
 
-export function useBacklinks(id: string) {
-  return useQuery({
-    queryKey: keys.backlinks(id),
-    queryFn: async () => {
-      const res = await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))
-      const sources = (res.relations ?? []).filter((r) => r.type === "links_to" && r.target_id === id).map((r) => r.source_id)
-      const found = await Promise.all(
-        [...new Set(sources)].map((source) =>
-          unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id: source } } })).then(
-            (r) => r.entity,
-            () => null,
-          ),
-        ),
-      )
-      return found.filter((e): e is Entity => e !== null)
-    },
-  })
-}
-
-export function useEntityActivity(id: string) {
-  return useQuery({
-    queryKey: keys.activity(id),
-    queryFn: async () => (await unwrap(api.GET("/api/v1/activity", { params: { query: { entity_id: id, limit: 20 } } }))) ?? [],
-  })
-}
-
 export async function searchEntities(q: string, types: string[] = [], limit = 20) {
   const run = async (type?: string) => (await unwrap(api.GET("/api/v1/search", { params: { query: { q, type, limit } } }))) ?? []
   if (types.length <= 1) return run(types[0])
@@ -109,7 +80,6 @@ type CreateBody = {
   body?: string
   parent_id?: string
   properties?: Record<string, unknown>
-  tags?: string[]
 }
 
 export function useCreateEntity() {
@@ -129,7 +99,6 @@ export type UpdateBody = {
   body?: string
   parent_id?: string
   properties?: Record<string, unknown>
-  tags?: string[]
 }
 
 function toUpdateInput({ version, parent_id, ...rest }: UpdateBody) {
@@ -147,13 +116,8 @@ export function useUpdateEntity() {
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: toUpdateInput(body) })),
     onSuccess: (e, vars) => {
       qc.setQueryData(keys.entity(e.id), e)
-      qc.invalidateQueries({ queryKey: keys.activity(e.id) })
       if (vars.title !== undefined || vars.parent_id !== undefined || vars.properties !== undefined) {
         invalidateLists(qc, e.type)
-      }
-      if (vars.body !== undefined || vars.tags !== undefined) {
-        qc.invalidateQueries({ queryKey: ["backlinks"] })
-        qc.invalidateQueries({ queryKey: keys.tags })
       }
     },
   })

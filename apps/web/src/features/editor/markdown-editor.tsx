@@ -18,19 +18,14 @@ type Props = EditorHooks & {
   ref?: Ref<MarkdownEditorHandle>
 }
 
-export function MarkdownEditor({ initialValue, onChange, autoFocus, placeholder, readOnly, short, ref, ...hooks }: Props) {
+export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus, placeholder, readOnly, short, ref }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
-  const latest = useRef({ onChange, hooks })
-  latest.current = { onChange, hooks }
+  const latest = useRef({ onChange, onOpenEntity })
+  latest.current = { onChange, onOpenEntity }
 
   useEffect(() => {
-    const stable: EditorHooks = {
-      onOpenEntity: (id) => latest.current.hooks.onOpenEntity(id),
-      searchLinks: (q) => latest.current.hooks.searchLinks(q),
-      createLinkedNote: (title) => latest.current.hooks.createLinkedNote(title),
-      resolveLinks: (ids) => latest.current.hooks.resolveLinks(ids),
-    }
+    const stable: EditorHooks = { onOpenEntity: (id) => latest.current.onOpenEntity(id) }
     const v = new EditorView({
       parent: host.current!,
       state: EditorState.create({

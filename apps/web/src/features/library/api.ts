@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { api, unwrap, type Entity, type EntitySummary, type Relation } from "@/api/client"
+import { useEffect, useRef } from "react"
+import { api, unwrap, type EntitySummary } from "@/api/client"
 import { KINDS, kindInfo, MEDIA_KINDS, type MediaKind } from "./kinds"
 
 export type { MediaKind }
@@ -8,13 +9,6 @@ export type { MediaKind }
 export type LibraryItem = EntitySummary & { created_at: string; episodes_aired: number; episodes_watched: number }
 export type EpisodeItem = EntitySummary & { season: number; number: number }
 type UpNextItem = { show: LibraryItem; next: EpisodeItem; episodes_aired: number; episodes_watched: number }
-export type RelatedWork = Relation & {
-  direction: "outgoing" | "incoming"
-  other_id: string
-  other_type: string
-  title: string
-  metadata: Record<string, unknown>
-}
 
 export const STATUSES = KINDS.movie.statuses
 
@@ -33,7 +27,6 @@ export const libraryKeys = {
   episodes: (id: string) => ["library", "episodes", id] as const,
   allEpisodes: ["library", "episodes"] as const,
   upNext: ["library", "up-next"] as const,
-  relations: (id: string) => ["library", "relations", id] as const,
 }
 
 const page = 500
@@ -114,6 +107,21 @@ export function useShowEpisodes(id: string, enabled = true) {
   })
 }
 
+export function useRefreshPodcast(id: string) {
+  const refresh = useRefreshLibrary()
+  const asked = useRef(false)
+  useEffect(() => {
+    if (asked.current) return
+    asked.current = true
+    api.POST("/api/v1/podcasts/{id}/refresh", { params: { path: { id } } }).then(
+      ({ data }) => {
+        if (data && data.added > 0) refresh()
+      },
+      () => {},
+    )
+  }, [id, refresh])
+}
+
 export function useUpNext() {
   const qc = useQueryClient()
   return useQuery({
@@ -173,7 +181,7 @@ const setStatus = (id: string, status: string) =>
 
 async function settleShow(showId: string) {
   const [show, episodes] = await Promise.all([getEntity(showId), listAll("episode", { parent_id: showId })])
-  if (show.type !== "show") return
+  if (show.type !== "show" && show.type !== "podcast") return
   const p = progressOf(episodes.map(toEpisode), today())
   const want = p.aired > 0 && p.seen === p.aired ? "done" : "in_progress"
   if (prop(show, "status") !== want) await setStatus(showId, want)
@@ -191,6 +199,7 @@ async function markWatched(ids: string[], done: boolean) {
         break
       case "movie":
       case "book":
+      case "game":
       case "article":
         if (done && status !== "done" && status !== "dropped") await setStatus(id, "done")
         break
@@ -245,60 +254,4 @@ export function mediaMeta(x: { metadata?: unknown }, key: string): unknown {
   }
   if (ed && key === "pages" && typeof ed.pages === "number" && ed.pages > 0) return ed.pages
   return m[key]
-}
-
-export const RELATION_TYPES = [
-  { id: "adaptation_of", out: "Adaptation of", in: "Adapted as" },
-  { id: "remake_of", out: "Remake of", in: "Remade as" },
-  { id: "sequel_of", out: "Sequel to", in: "Followed by" },
-  { id: "prequel_of", out: "Prequel to", in: "Preceded by" },
-  { id: "spin_off_of", out: "Spin-off of", in: "Spin-offs" },
-] as const
-
-const workRelation = (type: string) => RELATION_TYPES.some((t) => t.id === type)
-
-export function useRelations(id: string) {
-  return useQuery({
-    queryKey: libraryKeys.relations(id),
-    queryFn: async () => {
-      const res = await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))
-      const works = (res.relations ?? []).filter((r) => workRelation(r.type))
-      const found = await Promise.all(
-        works.map(async (r): Promise<RelatedWork | null> => {
-          const outgoing = r.source_id === id
-          const other = outgoing ? r.target_id : r.source_id
-          const e: Entity | null = await getEntity(other).catch(() => null)
-          if (!e) return null
-          return {
-            ...r,
-            direction: outgoing ? "outgoing" : "incoming",
-            other_id: other,
-            other_type: e.type,
-            title: e.title,
-            metadata: e.metadata,
-          }
-        }),
-      )
-      return found.filter((r): r is RelatedWork => r !== null)
-    },
-  })
-}
-
-export type LinkInput = { source_id: string; target_id: string; type: string; label?: string }
-
-export function useLink() {
-  const refresh = useRefreshLibrary()
-  return useMutation({
-    mutationFn: (body: LinkInput) => unwrap(api.POST("/api/v1/relations", { body })),
-    onSuccess: refresh,
-  })
-}
-
-export function useUnlink() {
-  const refresh = useRefreshLibrary()
-  return useMutation({
-    mutationFn: (r: Pick<Relation, "source_id" | "target_id" | "type">) =>
-      unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: r.source_id, target_id: r.target_id, type: r.type } } })),
-    onSuccess: refresh,
-  })
 }

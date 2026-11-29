@@ -277,8 +277,7 @@ export function NotesHome() {
             </Button>
           }
         >
-          Plans, lists, meeting notes, journal pages. Type <kbd className="rounded-[3px] border px-1 text-xs">[[</kbd> to link a note to
-          anything else.
+          Plans, lists, meeting notes, journal pages.
         </Teach>
       </div>
     )

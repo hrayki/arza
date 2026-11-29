@@ -113,7 +113,6 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
             onClick: async () => {
               await Promise.all(deleted.map(restore))
               qc.invalidateQueries({ queryKey: keys.tree })
-              qc.invalidateQueries({ queryKey: ["trash"] })
             },
           },
         })
