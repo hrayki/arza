@@ -7,18 +7,35 @@ import {
   FileVideo,
   File as FileIcon,
   FolderPlus,
+  FolderUp,
   Image as ImageIcon,
   Loader2,
   Lock,
   Search,
   Upload,
 } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { searchEntities } from "@/api/hooks"
 import { FilterChips, PageHeader, PageTools } from "@/components/page"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { asFileItem, fileMeta, filesKey, fileUrl, formatDuration, kindLabel, listAll, readText, useUpload, type FileItem } from "./api"
+import { useIsMobile } from "@/lib/use-mobile"
+import {
+  asFileItem,
+  canPickFolders,
+  fileMeta,
+  filesKey,
+  fileUrl,
+  formatDuration,
+  kindLabel,
+  listAll,
+  pickedFromDrop,
+  pickedFromInput,
+  readText,
+  useUpload,
+  type FileItem,
+} from "./api"
 import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions } from "./folders"
 
 const filters = [
@@ -36,6 +53,8 @@ export function FilesPage() {
   const [q, setQ] = useState("")
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
+  const mobile = useIsMobile()
   const { folder } = useSearch({ strict: false }) as { folder?: string }
   const navigate = useNavigate()
   const { upload, busy } = useUpload(folder)
@@ -65,6 +84,17 @@ export function FilesPage() {
     if (gone) navigate({ to: "/files", replace: true })
   }, [gone, navigate])
 
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) void upload(pickedFromInput(e.target.files))
+    e.target.value = ""
+  }
+  const uploadLabel = (
+    <>
+      {busy > 0 ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+      {busy > 0 ? `Uploading ${busy}…` : "Upload"}
+    </>
+  )
+
   return (
     <div
       className="relative h-full overflow-y-auto"
@@ -80,7 +110,7 @@ export function FilesPage() {
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
-        upload(e.dataTransfer.files)
+        void pickedFromDrop(e.dataTransfer).then(upload)
       }}
     >
       <div className="w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10">
@@ -106,20 +136,31 @@ export function FilesPage() {
                 <FolderPlus className="size-3.5" />
                 <span className="max-md:hidden">New folder</span>
               </Button>
-              <Button size="sm" className="h-8" onClick={() => input.current?.click()} disabled={busy > 0}>
-                {busy > 0 ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
-                {busy > 0 ? `Uploading ${busy}…` : "Upload"}
-              </Button>
-              <input
-                ref={input}
-                type="file"
-                multiple
-                hidden
-                onChange={(e) => {
-                  if (e.target.files) upload(e.target.files)
-                  e.target.value = ""
-                }}
-              />
+              {canPickFolders && !mobile ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" className="h-8" disabled={busy > 0}>
+                      {uploadLabel}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => input.current?.click()}>
+                      <FileIcon className="size-3.5" />
+                      Files
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => folderInput.current?.click()}>
+                      <FolderUp className="size-3.5" />
+                      Folder
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <Button size="sm" className="h-8" onClick={() => input.current?.click()} disabled={busy > 0}>
+                  {uploadLabel}
+                </Button>
+              )}
+              <input ref={input} type="file" multiple hidden onChange={pick} />
+              <input ref={folderInput} type="file" multiple hidden onChange={pick} {...{ webkitdirectory: "" }} />
             </>
           }
         />

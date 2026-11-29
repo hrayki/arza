@@ -62,23 +62,95 @@ export const kindLabel: Record<string, string> = {
   other: "File",
 }
 
+export type Picked = { file: File; path: string[] }
+
+const junk = (name: string) => name.startsWith(".") || name === "Thumbs.db" || name === "desktop.ini"
+
+export const canPickFolders = typeof HTMLInputElement !== "undefined" && "webkitdirectory" in HTMLInputElement.prototype
+
+export function pickedFromInput(list: FileList): Picked[] {
+  return Array.from(list).map((file) => ({ file, path: file.webkitRelativePath.split("/").slice(0, -1).filter(Boolean) }))
+}
+
+const readAll = (dir: FileSystemDirectoryEntry) =>
+  new Promise<FileSystemEntry[]>((resolve, reject) => {
+    const reader = dir.createReader()
+    const out: FileSystemEntry[] = []
+    const next = () =>
+      reader.readEntries((batch) => {
+        if (batch.length === 0) return resolve(out)
+        out.push(...batch)
+        next()
+      }, reject)
+    next()
+  })
+
+async function walk(entry: FileSystemEntry, path: string[], out: Picked[]) {
+  if (entry.isFile) {
+    const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject))
+    out.push({ file, path })
+    return
+  }
+  for (const child of await readAll(entry as FileSystemDirectoryEntry)) await walk(child, [...path, entry.name], out)
+}
+
+/** What was dropped, folders walked to their files. The entries must be taken before the drop event returns. */
+export function pickedFromDrop(data: DataTransfer): Promise<Picked[]> {
+  const entries = Array.from(data.items)
+    .filter((i) => i.kind === "file")
+    .map((i) => i.webkitGetAsEntry?.())
+  if (entries.some((e) => !e)) return Promise.resolve(Array.from(data.files).map((file) => ({ file, path: [] })))
+  return (async () => {
+    const out: Picked[] = []
+    for (const entry of entries) await walk(entry!, [], out)
+    return out
+  })()
+}
+
 export function useUpload(folder?: string) {
   const qc = useQueryClient()
   const [busy, setBusy] = useState(0)
-  const upload = async (list: FileList | File[]) => {
-    const files = Array.from(list)
+  const upload = async (picked: Picked[]) => {
+    const files = picked.filter((p) => !junk(p.file.name) && !p.path.some(junk))
     if (files.length === 0) return []
     setBusy((n) => n + files.length)
     const done: Uploaded[] = []
+    const made = new Map<string, string | undefined>([["", folder]])
+    let failed = 0
+    const known: string[] = []
+    try {
+      if (files.some((f) => f.path.length > 0)) {
+        const existing = await listAll({ type: "file_folder" })
+        const paths = [...new Set(files.flatMap((f) => f.path.map((_, i) => f.path.slice(0, i + 1).join("/"))))].sort(
+          (a, b) => a.split("/").length - b.split("/").length,
+        )
+        for (const path of paths) {
+          const parts = path.split("/")
+          const title = parts.at(-1)!
+          const parent = made.get(parts.slice(0, -1).join("/"))
+          const found = existing.find((f) => f.title === title && (f.parent_id ?? undefined) === parent)
+          const id =
+            found?.id ?? (await unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", title, parent_id: parent } }))).id
+          made.set(path, id)
+        }
+        qc.invalidateQueries({ queryKey: ["file-folders"] })
+      }
+    } catch (err) {
+      setBusy((n) => n - files.length)
+      toast.error(err instanceof Error && err.message ? err.message : "Couldn't make the folders")
+      return []
+    }
     const queue = [...files]
     const worker = async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
+        const name = f.file.name
         try {
-          const res = await uploadFile(f, { folder })
+          const res = await uploadFile(f.file, { folder: made.get(f.path.join("/")) })
           done.push(res)
-          if (res.duplicate) toast(`${f.name} is already in your files`)
+          if (res.duplicate) known.push(name)
         } catch (err) {
-          toast.error(err instanceof Error && err.message ? `${f.name}: ${err.message}` : `${f.name}: upload failed`)
+          failed++
+          if (failed <= 3) toast.error(err instanceof Error && err.message ? `${name}: ${err.message}` : `${name}: upload failed`)
         } finally {
           setBusy((n) => n - 1)
           qc.invalidateQueries({ queryKey: filesKey })
@@ -86,7 +158,11 @@ export function useUpload(folder?: string) {
       }
     }
     await Promise.all([worker(), worker(), worker()])
-    if (done.length > 0) toast.success(done.length === 1 ? "Uploaded" : `Uploaded ${done.length} files`)
+    if (failed > 3) toast.error(`${failed} files failed to upload`)
+    if (known.length > 0)
+      toast(known.length === 1 ? `${known[0]} is already in your files` : `${known.length} files were already in your files`)
+    const added = done.length - known.length
+    if (added > 0) toast.success(added === 1 ? "Uploaded" : `Uploaded ${added} files`)
     return done
   }
   return { upload, busy }
