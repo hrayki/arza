@@ -1,4 +1,4 @@
-FROM node:24-slim AS web
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
 WORKDIR /src
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -7,16 +7,18 @@ RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 RUN pnpm --filter web build
 
-FROM golang:1.26-bookworm AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS go-build
 ARG VERSION=dev
 ARG RELEASE_PUBKEY=""
+ARG TARGETOS
+ARG TARGETARCH
 WORKDIR /src
 COPY apps/api/go.mod apps/api/go.sum apps/api/
 RUN cd apps/api && go mod download
 COPY apps/api apps/api
 COPY --from=web /src/apps/api/internal/webui/dist apps/api/internal/webui/dist
-RUN cd apps/api && CGO_ENABLED=0 go build -ldflags "-s -w -X github.com/hrayki/arza/apps/api/internal/httpapi.Version=${VERSION}" -o /out/arza ./cmd/arza
-RUN cd apps/api && CGO_ENABLED=0 go build -ldflags "-s -w -X main.ReleasePublicKeyBase64=${RELEASE_PUBKEY}" -o /out/arza-launcher ./cmd/arza-launcher
+RUN cd apps/api && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-s -w -X github.com/hrayki/arza/apps/api/internal/httpapi.Version=${VERSION}" -o /out/arza ./cmd/arza
+RUN cd apps/api && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-s -w -X main.ReleasePublicKeyBase64=${RELEASE_PUBKEY}" -o /out/arza-launcher ./cmd/arza-launcher
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
