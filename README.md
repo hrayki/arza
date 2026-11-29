@@ -21,8 +21,8 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
 - **Media:** Books, movies, TV shows, games, podcasts and articles, filled in automatically from open catalogs (Open
   Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Simple status and episode or page progress,
   with your own notes.
-- **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates), food and recipes (USDA
-  plain foods and barcode scanning on Android), and training and body (workouts and Android Health Connect).
+- **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates) and training and body
+  (workouts and Android Health Connect).
 
 ## Connect your AI
 
@@ -36,8 +36,8 @@ enable **Can use my computers** (off by default).
 ## Apps
 
 - **Web:** Built into the server.
-- **Android:** Native Kotlin app for notes, search, schedule and reminders, files and photos, media, food with barcode
-  scanning, Health Connect, and offline music playback. Download the APK from GitHub releases.
+- **Android:** Native Kotlin app for notes, search, schedule and reminders, files and photos, media, Health Connect,
+  and offline music playback. Download the APK from GitHub releases.
 - **Desktop tray:** Small background Go service for Linux, macOS and Windows that links your computer to MCP.
 
 ## Self-hosting

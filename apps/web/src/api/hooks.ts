@@ -23,6 +23,8 @@ export const meQuery = queryOptions({
   staleTime: 5 * 60_000,
 })
 
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
 export function useTree() {
   return useQuery({
     queryKey: keys.tree,
@@ -69,7 +71,7 @@ export function useSearch(q: string, types: string[] = [], enabled = true) {
 export function useCalendar(from: string, to: string) {
   return useQuery({
     queryKey: keys.calendar(from, to),
-    queryFn: async () => (await unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to } } }))) ?? [],
+    queryFn: async () => (await unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to, tz: timeZone } } }))) ?? [],
     placeholderData: keepPreviousData,
   })
 }

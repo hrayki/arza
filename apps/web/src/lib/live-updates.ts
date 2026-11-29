@@ -34,14 +34,9 @@ export function useLiveUpdates() {
         entities = true
         if (c.id) qc.invalidateQueries({ queryKey: ["entity", c.id] })
         if (c.parent_id) qc.invalidateQueries({ queryKey: ["entity", c.parent_id] })
-        if (c.type === "meal" || c.type === "food") qc.invalidateQueries({ queryKey: ["nutrition"] })
         if (c.type === "transaction" || c.type === "money_account" || c.type === "budget") qc.invalidateQueries({ queryKey: ["money"] })
-        if (c.type === "measurement" || c.type === "activity") {
-          qc.invalidateQueries({ queryKey: ["body"] })
-          qc.invalidateQueries({ queryKey: ["suggestion"] })
-          qc.invalidateQueries({ queryKey: ["nutrition"] })
-        }
-        if (c.type === "workout" || c.type === "routine" || c.type === "activity") {
+        if (c.type === "measurement") qc.invalidateQueries({ queryKey: ["body"] })
+        if (c.type === "workout" || c.type === "routine") {
           qc.invalidateQueries({ queryKey: ["training"] })
           qc.invalidateQueries({ queryKey: ["exercise-history"] })
         }

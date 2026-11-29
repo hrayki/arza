@@ -621,8 +621,9 @@ func (s *Server) registerRoutes() {
 		func(ctx context.Context, in *struct {
 			From string `query:"from"`
 			To   string `query:"to"`
+			TZ   string `query:"tz" doc:"IANA time zone the days are in. Defaults to the time_zone setting."`
 		}) (*struct{ Body []service.ScheduleItem }, error) {
-			res, err := s.svc.ListSchedule(ctx, in.From, in.To)
+			res, err := s.svc.ListSchedule(ctx, in.From, in.To, in.TZ)
 			if err != nil {
 				return nil, mapErr(err)
 			}
@@ -786,42 +787,6 @@ func (s *Server) registerRoutes() {
 				return nil, mapErr(err)
 			}
 			return &struct{ Body *service.MoneySummary }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "foodLookup", Method: http.MethodGet, Path: "/api/v1/food/lookup"},
-		func(ctx context.Context, in *struct {
-			Q       string `query:"q"`
-			Barcode string `query:"barcode"`
-		}) (*struct{ Body []service.FoodSearchResult }, error) {
-			res, err := s.svc.LookupFood(ctx, in.Q, in.Barcode)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body []service.FoodSearchResult }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "foodDay", Method: http.MethodGet, Path: "/api/v1/food/day"},
-		func(ctx context.Context, in *struct {
-			Date string `query:"date"`
-		}) (*struct{ Body *service.FoodDaySummary }, error) {
-			res, err := s.svc.FoodDaySummary(ctx, in.Date)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *service.FoodDaySummary }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "importRecipe", Method: http.MethodPost, Path: "/api/v1/recipes/import"},
-		func(ctx context.Context, in *struct {
-			Body struct {
-				URL string `json:"url"`
-			}
-		}) (*struct{ Body *domain.Entity }, error) {
-			res, err := s.svc.ImportRecipe(ctx, in.Body.URL)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *domain.Entity }{Body: res}, nil
 		})
 
 	huma.Register(api, huma.Operation{OperationID: "trainingSummary", Method: http.MethodGet, Path: "/api/v1/training/summary"},

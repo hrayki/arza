@@ -370,6 +370,10 @@ func (s *Server) spaHandler() http.Handler {
 				}
 			}
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
 		index, err := fs.ReadFile(sub, "index.html")
 		if err != nil {
 			http.NotFound(w, r)

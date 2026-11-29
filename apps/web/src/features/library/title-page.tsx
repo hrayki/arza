@@ -17,7 +17,7 @@ import { Attribution, Poster, StatusPicker } from "./bits"
 import { kindInfo } from "./kinds"
 import { LogViewingButton } from "./title-viewings"
 import { Episodes, PodcastEpisodes } from "./title-episodes"
-import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, SeriesLine, Tracklist } from "./title-parts"
+import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, SeriesLine } from "./title-parts"
 
 const md = mediaMeta
 
@@ -82,11 +82,7 @@ function Title({ entity }: { entity: Entity }) {
 
   const list = (key: string) => ((md(entity, key) as string[] | undefined) ?? []).join(", ")
   const facts = [
-    isBook || entity.type === "album" || entity.type === "podcast" || entity.type === "article"
-      ? list("authors")
-      : isGame
-        ? list("developers")
-        : null,
+    isBook || entity.type === "podcast" || entity.type === "article" ? list("authors") : isGame ? list("developers") : null,
     md(entity, "year"),
     isBook && md(entity, "pages") ? `${md(entity, "pages")} pages` : null,
     md(entity, "runtime") ? `${md(entity, "runtime")} min` : null,
@@ -198,7 +194,6 @@ function Title({ entity }: { entity: Entity }) {
         {(entity.type === "movie" || isGame) && <SeriesLine entity={entity} />}
         {isShow && <Episodes show={entity} />}
         {entity.type === "podcast" && <PodcastEpisodes podcast={entity} />}
-        {entity.type === "album" && <Tracklist entity={entity} />}
 
         <Section title="Your notes" className="mt-10">
           <EntityNotes entity={entity} short placeholder={`Your thoughts on ${entity.title}…`} />

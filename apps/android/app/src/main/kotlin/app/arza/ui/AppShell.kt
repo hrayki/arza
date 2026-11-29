@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -79,7 +78,6 @@ private enum class Tab(val label: String) {
     Files("Files"),
     Library("Library"),
     Music("Music"),
-    Food("Food"),
     Settings("Settings"),
 }
 
@@ -96,7 +94,6 @@ fun AppShell() {
                 title = { Text(tab.label, style = MaterialTheme.typography.titleLarge) },
                 actions = {
                     IconButton(onClick = { tab = Tab.Search }) { Icon(Icons.Default.Search, "Search") }
-                    IconButton(onClick = { tab = Tab.Food }) { Icon(Icons.Default.Restaurant, "Food") }
                     IconButton(onClick = { tab = Tab.Settings }) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
@@ -159,7 +156,6 @@ fun AppShell() {
                 Tab.Files -> FilesScreen()
                 Tab.Library -> LibraryScreen()
                 Tab.Music -> MusicScreen()
-                Tab.Food -> FoodScreen()
                 Tab.Settings -> SettingsScreen()
             }
         }

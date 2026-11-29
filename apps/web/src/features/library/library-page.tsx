@@ -67,9 +67,6 @@ const teach: Record<MediaKind, { body: string }> = {
   game: {
     body: "The games you've played and the ones you want to.",
   },
-  album: {
-    body: "The albums you've listened to and want to hear. Your own music files go in Music.",
-  },
   podcast: {
     body: "The podcasts you follow, and the episodes you've heard.",
   },

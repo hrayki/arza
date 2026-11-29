@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -250,9 +251,16 @@ type ScheduleItem struct {
 	Occurrence bool           `json:"occurrence,omitempty"`
 }
 
-func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate string) ([]ScheduleItem, error) {
+func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone string) ([]ScheduleItem, error) {
 	if _, err := principal(ctx); err != nil {
 		return nil, err
+	}
+	if timeZone == "" {
+		timeZone = s.GetSettingString(ctx, "time_zone", "UTC")
+	}
+	loc, err := time.LoadLocation(timeZone)
+	if err != nil {
+		return nil, domain.Invalid("tz", "unknown time zone %q", timeZone)
 	}
 	if fromDate == "" {
 		fromDate = time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
@@ -289,7 +297,7 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate string) ([]
 			}
 			continue
 		}
-		out = append(out, expandEvent(it, fromT, toT)...)
+		out = append(out, expandEvent(it, fromT, toT, loc)...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Date != out[j].Date {
@@ -314,55 +322,61 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate string) ([]
 	return out, nil
 }
 
-func expandEvent(it domain.EntitySummary, fromT, toT time.Time) []ScheduleItem {
+func expandEvent(it domain.EntitySummary, fromT, toT time.Time, loc *time.Location) []ScheduleItem {
 	allDay, _ := it.Properties["all_day"].(bool)
-	loc, _ := it.Properties["location"].(string)
+	where, _ := it.Properties["location"].(string)
 	rep, _ := it.Properties["repeat"].(string)
 	everyF, _ := it.Properties["repeat_every"].(float64)
 	every := max(1, int(everyF))
 	untilStr, _ := it.Properties["repeat_until"].(string)
 
-	var baseDate time.Time
+	var baseDate, clock time.Time
 	var dur time.Duration
-	var startT time.Time
-	var err error
+	spanDays := 0
 	if allDay {
 		sd, _ := it.Properties["start_date"].(string)
-		baseDate, err = time.Parse("2006-01-02", sd)
-		if err != nil {
+		var err error
+		if baseDate, err = time.Parse("2006-01-02", sd); err != nil {
 			return nil
+		}
+		ed, _ := it.Properties["end_date"].(string)
+		if last, err := time.Parse("2006-01-02", ed); err == nil && last.After(baseDate) {
+			spanDays = int(last.Sub(baseDate).Hours() / 24)
 		}
 	} else {
 		st, _ := it.Properties["start"].(string)
 		et, _ := it.Properties["end"].(string)
-		startT, err = time.Parse(time.RFC3339, st)
+		startT, err := time.Parse(time.RFC3339, st)
 		if err != nil {
 			return nil
 		}
-		endT, _ := time.Parse(time.RFC3339, et)
-		if endT.After(startT) {
+		dur = time.Hour
+		if endT, _ := time.Parse(time.RFC3339, et); endT.After(startT) {
 			dur = endT.Sub(startT)
-		} else {
-			dur = time.Hour
 		}
-		baseDate = time.Date(startT.Year(), startT.Month(), startT.Day(), 0, 0, 0, 0, time.UTC)
+		clock = startT.In(loc)
+		baseDate = dateOf(clock)
+		spanDays = int(dateOf(clock.Add(dur)).Sub(baseDate).Hours() / 24)
 	}
 
 	makeItem := func(d time.Time, occ bool) ScheduleItem {
 		si := ScheduleItem{
 			ID: it.ID, Kind: "event", Title: it.Title, Date: d.Format("2006-01-02"),
-			AllDay: allDay, Location: loc, Repeat: rep, Properties: it.Properties, Occurrence: occ,
+			AllDay: allDay, Location: where, Repeat: rep, Properties: it.Properties, Occurrence: occ,
 		}
 		if !allDay {
-			occStart := time.Date(d.Year(), d.Month(), d.Day(), startT.Hour(), startT.Minute(), startT.Second(), 0, time.UTC)
-			si.Start = occStart.Format(time.RFC3339)
-			si.End = occStart.Add(dur).Format(time.RFC3339)
+			occStart := time.Date(d.Year(), d.Month(), d.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, loc)
+			si.Start = occStart.UTC().Format(time.RFC3339)
+			si.End = occStart.Add(dur).UTC().Format(time.RFC3339)
 		}
 		return si
 	}
+	inWindow := func(d time.Time) bool {
+		return !d.After(toT) && !d.AddDate(0, 0, spanDays).Before(fromT)
+	}
 
-	if rep == "" {
-		if !baseDate.Before(fromT) && !baseDate.After(toT) {
+	if !slices.Contains(domain.RepeatOptions, rep) {
+		if inWindow(baseDate) {
 			return []ScheduleItem{makeItem(baseDate, false)}
 		}
 		return nil
@@ -371,33 +385,62 @@ func expandEvent(it domain.EntitySummary, fromT, toT time.Time) []ScheduleItem {
 	if untilStr != "" {
 		untilT, _ = time.Parse("2006-01-02", untilStr)
 	}
+	first := 0
+	if earliest := fromT.AddDate(0, 0, -spanDays); baseDate.Before(earliest) {
+		days := int(earliest.Sub(baseDate).Hours() / 24)
+		months := (earliest.Year()-baseDate.Year())*12 + int(earliest.Month()-baseDate.Month()) - 1
+		switch rep {
+		case "daily":
+			first = days / every
+		case "weekly":
+			first = days / (7 * every)
+		case "monthly":
+			first = months / every
+		case "yearly":
+			first = months / (12 * every)
+		}
+		first = max(first, 0)
+	}
 	var out []ScheduleItem
-	cur := baseDate
-	for i := 0; i < 400 && !cur.After(toT); i++ {
-		if !untilT.IsZero() && cur.After(untilT) {
+	for i := first; i < first+800; i++ {
+		cur := occurrenceDate(baseDate, rep, every, i)
+		if cur.After(toT) || (!untilT.IsZero() && cur.After(untilT)) {
 			break
 		}
-		if !cur.Before(fromT) {
+		if inWindow(cur) {
 			out = append(out, makeItem(cur, i > 0))
 		}
-		cur = advanceDate(cur, rep, every)
 	}
 	return out
 }
 
-func advanceDate(d time.Time, rep string, every int) time.Time {
+func dateOf(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func addMonths(d time.Time, months int) time.Time {
+	first := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, months, 0)
+	lastDay := first.AddDate(0, 1, -1).Day()
+	return first.AddDate(0, 0, min(d.Day(), lastDay)-1)
+}
+
+func occurrenceDate(base time.Time, rep string, every, i int) time.Time {
 	switch rep {
 	case "daily":
-		return d.AddDate(0, 0, every)
+		return base.AddDate(0, 0, every*i)
 	case "weekly":
-		return d.AddDate(0, 0, 7*every)
+		return base.AddDate(0, 0, 7*every*i)
 	case "monthly":
-		return d.AddDate(0, every, 0)
+		return addMonths(base, every*i)
 	case "yearly":
-		return d.AddDate(every, 0, 0)
+		return addMonths(base, 12*every*i)
 	default:
-		return d.AddDate(100, 0, 0)
+		return base.AddDate(100*i, 0, 0)
 	}
+}
+
+func advanceDate(d time.Time, rep string, every int) time.Time {
+	return occurrenceDate(d, rep, every, 1)
 }
 
 func (s *Service) CompleteTask(ctx context.Context, id uuid.UUID, done bool) (*domain.Entity, error) {

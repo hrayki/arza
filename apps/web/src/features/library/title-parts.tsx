@@ -115,8 +115,6 @@ export function plainText(text: string) {
 export function kindFacts(e: Entity): (string | null)[] {
   const m = (k: string) => md(e, k)
   switch (e.type) {
-    case "album":
-      return [(m("album_type") as string) || null, m("track_count") ? `${m("track_count")} tracks` : null, (m("label") as string) || null]
     case "podcast":
       return [
         m("episode_count") ? `${m("episode_count")} episodes` : null,
@@ -138,8 +136,6 @@ export function ExternalLinks({ entity }: { entity: Entity }) {
   if (entity.type === "game" && typeof m("steam_app_id") === "string" && m("steam_app_id"))
     links.push(["On Steam", `https://store.steampowered.com/app/${m("steam_app_id")}`])
   if (entity.type === "podcast" && typeof m("website") === "string" && m("website")) links.push(["Website", m("website") as string])
-  if (entity.type === "album" && typeof m("musicbrainz_id") === "string")
-    links.push(["On MusicBrainz", `https://musicbrainz.org/release-group/${m("musicbrainz_id")}`])
   if (!links.length) return null
   return (
     <div className="flex flex-wrap gap-2">
@@ -183,35 +179,6 @@ export function SeriesLine({ entity }: { entity: Entity }) {
           </li>
         ))}
       </ul>
-    </section>
-  )
-}
-
-type Track = { n?: string; title: string; ms?: number }
-
-export function Tracklist({ entity }: { entity: Entity }) {
-  const tracks = (md(entity, "tracks") as Track[] | undefined) ?? []
-  const [open, setOpen] = useState(false)
-  if (!tracks.length) return null
-  const shown = open ? tracks : tracks.slice(0, 8)
-  const time = (ms?: number) => (ms ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, "0")}` : "")
-  return (
-    <section className="mt-10">
-      <h2 className="mb-3 text-sm font-semibold">Tracks · {tracks.length}</h2>
-      <ol className="divide-y rounded-xl border">
-        {shown.map((t, i) => (
-          <li key={i} className="flex items-baseline gap-3 px-3 py-1.5 text-sm">
-            <span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{t.n ?? i + 1}</span>
-            <span className="min-w-0 flex-1 truncate">{t.title}</span>
-            <span className="text-xs text-muted-foreground tabular-nums">{time(t.ms)}</span>
-          </li>
-        ))}
-      </ol>
-      {tracks.length > 8 && (
-        <button onClick={() => setOpen(!open)} className="mt-2 text-xs text-muted-foreground hover:text-foreground">
-          {open ? "Show fewer" : `Show all ${tracks.length}`}
-        </button>
-      )}
     </section>
   )
 }

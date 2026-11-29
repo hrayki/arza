@@ -14,12 +14,11 @@ const (
 	KindShow    Kind = "show"
 	KindBook    Kind = "book"
 	KindGame    Kind = "game"
-	KindAlbum   Kind = "album"
 	KindPodcast Kind = "podcast"
 	KindArticle Kind = "article"
 )
 
-var Kinds = []Kind{KindMovie, KindShow, KindBook, KindGame, KindAlbum, KindPodcast, KindArticle}
+var Kinds = []Kind{KindMovie, KindShow, KindBook, KindGame, KindPodcast, KindArticle}
 
 var ErrNotConfigured = errors.New("the title catalog is not configured")
 

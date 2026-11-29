@@ -54,7 +54,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type listIn struct {
-		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, recipe, meal, food, workout, routine, activity, measurement, health_day, money_account, transaction, budget)"`
+		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, workout, routine, measurement, health_day, money_account, transaction, budget)"`
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
 		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 100)"`
 	}
@@ -105,7 +105,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_item",
-		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, recipe, meal, food, workout, routine, money_account, transaction, budget, playlist).",
+		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, workout, routine, money_account, transaction, budget, playlist).",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -220,7 +220,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Description: "List calendar events (including recurrences) and tasks in a date range.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.ListSchedule(ctx, in.From, in.To)
+		res, err := svc.ListSchedule(ctx, in.From, in.To, "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -319,37 +319,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(res), nil, nil
 	})
 
-	type foodLookupIn struct {
-		Query   string `json:"query,omitempty" jsonschema:"Food name to search in personal foods and USDA"`
-		Barcode string `json:"barcode,omitempty" jsonschema:"Product barcode digits"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "food_lookup",
-		Description: "Search personal foods, USDA plain foods, or Open Food Facts by barcode.",
-		Annotations: roWorld,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in foodLookupIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.LookupFood(ctx, in.Query, in.Barcode)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
-	type dateIn struct {
-		Date string `json:"date,omitempty" jsonschema:"Day YYYY-MM-DD (defaults to today)"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "food_day",
-		Description: "Get calories, macros, targets, and meals logged for a day.",
-		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in dateIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.FoodDaySummary(ctx, in.Date)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "training_summary",
 		Description: "Get recent workouts, weekly volume, routines, body measurements, and Health Connect daily summaries.",
@@ -394,7 +363,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "settings",
-		Description: "Read non-secret Arza preferences (currency, time zone, calorie targets, hidden ledgers, computer access flag).",
+		Description: "Read Arza preferences (currency, time zone, weight unit, theme, computer access flag).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		res, err := svc.GetSettings(ctx)
@@ -405,7 +374,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type changeSettingIn struct {
-		Key   string `json:"key" jsonschema:"Setting key (currency, time_zone, calorie_target, protein_target, hidden_ledgers, theme)"`
+		Key   string `json:"key" jsonschema:"Setting key (currency, time_zone, weight_unit, theme)"`
 		Value any    `json:"value" jsonschema:"New setting value"`
 	}
 	mcp.AddTool(s, &mcp.Tool{

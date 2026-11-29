@@ -49,8 +49,7 @@ No keys are needed.
 - **Movies and video games:** Wikipedia and Wikidata
 - **TV shows:** TVmaze
 - **Podcasts:** Apple Podcasts search and each show's RSS feed
-- **Music metadata:** Embedded audio tags plus MusicBrainz
+- **Music metadata:** Embedded audio tags
 - **Articles:** Fetched directly from their URLs
-- **Packaged foods:** Open Food Facts (barcode lookup)
-- **Open data (`opendata.db`):** European Central Bank exchange rates and USDA plain foods, downloaded and refreshed by
-  the server itself so lookups never leave your server.
+- **Open data (`opendata.db`):** European Central Bank exchange rates, downloaded and refreshed by the server itself
+  so lookups never leave your server.
