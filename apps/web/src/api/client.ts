@@ -22,12 +22,39 @@ api.use({
 
 type Problem = components["schemas"]["ErrorModel"]
 
+const byStatus: Record<number, string> = {
+  400: "The server couldn't read that request",
+  403: "That isn't allowed",
+  404: "That isn't here any more",
+  409: "That changed somewhere else",
+  413: "That's too large",
+  429: "Too many tries, wait a moment and try again",
+  502: "The server isn't answering",
+  503: "The server isn't ready yet, try again in a moment",
+  504: "The server took too long to answer",
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+const fieldName = (location?: string) => location?.split(".").pop()?.replace(/_/g, " ")
+
+function problemMessage(status: number, problem: unknown): string {
+  if (typeof problem === "string" && problem.trim() && problem.length < 300 && !problem.trimStart().startsWith("<"))
+    return sentence(problem.trim())
+  const p = (typeof problem === "object" && problem !== null ? problem : {}) as Problem & { error?: string }
+  const fields = (p.errors ?? []).map((e) => [fieldName(e.location), e.message].filter(Boolean).join(": ")).filter(Boolean)
+  if (fields.length) return sentence(fields.join("; "))
+  const said = p.detail || p.error
+  if (said) return sentence(said)
+  return byStatus[status] ?? (status >= 500 ? `The server ran into a problem (${status})` : `Request failed (${status})`)
+}
+
 export class ApiError extends Error {
   status: number
   problem?: Problem
 
   constructor(status: number, problem?: Problem) {
-    super(problem?.detail || problem?.title || `Request failed (${status})`)
+    super(problemMessage(status, problem))
     this.status = status
     this.problem = problem
   }
