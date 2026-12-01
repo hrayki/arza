@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
 import { useRef, type ReactNode } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
-import { Page, PageHeader, PageTools } from "@/components/page"
+import { Page, PageHeader, PageTools, Section } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { pickedFromInput } from "@/features/files/api"
@@ -168,15 +168,13 @@ export function MusicPage() {
       />
       {!isLoading && tracks.length === 0 ? (
         <Teach icon={Disc3} title="No music yet" actions={data?.folder && <UploadMusic folder={data.folder} />}>
-          Upload your songs and Arza sorts them by artist and album. They count toward your storage.
+          Upload your songs and Arza sorts them by artist and album. Songs added in Files show here when they're in the Music folder. They
+          count toward your storage.
         </Teach>
       ) : (
         <>
           <PageTools className="max-sm:hidden">
-            <span className="text-sm text-muted-foreground tabular-nums">
-              {data?.albums?.length ? `${data.albums.length} ${data.albums.length === 1 ? "album" : "albums"} · ` : ""}
-              {tracks.length} {tracks.length === 1 ? "song" : "songs"}
-            </span>
+            <span className="text-sm text-muted-foreground tabular-nums">{data && summary(data, tab)}</span>
           </PageTools>
           {tab === "albums" && <Albums />}
           {tab === "artists" && <Artists />}
@@ -186,6 +184,23 @@ export function MusicPage() {
       )}
     </Page>
   )
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+function summary(data: MusicLibrary, tab: NonNullable<MusicSearch["tab"]> | "songs") {
+  switch (tab) {
+    case "playlists":
+      return data.playlists.length ? count(data.playlists.length, "playlist") : "No playlists yet"
+    case "albums": {
+      const singles = data.tracks.filter((t) => !t.album_id).length
+      return [data.albums.length && count(data.albums.length, "album"), singles && count(singles, "single")].filter(Boolean).join(" · ")
+    }
+    case "artists":
+      return count(data.artists.length, "artist")
+    default:
+      return count(data.tracks.length, "song")
+  }
 }
 
 function UploadMusic({ folder }: { folder: string }) {
@@ -294,12 +309,12 @@ function Albums() {
   const { data } = useMusic()
   const tracks = data?.tracks ?? []
   const singles = tracks.filter((t) => !t.album_id)
+  const albums = data?.albums ?? []
   return (
-    <div className="flex flex-col gap-10">
-      <AlbumGrid albums={data?.albums ?? []} tracks={tracks} />
+    <>
+      {albums.length > 0 && <AlbumGrid albums={albums} tracks={tracks} />}
       {singles.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-sm font-semibold">Singles</h2>
+        <Section title="Singles" className={cn(albums.length === 0 && "mt-0")}>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-x-5 gap-y-7 max-sm:grid-cols-2 max-sm:gap-x-3">
             {singles.map((t) => (
               <Tile
@@ -311,9 +326,9 @@ function Albums() {
               />
             ))}
           </div>
-        </section>
+        </Section>
       )}
-    </div>
+    </>
   )
 }
 
