@@ -2,6 +2,7 @@ package app.arza
 
 import android.app.Application
 import android.content.Context
+import app.arza.backup.PhotoBackup
 import app.arza.data.Api
 import app.arza.data.SessionStore
 import app.arza.health.HealthSync
@@ -38,6 +39,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         api = Api(session)
         api.onUnauthorized = { scope.launch { expire() } }
         music = Music(this, api)
+        PhotoBackup.init(this)
         Push.init(this)
         Shade.channels(this)
         if (session.state.value.signedIn) scope.launch { Push.register(this@ArzaApp) }
@@ -77,7 +79,10 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
     private fun clearLocal(signedOut: Boolean) {
         music.player.stop()
         Shade.clear(this)
-        if (signedOut) HealthSync.turnOff(this)
+        if (signedOut) {
+            HealthSync.turnOff(this)
+            PhotoBackup.turnOff(this)
+        }
         val images = SingletonImageLoader.get(this)
         images.memoryCache?.clear()
         scope.launch(Dispatchers.IO) {

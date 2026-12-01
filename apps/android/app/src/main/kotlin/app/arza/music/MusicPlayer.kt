@@ -2,6 +2,7 @@ package app.arza.music
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -13,22 +14,39 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+data class QueueEntry(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val coverUrl: String,
+    val index: Int,
+)
+
 data class NowPlaying(
     val id: String,
     val title: String,
     val artist: String,
+    val album: String,
+    val coverUrl: String,
     val playing: Boolean,
     val hasNext: Boolean,
     val hasPrevious: Boolean,
+    val durationMs: Long,
+    val positionMs: Long,
+    val shuffle: Boolean,
+    val repeatMode: Int,
+    val currentIndex: Int,
+    val queue: List<QueueEntry>,
 )
 
 class Music(context: Context, api: Api) {
     val store = MusicStore(context, api)
-    val player = MusicPlayer(context)
+    val player = MusicPlayer(context, api)
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-class MusicPlayer(private val context: Context) {
+class MusicPlayer(private val context: Context, private val api: Api) {
     private var controller: MediaController? = null
     private var pending: ((MediaController) -> Unit)? = null
     private val _now = MutableStateFlow<NowPlaying?>(null)
@@ -67,6 +85,17 @@ class MusicPlayer(private val context: Context) {
         )
     }
 
+    fun pollPosition() {
+        val c = controller ?: return
+        if (!c.isConnected) return
+        val cur = _now.value ?: return
+        val pos = c.currentPosition.coerceAtLeast(0L)
+        val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: cur.durationMs
+        if (pos != cur.positionMs || dur != cur.durationMs) {
+            _now.value = cur.copy(positionMs = pos, durationMs = dur)
+        }
+    }
+
     private fun refresh() {
         val c = controller ?: return
         val item = c.currentMediaItem
@@ -75,14 +104,36 @@ class MusicPlayer(private val context: Context) {
             return
         }
         val m = item.mediaMetadata
+        val dur = c.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: m.durationMs?.takeIf { it > 0 } ?: 0L
+        val queue =
+            List(c.mediaItemCount) { idx ->
+                val qi = c.getMediaItemAt(idx)
+                val qm = qi.mediaMetadata
+                QueueEntry(
+                    id = qi.mediaId,
+                    title = qm.title?.toString().orEmpty(),
+                    artist = qm.artist?.toString().orEmpty(),
+                    album = qm.albumTitle?.toString().orEmpty(),
+                    coverUrl = qm.artworkUri?.toString().orEmpty(),
+                    index = idx,
+                )
+            }
         _now.value =
             NowPlaying(
                 id = item.mediaId,
                 title = m.title?.toString().orEmpty(),
                 artist = m.artist?.toString().orEmpty(),
+                album = m.albumTitle?.toString().orEmpty(),
+                coverUrl = m.artworkUri?.toString().orEmpty(),
                 playing = !Util.shouldShowPlayButton(c),
                 hasNext = c.hasNextMediaItem(),
                 hasPrevious = c.hasPreviousMediaItem(),
+                durationMs = dur,
+                positionMs = c.currentPosition.coerceAtLeast(0L),
+                shuffle = c.shuffleModeEnabled,
+                repeatMode = c.repeatMode,
+                currentIndex = c.currentMediaItemIndex,
+                queue = queue,
             )
     }
 
@@ -90,13 +141,53 @@ class MusicPlayer(private val context: Context) {
         if (tracks.isEmpty()) return
         val picked = start?.let { id -> tracks.firstOrNull { it.id == id } }
         val list = if (parent != null && picked != null) listOf(picked) else tracks
-        val items = list.map { MusicMedia.request(it, parent) }
+        val items = list.map { MusicMedia.request(it, parent, api) }
         val at = picked?.let { list.indexOf(it) }?.coerceAtLeast(0) ?: 0
         connect { c ->
+            c.shuffleModeEnabled = false
             c.setMediaItems(items, at, 0)
             c.prepare()
             c.play()
         }
+    }
+
+    fun playShuffled(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val shuffled = tracks.shuffled()
+        val items = shuffled.map { MusicMedia.request(it, null, api) }
+        connect { c ->
+            c.shuffleModeEnabled = false
+            c.setMediaItems(items, 0, 0)
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun seekTo(positionMs: Long) = connect {
+        it.seekTo(positionMs.coerceAtLeast(0L))
+        refresh()
+    }
+
+    fun skipToIndex(index: Int) = connect {
+        if (index in 0 until it.mediaItemCount) {
+            it.seekToDefaultPosition(index)
+            it.play()
+        }
+    }
+
+    fun toggleShuffle() = connect {
+        it.shuffleModeEnabled = !it.shuffleModeEnabled
+        refresh()
+    }
+
+    fun cycleRepeat() = connect {
+        it.repeatMode =
+            when (it.repeatMode) {
+                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                else -> Player.REPEAT_MODE_OFF
+            }
+        refresh()
     }
 
     fun toggle() = connect { Util.handlePlayPauseButtonAction(it) }

@@ -28,13 +28,22 @@ import app.arza.arza
 
 @Immutable
 data class ArzaColors(
+    val isDark: Boolean,
     val mutedText: Color,
+    val subtleText: Color,
     val border: Color,
+    val surfaceCard: Color,
+    val surfaceRaised: Color,
     val rubric: Color,
     val azurite: Color,
     val ochre: Color,
     val earth: Color,
+    val sap: Color,
+    val verdigris: Color,
+    val indigo: Color,
+    val slate: Color,
     val madder: Color,
+    val tyrian: Color,
 )
 
 private val light =
@@ -75,24 +84,42 @@ private val dark =
 
 private val lightExtra =
     ArzaColors(
+        isDark = false,
         mutedText = Color(0xFF756B5D),
+        subtleText = Color(0xFF938775),
         border = Color(0xFFE6DECE),
+        surfaceCard = Color(0xFFFFFDF8),
+        surfaceRaised = Color(0xFFF3EDE0),
         rubric = Color(0xFFB93E27),
         azurite = Color(0xFF3E6A9E),
         ochre = Color(0xFFA87A1F),
         earth = Color(0xFF567753),
+        sap = Color(0xFF476B45),
+        verdigris = Color(0xFF356B6E),
+        indigo = Color(0xFF455880),
+        slate = Color(0xFF5C636E),
         madder = Color(0xFFA8506A),
+        tyrian = Color(0xFF7C4D6F),
     )
 
 private val darkExtra =
     ArzaColors(
+        isDark = true,
         mutedText = Color(0xFFA69A87),
+        subtleText = Color(0xFF837868),
         border = Color(0xFF2E2822),
+        surfaceCard = Color(0xFF1D1915),
+        surfaceRaised = Color(0xFF26201A),
         rubric = Color(0xFFEC6F50),
         azurite = Color(0xFF86ABD9),
         ochre = Color(0xFFE0B050),
         earth = Color(0xFF8FB48A),
+        sap = Color(0xFF88B884),
+        verdigris = Color(0xFF77B4B8),
+        indigo = Color(0xFF93A8D1),
+        slate = Color(0xFFA1A8B3),
         madder = Color(0xFFDC8AA2),
+        tyrian = Color(0xFFC193B4),
     )
 
 val LocalArzaColors = staticCompositionLocalOf { lightExtra }
@@ -137,15 +164,17 @@ fun ArzaTheme(content: @Composable () -> Unit) {
         colorScheme = if (isDark) dark else light,
         typography =
             Typography(
-                headlineMedium = serif(base.headlineMedium),
-                titleLarge = serif(base.titleLarge).copy(fontSize = 26.sp, lineHeight = 30.sp),
-                titleMedium = sans(base.titleMedium).copy(fontSize = 17.sp, lineHeight = 24.sp),
+                displaySmall = serif(base.displaySmall).copy(fontSize = 34.sp, lineHeight = 38.sp),
+                headlineMedium = serif(base.headlineMedium).copy(fontSize = 28.sp, lineHeight = 34.sp),
+                titleLarge = serif(base.titleLarge).copy(fontSize = 24.sp, lineHeight = 29.sp),
+                titleMedium = sans(base.titleMedium).copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
+                titleSmall = sans(base.titleSmall).copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
                 bodyLarge = sans(base.bodyLarge).copy(fontSize = 16.sp, lineHeight = 24.sp),
                 bodyMedium = sans(base.bodyMedium).copy(fontSize = 15.sp, lineHeight = 22.sp),
-                bodySmall = sans(base.bodySmall).copy(fontSize = 13.sp),
-                labelLarge = sans(base.labelLarge).copy(fontSize = 15.sp),
-                labelMedium = sans(base.labelMedium).copy(fontSize = 13.sp),
-                labelSmall = sans(base.labelSmall).copy(fontSize = 12.sp),
+                bodySmall = sans(base.bodySmall).copy(fontSize = 13.sp, lineHeight = 18.sp),
+                labelLarge = sans(base.labelLarge).copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                labelMedium = sans(base.labelMedium).copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                labelSmall = sans(base.labelSmall).copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
             ),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalArzaColors provides extra, content = content)
