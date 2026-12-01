@@ -35,6 +35,14 @@ DROP TABLE IF EXISTS locked_pin;
 DROP TABLE IF EXISTS locked_devices;
 `,
 	3: `
+UPDATE entities SET parent_id = NULL WHERE id IN (
+	WITH RECURSIVE walk(start, id) AS (
+		SELECT id, parent_id FROM entities WHERE parent_id IS NOT NULL
+		UNION
+		SELECT w.start, e.parent_id FROM walk w JOIN entities e ON e.id = w.id WHERE e.parent_id IS NOT NULL
+	)
+	SELECT start FROM walk WHERE id = start
+);
 DROP INDEX IF EXISTS idx_entities_seq;
 ALTER TABLE entities DROP COLUMN seq;
 DROP TABLE IF EXISTS meta_seq;

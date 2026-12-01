@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -189,6 +190,11 @@ func (s *Service) UpdateEntity(ctx context.Context, id uuid.UUID, in UpdateEntit
 			}
 			if !t.AllowsParent(parent.Type) {
 				return domain.Invalid("move_to", "%s cannot be moved into %s", t.Name, parent.Type)
+			}
+			if inside, err := q.IsAncestor(ctx, cur.ID, parent.ID); err != nil {
+				return err
+			} else if inside {
+				return domain.Invalid("move_to", "cannot move a folder into one of its own folders")
 			}
 			cur.ParentID = in.MoveTo
 		}
@@ -445,6 +451,23 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 				return err
 			}
 			typ = cur.Type
+			if snap.ParentID != nil {
+				if _, err := q.GetEntity(ctx, *snap.ParentID, true); errors.Is(err, domain.ErrNotFound) {
+					snap.ParentID = nil
+				} else if err != nil {
+					return err
+				}
+			}
+			if snap.ParentID != nil {
+				if *snap.ParentID == cur.ID {
+					return domain.Invalid("id", "undoing this would put a folder inside itself")
+				}
+				if inside, err := q.IsAncestor(ctx, cur.ID, *snap.ParentID); err != nil {
+					return err
+				} else if inside {
+					return domain.Invalid("id", "undoing this would put a folder inside one of its own folders")
+				}
+			}
 			cur.Title = snap.Title
 			cur.Body = snap.Body
 			cur.Properties = snap.Properties

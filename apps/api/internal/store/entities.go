@@ -356,7 +356,7 @@ func (q *Queries) lockedAncestors(ctx context.Context) map[uuid.UUID]bool {
 	rows, err := q.db.QueryContext(ctx, `
 		WITH RECURSIVE locked_tree(id) AS (
 			SELECT id FROM entities WHERE locked = 1 AND deleted_at IS NULL
-			UNION ALL
+			UNION
 			SELECT e.id FROM entities e JOIN locked_tree lt ON e.parent_id = lt.id WHERE e.deleted_at IS NULL
 		)
 		SELECT id FROM locked_tree`)
@@ -381,11 +381,23 @@ func (q *Queries) IsLockedOrInLockedFolder(ctx context.Context, id uuid.UUID) (b
 	err := q.db.QueryRowContext(ctx, `
 		WITH RECURSIVE ancestors(id, parent_id, locked) AS (
 			SELECT id, parent_id, locked FROM entities WHERE id = ?
-			UNION ALL
+			UNION
 			SELECT e.id, e.parent_id, e.locked FROM entities e JOIN ancestors a ON e.id = a.parent_id
 		)
 		SELECT COUNT(*) FROM ancestors WHERE locked = 1`, id.String()).Scan(&hit)
 	return hit > 0, err
+}
+
+func (q *Queries) IsAncestor(ctx context.Context, ancestor, of uuid.UUID) (bool, error) {
+	var hit bool
+	err := q.db.QueryRowContext(ctx, `
+		WITH RECURSIVE up(id) AS (
+			SELECT parent_id FROM entities WHERE id = ? AND parent_id IS NOT NULL
+			UNION
+			SELECT e.parent_id FROM entities e JOIN up ON e.id = up.id WHERE e.parent_id IS NOT NULL
+		)
+		SELECT EXISTS (SELECT 1 FROM up WHERE id = ?)`, of.String(), ancestor.String()).Scan(&hit)
+	return hit, err
 }
 
 func sanitizeFTS(raw string) string {
