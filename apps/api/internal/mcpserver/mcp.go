@@ -427,7 +427,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "computer_read_file",
 		Description: "Read a file from a connected computer. Requires 'Can use my computers' enabled in Settings.",
-		Annotations: ro,
+		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in compReadIn) (*mcp.CallToolResult, any, error) {
 		res, err := svc.CallComputer(ctx, in.Computer, "read_file", map[string]any{"path": in.Path})
 		if err != nil {
