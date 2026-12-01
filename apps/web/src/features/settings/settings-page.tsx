@@ -302,6 +302,9 @@ function OnePage({
   // Sections above the one gone to grow as their content arrives: it is held at the top until they settle or the
   // person scrolls.
   const held = useRef<SettingsTab | null>(null)
+  const found = groups.map((g) => ({ ...g, items: g.items.filter((t) => matches(t, find)) })).filter((g) => g.items.length)
+  const visible = found.flatMap((g) => g.items)
+  const listed = visible.map((t) => t.id).join(" ")
   const put = (id: SettingsTab) => pane.current?.querySelector(`[data-section="${id}"]`)?.scrollIntoView({ block: "start" })
   const go = (id: SettingsTab) => {
     setShown((s) => new Set(s).add(id))
@@ -354,12 +357,11 @@ function OnePage({
       near.disconnect()
       top.disconnect()
     }
-  }, [all.length])
+  }, [listed])
   useEffect(() => {
     onSeen(at)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [at])
-  const found = groups.map((g) => ({ ...g, items: g.items.filter((t) => matches(t, find)) })).filter((g) => g.items.length)
   return (
     <div className="flex h-full">
       <nav className="w-60 shrink-0 overflow-y-auto border-r px-3 pt-5 pb-8" aria-label="Settings">
@@ -369,7 +371,10 @@ function OnePage({
         <div className="px-1">
           <Input
             value={find}
-            onChange={(e) => setFind(e.target.value)}
+            onChange={(e) => {
+              setFind(e.target.value)
+              pane.current?.scrollTo({ top: 0 })
+            }}
             onKeyDown={(e) => e.key === "Enter" && found[0]?.items[0] && go(found[0].items[0].id)}
             placeholder="Find a setting…"
             aria-label="Find a setting"
@@ -398,7 +403,7 @@ function OnePage({
       </nav>
       <div ref={pane} className="min-w-0 flex-1 overflow-y-auto">
         <div className="max-w-4xl px-10 pt-5 pb-24">
-          {all.map((t) => (
+          {visible.map((t) => (
             <section key={t.id} data-section={t.id} className="scroll-mt-5 pb-12">
               <PageHeader level={2} title={t.label} />
               {shown.has(t.id) ? render(t.id) : <div className="h-40" />}
