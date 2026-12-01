@@ -620,20 +620,31 @@ func (q *Queries) UpsertPushDevice(ctx context.Context, token string, sessionID 
 }
 
 func (q *Queries) ListPushTokens(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, `SELECT token FROM push_devices`)
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT d.token, s.expires_at FROM push_devices d JOIN sessions s ON s.id = d.session_id WHERE s.revoked_at IS NULL`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	now := time.Now()
 	var out []string
 	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
+		var t, exp string
+		if err := rows.Scan(&t, &exp); err != nil {
 			return nil, err
 		}
-		out = append(out, t)
+		if now.Before(parseTime(exp)) {
+			out = append(out, t)
+		}
 	}
 	return out, rows.Err()
+}
+
+func (q *Queries) DeleteSignedOutPushDevices(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx,
+		`DELETE FROM push_devices WHERE session_id IN (SELECT id FROM sessions WHERE revoked_at IS NOT NULL OR expires_at < ?)`,
+		formatTime(time.Now().Add(-time.Minute)))
+	return err
 }
 
 func (q *Queries) DeletePushDevice(ctx context.Context, token string) error {

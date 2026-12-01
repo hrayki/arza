@@ -12,6 +12,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/push"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -534,15 +535,7 @@ func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) 
 				Kind: "reminder", Title: t.Title, Body: fmt.Sprintf("Due %s %s", dueDate, dueTime), EntityID: &id,
 			})
 			s.publish("notification", id, nil, "created")
-			if s.push != nil {
-				if tokens, err := s.store.Q().ListPushTokens(ctx); err == nil {
-					for _, tok := range tokens {
-						if err := s.push.Send(ctx, tok, "new"); err != nil {
-							s.log.Warn("push wake", "err", err)
-						}
-					}
-				}
-			}
+			s.wakePhones(push.New)
 		}
 	}
 }
