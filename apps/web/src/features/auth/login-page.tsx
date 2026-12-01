@@ -62,7 +62,14 @@ export function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Sign in to Arza">
+    <AuthLayout
+      title="Sign in to Arza"
+      footer={
+        <>
+          Forgot your password? Run <code className="font-mono text-xs">arza reset-password</code> on the server for a reset link.
+        </>
+      }
+    >
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="username">Username</Label>
@@ -78,9 +85,7 @@ export function LoginPage() {
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-baseline justify-between">
-            <Label htmlFor="password">Password</Label>
-          </div>
+          <Label htmlFor="password">Password</Label>
           <Input
             id="password"
             type="password"
