@@ -56,19 +56,23 @@ and background workers call into it so validation, activity logging and undo beh
   rate-limited per address.
 - **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
   Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
-  linked to a game).
-- **Activity and undo:** Every mutation, including links, playlist changes and settings, is recorded in `activity`
-  with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. Deletes move
-  items to the trash first; deleting a folder takes everything inside it along, and undo brings it all back. Items stay
-  in the trash for 30 days, then they and their files are deleted for good.
+  linked to a game). Same-type media titles can be grouped into ordered series (`in_series` relations with position and
+  optional volume label, optionally collapsed on the shelf).
+- **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
+  `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone.
+  Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo brings it all
+  back. Items stay in the trash for 30 days, then they and their files are deleted for good.
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
   the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. Over
-  MCP, an AI reads a file's text on demand with `read_file`. Items, files and folders can be locked, which hides them
-  and everything inside them from AI clients, including in Recent activity. Images get thumbnails, EXIF orientation/dates,
-  and perceptual dHashes for duplicate review; rotating a photo writes fresh versioned storage keys so immutable browser
-  caches stay coherent. Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF
-  and plain text downloads instead of opening. Exports support both a full restorable backup archive and a readable
-  archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real names.
+  MCP, an AI reads a file's text on demand with `read_file`. Built-in MCP file tools (`create_file`, `inspect_file`,
+  `pdf_render_pages`, `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate
+  on library files in temp directories using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so
+  originals are never modified. Items, files and folders can be locked, which hides them and everything inside them from
+  AI clients, including in Recent activity. Images get thumbnails, EXIF orientation/dates, and perceptual dHashes for
+  duplicate review; rotating a photo writes fresh versioned storage keys so immutable browser caches stay coherent.
+  Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF and plain text
+  downloads instead of opening. Exports support both a full restorable backup archive and a readable archive
+  (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real names.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to open web clients over SSE.
   The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
