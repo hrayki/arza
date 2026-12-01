@@ -257,7 +257,8 @@ type ScheduleItem struct {
 }
 
 func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone string) ([]ScheduleItem, error) {
-	if _, err := principal(ctx); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if timeZone == "" {
@@ -279,10 +280,7 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 		return nil, domain.Invalid("date", "from and to must be YYYY-MM-DD")
 	}
 
-	items, err := s.store.Q().ListEntities(ctx, store.ListFilter{
-		Types: []string{"event", "task"},
-		Limit: 500,
-	})
+	items, err := s.store.Q().ScheduleCandidates(ctx, fromDate, toDate, p.IsAI())
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +495,7 @@ func (s *Service) runReminders(ctx context.Context) {
 }
 
 func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) {
-	tasks, err := s.store.Q().ListEntities(ctx, store.ListFilter{Types: []string{"task"}, Limit: 500})
+	tasks, err := s.store.Q().OpenTasksDueSince(ctx, time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02"))
 	if err != nil {
 		return
 	}

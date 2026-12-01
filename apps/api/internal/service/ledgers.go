@@ -4,14 +4,12 @@ import (
 	"context"
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/exercise"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type MoneySummary struct {
@@ -53,20 +51,36 @@ type SubscriptionRow struct {
 }
 
 func (s *Service) MoneySummary(ctx context.Context, month string) (*MoneySummary, error) {
-	if _, err := principal(ctx); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if month == "" {
 		month = time.Now().UTC().Format("2006-01")
 	}
+	if _, err := time.Parse("2006-01", month); err != nil {
+		return nil, domain.Invalid("month", "expected YYYY-MM")
+	}
 	baseCur := s.GetSettingString(ctx, "currency", "USD")
-	items, err := s.store.Q().ListEntities(ctx, store.ListFilter{
-		Types: []string{"money_account", "transaction", "budget", "event"},
-		Limit: 500,
-	})
+	q := s.store.Q()
+	hide := p.IsAI()
+	items, err := q.AllOfTypes(ctx, hide, "money_account", "budget")
 	if err != nil {
 		return nil, err
 	}
+	subscriptions, err := q.Subscriptions(ctx, hide)
+	if err != nil {
+		return nil, err
+	}
+	txns, err := q.TransactionsInMonth(ctx, month, hide)
+	if err != nil {
+		return nil, err
+	}
+	totals, err := q.TransactionTotals(ctx, hide)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, subscriptions...)
 
 	convert := func(amount float64, cur, day string) float64 {
 		if cur == "" || cur == baseCur {
@@ -79,7 +93,6 @@ func (s *Service) MoneySummary(ctx context.Context, month string) (*MoneySummary
 	}
 
 	acctMap := map[uuid.UUID]*AccountBalance{}
-	var txns []domain.EntitySummary
 	catSpent := map[string]float64{}
 	catBudget := map[string]float64{}
 	var subs []SubscriptionRow
@@ -98,8 +111,6 @@ func (s *Service) MoneySummary(ctx context.Context, month string) (*MoneySummary
 			acctMap[it.ID] = &AccountBalance{
 				ID: it.ID, Title: it.Title, Kind: kind, Currency: cur, Balance: openBal, Closed: closed,
 			}
-		case "transaction":
-			txns = append(txns, it)
 		case "budget":
 			cat, _ := it.Properties["category"].(string)
 			amt, _ := it.Properties["amount"].(float64)
@@ -136,6 +147,29 @@ func (s *Service) MoneySummary(ctx context.Context, month string) (*MoneySummary
 		}
 	}
 
+	account := func(id string) *AccountBalance {
+		aid, err := uuid.Parse(id)
+		if err != nil {
+			return nil
+		}
+		return acctMap[aid]
+	}
+	for _, t := range totals {
+		if ab := account(t.Account); ab != nil {
+			switch t.Kind {
+			case "income":
+				ab.Balance += t.Amount
+			case "spending", "transfer":
+				ab.Balance -= t.Amount
+			}
+		}
+		if t.Kind == "transfer" {
+			if ab := account(t.ToAccount); ab != nil {
+				ab.Balance += t.Amount
+			}
+		}
+	}
+
 	var spent, income float64
 	for _, tx := range txns {
 		amt, _ := tx.Properties["amount"].(float64)
@@ -152,36 +186,13 @@ func (s *Service) MoneySummary(ctx context.Context, month string) (*MoneySummary
 		if cat == "" {
 			cat = "Uncategorised"
 		}
-		if aidStr, ok := tx.Properties["account"].(string); ok {
-			if aid, err := uuid.Parse(aidStr); err == nil {
-				if ab, ok := acctMap[aid]; ok {
-					switch kind {
-					case "income":
-						ab.Balance += amt
-					case "spending", "transfer":
-						ab.Balance -= amt
-					}
-				}
-			}
-		}
-		if kind == "transfer" {
-			if tidStr, ok := tx.Properties["to_account"].(string); ok {
-				if tid, err := uuid.Parse(tidStr); err == nil {
-					if ab, ok := acctMap[tid]; ok {
-						ab.Balance += amt
-					}
-				}
-			}
-		}
-		if strings.HasPrefix(day, month) {
-			conv := convert(amt, cur, day)
-			switch kind {
-			case "spending":
-				spent += conv
-				catSpent[cat] += conv
-			case "income":
-				income += conv
-			}
+		conv := convert(amt, cur, day)
+		switch kind {
+		case "spending":
+			spent += conv
+			catSpent[cat] += conv
+		case "income":
+			income += conv
 		}
 	}
 
@@ -237,46 +248,43 @@ type TrainingSummary struct {
 	Measurements     []domain.EntitySummary `json:"measurements"`
 }
 
+const (
+	recentWorkouts     = 50
+	recentHealthDays   = 30
+	recentMeasurements = 60
+)
+
 func (s *Service) TrainingSummary(ctx context.Context) (*TrainingSummary, error) {
-	if _, err := principal(ctx); err != nil {
-		return nil, err
-	}
-	items, err := s.store.Q().ListEntities(ctx, store.ListFilter{
-		Types: []string{"workout", "routine", "health_day", "measurement"},
-		Limit: 200,
-	})
+	p, err := principal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	weekAgo := time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
-	out := &TrainingSummary{
-		RecentWorkouts: []domain.EntitySummary{},
-		Routines:       []domain.EntitySummary{},
-		RecentHealth:   []domain.EntitySummary{},
-		Measurements:   []domain.EntitySummary{},
+	q := s.store.Q()
+	hide := p.IsAI()
+	out := &TrainingSummary{}
+	if out.RecentWorkouts, err = q.LatestByDate(ctx, "workout", hide, recentWorkouts); err != nil {
+		return nil, err
 	}
-	for _, it := range items {
-		switch it.Type {
-		case "workout":
-			out.RecentWorkouts = append(out.RecentWorkouts, it)
-			if d, _ := it.Properties["date"].(string); d >= weekAgo {
-				out.WorkoutsThisWeek++
-				if v, ok := it.Properties["volume"].(float64); ok {
-					out.VolumeThisWeek += v
-				}
-			}
-		case "routine":
-			out.Routines = append(out.Routines, it)
-		case "health_day":
-			out.RecentHealth = append(out.RecentHealth, it)
-		case "measurement":
-			out.Measurements = append(out.Measurements, it)
-			if out.LatestWeight == nil {
-				if w, ok := it.Properties["weight"].(float64); ok && w > 0 {
-					v := w
-					out.LatestWeight = &v
-				}
-			}
+	if out.Routines, err = q.AllOfTypes(ctx, hide, "routine"); err != nil {
+		return nil, err
+	}
+	if out.RecentHealth, err = q.LatestByDate(ctx, "health_day", hide, recentHealthDays); err != nil {
+		return nil, err
+	}
+	if out.Measurements, err = q.LatestByDate(ctx, "measurement", hide, recentMeasurements); err != nil {
+		return nil, err
+	}
+	if out.LatestWeight, err = q.LatestWeight(ctx, hide); err != nil {
+		return nil, err
+	}
+	week, err := q.DatedSince(ctx, "workout", time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02"), hide)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range week {
+		out.WorkoutsThisWeek++
+		if v, ok := w.Properties["volume"].(float64); ok {
+			out.VolumeThisWeek += v
 		}
 	}
 	out.VolumeThisWeek = math.Round(out.VolumeThisWeek)

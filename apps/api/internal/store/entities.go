@@ -305,12 +305,6 @@ func (q *Queries) ListEntities(ctx context.Context, f ListFilter) ([]domain.Enti
 	return q.scanSummaries(ctx, rows, false, nil)
 }
 
-const lockedTreeCTE = `WITH RECURSIVE locked_tree(id) AS (
-	SELECT id FROM entities WHERE locked = 1
-	UNION
-	SELECT c.id FROM entities c JOIN locked_tree lt ON c.parent_id = lt.id
-) `
-
 func (q *Queries) scanSummaries(ctx context.Context, rows *sql.Rows, excludeLocked bool, lockedFolders map[uuid.UUID]bool) ([]domain.EntitySummary, error) {
 	out := []domain.EntitySummary{}
 	for rows.Next() {
