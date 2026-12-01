@@ -55,7 +55,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	type listIn struct {
 		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, workout, routine, measurement, health_day, money_account, transaction, budget)"`
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
-		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 100)"`
+		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 200, at most 500)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_items",
@@ -403,7 +403,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type compShellIn struct {
-		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID (defaults to the first online computer)"`
+		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID (defaults to the most recently connected computer)"`
 		Command  string `json:"command" jsonschema:"Shell command to execute on the computer"`
 		Cwd      string `json:"cwd,omitempty" jsonschema:"Optional working directory"`
 	}
