@@ -1,6 +1,8 @@
 import { Repeat } from "lucide-react"
 import { addDays, format, isSameDay, isSameMonth, isToday } from "date-fns"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { cn } from "@/lib/utils"
+import { TaskMark } from "./task-mark"
 import { dayKey, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
 
 type Props = {
@@ -12,10 +14,27 @@ type Props = {
   onShowDay: (day: Date) => void
 }
 
-const MAX_VISIBLE = 3
+const ROW = 20
+const DAY_NUMBER = 34
+
+function useFits(grid: RefObject<HTMLDivElement | null>) {
+  const [fits, setFits] = useState(3)
+  useEffect(() => {
+    const el = grid.current
+    if (!el) return
+    const measure = () => setFits(Math.max(1, Math.floor((el.clientHeight / 6 - DAY_NUMBER) / ROW)))
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [grid])
+  return fits
+}
 
 export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowDay }: Props) {
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
+  const grid = useRef<HTMLDivElement>(null)
+  const fits = useFits(grid)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-7 border-b text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -25,16 +44,16 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
           </div>
         ))}
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
+      <div ref={grid} className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
         {days.map((day) => {
           const dayEvents = events.filter((e) => onDay(e, day)).sort(sortEvents)
-          const hidden = dayEvents.length - MAX_VISIBLE
+          const hidden = dayEvents.length - fits
           return (
             <div
               key={dayKey(day)}
               onClick={() => onCreate(day)}
               className={cn(
-                "group flex min-h-0 cursor-pointer flex-col gap-0.5 overflow-hidden border-r border-b p-1 last:border-r-0 [&:nth-child(7n)]:border-r-0",
+                "group @container flex min-h-0 cursor-pointer flex-col gap-0.5 overflow-hidden border-r border-b p-1 last:border-r-0 [&:nth-child(7n)]:border-r-0",
                 !isSameMonth(day, anchor) && "bg-muted/40",
               )}
             >
@@ -53,21 +72,22 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
                   {format(day, "d")}
                 </button>
               </div>
-              {dayEvents.slice(0, hidden > 0 ? MAX_VISIBLE - 1 : MAX_VISIBLE).map((e) => (
+              {dayEvents.slice(0, hidden > 0 ? fits - 1 : fits).map((e) => (
                 <button
                   key={e.key}
+                  title={`${e.allDay ? "" : `${timeLabel(e.start)} `}${e.title || "Untitled"}`}
                   onClick={(ev) => {
                     ev.stopPropagation()
                     onOpen(e.id)
                   }}
                   className={cn(
-                    "flex w-full items-center gap-1 truncate rounded-[3px] px-1.5 py-0.5 text-left text-xs",
+                    "flex h-[18px] w-full shrink-0 items-center gap-1 truncate rounded-[3px] px-1.5 text-left text-xs @max-[8rem]:px-1",
                     e.allDay ? "bg-event-soft text-foreground" : "hover:bg-accent",
                   )}
                 >
-                  {!e.allDay && <span className="size-1.5 shrink-0 rounded-full bg-event" />}
+                  {e.task ? <TaskMark /> : !e.allDay && <span className="size-1.5 shrink-0 rounded-full bg-event" />}
                   {!e.allDay && isSameDay(e.start, day) && (
-                    <span className="shrink-0 text-muted-foreground tabular-nums">{timeLabel(e.start)}</span>
+                    <span className="shrink-0 text-muted-foreground tabular-nums @max-[9rem]:hidden">{timeLabel(e.start)}</span>
                   )}
                   <span className="truncate">{e.title || "Untitled"}</span>
                   {e.recurring && <Repeat className="size-3 shrink-0 opacity-50" />}
