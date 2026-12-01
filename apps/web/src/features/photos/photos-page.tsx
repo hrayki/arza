@@ -86,7 +86,7 @@ export function PhotoAlbumPage() {
 function Empty() {
   return (
     <Teach icon={Images} title="No photos yet">
-      Upload photos and videos. Arza sorts them by date and place.
+      Upload photos and videos. Arza sorts them by date and place. Pictures added in Files show here when they're in the Photos folder.
     </Teach>
   )
 }
