@@ -412,10 +412,11 @@ func (q *Queries) GetOAuthGrantByCode(ctx context.Context, codeHash []byte) (*OA
 
 func (q *Queries) ConsumeOAuthCode(ctx context.Context, grantID uuid.UUID, refreshHash []byte) error {
 	now := formatTime(time.Now())
-	_, err := q.db.ExecContext(ctx,
-		`UPDATE oauth_grants SET code_hash = NULL, code_expires = NULL, refresh_hash = ?, last_used_at = ? WHERE id = ?`,
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE oauth_grants SET code_hash = NULL, code_expires = NULL, refresh_hash = ?, last_used_at = ?
+		 WHERE id = ? AND code_hash IS NOT NULL AND revoked_at IS NULL`,
 		refreshHash, now, grantID.String())
-	return err
+	return exactlyOne(res, err)
 }
 
 func (q *Queries) GetOAuthGrantByRefresh(ctx context.Context, refreshHash []byte) (*OAuthGrant, error) {
@@ -438,11 +439,25 @@ func (q *Queries) GetOAuthGrantByRefresh(ctx context.Context, refreshHash []byte
 	}, nil
 }
 
-func (q *Queries) RotateOAuthRefresh(ctx context.Context, grantID uuid.UUID, refreshHash []byte) error {
-	_, err := q.db.ExecContext(ctx,
-		`UPDATE oauth_grants SET refresh_hash = ?, last_used_at = ? WHERE id = ?`,
-		refreshHash, formatTime(time.Now()), grantID.String())
-	return err
+func (q *Queries) RotateOAuthRefresh(ctx context.Context, grantID uuid.UUID, oldHash, refreshHash []byte) error {
+	res, err := q.db.ExecContext(ctx,
+		`UPDATE oauth_grants SET refresh_hash = ?, last_used_at = ? WHERE id = ? AND refresh_hash = ? AND revoked_at IS NULL`,
+		refreshHash, formatTime(time.Now()), grantID.String(), oldHash)
+	return exactlyOne(res, err)
+}
+
+func exactlyOne(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return domain.ErrUnauthorized
+	}
+	return nil
 }
 
 func (q *Queries) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -398,6 +399,11 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 	if len(redirectURIs) == 0 {
 		return nil, domain.Invalid("redirect_uris", "at least one redirect_uri is required")
 	}
+	for _, u := range redirectURIs {
+		if err := checkRedirectURI(u); err != nil {
+			return nil, err
+		}
+	}
 	c := store.OAuthClient{
 		ID:           "arz_cli_" + uuid.NewString(),
 		Name:         name,
@@ -456,9 +462,12 @@ type OAuthTokenResponse struct {
 	Scope        string `json:"scope"`
 }
 
-func (s *Service) ExchangeOAuthCode(ctx context.Context, code, redirectURI, codeVerifier string) (*OAuthTokenResponse, error) {
+func (s *Service) ExchangeOAuthCode(ctx context.Context, clientID, code, redirectURI, codeVerifier string) (*OAuthTokenResponse, error) {
 	grant, err := s.store.Q().GetOAuthGrantByCode(ctx, auth.HashToken(code))
 	if err != nil || grant.CodeExpires == nil || time.Now().After(*grant.CodeExpires) {
+		return nil, domain.ErrUnauthorized
+	}
+	if clientID != "" && grant.ClientID != clientID {
 		return nil, domain.ErrUnauthorized
 	}
 	if grant.RedirectURI != redirectURI {
@@ -496,9 +505,13 @@ func (s *Service) ExchangeOAuthCode(ctx context.Context, code, redirectURI, code
 	}, nil
 }
 
-func (s *Service) RefreshOAuthToken(ctx context.Context, refreshToken string) (*OAuthTokenResponse, error) {
-	grant, err := s.store.Q().GetOAuthGrantByRefresh(ctx, auth.HashToken(refreshToken))
+func (s *Service) RefreshOAuthToken(ctx context.Context, clientID, refreshToken string) (*OAuthTokenResponse, error) {
+	oldHash := auth.HashToken(refreshToken)
+	grant, err := s.store.Q().GetOAuthGrantByRefresh(ctx, oldHash)
 	if err != nil {
+		return nil, domain.ErrUnauthorized
+	}
+	if clientID != "" && grant.ClientID != clientID {
 		return nil, domain.ErrUnauthorized
 	}
 	nextRefresh, refreshHash, err := auth.RandomToken("arz_ref_")
@@ -511,7 +524,7 @@ func (s *Service) RefreshOAuthToken(ctx context.Context, refreshToken string) (*
 	}
 	exp := time.Now().Add(oauthAccessTTL)
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.RotateOAuthRefresh(ctx, grant.ID, refreshHash); err != nil {
+		if err := q.RotateOAuthRefresh(ctx, grant.ID, oldHash, refreshHash); err != nil {
 			return err
 		}
 		_, err := q.CreateAPIToken(ctx, grant.ClientName, grant.Scope, accessHash, &grant.ID, &exp)
@@ -611,5 +624,34 @@ func (s *Service) DisableTOTP(ctx context.Context, password string) error {
 		return err
 	}
 	_ = s.store.Q().SetTOTPLastStep(ctx, 0)
+	return nil
+}
+
+func checkRedirectURI(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return domain.Invalid("redirect_uris", "%q is not an absolute URL", raw)
+	}
+	if u.Fragment != "" {
+		return domain.Invalid("redirect_uris", "%q must not have a fragment", raw)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		if u.Host == "" {
+			return domain.Invalid("redirect_uris", "%q has no host", raw)
+		}
+		return nil
+	case "http":
+		switch u.Hostname() {
+		case "localhost", "127.0.0.1", "::1":
+			return nil
+		}
+		return domain.Invalid("redirect_uris", "%q must use https unless it points at localhost", raw)
+	case "javascript", "data", "vbscript", "file", "blob", "about", "filesystem", "view-source", "ws", "wss", "ftp":
+		return domain.Invalid("redirect_uris", "%q uses a scheme that can't receive a sign-in", raw)
+	}
+	if !strings.Contains(u.Scheme, ".") && u.Host == "" && u.Opaque != "" {
+		return domain.Invalid("redirect_uris", "%q is not a redirect address", raw)
+	}
 	return nil
 }

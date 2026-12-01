@@ -125,7 +125,7 @@ func (s *Server) registerOAuth() {
 		}
 		switch grantType {
 		case "authorization_code":
-			res, err := s.svc.ExchangeOAuthCode(r.Context(), r.FormValue("code"), r.FormValue("redirect_uri"), r.FormValue("code_verifier"))
+			res, err := s.svc.ExchangeOAuthCode(r.Context(), r.FormValue("client_id"), r.FormValue("code"), r.FormValue("redirect_uri"), r.FormValue("code_verifier"))
 			if err != nil {
 				writeErr(w, err)
 				return
@@ -133,7 +133,7 @@ func (s *Server) registerOAuth() {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(res)
 		case "refresh_token":
-			res, err := s.svc.RefreshOAuthToken(r.Context(), r.FormValue("refresh_token"))
+			res, err := s.svc.RefreshOAuthToken(r.Context(), r.FormValue("client_id"), r.FormValue("refresh_token"))
 			if err != nil {
 				writeErr(w, err)
 				return

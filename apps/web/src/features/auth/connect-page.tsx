@@ -16,7 +16,9 @@ export function ConnectPage() {
   }
   const scopes = ask.scope.split(" ").filter(Boolean)
   const readOnly = scopes.length > 0 && !scopes.includes("write")
-  const returnsTo = URL.parse(ask.redirect_uri)?.host ?? ask.redirect_uri
+  const target = URL.parse(ask.redirect_uri)
+  const returnsTo = target?.host || (target ? `${target.protocol}${target.pathname}` : ask.redirect_uri)
+  const [declined, setDeclined] = useState(false)
   const { data: client, error: unknown } = useQuery({
     queryKey: ["oauth-client", ask.client_id],
     queryFn: () => unwrap(api.GET("/api/v1/oauth/clients/{id}", { params: { path: { id: ask.client_id } } })),
@@ -35,8 +37,21 @@ export function ConnectPage() {
       if (!res.ok || !body?.redirect) throw body?.error ? new Error(body.error) : new ApiError(res.status)
       return body.redirect
     },
-    onSuccess: (redirect) => window.location.assign(redirect),
+    onSuccess: (redirect) => {
+      if (!safeRedirect(redirect)) throw new Error("This app asked to return to an address Arza won't open.")
+      window.location.assign(redirect)
+    },
   })
+
+  if (declined) {
+    return (
+      <AuthLayout title="Not connected" footer={null}>
+        <p className="text-center text-sm text-muted-foreground">
+          {client?.name ?? "The app"} can't use your library. You can close this tab.
+        </p>
+      </AuthLayout>
+    )
+  }
 
   const error = answer.error ?? unknown
   if (error) {
@@ -66,6 +81,9 @@ export function ConnectPage() {
           ]}
         />
         <div className="flex gap-2">
+          <Button variant="outline" className="flex-1" disabled={answer.isPending} onClick={() => setDeclined(true)}>
+            Don't allow
+          </Button>
           <Button className="flex-1" disabled={answer.isPending} onClick={() => answer.mutate()}>
             Allow
           </Button>
@@ -73,4 +91,13 @@ export function ConnectPage() {
       </div>
     </AuthLayout>
   )
+}
+
+const blockedSchemes = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:", "about:", "filesystem:"])
+
+function safeRedirect(raw: string) {
+  const u = URL.parse(raw)
+  if (!u || blockedSchemes.has(u.protocol)) return false
+  if (u.protocol === "http:") return ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)
+  return true
 }
