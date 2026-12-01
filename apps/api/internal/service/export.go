@@ -25,7 +25,7 @@ type ExportManifest struct {
 }
 
 func (s *Service) ExportZip(ctx context.Context, w io.Writer) error {
-	if _, err := principal(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return err
 	}
 	entities, err := s.store.Q().AllEntitiesForExport(ctx)

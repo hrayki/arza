@@ -142,6 +142,17 @@ func writer(ctx context.Context) (domain.Principal, error) {
 	return p, nil
 }
 
+func owner(ctx context.Context) (domain.Principal, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return domain.Principal{}, err
+	}
+	if p.Actor.Kind != domain.ActorUser {
+		return domain.Principal{}, domain.ErrForbidden
+	}
+	return p, nil
+}
+
 func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action string) {
 	if s.hub == nil {
 		return

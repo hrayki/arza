@@ -62,7 +62,7 @@ func normVersion(v string) string {
 }
 
 func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
-	if _, err := principal(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
 	managed := os.Getenv("ARZA_MANAGED") == "1" && strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) != ""
@@ -126,7 +126,7 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 }
 
 func (s *Service) TriggerUpdate(ctx context.Context) error {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return err
 	}
 	if os.Getenv("ARZA_MANAGED") != "1" || strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) == "" {

@@ -272,7 +272,7 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 	for range 5 {
 		tryCode(lout.ChallengeToken, "000000")
 	}
-	if code := tryCode(lout.ChallengeToken, enOut.RecoveryCodes[1]); code != http.StatusUnauthorized {
+	if code := tryCode(lout.ChallengeToken, enOut.RecoveryCodes[1]); code == http.StatusOK {
 		t.Fatalf("a sign-in attempt still took a code after five wrong ones: status %d", code)
 	}
 

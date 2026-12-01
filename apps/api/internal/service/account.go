@@ -343,7 +343,7 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 }
 
 func (s *Service) CreateAPIToken(ctx context.Context, name, scope string) (string, *store.APIToken, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return "", nil, err
 	}
 	name = strings.TrimSpace(name)
@@ -377,14 +377,14 @@ func (s *Service) CreateAPITokenCLI(ctx context.Context, name, scope string) (st
 }
 
 func (s *Service) ListAPITokens(ctx context.Context) ([]store.APIToken, error) {
-	if _, err := principal(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
 	return s.store.Q().ListAPITokens(ctx)
 }
 
 func (s *Service) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return err
 	}
 	return s.store.Q().RevokeAPIToken(ctx, id)
@@ -411,7 +411,7 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 }
 
 func (s *Service) OAuthClientName(ctx context.Context, clientID string) (string, error) {
-	if _, err := principal(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return "", err
 	}
 	client, err := s.store.Q().GetOAuthClient(ctx, clientID)
@@ -422,7 +422,7 @@ func (s *Service) OAuthClientName(ctx context.Context, clientID string) (string,
 }
 
 func (s *Service) AuthorizeOAuth(ctx context.Context, clientID, redirectURI, scope, codeChallenge string) (string, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return "", err
 	}
 	client, err := s.store.Q().GetOAuthClient(ctx, clientID)
@@ -530,14 +530,14 @@ func (s *Service) RefreshOAuthToken(ctx context.Context, refreshToken string) (*
 }
 
 func (s *Service) ListOAuthGrants(ctx context.Context) ([]store.OAuthGrant, error) {
-	if _, err := principal(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
 	return s.store.Q().ListOAuthGrants(ctx)
 }
 
 func (s *Service) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return err
 	}
 	return s.store.Q().RevokeOAuthGrant(ctx, id)
@@ -549,7 +549,7 @@ type TOTPSetup struct {
 }
 
 func (s *Service) SetupTOTP(ctx context.Context) (*TOTPSetup, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
 	acc, err := s.store.Q().GetAccount(ctx)
@@ -570,7 +570,7 @@ func (s *Service) SetupTOTP(ctx context.Context) (*TOTPSetup, error) {
 }
 
 func (s *Service) EnableTOTP(ctx context.Context, code string) ([]string, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
 	acc, err := s.store.Q().GetAccount(ctx)
@@ -597,7 +597,7 @@ func (s *Service) EnableTOTP(ctx context.Context, code string) ([]string, error)
 }
 
 func (s *Service) DisableTOTP(ctx context.Context, password string) error {
-	if _, err := writer(ctx); err != nil {
+	if _, err := owner(ctx); err != nil {
 		return err
 	}
 	acc, err := s.store.Q().GetAccount(ctx)

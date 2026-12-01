@@ -58,8 +58,45 @@ func New(svc *service.Service) *Server {
 }
 
 func (s *Server) API() huma.API { return s.api }
+var signInPaths = map[string]bool{
+	"/api/v1/auth/login":         true,
+	"/api/v1/auth/login/totp":    true,
+	"/api/v1/auth/invite/accept": true,
+	"/api/v1/auth/reset":         true,
+}
+
+var ownerOnlyPaths = []string{
+	"/api/v1/account/",
+	"/api/v1/devices",
+	"/api/v1/system/",
+	"/api/v1/export",
+	"/api/v1/import",
+	"/api/v1/push/",
+	"/oauth/authorize",
+}
+
+func ownerOnly(path string) bool {
+	for _, p := range ownerOnlyPaths {
+		if path == p || strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if p, ok := domain.PrincipalFrom(r.Context()); ok && p.IsAI() && ownerOnly(r.URL.Path) {
+		writeErr(w, domain.ErrForbidden)
+		return
+	}
+	if r.Method == http.MethodPost && signInPaths[r.URL.Path] {
+		if !s.allowRate("signin:"+s.clientIP(r), 10) || !s.allowRate("signin", 60) {
+			w.Header().Set("Retry-After", "60")
+			writeProblem(w, http.StatusTooManyRequests, "Too many sign-in attempts. Wait a minute and try again.")
+			return
+		}
+	}
 	r = r.WithContext(s.attachPrincipal(r))
 	if compressesAPI(r) {
 		gz := &gzipResponse{ResponseWriter: w}
@@ -111,8 +148,8 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 func (s *Server) clientIP(r *http.Request) string {
 	if h := s.svc.Config().ClientIPHeader; h != "" {
 		if v := r.Header.Get(h); v != "" {
-			ip, _, _ := strings.Cut(v, ",")
-			return strings.TrimSpace(ip)
+			parts := strings.Split(v, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -126,6 +163,9 @@ func (s *Server) allowRate(key string, perMin int) bool {
 	s.limitMu.Lock()
 	defer s.limitMu.Unlock()
 	l, ok := s.limiters[key]
+		if len(s.limiters) > 10000 {
+			s.limiters = map[string]*rate.Limiter{}
+		}
 	if !ok {
 		l = rate.NewLimiter(rate.Every(time.Minute/time.Duration(perMin)), perMin)
 		s.limiters[key] = l
@@ -395,6 +435,12 @@ func writeErr(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func writeProblem(w http.ResponseWriter, status int, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{"title": http.StatusText(status), "status": status, "detail": detail})
 }
 
 func mapErr(err error) error {
