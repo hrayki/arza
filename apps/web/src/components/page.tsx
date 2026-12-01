@@ -259,6 +259,11 @@ export function FilterChips<T extends string>({
   )
 }
 
+/** A word that describes a thing, like a genre: not pressed, only read. */
+export function Tag({ children }: { children: ReactNode }) {
+  return <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{children}</span>
+}
+
 export function Section({
   title,
   action,

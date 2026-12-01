@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { api, ApiError, unwrap, type Entity } from "@/api/client"
 import { useEntity, useUpdateEntity } from "@/api/hooks"
 import { Clamp, Detail, Fact, Facts } from "@/components/detail"
-import { BackLink, barButton, Page, Section, TopBar } from "@/components/page"
+import { BackLink, barButton, Page, Section, Tag, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { mediaDoors, useBelongsTo } from "@/components/places"
@@ -154,9 +154,7 @@ function Title({ entity }: { entity: Entity }) {
             {genres.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1 @max-3xl:justify-center">
                 {genres.map((g) => (
-                  <span key={g} className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-                    {g}
-                  </span>
+                  <Tag key={g}>{g}</Tag>
                 ))}
               </div>
             )}

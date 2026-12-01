@@ -13,30 +13,33 @@ const rules = [
       "components/page.tsx",
       "components/route-error.tsx",
       "features/auth/",
-      "features/home/home-page.tsx",
-      "features/chat/chat-page.tsx",
       "features/files/folders.tsx",
-      "features/today/today-page.tsx",
-      "features/today/week-page.tsx",
       "features/music/music-item-page.tsx",
-      "features/training/training-page.tsx",
       "features/library/article-reader.tsx",
     ],
   },
   {
     what: "tabs of its own: give PageHeader its tabs, or use SegmentedControl for a small switch",
     find: /role="tablist"/,
-    allow: ["components/page.tsx", "features/workspace/workspace.tsx", "features/browser/browser-panel.tsx"],
+    allow: ["components/page.tsx"],
   },
   {
-    what: "filter chips of its own: use FilterChips from components/page.tsx",
-    find: /rounded-full px-3 py-1 text-xs/,
+    what: "chips of its own: use FilterChips or Tag from components/page.tsx",
+    find: (line) =>
+      [...line.matchAll(/"[^"]*"|`[^`]*`/g)].some(
+        ([c]) => ["rounded-full", "text-xs"].every((w) => c.includes(w)) && /(?<![\w-])px-/.test(c) && /(?<![\w-])py-/.test(c),
+      ),
     allow: ["components/page.tsx"],
   },
   {
     what: "a colour written out: use a token from index.css",
     find: /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-zA-Z])/,
-    allow: ["features/library/bits.tsx", "features/calendar/calendars.tsx", "features/settings/account-settings.tsx"],
+    allow: ["features/library/bits.tsx", "features/settings/account-settings.tsx"],
+  },
+  {
+    what: "a colour from Tailwind's palette: use a token from index.css",
+    find: /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|divide|shadow|accent|caret)-(?:red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange|stone|neutral|zinc|gray|slate)-\d{2,3}\b/,
+    allow: ["features/settings/devices-settings.tsx"],
   },
 ]
 
@@ -71,7 +74,7 @@ for (const path of files(root)) {
   for (const rule of rules) {
     if (rule.allow.some((a) => name.startsWith(a))) continue
     lines.forEach((line, i) => {
-      if (rule.find.test(line)) found.push(`${name}:${i + 1}  ${rule.what}`)
+      if (typeof rule.find === "function" ? rule.find(line) : rule.find.test(line)) found.push(`${name}:${i + 1}  ${rule.what}`)
     })
   }
   lines.forEach((line, i) => {

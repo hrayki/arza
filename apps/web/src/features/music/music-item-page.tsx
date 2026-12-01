@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { api, unwrap } from "@/api/client"
 import { confirmAction } from "@/components/confirm"
-import { BackLink, Page, TopBar } from "@/components/page"
+import { BackLink, Page, Tag, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { clock } from "./player-bar"
@@ -197,11 +197,9 @@ export function MusicItemPage() {
             ))}
           </div>
           {(data.genres ?? []).length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
+            <div className="mt-3 flex flex-wrap gap-1">
               {(data.genres ?? []).map((g) => (
-                <span key={g} className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-                  {g}
-                </span>
+                <Tag key={g}>{g}</Tag>
               ))}
             </div>
           )}
