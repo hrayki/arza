@@ -15,20 +15,21 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
   scratch pads, long-term docs, wishlists, quotes, or a pinned context note for your AI.
 - **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications.
 - **Files and photos:** Real folders for documents, archives and photo galleries. Text-bearing files (PDFs, DOCX, EPUBs,
-  plain text) are indexed quietly for full-text search and readable by your AI on demand. Files can link to library
-  items and be locked away from AI.
-- **Music:** Your own audio library, streamable on the web and synced offline to Android.
+  plain text) are indexed quietly for full-text search and readable by your AI on demand. Photos support favourites,
+  90° rotation, On This Day memories, and duplicate review. Files can link to library items and be locked away from AI.
+- **Music:** Your own audio library, streamable on the web and synced offline to Android, with play-count and listening
+  history stats.
 - **Media:** Books, movies, TV shows, games, podcasts and articles, filled in automatically from open catalogs (Open
-  Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Simple status and episode or page progress,
-  with your own notes.
+  Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Airing shows and podcasts refresh
+  automatically with an Up Next shelf, books support picking an Open Library edition, and every item holds your notes.
 - **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates) and training and body
   (workouts and Android Health Connect).
 
 ## Connect your AI
 
 Arza has no built-in chat and holds no AI keys. Connect the AI apps you already use over MCP (`/mcp`) using OAuth or an
-API token. Every tool is listed directly with read-only and destructive hints, and every write is logged in Recent
-activity and can be undone.
+API token. Pin a note to expose it as standing context (`arza://context`). Every tool is listed directly with read-only
+and destructive hints, and every write is logged in Recent activity and can be undone.
 
 An optional small desktop tray service connects your computers to Arza so your AI can act on them over MCP when you
 enable **Can use my computers** (off by default).
@@ -36,15 +37,17 @@ enable **Can use my computers** (off by default).
 ## Apps
 
 - **Web:** Built into the server.
-- **Android:** Native Kotlin app for notes, search, schedule and reminders, files and photos, media, Health Connect,
-  and offline music playback. Download the APK from GitHub releases.
+- **Android:** Native Kotlin companion app for Today's schedule and reminders, Markdown notes with `arza:` links, photo
+  timeline and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in capture,
+  and offline music with Now Playing queue. Download the APK from GitHub releases.
 - **Desktop tray:** Small background Go service for Linux, macOS and Windows that links your computer to MCP. Pair it
   with `arza-tray pair`, then `arza-tray install` starts it at login.
 
 ## Self-hosting
 
 Arza is single-user and runs as one container or static binary with SQLite. Everything lives in one data folder, or in an
-S3-compatible bucket for disk-less hosts and off-server backups.
+S3-compatible bucket for disk-less hosts and off-server backups. Export anytime as a full restorable backup or a readable
+archive (Markdown notes, `.ics` calendar, and files by real name).
 
 ```sh
 mkdir arza && cd arza

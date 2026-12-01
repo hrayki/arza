@@ -6,10 +6,11 @@ How Arza is put together, and why. [Development](development.md) covers running 
 ## The pieces
 
 - **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
-  server, background jobs (reminders, open-data refreshes, document indexing, and a cleanup that empties old trash and
-  drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`, `reset-password`, `token`,
-  `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per data directory: it holds a lock
-  on `arza.lock` there, and `arza restore` refuses to run while it does.
+  server, background jobs (reminders, open-data refreshes, periodic show and podcast episode refreshes, document
+  indexing, and a cleanup that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI
+  (`serve`, `invite`, `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one
+  `arza serve` runs per data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while
+  it does.
 - **SQLite:** Pure-Go SQLite in WAL mode, split into two files:
   - `arza.db` holds all user data and full-text search indexes (FTS5 with Porter stemming and trigram matching).
   - `opendata.db` holds self-updated open datasets (ECB exchange rates), kept separate so user backups and
@@ -23,8 +24,9 @@ How Arza is put together, and why. [Development](development.md) covers running 
     its lease has gone 90 seconds without a refresh), and a server that finds another has taken over stops.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
-  - **Android (`apps/android`, Kotlin/Compose):** Native client with Health Connect, push reminders and offline music
-    sync and playback.
+  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
+    photo gallery and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in
+    capture, and offline music sync and playback.
   - **Desktop tray (`apps/tray`, Go):** Small background service that bridges a computer to Arza's MCP over an outbound
     connection. It has no permission UI of its own; access is gated by the server's **Can use my computers** setting.
     Pair it once with `arza-tray pair SERVER`, which keeps the token in a private file in the user config folder;
@@ -62,9 +64,11 @@ and background workers call into it so validation, activity logging and undo beh
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
   the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. Over
   MCP, an AI reads a file's text on demand with `read_file`. Items, files and folders can be locked, which hides them
-  and everything inside them from AI clients, including in Recent activity. Images get thumbnails and EXIF
-  orientation/dates. Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF
-  and plain text downloads instead of opening.
+  and everything inside them from AI clients, including in Recent activity. Images get thumbnails, EXIF orientation/dates,
+  and perceptual dHashes for duplicate review; rotating a photo writes fresh versioned storage keys so immutable browser
+  caches stay coherent. Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF
+  and plain text downloads instead of opening. Exports support both a full restorable backup archive and a readable
+  archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real names.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to open web clients over SSE.
   The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
@@ -73,7 +77,8 @@ and background workers call into it so validation, activity logging and undo beh
   week and draws that first, as out of date until it has refreshed, then asks the server whether the session still
   stands; signing out, or a session the server no longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
-  with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders). Every outbound fetch to a
+  with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders), server instructions guide schema and
+  editing habits, and pinned notes are exposed via the `arza://context` resource. Every outbound fetch to a
   user-influenced URL goes through `internal/netguard`, which blocks private addresses.
 
 ## Tests
