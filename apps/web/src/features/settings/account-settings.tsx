@@ -440,7 +440,7 @@ function TwoFactor() {
       label="Two-factor sign-in"
       detail={
         <span className="flex items-center gap-1.5">
-          <BadgeCheck className="size-3.5 text-emerald-600" /> On
+          <BadgeCheck className="size-3.5 text-foreground" /> On
         </span>
       }
       action={
