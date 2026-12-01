@@ -17,6 +17,7 @@ type Config struct {
 	LogFormat           string
 	PushRelay           string
 	AllowPrivateNetwork bool
+	Version             string
 	S3                  storage.S3Config
 }
 

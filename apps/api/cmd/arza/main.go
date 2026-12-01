@@ -68,6 +68,7 @@ func boot(cfg config.Config) (*service.Service, func(), error) {
 }
 
 func bootWith(cfg config.Config, mgr *storage.Manager) (*service.Service, func(), error) {
+	cfg.Version = httpapi.Version
 	dbPath := filepath.Join(cfg.DataDir, "arza.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) && mgr.Remote() {
 		if _, err := mgr.RestoreLatestRemote(context.Background(), dbPath); err != nil {

@@ -55,7 +55,7 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 	if log == nil {
 		log = slog.Default()
 	}
-	ua := "Arza/2.0 (+https://github.com/hrayki/arza)"
+	ua := userAgent(cfg.Version)
 	var httpClient *http.Client
 	if cfg.AllowPrivateNetwork {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
@@ -85,6 +85,13 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		s.push = &push.Relay{URL: cfg.PushRelay}
 	}
 	return s
+}
+
+func userAgent(version string) string {
+	if version == "" {
+		version = "dev"
+	}
+	return "Arza/" + version + " (+https://github.com/hrayki/arza)"
 }
 
 func (s *Service) Store() *store.Store       { return s.store }
@@ -324,7 +331,7 @@ func (s *Service) runOpenData(ctx context.Context) {
 }
 
 func (s *Service) refreshOpenData(ctx context.Context) {
-	ua := "Arza/2.0 (+https://github.com/hrayki/arza)"
+	ua := userAgent(s.cfg.Version)
 	since, _ := s.store.Q().LatestFXDate(ctx)
 	if since == nil || time.Since(*since) > 48*time.Hour {
 		if rates, err := opendata.Rates(ctx, ua, since); err == nil && len(rates) > 0 {
