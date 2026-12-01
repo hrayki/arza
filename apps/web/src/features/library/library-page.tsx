@@ -132,8 +132,8 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
             </Link>
           )
         }
-        repeats={media}
-        count={media ? undefined : items.length}
+        repeats
+        count={media || !items.length ? undefined : items.length}
         tabs={
           media
             ? {
