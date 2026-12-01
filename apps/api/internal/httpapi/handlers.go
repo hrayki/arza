@@ -918,6 +918,23 @@ func (s *Server) registerRoutes() {
 			return &struct{ Body []store.Notification }{Body: res}, nil
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "readNotifications", Method: http.MethodPost, Path: "/api/v1/notifications/read"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				IDs []string `json:"ids,omitempty"`
+			}
+		}) (*struct{}, error) {
+			ids := make([]uuid.UUID, 0, len(in.Body.IDs))
+			for _, raw := range in.Body.IDs {
+				id, err := domain.ParseID("ids", raw)
+				if err != nil {
+					return nil, mapErr(err)
+				}
+				ids = append(ids, id)
+			}
+			return &struct{}{}, mapErr(s.svc.MarkNotificationsRead(ctx, ids))
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "registerPushDevice", Method: http.MethodPost, Path: "/api/v1/push/devices"},
 		func(ctx context.Context, in *struct {
 			Body struct {

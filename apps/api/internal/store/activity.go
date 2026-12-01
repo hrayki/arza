@@ -250,7 +250,12 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int) ([]Notificat
 }
 
 func (q *Queries) MarkNotificationRead(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
+	_, err := q.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL`, formatTime(time.Now()), id.String())
+	return err
+}
+
+func (q *Queries) MarkAllNotificationsRead(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE read_at IS NULL`, formatTime(time.Now()))
 	return err
 }
 
