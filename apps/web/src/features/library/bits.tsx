@@ -153,7 +153,7 @@ export function Progress({ done, total, className }: { done: number; total: numb
   const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0
   return (
     <div className={cn("h-1 overflow-hidden rounded-full bg-muted", className)}>
-      <div className={cn("h-full rounded-full", pct === 100 ? "bg-emerald-500" : "bg-foreground/70")} style={{ width: `${pct}%` }} />
+      <div className={cn("h-full rounded-full", pct === 100 ? "bg-(--indigo)" : "bg-foreground/70")} style={{ width: `${pct}%` }} />
     </div>
   )
 }

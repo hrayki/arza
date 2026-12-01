@@ -113,7 +113,7 @@ function Season({ season, episodes, isAired }: { season: number; episodes: Episo
           <span className="font-normal text-muted-foreground tabular-nums">
             {seen}/{aired.length}
           </span>
-          {complete && <Check className="size-3.5 text-emerald-500" />}
+          {complete && <Check className="size-3.5 text-(--indigo)" />}
         </button>
         {unwatched.length > 0 && (
           <button
