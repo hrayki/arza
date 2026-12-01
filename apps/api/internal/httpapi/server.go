@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +57,7 @@ func New(svc *service.Service) *Server {
 }
 
 func (s *Server) API() huma.API { return s.api }
+
 var signInPaths = map[string]bool{
 	"/api/v1/auth/login":         true,
 	"/api/v1/auth/login/totp":    true,
@@ -84,8 +84,8 @@ func ownerOnly(path string) bool {
 	return false
 }
 
-
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(s.attachPrincipal(r))
 	if p, ok := domain.PrincipalFrom(r.Context()); ok && p.IsAI() && ownerOnly(r.URL.Path) {
 		writeErr(w, domain.ErrForbidden)
 		return
@@ -97,7 +97,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	r = r.WithContext(s.attachPrincipal(r))
 	if compressesAPI(r) {
 		gz := &gzipResponse{ResponseWriter: w}
 		defer gz.finish()
@@ -163,10 +162,10 @@ func (s *Server) allowRate(key string, perMin int) bool {
 	s.limitMu.Lock()
 	defer s.limitMu.Unlock()
 	l, ok := s.limiters[key]
+	if !ok {
 		if len(s.limiters) > 10000 {
 			s.limiters = map[string]*rate.Limiter{}
 		}
-	if !ok {
 		l = rate.NewLimiter(rate.Every(time.Minute/time.Duration(perMin)), perMin)
 		s.limiters[key] = l
 	}
@@ -359,12 +358,13 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, vari
 
 	w.Header().Set("Content-Type", blob.Mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if strings.Contains(strings.ToLower(blob.Mime), "svg") || strings.EqualFold(filepath.Ext(blob.Name), ".svg") {
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox")
+	inline := servesInline(blob.Mime)
+	if !isPDF(blob.Mime) {
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
 	}
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", `"`+blob.Key+`"`)
-	if r.URL.Query().Get("download") == "1" {
+	if r.URL.Query().Get("download") == "1" || !inline {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
 	}
 	http.ServeContent(w, r, blob.Name, blob.Body.ModTime(), blob.Body)
@@ -466,4 +466,19 @@ func mapErr(err error) error {
 		return huma.Error409Conflict(err.Error())
 	}
 	return huma.Error500InternalServerError(err.Error())
+}
+
+func isPDF(mime string) bool {
+	return strings.EqualFold(strings.TrimSpace(strings.Split(mime, ";")[0]), "application/pdf")
+}
+
+func servesInline(mime string) bool {
+	m := strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+	switch {
+	case m == "application/pdf", m == "text/plain":
+		return true
+	case strings.HasPrefix(m, "image/"), strings.HasPrefix(m, "audio/"), strings.HasPrefix(m, "video/"):
+		return true
+	}
+	return false
 }
