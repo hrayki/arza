@@ -1,0 +1,240 @@
+package e2e
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/httpapi"
+	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/store"
+)
+
+type ownerServer struct {
+	t   *testing.T
+	svc *service.Service
+	ts  *httptest.Server
+}
+
+func newOwnerServer(t *testing.T) (*ownerServer, []*http.Cookie) {
+	t.Helper()
+	svc, _ := newTestService(t)
+	ts := httptest.NewServer(httpapi.New(svc))
+	t.Cleanup(ts.Close)
+	inv, err := svc.CreateSetupInvite(context.Background())
+	if err != nil {
+		t.Fatalf("create setup invite: %v", err)
+	}
+	o := &ownerServer{t: t, svc: svc, ts: ts}
+	res := o.do(http.MethodPost, "/api/v1/auth/invite/accept", map[string]string{
+		"token": inv, "username": "dev", "password": "arza-dev-password",
+	}, nil, "")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("accept invite: %d", res.StatusCode)
+	}
+	res.Body.Close()
+	return o, res.Cookies()
+}
+
+func (o *ownerServer) do(method, path string, body any, cookies []*http.Cookie, bearer string) *http.Response {
+	o.t.Helper()
+	var rdr io.Reader = http.NoBody
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rdr = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, o.ts.URL+path, rdr)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		o.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	return res
+}
+
+func (o *ownerServer) status(method, path string, body any, cookies []*http.Cookie, bearer string) int {
+	o.t.Helper()
+	res := o.do(method, path, body, cookies, bearer)
+	res.Body.Close()
+	return res.StatusCode
+}
+
+func TestAITokenCannotManageTheAccount(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	res := o.do(http.MethodPost, "/api/v1/account/tokens", map[string]string{"name": "Claude", "scope": "write"}, cookies, "")
+	var created struct {
+		Token string `json:"token"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&created)
+	res.Body.Close()
+	if created.Token == "" {
+		t.Fatalf("owner could not create a token: %d", res.StatusCode)
+	}
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/account/tokens"},
+		{http.MethodGet, "/api/v1/account/tokens"},
+		{http.MethodPost, "/api/v1/account/totp/setup"},
+		{http.MethodPost, "/api/v1/account/password"},
+		{http.MethodGet, "/api/v1/account/sessions"},
+		{http.MethodGet, "/api/v1/export"},
+		{http.MethodPost, "/api/v1/system/update"},
+		{http.MethodGet, "/api/v1/devices"},
+		{http.MethodPost, "/oauth/authorize"},
+	} {
+		if got := o.status(c.method, c.path, map[string]string{"name": "x"}, nil, created.Token); got != http.StatusForbidden {
+			t.Errorf("AI token %s %s: status %d, want 403", c.method, c.path, got)
+		}
+	}
+	if got := o.status(http.MethodGet, "/api/v1/entities", nil, nil, created.Token); got != http.StatusOK {
+		t.Fatalf("AI token can't list items any more: %d", got)
+	}
+	if _, err := o.svc.SetupTOTP(aiCtx("Claude")); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("AI could start two-factor setup: %v", err)
+	}
+}
+
+func TestTwoFactorCannotBeResetWhileOn(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	res := o.do(http.MethodPost, "/api/v1/account/totp/setup", nil, cookies, "")
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&setup)
+	res.Body.Close()
+	if got := o.status(http.MethodPost, "/api/v1/account/totp/enable", map[string]string{"code": testTOTPCode(t, setup.Secret)}, cookies, ""); got != http.StatusOK {
+		t.Fatalf("enable two-factor: %d", got)
+	}
+	if got := o.status(http.MethodPost, "/api/v1/account/totp/setup", nil, cookies, ""); got == http.StatusOK {
+		t.Fatalf("a signed-in session replaced the two-factor secret without the password")
+	}
+}
+
+func TestOAuthRejectsRedirectsThatRunScript(t *testing.T) {
+	o, _ := newOwnerServer(t)
+	for uri, ok := range map[string]bool{
+		"javascript:alert(document.cookie)//":          false,
+		"JavaScript://x/%0aalert(1)":                   false,
+		"data:text/html,<script>alert(1)</script>":     false,
+		"http://attacker.example/cb":                   false,
+		"https://claude.ai/api/mcp/auth_callback":      true,
+		"http://127.0.0.1:33418/callback":              true,
+		"http://localhost:6274/oauth/callback":         true,
+		"cursor://anysphere.cursor-mcp/oauth/callback": true,
+	} {
+		got := o.status(http.MethodPost, "/oauth/register", map[string]any{"client_name": "x", "redirect_uris": []string{uri}}, nil, "")
+		if ok && got != http.StatusCreated {
+			t.Errorf("register %q: status %d, want 201", uri, got)
+		}
+		if !ok && got == http.StatusCreated {
+			t.Errorf("register %q was accepted", uri)
+		}
+	}
+}
+
+func TestPasswordChangeSignsOutOtherSessions(t *testing.T) {
+	o, first := newOwnerServer(t)
+	res := o.do(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "dev", "password": "arza-dev-password"}, nil, "")
+	res.Body.Close()
+	second := res.Cookies()
+	if len(second) == 0 {
+		t.Fatalf("second sign-in set no cookie: %d", res.StatusCode)
+	}
+	if got := o.status(http.MethodPost, "/api/v1/account/password", map[string]string{
+		"current_password": "arza-dev-password", "new_password": "a-new-long-password",
+	}, first, ""); got >= 300 {
+		t.Fatalf("change password: %d", got)
+	}
+	if got := o.status(http.MethodGet, "/api/v1/entities", nil, second, ""); got != http.StatusUnauthorized {
+		t.Fatalf("other session still works after a password change: %d", got)
+	}
+	if got := o.status(http.MethodGet, "/api/v1/entities", nil, first, ""); got != http.StatusOK {
+		t.Fatalf("the session that changed the password was signed out: %d", got)
+	}
+}
+
+func TestUploadedPagesAreNotServedAsArza(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	page := `<script>fetch("/api/v1/account/tokens",{method:"POST"})</script>`
+	f, _, err := o.svc.UploadFile(userCtx("dev"), "evil.html", "text/html", strings.NewReader(page), int64(len(page)), nil)
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+	res := o.do(http.MethodGet, "/api/v1/files/"+f.ID.String()+"/content", nil, cookies, "")
+	res.Body.Close()
+	if !strings.HasPrefix(res.Header.Get("Content-Disposition"), "attachment") {
+		t.Errorf("HTML served inline: Content-Disposition %q", res.Header.Get("Content-Disposition"))
+	}
+	if !strings.Contains(res.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Errorf("HTML served without a sandbox: CSP %q", res.Header.Get("Content-Security-Policy"))
+	}
+}
+
+func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
+	svc, _ := newTestService(t)
+	uctx, actx := userCtx("owner"), aiCtx("Claude")
+	body := "my diary"
+	note, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "Diary", Body: &body})
+	if err != nil {
+		t.Fatalf("create note: %v", err)
+	}
+	locked := true
+	if _, err := svc.UpdateEntity(uctx, note.ID, service.UpdateEntityInput{Locked: &locked}); err != nil {
+		t.Fatalf("lock note: %v", err)
+	}
+	acts, err := svc.ListActivity(actx, nil, "", 50, 0)
+	if err != nil {
+		t.Fatalf("AI activity: %v", err)
+	}
+	for _, a := range acts {
+		if a.EntityID != nil && *a.EntityID == note.ID {
+			t.Fatalf("AI sees activity of a locked note: %+v", a)
+		}
+	}
+	all, _ := svc.ListActivity(uctx, &note.ID, domain.ActionUpdated, 1, 0)
+	if len(all) != 1 {
+		t.Fatalf("owner can't see the lock change")
+	}
+	if err := svc.UndoActivity(actx, all[0].ID); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("AI undid the owner's lock: %v", err)
+	}
+
+	vault, _ := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "folder", Title: "Vault", Locked: true})
+	for range 3 {
+		if _, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "secret", ParentID: &vault.ID}); err != nil {
+			t.Fatalf("create in vault: %v", err)
+		}
+	}
+	for range 2 {
+		if _, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "public"}); err != nil {
+			t.Fatalf("create public: %v", err)
+		}
+	}
+	page, err := svc.ListEntities(actx, store.ListFilter{Types: []string{"note"}, Limit: 2})
+	if err != nil {
+		t.Fatalf("AI list: %v", err)
+	}
+	if len(page) != 2 {
+		t.Fatalf("AI got a short page of %d items while 2 public notes exist", len(page))
+	}
+	for _, e := range page {
+		if e.Title != "public" {
+			t.Fatalf("AI listed %q", e.Title)
+		}
+	}
+}
