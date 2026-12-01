@@ -418,6 +418,8 @@ func (s *S3) AbortParts(ctx context.Context, key, upload string) error {
 
 var Sizes = map[string]int{"s": 342, "l": 780}
 
+const MaxCoverPixels = 40_000_000
+
 var KeyPattern = regexp.MustCompile(`^[0-9a-f]{40}-[sl]\.jpg$`)
 
 func Keys(src string) map[string]string {
@@ -446,6 +448,13 @@ func (c *Cacher) Cache(ctx context.Context, src string) (map[string]string, erro
 	data, err := c.download(ctx, src)
 	if err != nil {
 		return nil, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", src, err)
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > MaxCoverPixels {
+		return nil, fmt.Errorf("decode %s: %dx%d is too large for a cover", src, cfg.Width, cfg.Height)
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

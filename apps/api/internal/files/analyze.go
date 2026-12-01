@@ -35,7 +35,22 @@ const (
 	CoverWidth = 600
 	MaxText    = 200_000
 	maxImage   = 100 << 20
+	MaxPixels  = 120_000_000
 )
+
+var errTooManyPixels = errors.New("image has too many pixels to decode")
+
+func decodeImage(data []byte) (image.Image, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > MaxPixels {
+		return nil, errTooManyPixels
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	return img, err
+}
 
 type Result struct {
 	Kind     string
@@ -154,7 +169,7 @@ func analyzeImage(ctx context.Context, data []byte, name string, r *Result) {
 		decodable = jpg
 	}
 	readEXIF(decodable, r)
-	img, _, err := image.Decode(bytes.NewReader(decodable))
+	img, err := decodeImage(decodable)
 	if err != nil {
 		return
 	}
@@ -333,7 +348,7 @@ func analyzePDF(ctx context.Context, path string, r *Result) {
 			return command(ctx, "pdftoppm", "-png", "-f", "1", "-l", "1", "-scale-to", strconv.Itoa(ThumbWidth*2), "-singlefile",
 				path, strings.TrimSuffix(out, ".png"))
 		}); err == nil {
-			if img, _, err := image.Decode(bytes.NewReader(png)); err == nil {
+			if img, err := decodeImage(png); err == nil {
 				r.Thumb = thumbnail(img, ThumbWidth)
 			}
 		}
@@ -380,7 +395,7 @@ func analyzeMedia(ctx context.Context, path string, r *Result) {
 				return command(ctx, "ffmpeg", "-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1", "-vf",
 					"scale="+strconv.Itoa(CoverWidth)+":-2", "-y", out)
 			}); err == nil {
-				if img, _, err := image.Decode(bytes.NewReader(jpg)); err == nil {
+				if img, err := decodeImage(jpg); err == nil {
 					r.Thumb = thumbnail(img, CoverWidth)
 				}
 			}
@@ -398,7 +413,7 @@ func analyzeMedia(ctx context.Context, path string, r *Result) {
 		return command(ctx, "ffmpeg", "-v", "error", "-ss", at, "-i", path, "-frames:v", "1", "-vf",
 			"scale="+strconv.Itoa(ThumbWidth)+":-2", "-y", out)
 	}); err == nil {
-		if img, _, err := image.Decode(bytes.NewReader(jpg)); err == nil {
+		if img, err := decodeImage(jpg); err == nil {
 			r.Thumb = thumbnail(img, ThumbWidth)
 		}
 	}
