@@ -500,25 +500,26 @@ func (q *Queries) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
 }
 
 type Device struct {
-	ID        uuid.UUID `json:"id"`
-	Name      string    `json:"name"`
-	Platform  string    `json:"platform"`
-	Version   string    `json:"version"`
-	LastSeen  time.Time `json:"last_seen"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	Platform  string     `json:"platform"`
+	Version   string     `json:"version"`
+	LastSeen  *time.Time `json:"last_seen,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 func (q *Queries) UpsertDevice(ctx context.Context, name, platform, version string, tokenHash []byte) (uuid.UUID, error) {
 	id := domain.NewID()
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
-		`INSERT INTO devices (id, name, platform, version, token_hash, last_seen, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id.String(), name, platform, version, tokenHash, now, now)
+		`INSERT INTO devices (id, name, platform, version, token_hash, last_seen, created_at) VALUES (?, ?, ?, ?, ?, '', ?)`,
+		id.String(), name, platform, version, tokenHash, now)
 	return id, err
 }
 
 func (q *Queries) GetDeviceByHash(ctx context.Context, tokenHash []byte) (*Device, error) {
-	var idStr, name, platform, version, lastSeen, created string
+	var idStr, name, platform, version, created string
+	var lastSeen sql.NullString
 	err := q.db.QueryRowContext(ctx,
 		`SELECT id, name, platform, version, last_seen, created_at FROM devices WHERE token_hash = ? AND removed_at IS NULL`,
 		tokenHash).Scan(&idStr, &name, &platform, &version, &lastSeen, &created)
@@ -531,14 +532,17 @@ func (q *Queries) GetDeviceByHash(ctx context.Context, tokenHash []byte) (*Devic
 	id, _ := uuid.Parse(idStr)
 	return &Device{
 		ID: id, Name: name, Platform: platform, Version: version,
-		LastSeen: parseTime(lastSeen), CreatedAt: parseTime(created),
+		LastSeen: parseOptTime(lastSeen), CreatedAt: parseTime(created),
 	}, nil
 }
 
-func (q *Queries) TouchDevice(ctx context.Context, id uuid.UUID, version string) error {
+func (q *Queries) TouchDevice(ctx context.Context, id uuid.UUID, platform, version string) error {
 	_, err := q.db.ExecContext(ctx,
-		`UPDATE devices SET last_seen = ?, version = CASE WHEN ? != '' THEN ? ELSE version END WHERE id = ?`,
-		formatTime(time.Now()), version, version, id.String())
+		`UPDATE devices SET last_seen = ?,
+		   platform = CASE WHEN ? != '' THEN ? ELSE platform END,
+		   version = CASE WHEN ? != '' THEN ? ELSE version END
+		 WHERE id = ?`,
+		formatTime(time.Now()), platform, platform, version, version, id.String())
 	return err
 }
 
@@ -551,14 +555,15 @@ func (q *Queries) ListDevices(ctx context.Context) ([]Device, error) {
 	defer rows.Close()
 	out := []Device{}
 	for rows.Next() {
-		var idStr, name, platform, version, lastSeen, created string
+		var idStr, name, platform, version, created string
+		var lastSeen sql.NullString
 		if err := rows.Scan(&idStr, &name, &platform, &version, &lastSeen, &created); err != nil {
 			return nil, err
 		}
 		id, _ := uuid.Parse(idStr)
 		out = append(out, Device{
 			ID: id, Name: name, Platform: platform, Version: version,
-			LastSeen: parseTime(lastSeen), CreatedAt: parseTime(created),
+			LastSeen: parseOptTime(lastSeen), CreatedAt: parseTime(created),
 		})
 	}
 	return out, rows.Err()

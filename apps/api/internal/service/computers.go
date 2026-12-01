@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,41 +27,142 @@ type TrayResponse struct {
 	Error  string `json:"error,omitempty"`
 }
 
-type trayConn struct {
-	device  store.Device
-	send    chan TrayRequest
-	mu      sync.Mutex
-	pending map[string]chan TrayResponse
+type TrayCloseReason int
+
+const (
+	TrayGone TrayCloseReason = iota
+	TrayReplaced
+	TrayRemoved
+)
+
+const (
+	trayCallTimeout  = 60 * time.Second
+	ComputerWriteMax = 8 << 20
+)
+
+var ErrComputerDisconnected = errors.New("the computer disconnected before it answered")
+
+type TrayConn struct {
+	device      store.Device
+	connectedAt time.Time
+	send        chan TrayRequest
+	done        chan struct{}
+	closeOnce   sync.Once
+	reason      TrayCloseReason
+	mu          sync.Mutex
+	pending     map[string]chan TrayResponse
+}
+
+func (c *TrayConn) close(reason TrayCloseReason) {
+	c.closeOnce.Do(func() {
+		c.reason = reason
+		close(c.done)
+	})
+}
+
+func (c *TrayConn) SendCh() <-chan TrayRequest { return c.send }
+
+func (c *TrayConn) Done() <-chan struct{} { return c.done }
+
+func (c *TrayConn) Reason() TrayCloseReason {
+	<-c.done
+	return c.reason
+}
+
+func (c *TrayConn) Deliver(resp TrayResponse) {
+	c.mu.Lock()
+	ch := c.pending[resp.ID]
+	delete(c.pending, resp.ID)
+	c.mu.Unlock()
+	if ch != nil {
+		ch <- resp
+	}
+}
+
+func (c *TrayConn) Call(ctx context.Context, method string, params map[string]any) (any, error) {
+	reqID := uuid.NewString()
+	ch := make(chan TrayResponse, 1)
+	c.mu.Lock()
+	c.pending[reqID] = ch
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, reqID)
+		c.mu.Unlock()
+	}()
+
+	timeout := time.NewTimer(trayCallTimeout)
+	defer timeout.Stop()
+	select {
+	case c.send <- TrayRequest{ID: reqID, Method: method, Params: params}:
+	case <-c.done:
+		return nil, ErrComputerDisconnected
+	case <-timeout.C:
+		return nil, errors.New("computer timed out")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	select {
+	case resp := <-ch:
+		if resp.Error != "" {
+			return nil, errors.New(resp.Error)
+		}
+		return resp.Result, nil
+	case <-c.done:
+		return nil, ErrComputerDisconnected
+	case <-timeout.C:
+		return nil, errors.New("computer timed out")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 type trayHub struct {
 	mu    sync.RWMutex
-	conns map[uuid.UUID]*trayConn
+	conns map[uuid.UUID]*TrayConn
 }
 
 func newTrayHub() *trayHub {
-	return &trayHub{conns: map[uuid.UUID]*trayConn{}}
+	return &trayHub{conns: map[uuid.UUID]*TrayConn{}}
 }
 
-func (h *trayHub) register(dev store.Device) *trayConn {
-	c := &trayConn{
-		device:  dev,
-		send:    make(chan TrayRequest, 16),
-		pending: map[string]chan TrayResponse{},
+func (h *trayHub) register(dev store.Device) *TrayConn {
+	c := &TrayConn{
+		device:      dev,
+		connectedAt: time.Now(),
+		send:        make(chan TrayRequest, 16),
+		done:        make(chan struct{}),
+		pending:     map[string]chan TrayResponse{},
 	}
 	h.mu.Lock()
+	old := h.conns[dev.ID]
 	h.conns[dev.ID] = c
 	h.mu.Unlock()
+	if old != nil {
+		old.close(TrayReplaced)
+	}
 	return c
 }
 
-func (h *trayHub) unregister(id uuid.UUID) {
+func (h *trayHub) unregister(c *TrayConn) bool {
 	h.mu.Lock()
-	if c, ok := h.conns[id]; ok {
-		delete(h.conns, id)
-		close(c.send)
+	current := h.conns[c.device.ID] == c
+	if current {
+		delete(h.conns, c.device.ID)
 	}
 	h.mu.Unlock()
+	c.close(TrayGone)
+	return current
+}
+
+func (h *trayHub) remove(id uuid.UUID) {
+	h.mu.Lock()
+	c := h.conns[id]
+	delete(h.conns, id)
+	h.mu.Unlock()
+	if c != nil {
+		c.close(TrayRemoved)
+	}
 }
 
 func (h *trayHub) onlineIDs() map[uuid.UUID]bool {
@@ -74,63 +175,21 @@ func (h *trayHub) onlineIDs() map[uuid.UUID]bool {
 	return out
 }
 
-func (h *trayHub) pick(target string) *trayConn {
+func (h *trayHub) pick(target string) *TrayConn {
+	target = strings.TrimSpace(target)
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	if target != "" {
-		for _, c := range h.conns {
-			if c.device.ID.String() == target || c.device.Name == target {
-				return c
-			}
-		}
-		return nil
-	}
+	var best *TrayConn
 	for _, c := range h.conns {
-		return c
-	}
-	return nil
-}
-
-func (c *trayConn) SendCh() <-chan TrayRequest { return c.send }
-
-func (c *trayConn) Deliver(resp TrayResponse) {
-	c.mu.Lock()
-	ch := c.pending[resp.ID]
-	delete(c.pending, resp.ID)
-	c.mu.Unlock()
-	if ch != nil {
-		ch <- resp
-	}
-}
-
-func (c *trayConn) Call(ctx context.Context, method string, params map[string]any) (any, error) {
-	reqID := uuid.NewString()
-	ch := make(chan TrayResponse, 1)
-	c.mu.Lock()
-	c.pending[reqID] = ch
-	c.mu.Unlock()
-	defer func() {
-		c.mu.Lock()
-		delete(c.pending, reqID)
-		c.mu.Unlock()
-	}()
-
-	select {
-	case c.send <- TrayRequest{ID: reqID, Method: method, Params: params}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	select {
-	case resp := <-ch:
-		if resp.Error != "" {
-			return nil, errors.New(resp.Error)
+		if target != "" && c.device.ID.String() != target && !strings.EqualFold(c.device.Name, target) {
+			continue
 		}
-		return resp.Result, nil
-	case <-time.After(60 * time.Second):
-		return nil, errors.New("computer timed out")
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		if best == nil || c.connectedAt.After(best.connectedAt) ||
+			(c.connectedAt.Equal(best.connectedAt) && c.device.ID.String() > best.device.ID.String()) {
+			best = c
+		}
 	}
+	return best
 }
 
 type DeviceStatus struct {
@@ -153,25 +212,26 @@ func (s *Service) RegisterDevice(ctx context.Context, name, platform, version st
 	if err != nil {
 		return "", nil, err
 	}
-	now := time.Now().UTC()
-	return raw, &store.Device{ID: id, Name: name, Platform: platform, Version: version, LastSeen: now, CreatedAt: now}, nil
+	return raw, &store.Device{ID: id, Name: name, Platform: platform, Version: version, CreatedAt: time.Now().UTC()}, nil
 }
 
-func (s *Service) AuthenticateDevice(ctx context.Context, rawToken, version string) (*store.Device, error) {
+func (s *Service) AuthenticateDevice(ctx context.Context, rawToken, platform, version string) (*store.Device, error) {
 	dev, err := s.store.Q().GetDeviceByHash(ctx, auth.HashToken(rawToken))
 	if err != nil {
 		return nil, domain.ErrUnauthorized
 	}
-	_ = s.store.Q().TouchDevice(ctx, dev.ID, version)
+	_ = s.store.Q().TouchDevice(ctx, dev.ID, platform, version)
 	return dev, nil
 }
 
-func (s *Service) AttachTray(dev store.Device) (*trayConn, func()) {
+func (s *Service) AttachTray(dev store.Device) (*TrayConn, func()) {
 	c := s.trays.register(dev)
 	s.publish("device", dev.ID, nil, "online")
 	return c, func() {
-		s.trays.unregister(dev.ID)
-		s.publish("device", dev.ID, nil, "offline")
+		if s.trays.unregister(c) {
+			_ = s.store.Q().TouchDevice(context.Background(), dev.ID, "", "")
+			s.publish("device", dev.ID, nil, "offline")
+		}
 	}
 }
 
@@ -195,16 +255,22 @@ func (s *Service) RemoveDevice(ctx context.Context, id uuid.UUID) error {
 	if _, err := writer(ctx); err != nil {
 		return err
 	}
-	s.trays.unregister(id)
-	return s.store.Q().RemoveDevice(ctx, id)
+	if err := s.store.Q().RemoveDevice(ctx, id); err != nil {
+		return err
+	}
+	s.trays.remove(id)
+	return nil
 }
 
-func (s *Service) CallComputer(ctx context.Context, computer, method string, params map[string]any) (any, error) {
+func (s *Service) CallComputer(ctx context.Context, computer, method string, params map[string]any) (map[string]any, error) {
 	if _, err := writer(ctx); err != nil {
 		return nil, err
 	}
 	if !s.GetSettingBool(ctx, "allow_computers") {
 		return nil, errors.New("computer access is disabled: enable 'Can use my computers' in Settings")
+	}
+	if content, ok := params["content"].(string); ok && len(content) > ComputerWriteMax {
+		return nil, domain.Invalid("content", "content is larger than %d MiB", ComputerWriteMax>>20)
 	}
 	c := s.trays.pick(computer)
 	if c == nil {
@@ -213,7 +279,14 @@ func (s *Service) CallComputer(ctx context.Context, computer, method string, par
 		}
 		return nil, errors.New("no computer is currently connected")
 	}
-	return c.Call(ctx, method, params)
+	res, callErr := c.Call(ctx, method, params)
+	if callErr != nil {
+		return nil, fmt.Errorf("%s: %w", c.device.Name, callErr)
+	}
+	out, ok := res.(map[string]any)
+	if !ok {
+		out = map[string]any{"result": res}
+	}
+	out["computer"] = c.device.Name
+	return out, nil
 }
-
-var _ = json.Marshal

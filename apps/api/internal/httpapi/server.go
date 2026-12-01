@@ -246,10 +246,19 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+const (
+	trayReadLimit     = 16 << 20
+	trayPingInterval  = 30 * time.Second
+	trayPingTimeout   = 20 * time.Second
+	trayWriteTimeout  = 30 * time.Second
+	trayStatusReplace = websocket.StatusCode(4001)
+	trayStatusRemoved = websocket.StatusCode(4002)
+)
+
 func (s *Server) handleTrayWS(w http.ResponseWriter, r *http.Request) {
 	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	ver := r.Header.Get("X-Arza-Tray-Version")
-	dev, err := s.svc.AuthenticateDevice(r.Context(), strings.TrimSpace(tok), ver)
+	dev, err := s.svc.AuthenticateDevice(r.Context(), strings.TrimSpace(tok),
+		r.Header.Get("X-Arza-Tray-Platform"), r.Header.Get("X-Arza-Tray-Version"))
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -259,6 +268,7 @@ func (s *Server) handleTrayWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
+	ws.SetReadLimit(trayReadLimit)
 
 	conn, detach := s.svc.AttachTray(*dev)
 	defer detach()
@@ -268,15 +278,33 @@ func (s *Server) handleTrayWS(w http.ResponseWriter, r *http.Request) {
 
 	go func() {
 		defer cancel()
+		ping := time.NewTicker(trayPingInterval)
+		defer ping.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case req, ok := <-conn.SendCh():
-				if !ok {
-					return
+			case <-conn.Done():
+				switch conn.Reason() {
+				case service.TrayReplaced:
+					_ = ws.Close(trayStatusReplace, "replaced by a newer connection")
+				case service.TrayRemoved:
+					_ = ws.Close(trayStatusRemoved, "computer removed")
 				}
-				if err := wsjson.Write(ctx, ws, req); err != nil {
+				return
+			case <-ping.C:
+				go func() {
+					pctx, pcancel := context.WithTimeout(ctx, trayPingTimeout)
+					defer pcancel()
+					if ws.Ping(pctx) != nil {
+						cancel()
+					}
+				}()
+			case req := <-conn.SendCh():
+				wctx, wcancel := context.WithTimeout(ctx, trayWriteTimeout)
+				err := wsjson.Write(wctx, ws, req)
+				wcancel()
+				if err != nil {
 					return
 				}
 			}
