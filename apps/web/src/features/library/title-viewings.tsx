@@ -4,14 +4,14 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useLogViewings } from "./api"
 
-export function LogViewingButton({ ids, label, small, main }: { ids: string[]; label: string; small?: boolean; main?: boolean }) {
+export function LogViewingButton({ ids, verb, small, main }: { ids: string[]; verb: string; small?: boolean; main?: boolean }) {
   const log = useLogViewings()
   const submit = () =>
     log.mutate(
       { ids },
       {
         onSuccess: () => {
-          toast.success("Logged for today")
+          toast.success(`Marked ${verb}`)
         },
       },
     )
@@ -25,7 +25,7 @@ export function LogViewingButton({ ids, label, small, main }: { ids: string[]; l
         onClick={submit}
       >
         <Check className="size-3.5" />
-        {label}
+        Mark {verb}
       </Button>
     </div>
   )

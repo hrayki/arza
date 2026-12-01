@@ -176,7 +176,7 @@ function Title({ entity }: { entity: Entity }) {
               </Button>
             )}
             {!isShow && entity.type !== "podcast" && props.status !== "done" && (
-              <LogViewingButton ids={[entity.id]} label={`Mark ${done}`} main={entity.type !== "article"} />
+              <LogViewingButton ids={[entity.id]} verb={done} main={entity.type !== "article"} />
             )}
             <ExternalLinks entity={entity} />
           </>
