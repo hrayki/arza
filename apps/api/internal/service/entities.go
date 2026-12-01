@@ -465,7 +465,7 @@ func (s *Service) EntityLinks(ctx context.Context, entityID uuid.UUID) (*EntityL
 	}
 	linked := make([]LinkedItem, 0, len(rels))
 	for _, r := range rels {
-		if r.Type == domain.RelationInPlaylist {
+		if r.Type == domain.RelationInPlaylist || r.Type == domain.RelationInSeries {
 			continue
 		}
 		otherID := r.TargetID
@@ -789,6 +789,31 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 					}
 				}
 				if err := q.ReplaceRelations(ctx, eid, domain.RelationInPlaylist, ids); err != nil {
+					return err
+				}
+				break
+			}
+			if raw, ok := act.Changes["series_before"].([]any); ok {
+				typ = "series"
+				entries := make([]store.LabeledTarget, 0, len(raw))
+				for i, v := range raw {
+					m, _ := v.(map[string]any)
+					idStr, _ := m["id"].(string)
+					id, err := uuid.Parse(idStr)
+					if err != nil {
+						continue
+					}
+					if _, err := q.GetEntity(ctx, id, true); err != nil {
+						continue
+					}
+					pos := float64(i + 1)
+					if p, ok := m["position"].(float64); ok {
+						pos = p
+					}
+					lbl, _ := m["label"].(string)
+					entries = append(entries, store.LabeledTarget{TargetID: id, Position: pos, Label: lbl})
+				}
+				if err := q.ReplaceLabeledRelations(ctx, eid, domain.RelationInSeries, entries); err != nil {
 					return err
 				}
 				break

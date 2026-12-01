@@ -211,3 +211,33 @@ data class SessionInfo(
 )
 
 @Serializable data class UploadResult(val entity: EntityDetail, val duplicate: Boolean = false)
+
+@Serializable
+data class SeriesItemEntry(
+    val item: EntitySummary,
+    val position: Double = 0.0,
+    val label: String = "",
+)
+
+@Serializable
+data class SeriesView(
+    val series: EntitySummary,
+    val kind: String = "",
+    val collapse: Boolean = false,
+    val items: List<SeriesItemEntry> = emptyList(),
+    val done: Int = 0,
+    val total: Int = 0,
+)
+
+@Serializable
+data class ItemSeriesContext(
+    val series: EntitySummary,
+    val kind: String = "",
+    val index: Int = 0,
+    val total: Int = 0,
+    val done: Int = 0,
+    val label: String = "",
+    val prev: SeriesItemEntry? = null,
+    val next: SeriesItemEntry? = null,
+    val items: List<SeriesItemEntry> = emptyList(),
+)

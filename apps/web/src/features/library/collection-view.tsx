@@ -4,6 +4,8 @@ import type { LibraryItem } from "./api"
 import { mediaMeta, statusLabel } from "./api"
 import { Poster, Progress, StatusDot } from "./bits"
 import { kindInfo } from "./kinds"
+import type { SeriesView } from "./series-api"
+import { SeriesCard } from "./series-page"
 
 const meta = mediaMeta
 const prop = (it: LibraryItem, key: string) => (it.properties as Record<string, unknown>)[key]
@@ -64,10 +66,13 @@ export function CollectionSkeleton({ kind }: { kind: string }) {
   )
 }
 
-export function CollectionView({ items }: { items: LibraryItem[] }) {
-  if (items.length > 0 && items.every((it) => it.type === "article")) return <ArticleCards items={items} />
+export function CollectionView({ items, collapsedSeries = [] }: { items: LibraryItem[]; collapsedSeries?: SeriesView[] }) {
+  if (items.length > 0 && collapsedSeries.length === 0 && items.every((it) => it.type === "article")) return <ArticleCards items={items} />
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-x-4 gap-y-6">
+      {collapsedSeries.map((ser) => (
+        <SeriesCard key={ser.series.id} entry={ser} />
+      ))}
       {items.map((it) => (
         <Link key={it.id} to="/library/$id" params={{ id: it.id }} className="group flex flex-col gap-2">
           <div className="relative">

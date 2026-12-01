@@ -1,12 +1,18 @@
 import { Link } from "@tanstack/react-router"
 import { format, parseISO } from "date-fns"
+import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react"
 import { useState } from "react"
+import { toast } from "sonner"
 import { type Entity } from "@/api/client"
 import { Fact } from "@/components/detail"
 import { inlineField } from "@/components/page"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import { Poster, Progress } from "./bits"
 import { mediaMeta, useLibrary, type MediaKind } from "./api"
+import { useEntitySeries, useSeriesList, useSetSeriesItems, type SeriesKind } from "./series-api"
+import { CreateSeriesDialog } from "./series-page"
 
 const md = mediaMeta
 
@@ -156,29 +162,178 @@ export function ExternalLinks({ entity }: { entity: Entity }) {
 
 const releasedOn = (e: { metadata?: unknown }) => String(md(e, "released") || md(e, "year") || "")
 
+const seriesEligible = new Set<string>(["book", "movie", "show", "game", "podcast"])
+
 export function SeriesLine({ entity }: { entity: Entity }) {
-  const series = md(entity, "series")
-  const seriesId = md(entity, "series_id")
+  const eligible = seriesEligible.has(entity.type)
+  const kind = (eligible ? entity.type : "book") as SeriesKind
+  const catalogSeries = typeof md(entity, "series") === "string" ? String(md(entity, "series")) : ""
+  const catalogSeriesId = md(entity, "series_id")
+  const { data: memberships = [] } = useEntitySeries(entity.id, eligible)
+  const { data: sameKindSeries = [] } = useSeriesList(kind, eligible)
   const { data: items = [] } = useLibrary(entity.type as MediaKind)
-  if (typeof series !== "string" || !series || !seriesId) return null
-  const others = items
-    .filter((it) => it.id !== entity.id && md(it, "series_id") === seriesId)
-    .sort((a, b) => releasedOn(a).localeCompare(releasedOn(b)))
-  if (!others.length) return null
+  const setSeriesItems = useSetSeriesItems()
+  const [picking, setPicking] = useState(false)
+  const [creating, setCreating] = useState(false)
+
+  if (!eligible) return null
+
+  const memberSeriesIds = new Set(memberships.map((m) => m.series.id))
+  const joinable = sameKindSeries.filter((s) => !memberSeriesIds.has(s.series.id))
+  const catalogSiblings =
+    memberships.length === 0 && catalogSeries && catalogSeriesId
+      ? items
+          .filter((it) => it.id !== entity.id && md(it, "series_id") === catalogSeriesId)
+          .sort((a, b) => releasedOn(a).localeCompare(releasedOn(b)))
+      : []
+
+  const attachToSeries = (ser: (typeof joinable)[number]) => {
+    const next = [
+      ...ser.items.map((x, idx) => ({ id: x.item.id, position: x.position || idx + 1, label: x.label })),
+      { id: entity.id, position: ser.items.length + 1 },
+    ]
+    setSeriesItems.mutate(
+      { id: ser.series.id, items: next },
+      {
+        onSuccess: () => {
+          setPicking(false)
+          toast.success(`Added to “${ser.series.title}”`)
+        },
+      },
+    )
+  }
+
   return (
-    <section className="mt-10">
-      <h2 className="mb-3 text-sm font-semibold">Part of {series}</h2>
-      <ul className="space-y-1.5">
-        {others.map((it) => (
-          <li key={it.id} className="flex items-center gap-2 text-sm">
-            <Link to="/library/$id" params={{ id: it.id }} className="flex min-w-0 items-center gap-1.5 font-medium hover:underline">
-              <Poster src={md(it, "thumb")} title={it.title} kind={it.type} className="w-4 shrink-0" />
-              <span className="truncate">{it.title}</span>
+    <section className="mt-10 space-y-5">
+      {memberships.map((m) => (
+        <div key={m.series.id} className="space-y-3 rounded-xl border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link
+              to="/library/series/$id"
+              params={{ id: m.series.id }}
+              className="inline-flex items-center gap-2 text-sm font-semibold hover:underline"
+            >
+              <Layers className="size-4 text-muted-foreground" />
+              <span>Part of {m.series.title}</span>
+              <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                {m.done}/{m.total}
+              </span>
             </Link>
-            {Boolean(md(it, "year")) && <span className="shrink-0 text-xs text-muted-foreground">{String(md(it, "year"))}</span>}
-          </li>
-        ))}
-      </ul>
+            <div className="flex items-center gap-1.5">
+              {m.prev && (
+                <Link
+                  to="/library/$id"
+                  params={{ id: m.prev.item.id }}
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-accent"
+                >
+                  <ArrowLeft className="size-3" />
+                  <span className="max-w-28 truncate">{m.prev.label || m.prev.item.title}</span>
+                </Link>
+              )}
+              {m.next && (
+                <Link
+                  to="/library/$id"
+                  params={{ id: m.next.item.id }}
+                  className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:bg-accent"
+                >
+                  <span className="max-w-28 truncate">{m.next.label || m.next.item.title}</span>
+                  <ArrowRight className="size-3" />
+                </Link>
+              )}
+            </div>
+          </div>
+          <ul className="space-y-1.5">
+            {m.items.map((entry, idx) => {
+              const current = entry.item.id === entity.id
+              return (
+                <li key={entry.item.id} className={cn("flex items-center gap-2 text-sm", current && "font-semibold")}>
+                  <span className="w-12 shrink-0 truncate text-xs text-muted-foreground tabular-nums">{entry.label || `#${idx + 1}`}</span>
+                  <Link
+                    to="/library/$id"
+                    params={{ id: entry.item.id }}
+                    className={cn("flex min-w-0 items-center gap-1.5 hover:underline", current && "text-foreground")}
+                  >
+                    <Poster src={md(entry.item, "thumb")} title={entry.item.title} kind={entry.item.type} className="w-4 shrink-0" />
+                    <span className="truncate">{entry.item.title}</span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      ))}
+
+      {catalogSiblings.length > 0 && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Part of {catalogSeries}</h2>
+            <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+              <Layers className="size-3.5" /> Create series
+            </Button>
+          </div>
+          <ul className="space-y-1.5">
+            {catalogSiblings.map((it) => (
+              <li key={it.id} className="flex items-center gap-2 text-sm">
+                <Link to="/library/$id" params={{ id: it.id }} className="flex min-w-0 items-center gap-1.5 font-medium hover:underline">
+                  <Poster src={md(it, "thumb")} title={it.title} kind={it.type} className="w-4 shrink-0" />
+                  <span className="truncate">{it.title}</span>
+                </Link>
+                {Boolean(md(it, "year")) && <span className="shrink-0 text-xs text-muted-foreground">{String(md(it, "year"))}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div>
+        <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
+          <Plus className="size-3.5" /> {memberships.length ? "Add to another series" : "Add to series"}
+        </Button>
+      </div>
+
+      <Dialog open={picking} onOpenChange={setPicking}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add to series</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 pt-1">
+            {joinable.length > 0 && (
+              <div className="divide-y rounded-xl border">
+                {joinable.map((s) => (
+                  <button
+                    key={s.series.id}
+                    type="button"
+                    disabled={setSeriesItems.isPending}
+                    onClick={() => attachToSeries(s)}
+                    className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm hover:bg-accent"
+                  >
+                    <span className="truncate font-medium">{s.series.title}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{s.total}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <Button
+              variant="outline"
+              className="w-full"
+              onClick={() => {
+                setPicking(false)
+                setCreating(true)
+              }}
+            >
+              <Plus className="size-3.5" /> {catalogSeries ? `New series “${catalogSeries}”` : "Create new series"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <CreateSeriesDialog
+        open={creating}
+        onOpenChange={setCreating}
+        defaultKind={kind}
+        initialTitle={catalogSeries}
+        initialItemId={entity.id}
+      />
     </section>
   )
 }

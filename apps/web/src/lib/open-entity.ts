@@ -48,6 +48,9 @@ export function useOpenEntity() {
             params: { id: e.type === "episode" && "parent_id" in e && e.parent_id ? String(e.parent_id) : e.id },
           })
           break
+        case "series":
+          navigate({ to: "/library/series/$id", params: { id: e.id } })
+          break
         case "album":
           navigate({ to: "/music/$id", params: { id: e.id } })
           break

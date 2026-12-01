@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Check, Library, Plus } from "lucide-react"
+import { Check, Layers, Library, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { FilterChips, Page, PageHeader, PageTools } from "@/components/page"
@@ -13,6 +13,8 @@ import { mediaMeta, statusesFor, useLibraries, useLogViewings, useUpNext, type L
 import { Attribution, Poster, Progress } from "./bits"
 import { CollectionSkeleton, CollectionView } from "./collection-view"
 import { kindInfo } from "./kinds"
+import { useSeriesList, type SeriesKind } from "./series-api"
+import { CreateSeriesDialog } from "./series-page"
 
 type Sort = "added" | "title" | "year"
 
@@ -93,11 +95,31 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   const [sort, setSort] = useState<Sort>(() => stored(sortKey, "added", ["added", "title", "year"]))
   const [status, setStatus] = useState<string>("all")
   const [adding, setAdding] = useState(false)
+  const [creatingSeries, setCreatingSeries] = useState(false)
+  const info = kindInfo(kind)
+  const media = kind !== "article"
+  const { data: seriesList = [] } = useSeriesList(mixed || !media ? undefined : (kind as SeriesKind), media)
+
+  const collapsedSeries = useMemo(
+    () => (media && status === "all" ? seriesList.filter((s) => s.collapse && s.items.length > 0) : []),
+    [media, seriesList, status],
+  )
+  const collapsedIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const s of collapsedSeries) {
+      for (const entry of s.items) ids.add(entry.item.id)
+    }
+    return ids
+  }, [collapsedSeries])
+  const stripSeries = useMemo(() => (media ? seriesList.filter((s) => !s.collapse || s.items.length === 0) : []), [media, seriesList])
 
   const shown = useMemo(() => {
-    const filtered = status === "all" ? items : items.filter((it) => (it.properties as Record<string, unknown>).status === status)
+    const filtered =
+      status === "all"
+        ? items.filter((it) => !collapsedIds.has(it.id))
+        : items.filter((it) => (it.properties as Record<string, unknown>).status === status)
     return sortItems(filtered, sort)
-  }, [items, status, sort])
+  }, [items, status, sort, collapsedIds])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -108,8 +130,6 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
     return c
   }, [items])
 
-  const info = kindInfo(kind)
-  const media = kind !== "article"
   const noun = mixed ? "" : info.noun
   const sortOptions = sorts.map((s) => ({ value: s.id, label: s.label }))
   const pickSort = (v: Sort) => {
@@ -145,6 +165,18 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         }
         actions={
           <>
+            {media && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 max-sm:w-8 max-sm:px-0"
+                onClick={() => setCreatingSeries(true)}
+                aria-label="New series"
+              >
+                <Layers className="size-3.5" />
+                <span className="max-sm:hidden">New series</span>
+              </Button>
+            )}
             <Button
               size="sm"
               className="h-8 max-sm:w-8 max-sm:px-0"
@@ -175,10 +207,32 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         <UpNext kind={mixed ? undefined : kind === "show" || kind === "podcast" ? kind : undefined} />
       )}
 
+      {stripSeries.length > 0 && (
+        <section className="mt-6">
+          <h2 className="mb-2 text-sm font-semibold">Series</h2>
+          <div className="flex flex-wrap gap-2">
+            {stripSeries.map((s) => (
+              <Link
+                key={s.series.id}
+                to="/library/series/$id"
+                params={{ id: s.series.id }}
+                className="inline-flex items-center gap-2 rounded-xl border bg-card px-3 py-1.5 text-sm hover:bg-accent"
+              >
+                <Layers className="size-3.5 text-muted-foreground" />
+                <span className="font-medium">{s.series.title}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {s.done}/{s.total}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="mt-6">
         {isLoading ? (
           <CollectionSkeleton kind={kind} />
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && collapsedSeries.length === 0 ? (
           mixed ? (
             <Teach
               icon={Library}
@@ -204,10 +258,10 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
               {teach[kind].body}
             </Teach>
           )
-        ) : shown.length === 0 ? (
+        ) : shown.length === 0 && collapsedSeries.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing with this status.</p>
         ) : (
-          <CollectionView items={shown} />
+          <CollectionView items={shown} collapsedSeries={collapsedSeries} />
         )}
       </div>
 
@@ -215,6 +269,14 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         <Attribution key={k} className={i === 0 ? "mt-10" : "mt-1 text-xs text-muted-foreground"} source={kindInfo(k).source} kind={k} />
       ))}
       <AddTitleDialog open={adding} onOpenChange={setAdding} initialKind={kind} />
+      {media && (
+        <CreateSeriesDialog
+          open={creatingSeries}
+          onOpenChange={setCreatingSeries}
+          defaultKind={mixed ? "book" : (kind as SeriesKind)}
+          onCreated={(id) => navigate({ to: "/library/series/$id", params: { id } })}
+        />
+      )}
     </Page>
   )
 }
