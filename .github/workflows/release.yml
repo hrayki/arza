@@ -89,9 +89,11 @@ jobs:
               -ldflags "-s -w -X github.com/hrayki/arza/apps/api/internal/httpapi.Version=${VERSION}" \
               -o ../../dist/arza-linux-${arch} ./cmd/arza
           done
-          if [ -n "${RELEASE_SIGNING_KEY}" ]; then
-            go -C apps/api run ./cmd/arza-launcher sign ../../dist/arza-linux-amd64 ../../dist/arza-linux-arm64
+          if [ -z "${RELEASE_SIGNING_KEY}" ]; then
+            echo "::error::RELEASE_SIGNING_KEY is not set; the server binaries would be published unsigned"
+            exit 1
           fi
+          go -C apps/api run ./cmd/arza-launcher sign ../../dist/arza-linux-amd64 ../../dist/arza-linux-arm64
           for pair in linux:amd64 linux:arm64 darwin:amd64 darwin:arm64 windows:amd64; do
             os=${pair%:*}
             arch=${pair#*:}
