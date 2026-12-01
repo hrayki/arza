@@ -38,7 +38,7 @@ function buildTree(items: EntitySummary[]): Node[] {
 
 const DRAG_TYPE = "application/x-arza-entity"
 
-async function restore(id: string) {
+export async function restore(id: string) {
   const done = (await unwrap(api.GET("/api/v1/activity", { params: { query: { entity_id: id, limit: 5 } } }))) ?? []
   const last = done.find((a) => a.action === "deleted" && !a.undone_at)
   if (last) await unwrap(api.POST("/api/v1/activity/{id}/undo", { params: { path: { id: last.id } } }))
@@ -201,6 +201,7 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
                 {isFolder && (
                   <button
                     title="New note here"
+                    aria-label={`New note in ${node.title || "Untitled"}`}
                     className="rounded-[3px] p-0.5 hover:bg-background/70"
                     onClick={(e) => {
                       e.stopPropagation()
@@ -212,7 +213,11 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
                 )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-                    <button className="rounded-[3px] p-0.5 hover:bg-background/70">
+                    <button
+                      title="More"
+                      aria-label={`More for ${node.title || "Untitled"}`}
+                      className="rounded-[3px] p-0.5 hover:bg-background/70"
+                    >
                       <MoreHorizontal className="size-3.5" />
                     </button>
                   </DropdownMenuTrigger>

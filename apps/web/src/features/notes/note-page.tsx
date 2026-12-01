@@ -1,15 +1,25 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Link, useParams, useSearch } from "@tanstack/react-router"
-import { ChevronRight } from "lucide-react"
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
+import { Check, ChevronRight, FolderInput, Lock, MoreHorizontal, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { keys, useEntity, useTree } from "@/api/hooks"
+import { toast } from "sonner"
+import { api, ApiError, unwrap, type Entity, type EntitySummary } from "@/api/client"
+import { keys, useAILock, useDeleteEntity, useEntity, useTree, useUpdateEntity } from "@/api/hooks"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { MarkdownEditor, type MarkdownEditorHandle } from "@/features/editor/markdown-editor"
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
-import { BackLink } from "@/components/page"
+import { BackLink, barButton } from "@/components/page"
 import { typedInto } from "./new-note"
+import { restore } from "./note-tree"
 
 export function NotePage() {
   const { noteId } = useParams({ from: "/app/notes/$noteId" })
@@ -136,13 +146,21 @@ function NoteEditor({ note }: { note: Entity }) {
       <header className="flex h-11 shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground max-md:px-2">
         <BackLink to="/notes" label="All notes" iconOnly className="-ml-0.5 rounded-md p-1.5 text-foreground md:hidden" />
         <Breadcrumb parentId={note.parent_id} />
-        <div className="ml-auto">
-          <SaveIndicator state={saveState} />
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <span className="mr-1.5">
+            <SaveIndicator state={saveState} />
+          </span>
+          {note.locked && (
+            <span title="Hidden from Arza" className="mr-1 flex items-center">
+              <Lock className="size-3.5" />
+            </span>
+          )}
+          <NoteActions note={note} />
         </div>
       </header>
 
       {conflict && (
-        <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-sm">
+        <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-3 rounded-xl border border-ochre/40 bg-ochre-soft px-4 py-2.5 text-sm">
           <span className="flex-1">This note was changed somewhere else while you were editing.</span>
           <Button size="sm" variant="outline" onClick={() => resolveConflict("theirs")}>
             Use their version
@@ -158,6 +176,7 @@ function NoteEditor({ note }: { note: Entity }) {
           <input
             ref={titleInput}
             value={title}
+            aria-label="Title"
             autoFocus={focus === "title" && !typed?.enter}
             placeholder="Untitled"
             onChange={(e) => {
@@ -170,7 +189,7 @@ function NoteEditor({ note }: { note: Entity }) {
                 editor.current?.focus()
               }
             }}
-            className="w-full bg-transparent text-[32px] leading-tight font-bold tracking-tight max-md:text-[24px] outline-none placeholder:text-muted-foreground/50"
+            className="w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight outline-none placeholder:text-muted-foreground/50 max-md:text-[24px]"
           />
           <div className="mt-4">
             <MarkdownEditor
@@ -185,6 +204,100 @@ function NoteEditor({ note }: { note: Entity }) {
       </div>
     </div>
   )
+}
+
+function NoteActions({ note }: { note: Entity }) {
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const { data: items = [] } = useTree()
+  const update = useUpdateEntity()
+  const remove = useDeleteEntity()
+  const aiLock = useAILock()
+  const folders = useMemo(() => folderPaths(items), [items])
+
+  const move = (parentId: string) => {
+    if (parentId === (note.parent_id ?? "")) return
+    update.mutate(
+      { id: note.id, parent_id: parentId },
+      { onSuccess: () => toast(`Moved to ${folders.find((f) => f.id === parentId)?.path ?? "the top level"}`) },
+    )
+  }
+  const del = () =>
+    remove.mutate(note, {
+      onSuccess: () => {
+        navigate({ to: "/notes" })
+        toast(`Deleted “${note.title || "Untitled"}”`, {
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              await restore(note.id)
+              qc.invalidateQueries({ queryKey: keys.tree })
+            },
+          },
+        })
+      },
+    })
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button className={barButton} title="Move to a folder" aria-label="Move to a folder">
+            <FolderInput />
+            <span className="max-md:hidden">Move</span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-h-80 overflow-y-auto">
+          <DropdownMenuLabel>Move to</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => move("")}>
+            <span className="flex-1">Top level</span>
+            {!note.parent_id && <Check />}
+          </DropdownMenuItem>
+          {folders.map((f) => (
+            <DropdownMenuItem key={f.id} onSelect={() => move(f.id)}>
+              <span className="max-w-64 flex-1 truncate">{f.path}</span>
+              {note.parent_id === f.id && <Check />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button className={barButton} title="More" aria-label="More">
+            <MoreHorizontal />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => aiLock.mutate({ id: note.id, locked: !note.locked })}>
+            <Lock />
+            {note.locked ? "Show to Arza" : "Hide from Arza"}
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onSelect={del}>
+            <Trash2 />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  )
+}
+
+function folderPaths(items: EntitySummary[]) {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const pathOf = (i: EntitySummary) => {
+    const out: string[] = []
+    let cur: EntitySummary | undefined = i
+    while (cur && out.length < 10) {
+      out.unshift(cur.title || "Untitled")
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
+    }
+    return out.join(" / ")
+  }
+  return items
+    .filter((i) => i.type === "folder")
+    .map((f) => ({ id: f.id, path: pathOf(f) }))
+    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
 }
 
 function Breadcrumb({ parentId }: { parentId?: string }) {
