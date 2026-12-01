@@ -71,7 +71,7 @@ func (s *Service) ExportZip(ctx context.Context, w io.Writer) error {
 	}
 
 	zw := zip.NewWriter(w)
-	mf, err := zw.Create("manifest.json")
+	mf, err := zw.CreateHeader(&zip.FileHeader{Name: "manifest.json", Method: zip.Deflate, Modified: manifest.ExportedAt})
 	if err != nil {
 		return err
 	}
