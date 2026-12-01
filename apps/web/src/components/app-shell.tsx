@@ -9,6 +9,7 @@ import { CommandPalette } from "@/components/command-palette"
 import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
 import { Reminders } from "@/components/reminders"
+import { UpdateButton } from "@/components/update-button"
 import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
@@ -205,6 +206,7 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </button>
       <div className="ml-auto flex shrink-0 items-center">
+        <UpdateButton className={cn(headButton, "[&>svg]:size-5")} side="bottom" align="end" />
         <button onClick={onSearch} aria-label="Search" className={headButton}>
           <Search className="size-5" />
         </button>

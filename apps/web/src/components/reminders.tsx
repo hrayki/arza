@@ -35,7 +35,7 @@ export function Reminders({
 }: {
   className?: string
   align?: "start" | "end"
-  side?: "top" | "bottom"
+  side?: "top" | "bottom" | "right"
 }) {
   const qc = useQueryClient()
   const openEntity = useOpenEntity()
