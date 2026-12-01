@@ -45,8 +45,8 @@ func TestNextServerWaitsForFinalSnapshot(t *testing.T) {
 	}
 	defer oldDB.Close()
 	add := func(id string) {
-		if _, err := oldDB.Exec(`INSERT INTO entities (id, type, title, properties, metadata, version, locked, created_at, updated_at, seq)
-			VALUES (?, 'note', 'n', '{}', '{}', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`, id); err != nil {
+		if _, err := oldDB.Exec(`INSERT INTO entities (id, type, title, properties, metadata, version, locked, created_at, updated_at)
+			VALUES (?, 'note', 'n', '{}', '{}', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, id); err != nil {
 			t.Fatalf("insert: %v", err)
 		}
 	}

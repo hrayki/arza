@@ -13,7 +13,6 @@ import (
 
 type Account struct {
 	Username      string     `json:"username"`
-	DisplayName   string     `json:"display_name"`
 	PasswordHash  string     `json:"-"`
 	TOTPSecret    string     `json:"-"`
 	TOTPEnabledAt *time.Time `json:"totp_enabled_at,omitempty"`
@@ -28,9 +27,9 @@ func (q *Queries) GetAccount(ctx context.Context) (*Account, error) {
 	var totpAt sql.NullString
 	var recJSON, created, updated string
 	err := q.db.QueryRowContext(ctx,
-		`SELECT username, display_name, password_hash, totp_secret, totp_enabled_at, totp_last_step, recovery_codes_json, created_at, updated_at
+		`SELECT username, password_hash, totp_secret, totp_enabled_at, totp_last_step, recovery_codes_json, created_at, updated_at
 		 FROM account WHERE id = 1`).
-		Scan(&a.Username, &a.DisplayName, &a.PasswordHash, &a.TOTPSecret, &totpAt, &a.TOTPLastStep, &recJSON, &created, &updated)
+		Scan(&a.Username, &a.PasswordHash, &a.TOTPSecret, &totpAt, &a.TOTPLastStep, &recJSON, &created, &updated)
 	if isNoRows(err) {
 		return nil, domain.ErrNotFound
 	}
@@ -50,18 +49,11 @@ func (q *Queries) HasAccount(ctx context.Context) (bool, error) {
 	return n > 0, err
 }
 
-func (q *Queries) CreateAccount(ctx context.Context, username, displayName, passwordHash string) error {
+func (q *Queries) CreateAccount(ctx context.Context, username, passwordHash string) error {
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
-		`INSERT INTO account (id, username, display_name, password_hash, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?)`,
-		username, displayName, passwordHash, now, now)
-	return err
-}
-
-func (q *Queries) UpdateAccountProfile(ctx context.Context, username, displayName string) error {
-	_, err := q.db.ExecContext(ctx,
-		`UPDATE account SET username = ?, display_name = ?, updated_at = ? WHERE id = 1`,
-		username, displayName, formatTime(time.Now()))
+		`INSERT INTO account (id, username, password_hash, created_at, updated_at) VALUES (1, ?, ?, ?, ?)`,
+		username, passwordHash, now, now)
 	return err
 }
 
@@ -135,12 +127,11 @@ func (q *Queries) DropUnusedLinks(ctx context.Context, purpose string) error {
 }
 
 type Session struct {
-	ID            uuid.UUID  `json:"id"`
-	UserAgent     string     `json:"user_agent"`
-	CreatedAt     time.Time  `json:"created_at"`
-	ExpiresAt     time.Time  `json:"expires_at"`
-	LastSeenAt    time.Time  `json:"last_seen_at"`
-	UnlockedUntil *time.Time `json:"unlocked_until,omitempty"`
+	ID         uuid.UUID `json:"id"`
+	UserAgent  string    `json:"user_agent"`
+	CreatedAt  time.Time `json:"created_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
 }
 
 func (q *Queries) CreateSession(ctx context.Context, tokenHash []byte, userAgent string, expiresAt time.Time) (uuid.UUID, error) {
@@ -154,11 +145,10 @@ func (q *Queries) CreateSession(ctx context.Context, tokenHash []byte, userAgent
 
 func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Session, error) {
 	var idStr, ua, created, exp, seen string
-	var unlocked sql.NullString
 	err := q.db.QueryRowContext(ctx,
-		`SELECT id, user_agent, created_at, expires_at, last_seen_at, unlocked_until
+		`SELECT id, user_agent, created_at, expires_at, last_seen_at
 		 FROM sessions WHERE token_hash = ? AND revoked_at IS NULL`, tokenHash).
-		Scan(&idStr, &ua, &created, &exp, &seen, &unlocked)
+		Scan(&idStr, &ua, &created, &exp, &seen)
 	if isNoRows(err) {
 		return nil, domain.ErrNotFound
 	}
@@ -168,7 +158,7 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Sess
 	id, _ := uuid.Parse(idStr)
 	s := &Session{
 		ID: id, UserAgent: ua, CreatedAt: parseTime(created),
-		ExpiresAt: parseTime(exp), LastSeenAt: parseTime(seen), UnlockedUntil: parseOptTime(unlocked),
+		ExpiresAt: parseTime(exp), LastSeenAt: parseTime(seen),
 	}
 	if time.Now().After(s.ExpiresAt) {
 		return nil, domain.ErrNotFound
@@ -178,15 +168,6 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Sess
 
 func (q *Queries) TouchSession(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
-	return err
-}
-
-func (q *Queries) UnlockSession(ctx context.Context, id uuid.UUID, until *time.Time) error {
-	var v any
-	if until != nil {
-		v = formatTime(*until)
-	}
-	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET unlocked_until = ? WHERE id = ?`, v, id.String())
 	return err
 }
 
@@ -203,7 +184,7 @@ func (q *Queries) RevokeOtherSessions(ctx context.Context, keep uuid.UUID) error
 
 func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT id, user_agent, created_at, expires_at, last_seen_at, unlocked_until
+		`SELECT id, user_agent, created_at, expires_at, last_seen_at
 		 FROM sessions WHERE revoked_at IS NULL ORDER BY last_seen_at DESC`)
 	if err != nil {
 		return nil, err
@@ -213,8 +194,7 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	now := time.Now()
 	for rows.Next() {
 		var idStr, ua, created, exp, seen string
-		var unlocked sql.NullString
-		if err := rows.Scan(&idStr, &ua, &created, &exp, &seen, &unlocked); err != nil {
+		if err := rows.Scan(&idStr, &ua, &created, &exp, &seen); err != nil {
 			return nil, err
 		}
 		if now.After(parseTime(exp)) {
@@ -223,7 +203,7 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 		id, _ := uuid.Parse(idStr)
 		out = append(out, Session{
 			ID: id, UserAgent: ua, CreatedAt: parseTime(created),
-			ExpiresAt: parseTime(exp), LastSeenAt: parseTime(seen), UnlockedUntil: parseOptTime(unlocked),
+			ExpiresAt: parseTime(exp), LastSeenAt: parseTime(seen),
 		})
 	}
 	return out, rows.Err()

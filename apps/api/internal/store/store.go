@@ -45,17 +45,6 @@ type Queries struct {
 	opendata *sql.DB
 }
 
-func (q *Queries) NextSeq(ctx context.Context) (int64, error) {
-	if _, err := q.db.ExecContext(ctx, `UPDATE meta_seq SET val = val + 1 WHERE id = 1`); err != nil {
-		return 0, err
-	}
-	var seq int64
-	if err := q.db.QueryRowContext(ctx, `SELECT val FROM meta_seq WHERE id = 1`).Scan(&seq); err != nil {
-		return 0, err
-	}
-	return seq, nil
-}
-
 func formatTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339Nano)
 }

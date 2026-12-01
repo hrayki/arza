@@ -2,7 +2,12 @@ package db_test
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hrayki/arza/apps/api/internal/db"
@@ -19,8 +24,8 @@ func TestSQLiteFTSAndSnapshotRestore(t *testing.T) {
 		t.Fatalf("open db: %v", err)
 	}
 	if _, err := d.ExecContext(ctx,
-		`INSERT INTO entities (id, type, title, body, properties, metadata, version, locked, created_at, updated_at, seq)
-		 VALUES ('e1', 'note', 'Apartment Lease', 'Signed with landlord in Lisbon', '{}', '{}', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`); err != nil {
+		`INSERT INTO entities (id, type, title, body, properties, metadata, version, locked, created_at, updated_at)
+		 VALUES ('e1', 'note', 'Apartment Lease', 'Signed with landlord in Lisbon', '{}', '{}', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`); err != nil {
 		t.Fatalf("insert entity: %v", err)
 	}
 	if _, err := d.ExecContext(ctx,
@@ -68,10 +73,7 @@ func TestSQLiteFTSAndSnapshotRestore(t *testing.T) {
 func TestOldDatabaseOpensAndDropsWhatWasRemoved(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "arza.db")
-	d, err := db.Open(dbPath)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
+	d := openVersion2(t, dbPath)
 	insert := func(id, typ, title string) {
 		t.Helper()
 		if _, err := d.ExecContext(ctx,
@@ -103,7 +105,7 @@ func TestOldDatabaseOpensAndDropsWhatWasRemoved(t *testing.T) {
 	}
 	d.Close()
 
-	d, err = db.Open(dbPath)
+	d, err := db.Open(dbPath)
 	if err != nil {
 		t.Fatalf("reopen a version 1 database: %v", err)
 	}
@@ -136,5 +138,106 @@ func TestOldDatabaseOpensAndDropsWhatWasRemoved(t *testing.T) {
 	}
 	if n := count(`PRAGMA user_version`); n != db.CurrentSchemaVersion {
 		t.Fatalf("schema version %d, want %d", n, db.CurrentSchemaVersion)
+	}
+}
+
+func openVersion2(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	schema, err := os.ReadFile("testdata/schema-v2.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.SetMaxOpenConns(1)
+	if _, err := d.Exec(string(schema)); err != nil {
+		t.Fatalf("version 2 schema: %v", err)
+	}
+	if _, err := d.Exec(`PRAGMA user_version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func schemaOf(t *testing.T, d *sql.DB) []string {
+	t.Helper()
+	rows, err := d.Query(`SELECT type, name, tbl_name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts_%' AND name NOT LIKE '%trgm_%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type obj struct{ typ, name, table string }
+	var objs []obj
+	for rows.Next() {
+		var o obj
+		if err := rows.Scan(&o.typ, &o.name, &o.table); err != nil {
+			t.Fatal(err)
+		}
+		objs = append(objs, o)
+	}
+	rows.Close()
+	var out []string
+	for _, o := range objs {
+		out = append(out, o.typ+" "+o.name+" on "+o.table)
+		if o.typ != "table" {
+			continue
+		}
+		cols, err := d.Query(`SELECT name, type, "notnull", COALESCE(dflt_value, ''), pk FROM pragma_table_info(?)`, o.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for cols.Next() {
+			var name, typ, dflt string
+			var notNull, pk int
+			if err := cols.Scan(&name, &typ, &notNull, &dflt, &pk); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, fmt.Sprintf("  %s.%s %s notnull=%d default=%s pk=%d", o.name, name, typ, notNull, dflt, pk))
+		}
+		cols.Close()
+	}
+	slices.Sort(out)
+	return out
+}
+
+func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	oldPath := filepath.Join(dir, "old.db")
+	old := openVersion2(t, oldPath)
+	for _, q := range []string{
+		`INSERT INTO account (id, username, display_name, password_hash, created_at, updated_at) VALUES (1, 'owner', 'Owner', 'x', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO sessions (id, token_hash, created_at, expires_at, last_seen_at, unlocked_until) VALUES ('s1', x'01', '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')`,
+		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('f1', 'file_folder', 'Trips', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`,
+		`INSERT INTO entities (id, type, title, properties, metadata, parent_id, created_at, updated_at, seq) VALUES ('n1', 'file', 'map.pdf', '{}', '{}', 'f1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 2)`,
+	} {
+		if _, err := old.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q[:40], err)
+		}
+	}
+	old.Close()
+
+	upgraded, err := db.Open(oldPath)
+	if err != nil {
+		t.Fatalf("upgrade a version 2 database: %v", err)
+	}
+	defer upgraded.Close()
+	fresh, err := db.Open(filepath.Join(dir, "new.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+
+	got, want := schemaOf(t, upgraded), schemaOf(t, fresh)
+	if !slices.Equal(got, want) {
+		t.Fatalf("upgraded schema differs from a new one:\nupgraded:\n%s\nnew:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	var user, parent string
+	if err := upgraded.QueryRowContext(ctx, `SELECT username FROM account`).Scan(&user); err != nil || user != "owner" {
+		t.Fatalf("account lost in the upgrade: %q %v", user, err)
+	}
+	if err := upgraded.QueryRowContext(ctx, `SELECT parent_id FROM entities WHERE id = 'n1'`).Scan(&parent); err != nil || parent != "f1" {
+		t.Fatalf("file lost its folder in the upgrade: %q %v", parent, err)
 	}
 }

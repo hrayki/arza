@@ -20,7 +20,7 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 2
+const CurrentSchemaVersion = 3
 
 var migrations = map[int]string{
 	2: `
@@ -33,6 +33,15 @@ DROP TABLE IF EXISTS entity_tags;
 DROP TABLE IF EXISTS tags;
 DROP TABLE IF EXISTS locked_pin;
 DROP TABLE IF EXISTS locked_devices;
+`,
+	3: `
+DROP INDEX IF EXISTS idx_entities_seq;
+ALTER TABLE entities DROP COLUMN seq;
+DROP TABLE IF EXISTS meta_seq;
+ALTER TABLE sessions DROP COLUMN unlocked_until;
+ALTER TABLE account DROP COLUMN display_name;
+CREATE INDEX IF NOT EXISTS idx_entities_deleted ON entities(deleted_at) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
 `,
 }
 

@@ -100,7 +100,7 @@ func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, passwo
 		if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
 			return ErrLinkExpired
 		}
-		if err := q.CreateAccount(ctx, u, u, pwHash); err != nil {
+		if err := q.CreateAccount(ctx, u, pwHash); err != nil {
 			return err
 		}
 		if err := q.UseAccountLink(ctx, link.ID); err != nil {
@@ -138,7 +138,7 @@ func (s *Service) EnsureDevAccount(ctx context.Context, username, password strin
 	if err != nil {
 		return err
 	}
-	if err := s.store.Q().CreateAccount(ctx, u, u, pwHash); err != nil {
+	if err := s.store.Q().CreateAccount(ctx, u, pwHash); err != nil {
 		return err
 	}
 	return s.EnsureBuiltins(ctx)
@@ -241,14 +241,12 @@ func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (dom
 		return domain.Principal{}, domain.ErrUnauthorized
 	}
 	_ = s.store.Q().TouchSession(ctx, sess.ID)
-	unlocked := sess.UnlockedUntil != nil && time.Now().Before(*sess.UnlockedUntil)
 	return domain.Principal{
 		Username:  acc.Username,
 		Actor:     domain.Actor{Kind: domain.ActorUser, ID: acc.Username, Label: acc.Username},
 		CanWrite:  true,
 		SessionID: sess.ID,
 		TwoFactor: acc.TOTPEnabledAt != nil,
-		Unlocked:  unlocked,
 	}, nil
 }
 

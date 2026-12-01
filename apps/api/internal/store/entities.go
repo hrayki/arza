@@ -13,10 +13,6 @@ import (
 )
 
 func (q *Queries) InsertEntity(ctx context.Context, e *domain.Entity) error {
-	seq, err := q.NextSeq(ctx)
-	if err != nil {
-		return err
-	}
 	now := time.Now().UTC()
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = now
@@ -44,11 +40,11 @@ func (q *Queries) InsertEntity(ctx context.Context, e *domain.Entity) error {
 	if e.Locked {
 		locked = 1
 	}
-	_, err = q.db.ExecContext(ctx,
-		`INSERT INTO entities (id, type, title, body, properties, metadata, metadata_source, metadata_fetched_at, parent_id, version, locked, created_at, updated_at, seq)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	_, err := q.db.ExecContext(ctx,
+		`INSERT INTO entities (id, type, title, body, properties, metadata, metadata_source, metadata_fetched_at, parent_id, version, locked, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.ID.String(), e.Type, e.Title, body, mustJSON(e.Properties), mustJSON(e.Metadata),
-		mdSrc, mdAt, parentID, e.Version, locked, formatTime(e.CreatedAt), formatTime(e.UpdatedAt), seq)
+		mdSrc, mdAt, parentID, e.Version, locked, formatTime(e.CreatedAt), formatTime(e.UpdatedAt))
 	if err != nil {
 		return err
 	}
@@ -101,10 +97,6 @@ func (q *Queries) GetEntity(ctx context.Context, id uuid.UUID, includeDeleted bo
 }
 
 func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVersion *int) error {
-	seq, err := q.NextSeq(ctx)
-	if err != nil {
-		return err
-	}
 	now := time.Now().UTC()
 	var parentID, body any
 	if e.ParentID != nil {
@@ -118,16 +110,17 @@ func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVe
 		locked = 1
 	}
 	var res sql.Result
+	var err error
 	if expectedVersion != nil {
 		res, err = q.db.ExecContext(ctx,
-			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?, seq = ?
+			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?
 			 WHERE id = ? AND version = ? AND deleted_at IS NULL`,
-			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), seq, e.ID.String(), *expectedVersion)
+			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), e.ID.String(), *expectedVersion)
 	} else {
 		res, err = q.db.ExecContext(ctx,
-			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?, seq = ?
+			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?
 			 WHERE id = ? AND deleted_at IS NULL`,
-			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), seq, e.ID.String())
+			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), e.ID.String())
 	}
 	if err != nil {
 		return err
@@ -148,26 +141,18 @@ func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVe
 }
 
 func (q *Queries) SetMetadata(ctx context.Context, id uuid.UUID, md map[string]any, source string) error {
-	seq, err := q.NextSeq(ctx)
-	if err != nil {
-		return err
-	}
 	now := formatTime(time.Now())
-	_, err = q.db.ExecContext(ctx,
-		`UPDATE entities SET metadata = ?, metadata_source = ?, metadata_fetched_at = ?, updated_at = ?, seq = ? WHERE id = ?`,
-		mustJSON(md), source, now, now, seq, id.String())
+	_, err := q.db.ExecContext(ctx,
+		`UPDATE entities SET metadata = ?, metadata_source = ?, metadata_fetched_at = ?, updated_at = ? WHERE id = ?`,
+		mustJSON(md), source, now, now, id.String())
 	return err
 }
 
 func (q *Queries) SoftDeleteEntity(ctx context.Context, id uuid.UUID) error {
-	seq, err := q.NextSeq(ctx)
-	if err != nil {
-		return err
-	}
 	now := formatTime(time.Now())
 	res, err := q.db.ExecContext(ctx,
-		`UPDATE entities SET deleted_at = ?, updated_at = ?, seq = ? WHERE id = ? AND deleted_at IS NULL`,
-		now, now, seq, id.String())
+		`UPDATE entities SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		now, now, id.String())
 	if err != nil {
 		return err
 	}
@@ -180,14 +165,10 @@ func (q *Queries) SoftDeleteEntity(ctx context.Context, id uuid.UUID) error {
 }
 
 func (q *Queries) RestoreEntity(ctx context.Context, id uuid.UUID) error {
-	seq, err := q.NextSeq(ctx)
-	if err != nil {
-		return err
-	}
 	now := formatTime(time.Now())
 	res, err := q.db.ExecContext(ctx,
-		`UPDATE entities SET deleted_at = NULL, updated_at = ?, seq = ? WHERE id = ? AND deleted_at IS NOT NULL`,
-		now, seq, id.String())
+		`UPDATE entities SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`,
+		now, id.String())
 	if err != nil {
 		return err
 	}

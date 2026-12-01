@@ -26,7 +26,6 @@ type Principal struct {
 	CanWrite  bool
 	SessionID uuid.UUID
 	TwoFactor bool
-	Unlocked  bool
 }
 
 func (p Principal) IsAI() bool {
