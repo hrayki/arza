@@ -1,1 +1,2498 @@
-{"components":{"schemas":{"APIToken":{"additionalProperties":false,"properties":{"created_at":{"format":"date-time","type":"string"},"expires_at":{"format":"date-time","type":"string"},"grant_id":{"type":"string"},"id":{"type":"string"},"last_used_at":{"format":"date-time","type":"string"},"name":{"type":"string"},"scope":{"type":"string"}},"required":["id","name","scope","created_at"],"type":"object"},"AcceptInviteRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/AcceptInviteRequest.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"},"token":{"type":"string"},"username":{"type":"string"}},"required":["token","username","password"],"type":"object"},"AcceptInviteResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/AcceptInviteResponse.json"],"format":"uri","readOnly":true,"type":"string"},"token":{"type":"string"},"username":{"type":"string"}},"required":["username","token"],"type":"object"},"AccountBalance":{"additionalProperties":false,"properties":{"balance":{"format":"double","type":"number"},"closed":{"type":"boolean"},"currency":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"title":{"type":"string"}},"required":["id","title","kind","currency","balance"],"type":"object"},"Activity":{"additionalProperties":false,"properties":{"action":{"type":"string"},"actor_id":{"type":"string"},"actor_kind":{"type":"string"},"actor_label":{"type":"string"},"changes":{"additionalProperties":{},"type":"object"},"created_at":{"format":"date-time","type":"string"},"entity_id":{"type":"string"},"id":{"type":"string"},"undone_at":{"format":"date-time","type":"string"}},"required":["id","actor_kind","actor_id","actor_label","action","changes","created_at"],"type":"object"},"AddTitleRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/AddTitleRequest.json"],"format":"uri","readOnly":true,"type":"string"},"kind":{"type":"string"},"provider_id":{"type":"string"},"status":{"type":"string"}},"required":["kind","provider_id"],"type":"object"},"AddTitleResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/AddTitleResponse.json"],"format":"uri","readOnly":true,"type":"string"},"entity":{"$ref":"#/components/schemas/Entity"},"existed":{"type":"boolean"}},"required":["entity","existed"],"type":"object"},"ArtistListenStat":{"additionalProperties":false,"properties":{"artist_id":{"type":"string"},"name":{"type":"string"},"plays":{"format":"int64","type":"integer"}},"required":["name","plays"],"type":"object"},"AuthStatus":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/AuthStatus.json"],"format":"uri","readOnly":true,"type":"string"},"has_account":{"type":"boolean"},"signed_in":{"type":"boolean"},"two_factor":{"type":"boolean"},"username":{"type":"string"}},"required":["has_account","signed_in"],"type":"object"},"CategorySummary":{"additionalProperties":false,"properties":{"budget":{"format":"double","type":"number"},"category":{"type":"string"},"spent":{"format":"double","type":"number"}},"required":["category","spent","budget"],"type":"object"},"ChangePasswordRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ChangePasswordRequest.json"],"format":"uri","readOnly":true,"type":"string"},"current_password":{"type":"string"},"new_password":{"type":"string"}},"required":["current_password","new_password"],"type":"object"},"CompleteTaskRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/CompleteTaskRequest.json"],"format":"uri","readOnly":true,"type":"string"},"done":{"type":"boolean"}},"required":["done"],"type":"object"},"CreateEntityInput":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/CreateEntityInput.json"],"format":"uri","readOnly":true,"type":"string"},"body":{"type":"string"},"locked":{"type":"boolean"},"parent_id":{"type":"string"},"properties":{"additionalProperties":{},"type":"object"},"title":{"type":"string"},"type":{"type":"string"}},"required":["type","title"],"type":"object"},"CreateTokenRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/CreateTokenRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"scope":{"type":"string"}},"required":["name"],"type":"object"},"CreateTokenResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/CreateTokenResponse.json"],"format":"uri","readOnly":true,"type":"string"},"item":{"$ref":"#/components/schemas/APIToken"},"token":{"type":"string"}},"required":["token","item"],"type":"object"},"Device":{"additionalProperties":false,"properties":{"created_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"last_seen":{"format":"date-time","type":"string"},"name":{"type":"string"},"platform":{"type":"string"},"version":{"type":"string"}},"required":["id","name","platform","version","created_at"],"type":"object"},"DeviceStatus":{"additionalProperties":false,"properties":{"created_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"last_seen":{"format":"date-time","type":"string"},"name":{"type":"string"},"online":{"type":"boolean"},"platform":{"type":"string"},"version":{"type":"string"}},"required":["online","id","name","platform","version","created_at"],"type":"object"},"DisableTOTPRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/DisableTOTPRequest.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"}},"required":["password"],"type":"object"},"Edition":{"additionalProperties":false,"properties":{"cover":{"type":"string"},"format":{"type":"string"},"id":{"type":"string"},"isbn":{"type":"string"},"language":{"type":"string"},"pages":{"format":"int64","type":"integer"},"published":{"type":"string"},"publisher":{"type":"string"},"series":{"type":"string"},"subtitle":{"type":"string"},"title":{"type":"string"}},"required":["id","title"],"type":"object"},"EnableTOTPRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/EnableTOTPRequest.json"],"format":"uri","readOnly":true,"type":"string"},"code":{"type":"string"}},"required":["code"],"type":"object"},"EnableTOTPResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/EnableTOTPResponse.json"],"format":"uri","readOnly":true,"type":"string"},"recovery_codes":{"items":{"type":"string"},"type":["array","null"]}},"required":["recovery_codes"],"type":"object"},"Entity":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/Entity.json"],"format":"uri","readOnly":true,"type":"string"},"body":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"locked":{"type":"boolean"},"metadata":{"additionalProperties":{},"type":"object"},"metadata_fetched_at":{"format":"date-time","type":"string"},"metadata_source":{"type":"string"},"parent_id":{"type":"string"},"properties":{"additionalProperties":{},"type":"object"},"title":{"type":"string"},"type":{"type":"string"},"updated_at":{"format":"date-time","type":"string"},"version":{"format":"int64","type":"integer"}},"required":["id","type","title","properties","metadata","version","created_at","updated_at"],"type":"object"},"EntityLinks":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/EntityLinks.json"],"format":"uri","readOnly":true,"type":"string"},"backlinks":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]},"relations":{"items":{"$ref":"#/components/schemas/LinkedItem"},"type":["array","null"]}},"required":["relations","backlinks"],"type":"object"},"EntitySummary":{"additionalProperties":false,"properties":{"builtin":{"type":"string"},"id":{"type":"string"},"locked":{"type":"boolean"},"metadata":{"additionalProperties":{},"type":"object"},"parent_id":{"type":"string"},"properties":{"additionalProperties":{},"type":"object"},"snippet":{"type":"string"},"title":{"type":"string"},"type":{"type":"string"},"updated_at":{"format":"date-time","type":"string"}},"required":["id","type","title","properties","updated_at"],"type":"object"},"EntityType":{"additionalProperties":false,"properties":{"description":{"type":"string"},"fields":{"items":{"$ref":"#/components/schemas/Field"},"type":["array","null"]},"has_body":{"type":"boolean"},"label":{"type":"string"},"managed":{"type":"boolean"},"name":{"type":"string"},"parent_types":{"items":{"type":"string"},"type":["array","null"]}},"required":["name","label","description","has_body","parent_types","fields"],"type":"object"},"ErrorDetail":{"additionalProperties":false,"properties":{"location":{"description":"Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'","type":"string"},"message":{"description":"Error message text","type":"string"},"value":{"description":"The value at the given location"}},"type":"object"},"ErrorModel":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ErrorModel.json"],"format":"uri","readOnly":true,"type":"string"},"detail":{"description":"A human-readable explanation specific to this occurrence of the problem.","examples":["Property foo is required but is missing."],"type":"string"},"errors":{"description":"Optional list of individual error details","items":{"$ref":"#/components/schemas/ErrorDetail"},"type":["array","null"]},"instance":{"description":"A URI reference that identifies the specific occurrence of the problem.","examples":["https://example.com/error-log/abc123"],"format":"uri","type":"string"},"status":{"description":"HTTP status code","examples":[400],"format":"int64","type":"integer"},"title":{"description":"A short, human-readable summary of the problem type. This value should not change between occurrences of the error.","examples":["Bad Request"],"type":"string"},"type":{"default":"about:blank","description":"A URI reference to human-readable documentation for the error.","examples":["https://example.com/errors/example"],"format":"uri","type":"string"}},"type":"object"},"Exercise":{"additionalProperties":false,"properties":{"aliases":{"items":{"type":"string"},"type":["array","null"]},"equipment":{"type":"string"},"id":{"type":"string"},"measure":{"type":"string"},"muscles":{"items":{"type":"string"},"type":["array","null"]},"name":{"type":"string"},"secondary":{"items":{"type":"string"},"type":["array","null"]}},"required":["id","name","equipment","muscles","measure"],"type":"object"},"Field":{"additionalProperties":false,"properties":{"columns":{"items":{"$ref":"#/components/schemas/Field"},"type":["array","null"]},"description":{"type":"string"},"key":{"type":"string"},"kind":{"type":"string"},"label":{"type":"string"},"max":{"format":"double","type":"number"},"min":{"format":"double","type":"number"},"options":{"items":{"type":"string"},"type":["array","null"]},"targets":{"items":{"type":"string"},"type":["array","null"]}},"required":["key","label","kind","description"],"type":"object"},"FinishUploadResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/FinishUploadResponse.json"],"format":"uri","readOnly":true,"type":"string"},"duplicate":{"type":"boolean"},"entity":{"$ref":"#/components/schemas/Entity"}},"required":["entity","duplicate"],"type":"object"},"GetArticleCopyResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/GetArticleCopyResponse.json"],"format":"uri","readOnly":true,"type":"string"},"html":{"type":"string"}},"required":["html"],"type":"object"},"GetEntityResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/GetEntityResponse.json"],"format":"uri","readOnly":true,"type":"string"},"entity":{"$ref":"#/components/schemas/Entity"},"relations":{"items":{"$ref":"#/components/schemas/Relation"},"type":["array","null"]}},"required":["entity","relations"],"type":"object"},"GetOAuthClientResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/GetOAuthClientResponse.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"}},"required":["name"],"type":"object"},"LinkEntitiesRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/LinkEntitiesRequest.json"],"format":"uri","readOnly":true,"type":"string"},"label":{"type":"string"},"source_id":{"type":"string"},"target_id":{"type":"string"},"type":{"type":"string"}},"required":["source_id","target_id"],"type":"object"},"LinkedItem":{"additionalProperties":false,"properties":{"direction":{"type":"string"},"item":{"$ref":"#/components/schemas/EntitySummary"},"label":{"type":"string"},"relation_type":{"type":"string"}},"required":["relation_type","direction","item"],"type":"object"},"MoneySummary":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/MoneySummary.json"],"format":"uri","readOnly":true,"type":"string"},"accounts":{"items":{"$ref":"#/components/schemas/AccountBalance"},"type":["array","null"]},"categories":{"items":{"$ref":"#/components/schemas/CategorySummary"},"type":["array","null"]},"currency":{"type":"string"},"income":{"format":"double","type":"number"},"left_to_spend":{"format":"double","type":"number"},"month":{"type":"string"},"monthly_bills":{"format":"double","type":"number"},"net":{"format":"double","type":"number"},"spent":{"format":"double","type":"number"},"subscriptions":{"items":{"$ref":"#/components/schemas/SubscriptionRow"},"type":["array","null"]},"total_budget":{"format":"double","type":"number"}},"required":["month","currency","spent","income","net","total_budget","left_to_spend","monthly_bills","accounts","categories","subscriptions"],"type":"object"},"MusicStatsSummary":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/MusicStatsSummary.json"],"format":"uri","readOnly":true,"type":"string"},"days":{"format":"int64","type":"integer"},"recent":{"items":{"$ref":"#/components/schemas/RecentListen"},"type":["array","null"]},"top_artists":{"items":{"$ref":"#/components/schemas/ArtistListenStat"},"type":["array","null"]},"top_tracks":{"items":{"$ref":"#/components/schemas/TrackListenStat"},"type":["array","null"]},"total_plays":{"format":"int64","type":"integer"},"total_seconds":{"format":"double","type":"number"},"track_counts":{"additionalProperties":{"format":"int64","type":"integer"},"type":"object"},"unique_tracks":{"format":"int64","type":"integer"}},"required":["days","total_plays","total_seconds","unique_tracks","track_counts","top_tracks","top_artists","recent"],"type":"object"},"Notification":{"additionalProperties":false,"properties":{"body":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"entity_id":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"read_at":{"format":"date-time","type":"string"},"title":{"type":"string"}},"required":["id","kind","title","body","created_at"],"type":"object"},"OAuthGrant":{"additionalProperties":false,"properties":{"client_id":{"type":"string"},"client_name":{"type":"string"},"created_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"last_used_at":{"format":"date-time","type":"string"},"redirect_uri":{"type":"string"},"scope":{"type":"string"}},"required":["id","client_id","client_name","scope","redirect_uri","created_at"],"type":"object"},"PhotoAlbum":{"additionalProperties":false,"properties":{"count":{"format":"int64","type":"integer"},"cover_id":{"type":"string"},"cover_version":{"type":"string"},"id":{"type":"string"},"parent_id":{"type":"string"},"title":{"type":"string"}},"required":["id","title","count"],"type":"object"},"PhotoDuplicateGroup":{"additionalProperties":false,"properties":{"photos":{"items":{"$ref":"#/components/schemas/PhotoItem"},"type":["array","null"]},"reason":{"type":"string"}},"required":["reason","photos"],"type":"object"},"PhotoItem":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/PhotoItem.json"],"format":"uri","readOnly":true,"type":"string"},"album_id":{"type":"string"},"duration":{"format":"double","type":"number"},"favourite":{"type":"boolean"},"height":{"format":"int64","type":"integer"},"id":{"type":"string"},"kind":{"type":"string"},"locked":{"type":"boolean"},"taken_at":{"type":"string"},"thumb":{"type":"boolean"},"title":{"type":"string"},"version":{"type":"string"},"width":{"format":"int64","type":"integer"}},"required":["id","title","kind","taken_at","thumb"],"type":"object"},"PhotosPage":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/PhotosPage.json"],"format":"uri","readOnly":true,"type":"string"},"albums":{"items":{"$ref":"#/components/schemas/PhotoAlbum"},"type":["array","null"]},"next_cursor":{"type":"string"},"photos":{"items":{"$ref":"#/components/schemas/PhotoItem"},"type":["array","null"]},"root_id":{"type":"string"},"total":{"format":"int64","type":"integer"},"years":{"items":{"format":"int64","type":"integer"},"type":["array","null"]}},"required":["root_id","photos","albums","years","total"],"type":"object"},"ReadNotificationsRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ReadNotificationsRequest.json"],"format":"uri","readOnly":true,"type":"string"},"ids":{"items":{"type":"string"},"type":["array","null"]}},"type":"object"},"RecentListen":{"additionalProperties":false,"properties":{"artist":{"type":"string"},"played_at":{"format":"date-time","type":"string"},"title":{"type":"string"},"track_id":{"type":"string"}},"required":["track_id","title","played_at"],"type":"object"},"RecordMusicListenRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RecordMusicListenRequest.json"],"format":"uri","readOnly":true,"type":"string"},"duration_s":{"format":"double","type":"number"},"track_id":{"type":"string"}},"required":["track_id"],"type":"object"},"RefreshPodcastResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RefreshPodcastResponse.json"],"format":"uri","readOnly":true,"type":"string"},"added":{"format":"int64","type":"integer"}},"required":["added"],"type":"object"},"RefreshResult":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RefreshResult.json"],"format":"uri","readOnly":true,"type":"string"},"added":{"format":"int64","type":"integer"},"air_status":{"type":"string"}},"required":["added"],"type":"object"},"RegisterDeviceRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RegisterDeviceRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"type":"string"},"platform":{"type":"string"},"version":{"type":"string"}},"required":["name"],"type":"object"},"RegisterDeviceResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RegisterDeviceResponse.json"],"format":"uri","readOnly":true,"type":"string"},"device":{"$ref":"#/components/schemas/Device"},"token":{"type":"string"}},"required":["token","device"],"type":"object"},"RegisterPushDeviceRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RegisterPushDeviceRequest.json"],"format":"uri","readOnly":true,"type":"string"},"name":{"maxLength":200,"type":"string"},"token":{"maxLength":4096,"minLength":1,"type":"string"}},"required":["token"],"type":"object"},"Relation":{"additionalProperties":false,"properties":{"created_at":{"format":"date-time","type":"string"},"id":{"type":"string"},"label":{"type":"string"},"position":{"format":"double","type":"number"},"source_id":{"type":"string"},"target_id":{"type":"string"},"type":{"type":"string"}},"required":["id","source_id","target_id","type","created_at"],"type":"object"},"ResetPasswordRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ResetPasswordRequest.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"},"token":{"type":"string"}},"required":["token","password"],"type":"object"},"Result":{"additionalProperties":false,"properties":{"byline":{"type":"string"},"editions":{"format":"int64","type":"integer"},"id":{"type":"string"},"image":{"type":"string"},"kind":{"type":"string"},"overview":{"type":"string"},"provider":{"type":"string"},"subtitle":{"type":"string"},"title":{"type":"string"},"year":{"type":"string"}},"required":["provider","id","kind","title"],"type":"object"},"RotatePhotoRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/RotatePhotoRequest.json"],"format":"uri","readOnly":true,"type":"string"},"degrees":{"format":"int64","type":"integer"}},"required":["degrees"],"type":"object"},"ScheduleItem":{"additionalProperties":false,"properties":{"all_day":{"type":"boolean"},"date":{"type":"string"},"done":{"type":"boolean"},"due_time":{"type":"string"},"end":{"type":"string"},"id":{"type":"string"},"kind":{"type":"string"},"location":{"type":"string"},"occurrence":{"type":"boolean"},"priority":{"type":"string"},"properties":{"additionalProperties":{},"type":"object"},"repeat":{"type":"string"},"start":{"type":"string"},"title":{"type":"string"}},"required":["id","kind","title","properties"],"type":"object"},"SeasonProgress":{"additionalProperties":false,"properties":{"season":{"format":"int64","type":"integer"},"total":{"format":"int64","type":"integer"},"watched":{"format":"int64","type":"integer"}},"required":["season","total","watched"],"type":"object"},"SessionInfo":{"additionalProperties":false,"properties":{"created_at":{"format":"date-time","type":"string"},"current":{"type":"boolean"},"id":{"type":"string"},"last_seen_at":{"format":"date-time","type":"string"},"user_agent":{"type":"string"}},"required":["id","user_agent","created_at","last_seen_at","current"],"type":"object"},"SetBookEditionRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/SetBookEditionRequest.json"],"format":"uri","readOnly":true,"type":"string"},"edition_id":{"type":"string"}},"required":["edition_id"],"type":"object"},"SetPlaylistTracksRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/SetPlaylistTracksRequest.json"],"format":"uri","readOnly":true,"type":"string"},"track_ids":{"items":{"type":"string"},"type":["array","null"]}},"required":["track_ids"],"type":"object"},"ShowProgressSummary":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ShowProgressSummary.json"],"format":"uri","readOnly":true,"type":"string"},"item":{"$ref":"#/components/schemas/EntitySummary"},"next_episode":{"$ref":"#/components/schemas/EntitySummary"},"remaining":{"format":"int64","type":"integer"},"seasons":{"items":{"$ref":"#/components/schemas/SeasonProgress"},"type":["array","null"]},"total":{"format":"int64","type":"integer"},"watched":{"format":"int64","type":"integer"}},"required":["item","watched","total","remaining","seasons"],"type":"object"},"SignInRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/SignInRequest.json"],"format":"uri","readOnly":true,"type":"string"},"password":{"type":"string"},"username":{"type":"string"}},"required":["username","password"],"type":"object"},"SignInResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/SignInResponse.json"],"format":"uri","readOnly":true,"type":"string"},"challenge_token":{"type":"string"},"token":{"type":"string"},"two_factor":{"type":"boolean"},"username":{"type":"string"}},"type":"object"},"StartUploadRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/StartUploadRequest.json"],"format":"uri","readOnly":true,"type":"string"},"folder_id":{"type":"string"},"mime":{"type":"string"},"name":{"type":"string"},"size":{"format":"int64","type":"integer"}},"required":["name","size"],"type":"object"},"StartUploadResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/StartUploadResponse.json"],"format":"uri","readOnly":true,"type":"string"},"chunk_size":{"format":"int64","type":"integer"},"id":{"type":"string"}},"required":["id","chunk_size"],"type":"object"},"SubscriptionRow":{"additionalProperties":false,"properties":{"cost":{"format":"double","type":"number"},"currency":{"type":"string"},"id":{"type":"string"},"monthly":{"format":"double","type":"number"},"repeat":{"type":"string"},"title":{"type":"string"}},"required":["id","title","cost","currency","repeat","monthly"],"type":"object"},"TOTPSetup":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/TOTPSetup.json"],"format":"uri","readOnly":true,"type":"string"},"secret":{"type":"string"},"uri":{"type":"string"}},"required":["secret","uri"],"type":"object"},"ToggleEpisodeRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ToggleEpisodeRequest.json"],"format":"uri","readOnly":true,"type":"string"},"done":{"type":"boolean"}},"required":["done"],"type":"object"},"TrackListenStat":{"additionalProperties":false,"properties":{"album":{"type":"string"},"artist":{"type":"string"},"last_played":{"format":"date-time","type":"string"},"plays":{"format":"int64","type":"integer"},"seconds":{"format":"double","type":"number"},"title":{"type":"string"},"track_id":{"type":"string"}},"required":["track_id","title","plays","seconds","last_played"],"type":"object"},"TrainingSummary":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/TrainingSummary.json"],"format":"uri","readOnly":true,"type":"string"},"latest_weight":{"format":"double","type":"number"},"measurements":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]},"recent_health":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]},"recent_workouts":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]},"routines":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]},"volume_this_week":{"format":"double","type":"number"},"workouts_this_week":{"format":"int64","type":"integer"}},"required":["workouts_this_week","volume_this_week","recent_workouts","routines","recent_health","measurements"],"type":"object"},"TriggerUpdateResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/TriggerUpdateResponse.json"],"format":"uri","readOnly":true,"type":"string"},"starting":{"type":"boolean"}},"required":["starting"],"type":"object"},"UnregisterPushDeviceRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/UnregisterPushDeviceRequest.json"],"format":"uri","readOnly":true,"type":"string"},"token":{"maxLength":4096,"minLength":1,"type":"string"}},"required":["token"],"type":"object"},"UpNextItem":{"additionalProperties":false,"properties":{"aired":{"type":"string"},"item":{"$ref":"#/components/schemas/EntitySummary"},"next_episode":{"$ref":"#/components/schemas/EntitySummary"},"remaining":{"format":"int64","type":"integer"},"total":{"format":"int64","type":"integer"},"watched":{"format":"int64","type":"integer"}},"required":["item","next_episode","watched","total","remaining"],"type":"object"},"UpdateEntityInput":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/UpdateEntityInput.json"],"format":"uri","readOnly":true,"type":"string"},"body":{"type":"string"},"clear_parent":{"type":"boolean"},"expected_version":{"format":"int64","type":"integer"},"locked":{"type":"boolean"},"move_to":{"type":"string"},"properties":{"additionalProperties":{},"type":"object"},"title":{"type":"string"}},"type":"object"},"UpdateInfo":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/UpdateInfo.json"],"format":"uri","readOnly":true,"type":"string"},"check_error":{"type":"string"},"current_version":{"type":"string"},"last_status":{"$ref":"#/components/schemas/UpdateStatusFile"},"latest_version":{"type":"string"},"managed":{"type":"boolean"},"release_url":{"type":"string"},"update_available":{"type":"boolean"}},"required":["current_version","update_available","managed"],"type":"object"},"UpdateSettingRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/UpdateSettingRequest.json"],"format":"uri","readOnly":true,"type":"string"},"key":{"type":"string"},"value":{}},"required":["key","value"],"type":"object"},"UpdateStatusFile":{"additionalProperties":false,"properties":{"at":{"format":"date-time","type":"string"},"error":{"type":"string"},"status":{"type":"string"},"version":{"type":"string"}},"required":["status","at"],"type":"object"},"ValidateInviteResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ValidateInviteResponse.json"],"format":"uri","readOnly":true,"type":"string"},"valid":{"type":"boolean"}},"required":["valid"],"type":"object"},"ValidatePasswordResetResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/ValidatePasswordResetResponse.json"],"format":"uri","readOnly":true,"type":"string"},"valid":{"type":"boolean"}},"required":["valid"],"type":"object"},"VerifyTOTPRequest":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/VerifyTOTPRequest.json"],"format":"uri","readOnly":true,"type":"string"},"challenge_token":{"type":"string"},"code":{"type":"string"}},"required":["challenge_token","code"],"type":"object"},"VerifyTOTPResponse":{"additionalProperties":false,"properties":{"$schema":{"description":"A URL to the JSON Schema for this object.","examples":["https://example.com/api/schemas/VerifyTOTPResponse.json"],"format":"uri","readOnly":true,"type":"string"},"token":{"type":"string"},"username":{"type":"string"}},"required":["username","token"],"type":"object"}}},"info":{"title":"Arza API","version":"dev"},"openapi":"3.1.0","paths":{"/api/v1/account/oauth-grants":{"get":{"operationId":"listOAuthGrants","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/OAuthGrant"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/oauth-grants/{id}":{"delete":{"operationId":"revokeOAuthGrant","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/password":{"post":{"operationId":"changePassword","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ChangePasswordRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/sessions":{"delete":{"operationId":"revokeOtherSessions","responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"get":{"operationId":"listSessions","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/SessionInfo"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/sessions/{id}":{"delete":{"operationId":"revokeSession","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/tokens":{"get":{"operationId":"listTokens","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/APIToken"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"createToken","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateTokenRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateTokenResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/tokens/{id}":{"delete":{"operationId":"revokeToken","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/totp/disable":{"post":{"operationId":"disableTOTP","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/DisableTOTPRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/totp/enable":{"post":{"operationId":"enableTOTP","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EnableTOTPRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EnableTOTPResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/account/totp/setup":{"post":{"operationId":"setupTOTP","responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TOTPSetup"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/activity":{"get":{"operationId":"listActivity","parameters":[{"explode":false,"in":"query","name":"entity_id","schema":{"type":"string"}},{"description":"Only changes of this kind that haven't been undone.","explode":false,"in":"query","name":"action","schema":{"description":"Only changes of this kind that haven't been undone.","enum":["created","updated","deleted"],"type":"string"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}},{"explode":false,"in":"query","name":"offset","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Activity"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/activity/{id}/undo":{"post":{"operationId":"undoActivity","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/articles/{id}/copy":{"get":{"operationId":"getArticleCopy","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GetArticleCopyResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/invite/accept":{"post":{"operationId":"acceptInvite","parameters":[{"in":"header","name":"User-Agent","schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AcceptInviteRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AcceptInviteResponse"}}},"description":"OK","headers":{"Set-Cookie":{"schema":{"type":"string"}}}},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/invite/{token}":{"get":{"operationId":"validateInvite","parameters":[{"in":"path","name":"token","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ValidateInviteResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/login":{"post":{"operationId":"signIn","parameters":[{"in":"header","name":"User-Agent","schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SignInRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SignInResponse"}}},"description":"OK","headers":{"Set-Cookie":{"schema":{"type":"string"}}}},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/login/totp":{"post":{"operationId":"verifyTOTP","parameters":[{"in":"header","name":"User-Agent","schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/VerifyTOTPRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/VerifyTOTPResponse"}}},"description":"OK","headers":{"Set-Cookie":{"schema":{"type":"string"}}}},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/logout":{"post":{"operationId":"signOut","responses":{"204":{"description":"No Content","headers":{"Set-Cookie":{"schema":{"type":"string"}}}},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/reset":{"post":{"operationId":"resetPassword","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ResetPasswordRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/reset/{token}":{"get":{"operationId":"validatePasswordReset","parameters":[{"in":"path","name":"token","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ValidatePasswordResetResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/auth/status":{"get":{"operationId":"authStatus","responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AuthStatus"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/books/{id}/edition":{"post":{"operationId":"setBookEdition","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SetBookEditionRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/books/{id}/editions":{"get":{"operationId":"listBookEditions","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Edition"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/catalog/add":{"post":{"operationId":"addTitle","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AddTitleRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/AddTitleResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/catalog/search":{"get":{"operationId":"searchCatalog","parameters":[{"explode":false,"in":"query","name":"kind","schema":{"type":"string"}},{"explode":false,"in":"query","name":"q","schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Result"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/devices":{"get":{"operationId":"listDevices","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/DeviceStatus"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"registerDevice","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RegisterDeviceRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RegisterDeviceResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/devices/{id}":{"delete":{"operationId":"removeDevice","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/entities":{"get":{"operationId":"listEntities","parameters":[{"explode":false,"in":"query","name":"type","schema":{"type":"string"}},{"explode":false,"in":"query","name":"parent_id","schema":{"type":"string"}},{"explode":false,"in":"query","name":"root_only","schema":{"type":"boolean"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}},{"explode":false,"in":"query","name":"offset","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"createEntity","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateEntityInput"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/entities/{id}":{"delete":{"operationId":"deleteEntity","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"get":{"operationId":"getEntity","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GetEntityResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"patch":{"operationId":"updateEntity","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/UpdateEntityInput"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/entities/{id}/links":{"get":{"operationId":"entityLinks","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/EntityLinks"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/episodes/{id}/done":{"post":{"operationId":"toggleEpisode","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ToggleEpisodeRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/media/up-next":{"get":{"operationId":"mediaUpNext","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/UpNextItem"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/media/{id}/progress":{"get":{"operationId":"showProgress","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ShowProgressSummary"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/media/{id}/refresh":{"post":{"operationId":"refreshMedia","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RefreshResult"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/money/summary":{"get":{"operationId":"moneySummary","parameters":[{"explode":false,"in":"query","name":"month","schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MoneySummary"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/music/listens":{"post":{"operationId":"recordMusicListen","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RecordMusicListenRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/music/stats":{"get":{"operationId":"musicStats","parameters":[{"explode":false,"in":"query","name":"days","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/MusicStatsSummary"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/notifications":{"get":{"operationId":"listNotifications","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Notification"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/notifications/read":{"post":{"operationId":"readNotifications","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ReadNotificationsRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/oauth/clients/{id}":{"get":{"operationId":"getOAuthClient","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/GetOAuthClientResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/photos":{"get":{"operationId":"listPhotos","parameters":[{"explode":false,"in":"query","name":"album_id","schema":{"type":"string"}},{"explode":false,"in":"query","name":"loose","schema":{"type":"boolean"}},{"explode":false,"in":"query","name":"favourite","schema":{"type":"boolean"}},{"explode":false,"in":"query","name":"year","schema":{"format":"int64","type":"integer"}},{"explode":false,"in":"query","name":"cursor","schema":{"type":"string"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PhotosPage"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/photos/duplicates":{"get":{"operationId":"listPhotoDuplicates","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/PhotoDuplicateGroup"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/photos/on-this-day":{"get":{"operationId":"photosOnThisDay","parameters":[{"explode":false,"in":"query","name":"tz","schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/PhotoItem"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/photos/{id}/rotate":{"post":{"operationId":"rotatePhoto","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RotatePhotoRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/PhotoItem"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/playlists/{id}/tracks":{"put":{"operationId":"setPlaylistTracks","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/SetPlaylistTracksRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/podcasts/{id}/refresh":{"post":{"operationId":"refreshPodcast","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RefreshPodcastResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/push/devices":{"delete":{"operationId":"unregisterPushDevice","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/UnregisterPushDeviceRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"registerPushDevice","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/RegisterPushDeviceRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/relations":{"delete":{"operationId":"unlinkEntities","parameters":[{"explode":false,"in":"query","name":"source_id","schema":{"type":"string"}},{"explode":false,"in":"query","name":"target_id","schema":{"type":"string"}},{"explode":false,"in":"query","name":"type","schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"linkEntities","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/LinkEntitiesRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/schedule":{"get":{"operationId":"listSchedule","parameters":[{"explode":false,"in":"query","name":"from","schema":{"type":"string"}},{"explode":false,"in":"query","name":"to","schema":{"type":"string"}},{"description":"IANA time zone the days are in. Defaults to the time_zone setting.","explode":false,"in":"query","name":"tz","schema":{"description":"IANA time zone the days are in. Defaults to the time_zone setting.","type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/ScheduleItem"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/search":{"get":{"operationId":"search","parameters":[{"explode":false,"in":"query","name":"q","schema":{"type":"string"}},{"explode":false,"in":"query","name":"type","schema":{"type":"string"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/settings":{"get":{"operationId":"getSettings","responses":{"200":{"content":{"application/json":{"schema":{"additionalProperties":{},"type":"object"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"patch":{"operationId":"updateSetting","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/UpdateSettingRequest"}}},"required":true},"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/system/update":{"get":{"operationId":"checkUpdate","parameters":[{"explode":false,"in":"query","name":"refresh","schema":{"type":"boolean"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/UpdateInfo"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}},"post":{"operationId":"triggerUpdate","responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TriggerUpdateResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/tasks/{id}/complete":{"post":{"operationId":"completeTask","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CompleteTaskRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/training/exercises":{"get":{"operationId":"searchExercises","parameters":[{"explode":false,"in":"query","name":"q","schema":{"type":"string"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/Exercise"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/training/summary":{"get":{"operationId":"trainingSummary","responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/TrainingSummary"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/trash":{"get":{"operationId":"listTrash","parameters":[{"explode":false,"in":"query","name":"type","schema":{"type":"string"}},{"explode":false,"in":"query","name":"limit","schema":{"format":"int64","type":"integer"}},{"explode":false,"in":"query","name":"offset","schema":{"format":"int64","type":"integer"}}],"responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/EntitySummary"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/trash/{id}/restore":{"post":{"operationId":"restoreTrash","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Entity"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/types":{"get":{"operationId":"listTypes","responses":{"200":{"content":{"application/json":{"schema":{"items":{"$ref":"#/components/schemas/EntityType"},"type":["array","null"]}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/uploads":{"post":{"operationId":"startUpload","requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StartUploadRequest"}}},"required":true},"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/StartUploadResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/uploads/{id}":{"delete":{"operationId":"abortUpload","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"204":{"description":"No Content"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}},"/api/v1/uploads/{id}/finish":{"post":{"operationId":"finishUpload","parameters":[{"in":"path","name":"id","required":true,"schema":{"type":"string"}}],"responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/FinishUploadResponse"}}},"description":"OK"},"default":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/ErrorModel"}}},"description":"Error"}}}}}}
+{
+  "components": {
+    "schemas": {
+      "APIToken": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": { "format": "date-time", "type": "string" },
+          "expires_at": { "format": "date-time", "type": "string" },
+          "grant_id": { "type": "string" },
+          "id": { "type": "string" },
+          "last_used_at": { "format": "date-time", "type": "string" },
+          "name": { "type": "string" },
+          "scope": { "type": "string" }
+        },
+        "required": ["id", "name", "scope", "created_at"],
+        "type": "object"
+      },
+      "AcceptInviteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/AcceptInviteRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "password": { "type": "string" },
+          "token": { "type": "string" },
+          "username": { "type": "string" }
+        },
+        "required": ["token", "username", "password"],
+        "type": "object"
+      },
+      "AcceptInviteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/AcceptInviteResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "token": { "type": "string" },
+          "username": { "type": "string" }
+        },
+        "required": ["username", "token"],
+        "type": "object"
+      },
+      "AccountBalance": {
+        "additionalProperties": false,
+        "properties": {
+          "balance": { "format": "double", "type": "number" },
+          "closed": { "type": "boolean" },
+          "currency": { "type": "string" },
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "title", "kind", "currency", "balance"],
+        "type": "object"
+      },
+      "Activity": {
+        "additionalProperties": false,
+        "properties": {
+          "action": { "type": "string" },
+          "actor_id": { "type": "string" },
+          "actor_kind": { "type": "string" },
+          "actor_label": { "type": "string" },
+          "changes": { "additionalProperties": {}, "type": "object" },
+          "created_at": { "format": "date-time", "type": "string" },
+          "entity_id": { "type": "string" },
+          "id": { "type": "string" },
+          "undone_at": { "format": "date-time", "type": "string" }
+        },
+        "required": ["id", "actor_kind", "actor_id", "actor_label", "action", "changes", "created_at"],
+        "type": "object"
+      },
+      "AddTitleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/AddTitleRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "kind": { "type": "string" },
+          "provider_id": { "type": "string" },
+          "status": { "type": "string" }
+        },
+        "required": ["kind", "provider_id"],
+        "type": "object"
+      },
+      "AddTitleResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/AddTitleResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "entity": { "$ref": "#/components/schemas/Entity" },
+          "existed": { "type": "boolean" }
+        },
+        "required": ["entity", "existed"],
+        "type": "object"
+      },
+      "ArtistListenStat": {
+        "additionalProperties": false,
+        "properties": {
+          "artist_id": { "type": "string" },
+          "name": { "type": "string" },
+          "plays": { "format": "int64", "type": "integer" }
+        },
+        "required": ["name", "plays"],
+        "type": "object"
+      },
+      "AuthStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/AuthStatus.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "has_account": { "type": "boolean" },
+          "signed_in": { "type": "boolean" },
+          "two_factor": { "type": "boolean" },
+          "username": { "type": "string" }
+        },
+        "required": ["has_account", "signed_in"],
+        "type": "object"
+      },
+      "CategorySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "budget": { "format": "double", "type": "number" },
+          "category": { "type": "string" },
+          "spent": { "format": "double", "type": "number" }
+        },
+        "required": ["category", "spent", "budget"],
+        "type": "object"
+      },
+      "ChangePasswordRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ChangePasswordRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "current_password": { "type": "string" },
+          "new_password": { "type": "string" }
+        },
+        "required": ["current_password", "new_password"],
+        "type": "object"
+      },
+      "CompleteTaskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/CompleteTaskRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "done": { "type": "boolean" }
+        },
+        "required": ["done"],
+        "type": "object"
+      },
+      "CreateEntityInput": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/CreateEntityInput.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": { "type": "string" },
+          "locked": { "type": "boolean" },
+          "parent_id": { "type": "string" },
+          "properties": { "additionalProperties": {}, "type": "object" },
+          "title": { "type": "string" },
+          "type": { "type": "string" }
+        },
+        "required": ["type", "title"],
+        "type": "object"
+      },
+      "CreateTokenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/CreateTokenRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": { "type": "string" },
+          "scope": { "type": "string" }
+        },
+        "required": ["name"],
+        "type": "object"
+      },
+      "CreateTokenResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/CreateTokenResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "item": { "$ref": "#/components/schemas/APIToken" },
+          "token": { "type": "string" }
+        },
+        "required": ["token", "item"],
+        "type": "object"
+      },
+      "Device": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": { "format": "date-time", "type": "string" },
+          "id": { "type": "string" },
+          "last_seen": { "format": "date-time", "type": "string" },
+          "name": { "type": "string" },
+          "platform": { "type": "string" },
+          "version": { "type": "string" }
+        },
+        "required": ["id", "name", "platform", "version", "created_at"],
+        "type": "object"
+      },
+      "DeviceStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": { "format": "date-time", "type": "string" },
+          "id": { "type": "string" },
+          "last_seen": { "format": "date-time", "type": "string" },
+          "name": { "type": "string" },
+          "online": { "type": "boolean" },
+          "platform": { "type": "string" },
+          "version": { "type": "string" }
+        },
+        "required": ["online", "id", "name", "platform", "version", "created_at"],
+        "type": "object"
+      },
+      "DisableTOTPRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/DisableTOTPRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "password": { "type": "string" }
+        },
+        "required": ["password"],
+        "type": "object"
+      },
+      "Edition": {
+        "additionalProperties": false,
+        "properties": {
+          "cover": { "type": "string" },
+          "format": { "type": "string" },
+          "id": { "type": "string" },
+          "isbn": { "type": "string" },
+          "language": { "type": "string" },
+          "pages": { "format": "int64", "type": "integer" },
+          "published": { "type": "string" },
+          "publisher": { "type": "string" },
+          "series": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "title"],
+        "type": "object"
+      },
+      "EnableTOTPRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/EnableTOTPRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "code": { "type": "string" }
+        },
+        "required": ["code"],
+        "type": "object"
+      },
+      "EnableTOTPResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/EnableTOTPResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "recovery_codes": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "required": ["recovery_codes"],
+        "type": "object"
+      },
+      "Entity": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/Entity.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": { "type": "string" },
+          "created_at": { "format": "date-time", "type": "string" },
+          "id": { "type": "string" },
+          "locked": { "type": "boolean" },
+          "metadata": { "additionalProperties": {}, "type": "object" },
+          "metadata_fetched_at": { "format": "date-time", "type": "string" },
+          "metadata_source": { "type": "string" },
+          "parent_id": { "type": "string" },
+          "properties": { "additionalProperties": {}, "type": "object" },
+          "title": { "type": "string" },
+          "type": { "type": "string" },
+          "updated_at": { "format": "date-time", "type": "string" },
+          "version": { "format": "int64", "type": "integer" }
+        },
+        "required": ["id", "type", "title", "properties", "metadata", "version", "created_at", "updated_at"],
+        "type": "object"
+      },
+      "EntityLinks": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/EntityLinks.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "backlinks": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] },
+          "relations": { "items": { "$ref": "#/components/schemas/LinkedItem" }, "type": ["array", "null"] }
+        },
+        "required": ["relations", "backlinks"],
+        "type": "object"
+      },
+      "EntitySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "builtin": { "type": "string" },
+          "id": { "type": "string" },
+          "locked": { "type": "boolean" },
+          "metadata": { "additionalProperties": {}, "type": "object" },
+          "parent_id": { "type": "string" },
+          "properties": { "additionalProperties": {}, "type": "object" },
+          "snippet": { "type": "string" },
+          "title": { "type": "string" },
+          "type": { "type": "string" },
+          "updated_at": { "format": "date-time", "type": "string" }
+        },
+        "required": ["id", "type", "title", "properties", "updated_at"],
+        "type": "object"
+      },
+      "EntityType": {
+        "additionalProperties": false,
+        "properties": {
+          "description": { "type": "string" },
+          "fields": { "items": { "$ref": "#/components/schemas/Field" }, "type": ["array", "null"] },
+          "has_body": { "type": "boolean" },
+          "label": { "type": "string" },
+          "managed": { "type": "boolean" },
+          "name": { "type": "string" },
+          "parent_types": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "required": ["name", "label", "description", "has_body", "parent_types", "fields"],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": { "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'", "type": "string" },
+          "message": { "description": "Error message text", "type": "string" },
+          "value": { "description": "The value at the given location" }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ErrorModel.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": ["Property foo is required but is missing."],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": { "$ref": "#/components/schemas/ErrorDetail" },
+            "type": ["array", "null"]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": ["https://example.com/error-log/abc123"],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": { "description": "HTTP status code", "examples": [400], "format": "int64", "type": "integer" },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": ["Bad Request"],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": ["https://example.com/errors/example"],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Exercise": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": { "items": { "type": "string" }, "type": ["array", "null"] },
+          "equipment": { "type": "string" },
+          "id": { "type": "string" },
+          "measure": { "type": "string" },
+          "muscles": { "items": { "type": "string" }, "type": ["array", "null"] },
+          "name": { "type": "string" },
+          "secondary": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "required": ["id", "name", "equipment", "muscles", "measure"],
+        "type": "object"
+      },
+      "Field": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": { "items": { "$ref": "#/components/schemas/Field" }, "type": ["array", "null"] },
+          "description": { "type": "string" },
+          "key": { "type": "string" },
+          "kind": { "type": "string" },
+          "label": { "type": "string" },
+          "max": { "format": "double", "type": "number" },
+          "min": { "format": "double", "type": "number" },
+          "options": { "items": { "type": "string" }, "type": ["array", "null"] },
+          "targets": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "required": ["key", "label", "kind", "description"],
+        "type": "object"
+      },
+      "FinishUploadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/FinishUploadResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "duplicate": { "type": "boolean" },
+          "entity": { "$ref": "#/components/schemas/Entity" }
+        },
+        "required": ["entity", "duplicate"],
+        "type": "object"
+      },
+      "GetArticleCopyResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/GetArticleCopyResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "html": { "type": "string" }
+        },
+        "required": ["html"],
+        "type": "object"
+      },
+      "GetEntityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/GetEntityResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "entity": { "$ref": "#/components/schemas/Entity" },
+          "relations": { "items": { "$ref": "#/components/schemas/Relation" }, "type": ["array", "null"] }
+        },
+        "required": ["entity", "relations"],
+        "type": "object"
+      },
+      "GetOAuthClientResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/GetOAuthClientResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": { "type": "string" }
+        },
+        "required": ["name"],
+        "type": "object"
+      },
+      "LinkEntitiesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/LinkEntitiesRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "label": { "type": "string" },
+          "source_id": { "type": "string" },
+          "target_id": { "type": "string" },
+          "type": { "type": "string" }
+        },
+        "required": ["source_id", "target_id"],
+        "type": "object"
+      },
+      "LinkedItem": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": { "type": "string" },
+          "item": { "$ref": "#/components/schemas/EntitySummary" },
+          "label": { "type": "string" },
+          "relation_type": { "type": "string" }
+        },
+        "required": ["relation_type", "direction", "item"],
+        "type": "object"
+      },
+      "MoneySummary": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/MoneySummary.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "accounts": { "items": { "$ref": "#/components/schemas/AccountBalance" }, "type": ["array", "null"] },
+          "categories": { "items": { "$ref": "#/components/schemas/CategorySummary" }, "type": ["array", "null"] },
+          "currency": { "type": "string" },
+          "income": { "format": "double", "type": "number" },
+          "left_to_spend": { "format": "double", "type": "number" },
+          "month": { "type": "string" },
+          "monthly_bills": { "format": "double", "type": "number" },
+          "net": { "format": "double", "type": "number" },
+          "spent": { "format": "double", "type": "number" },
+          "subscriptions": { "items": { "$ref": "#/components/schemas/SubscriptionRow" }, "type": ["array", "null"] },
+          "total_budget": { "format": "double", "type": "number" }
+        },
+        "required": [
+          "month",
+          "currency",
+          "spent",
+          "income",
+          "net",
+          "total_budget",
+          "left_to_spend",
+          "monthly_bills",
+          "accounts",
+          "categories",
+          "subscriptions"
+        ],
+        "type": "object"
+      },
+      "MusicStatsSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/MusicStatsSummary.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "days": { "format": "int64", "type": "integer" },
+          "recent": { "items": { "$ref": "#/components/schemas/RecentListen" }, "type": ["array", "null"] },
+          "top_artists": { "items": { "$ref": "#/components/schemas/ArtistListenStat" }, "type": ["array", "null"] },
+          "top_tracks": { "items": { "$ref": "#/components/schemas/TrackListenStat" }, "type": ["array", "null"] },
+          "total_plays": { "format": "int64", "type": "integer" },
+          "total_seconds": { "format": "double", "type": "number" },
+          "track_counts": { "additionalProperties": { "format": "int64", "type": "integer" }, "type": "object" },
+          "unique_tracks": { "format": "int64", "type": "integer" }
+        },
+        "required": ["days", "total_plays", "total_seconds", "unique_tracks", "track_counts", "top_tracks", "top_artists", "recent"],
+        "type": "object"
+      },
+      "Notification": {
+        "additionalProperties": false,
+        "properties": {
+          "body": { "type": "string" },
+          "created_at": { "format": "date-time", "type": "string" },
+          "entity_id": { "type": "string" },
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "read_at": { "format": "date-time", "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "kind", "title", "body", "created_at"],
+        "type": "object"
+      },
+      "OAuthGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": { "type": "string" },
+          "client_name": { "type": "string" },
+          "created_at": { "format": "date-time", "type": "string" },
+          "id": { "type": "string" },
+          "last_used_at": { "format": "date-time", "type": "string" },
+          "redirect_uri": { "type": "string" },
+          "scope": { "type": "string" }
+        },
+        "required": ["id", "client_id", "client_name", "scope", "redirect_uri", "created_at"],
+        "type": "object"
+      },
+      "PhotoAlbum": {
+        "additionalProperties": false,
+        "properties": {
+          "count": { "format": "int64", "type": "integer" },
+          "cover_id": { "type": "string" },
+          "cover_version": { "type": "string" },
+          "id": { "type": "string" },
+          "parent_id": { "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "title", "count"],
+        "type": "object"
+      },
+      "PhotoDuplicateGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "photos": { "items": { "$ref": "#/components/schemas/PhotoItem" }, "type": ["array", "null"] },
+          "reason": { "type": "string" }
+        },
+        "required": ["reason", "photos"],
+        "type": "object"
+      },
+      "PhotoItem": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/PhotoItem.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "album_id": { "type": "string" },
+          "duration": { "format": "double", "type": "number" },
+          "favourite": { "type": "boolean" },
+          "height": { "format": "int64", "type": "integer" },
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "locked": { "type": "boolean" },
+          "taken_at": { "type": "string" },
+          "thumb": { "type": "boolean" },
+          "title": { "type": "string" },
+          "version": { "type": "string" },
+          "width": { "format": "int64", "type": "integer" }
+        },
+        "required": ["id", "title", "kind", "taken_at", "thumb"],
+        "type": "object"
+      },
+      "PhotosPage": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/PhotosPage.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "albums": { "items": { "$ref": "#/components/schemas/PhotoAlbum" }, "type": ["array", "null"] },
+          "next_cursor": { "type": "string" },
+          "photos": { "items": { "$ref": "#/components/schemas/PhotoItem" }, "type": ["array", "null"] },
+          "root_id": { "type": "string" },
+          "total": { "format": "int64", "type": "integer" },
+          "years": { "items": { "format": "int64", "type": "integer" }, "type": ["array", "null"] }
+        },
+        "required": ["root_id", "photos", "albums", "years", "total"],
+        "type": "object"
+      },
+      "ReadNotificationsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ReadNotificationsRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ids": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "type": "object"
+      },
+      "RecentListen": {
+        "additionalProperties": false,
+        "properties": {
+          "artist": { "type": "string" },
+          "played_at": { "format": "date-time", "type": "string" },
+          "title": { "type": "string" },
+          "track_id": { "type": "string" }
+        },
+        "required": ["track_id", "title", "played_at"],
+        "type": "object"
+      },
+      "RecordMusicListenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RecordMusicListenRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "duration_s": { "format": "double", "type": "number" },
+          "track_id": { "type": "string" }
+        },
+        "required": ["track_id"],
+        "type": "object"
+      },
+      "RefreshPodcastResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RefreshPodcastResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "added": { "format": "int64", "type": "integer" }
+        },
+        "required": ["added"],
+        "type": "object"
+      },
+      "RefreshResult": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RefreshResult.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "added": { "format": "int64", "type": "integer" },
+          "air_status": { "type": "string" }
+        },
+        "required": ["added"],
+        "type": "object"
+      },
+      "RegisterDeviceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RegisterDeviceRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": { "type": "string" },
+          "platform": { "type": "string" },
+          "version": { "type": "string" }
+        },
+        "required": ["name"],
+        "type": "object"
+      },
+      "RegisterDeviceResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RegisterDeviceResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "device": { "$ref": "#/components/schemas/Device" },
+          "token": { "type": "string" }
+        },
+        "required": ["token", "device"],
+        "type": "object"
+      },
+      "RegisterPushDeviceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RegisterPushDeviceRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "name": { "maxLength": 200, "type": "string" },
+          "token": { "maxLength": 4096, "minLength": 1, "type": "string" }
+        },
+        "required": ["token"],
+        "type": "object"
+      },
+      "Relation": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": { "format": "date-time", "type": "string" },
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "position": { "format": "double", "type": "number" },
+          "source_id": { "type": "string" },
+          "target_id": { "type": "string" },
+          "type": { "type": "string" }
+        },
+        "required": ["id", "source_id", "target_id", "type", "created_at"],
+        "type": "object"
+      },
+      "ResetPasswordRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ResetPasswordRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "password": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["token", "password"],
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "byline": { "type": "string" },
+          "editions": { "format": "int64", "type": "integer" },
+          "id": { "type": "string" },
+          "image": { "type": "string" },
+          "kind": { "type": "string" },
+          "overview": { "type": "string" },
+          "provider": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "title": { "type": "string" },
+          "year": { "type": "string" }
+        },
+        "required": ["provider", "id", "kind", "title"],
+        "type": "object"
+      },
+      "RotatePhotoRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/RotatePhotoRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "degrees": { "format": "int64", "type": "integer" }
+        },
+        "required": ["degrees"],
+        "type": "object"
+      },
+      "ScheduleItem": {
+        "additionalProperties": false,
+        "properties": {
+          "all_day": { "type": "boolean" },
+          "date": { "type": "string" },
+          "done": { "type": "boolean" },
+          "due_time": { "type": "string" },
+          "end": { "type": "string" },
+          "id": { "type": "string" },
+          "kind": { "type": "string" },
+          "location": { "type": "string" },
+          "occurrence": { "type": "boolean" },
+          "priority": { "type": "string" },
+          "properties": { "additionalProperties": {}, "type": "object" },
+          "repeat": { "type": "string" },
+          "start": { "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "kind", "title", "properties"],
+        "type": "object"
+      },
+      "SeasonProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "season": { "format": "int64", "type": "integer" },
+          "total": { "format": "int64", "type": "integer" },
+          "watched": { "format": "int64", "type": "integer" }
+        },
+        "required": ["season", "total", "watched"],
+        "type": "object"
+      },
+      "SessionInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": { "format": "date-time", "type": "string" },
+          "current": { "type": "boolean" },
+          "id": { "type": "string" },
+          "last_seen_at": { "format": "date-time", "type": "string" },
+          "user_agent": { "type": "string" }
+        },
+        "required": ["id", "user_agent", "created_at", "last_seen_at", "current"],
+        "type": "object"
+      },
+      "SetBookEditionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/SetBookEditionRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "edition_id": { "type": "string" }
+        },
+        "required": ["edition_id"],
+        "type": "object"
+      },
+      "SetPlaylistTracksRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/SetPlaylistTracksRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "track_ids": { "items": { "type": "string" }, "type": ["array", "null"] }
+        },
+        "required": ["track_ids"],
+        "type": "object"
+      },
+      "ShowProgressSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ShowProgressSummary.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "item": { "$ref": "#/components/schemas/EntitySummary" },
+          "next_episode": { "$ref": "#/components/schemas/EntitySummary" },
+          "remaining": { "format": "int64", "type": "integer" },
+          "seasons": { "items": { "$ref": "#/components/schemas/SeasonProgress" }, "type": ["array", "null"] },
+          "total": { "format": "int64", "type": "integer" },
+          "watched": { "format": "int64", "type": "integer" }
+        },
+        "required": ["item", "watched", "total", "remaining", "seasons"],
+        "type": "object"
+      },
+      "SignInRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/SignInRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "password": { "type": "string" },
+          "username": { "type": "string" }
+        },
+        "required": ["username", "password"],
+        "type": "object"
+      },
+      "SignInResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/SignInResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "challenge_token": { "type": "string" },
+          "token": { "type": "string" },
+          "two_factor": { "type": "boolean" },
+          "username": { "type": "string" }
+        },
+        "type": "object"
+      },
+      "StartUploadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/StartUploadRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "folder_id": { "type": "string" },
+          "mime": { "type": "string" },
+          "name": { "type": "string" },
+          "size": { "format": "int64", "type": "integer" }
+        },
+        "required": ["name", "size"],
+        "type": "object"
+      },
+      "StartUploadResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/StartUploadResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "chunk_size": { "format": "int64", "type": "integer" },
+          "id": { "type": "string" }
+        },
+        "required": ["id", "chunk_size"],
+        "type": "object"
+      },
+      "SubscriptionRow": {
+        "additionalProperties": false,
+        "properties": {
+          "cost": { "format": "double", "type": "number" },
+          "currency": { "type": "string" },
+          "id": { "type": "string" },
+          "monthly": { "format": "double", "type": "number" },
+          "repeat": { "type": "string" },
+          "title": { "type": "string" }
+        },
+        "required": ["id", "title", "cost", "currency", "repeat", "monthly"],
+        "type": "object"
+      },
+      "TOTPSetup": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/TOTPSetup.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "secret": { "type": "string" },
+          "uri": { "type": "string" }
+        },
+        "required": ["secret", "uri"],
+        "type": "object"
+      },
+      "ToggleEpisodeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ToggleEpisodeRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "done": { "type": "boolean" }
+        },
+        "required": ["done"],
+        "type": "object"
+      },
+      "TrackListenStat": {
+        "additionalProperties": false,
+        "properties": {
+          "album": { "type": "string" },
+          "artist": { "type": "string" },
+          "last_played": { "format": "date-time", "type": "string" },
+          "plays": { "format": "int64", "type": "integer" },
+          "seconds": { "format": "double", "type": "number" },
+          "title": { "type": "string" },
+          "track_id": { "type": "string" }
+        },
+        "required": ["track_id", "title", "plays", "seconds", "last_played"],
+        "type": "object"
+      },
+      "TrainingSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/TrainingSummary.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "latest_weight": { "format": "double", "type": "number" },
+          "measurements": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] },
+          "recent_health": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] },
+          "recent_workouts": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] },
+          "routines": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] },
+          "volume_this_week": { "format": "double", "type": "number" },
+          "workouts_this_week": { "format": "int64", "type": "integer" }
+        },
+        "required": ["workouts_this_week", "volume_this_week", "recent_workouts", "routines", "recent_health", "measurements"],
+        "type": "object"
+      },
+      "TriggerUpdateResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/TriggerUpdateResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "starting": { "type": "boolean" }
+        },
+        "required": ["starting"],
+        "type": "object"
+      },
+      "UnregisterPushDeviceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/UnregisterPushDeviceRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "token": { "maxLength": 4096, "minLength": 1, "type": "string" }
+        },
+        "required": ["token"],
+        "type": "object"
+      },
+      "UpNextItem": {
+        "additionalProperties": false,
+        "properties": {
+          "aired": { "type": "string" },
+          "item": { "$ref": "#/components/schemas/EntitySummary" },
+          "next_episode": { "$ref": "#/components/schemas/EntitySummary" },
+          "remaining": { "format": "int64", "type": "integer" },
+          "total": { "format": "int64", "type": "integer" },
+          "watched": { "format": "int64", "type": "integer" }
+        },
+        "required": ["item", "next_episode", "watched", "total", "remaining"],
+        "type": "object"
+      },
+      "UpdateEntityInput": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/UpdateEntityInput.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "body": { "type": "string" },
+          "clear_parent": { "type": "boolean" },
+          "expected_version": { "format": "int64", "type": "integer" },
+          "locked": { "type": "boolean" },
+          "move_to": { "type": "string" },
+          "properties": { "additionalProperties": {}, "type": "object" },
+          "title": { "type": "string" }
+        },
+        "type": "object"
+      },
+      "UpdateInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/UpdateInfo.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "check_error": { "type": "string" },
+          "current_version": { "type": "string" },
+          "last_status": { "$ref": "#/components/schemas/UpdateStatusFile" },
+          "latest_version": { "type": "string" },
+          "managed": { "type": "boolean" },
+          "release_url": { "type": "string" },
+          "update_available": { "type": "boolean" }
+        },
+        "required": ["current_version", "update_available", "managed"],
+        "type": "object"
+      },
+      "UpdateSettingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/UpdateSettingRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "key": { "type": "string" },
+          "value": {}
+        },
+        "required": ["key", "value"],
+        "type": "object"
+      },
+      "UpdateStatusFile": {
+        "additionalProperties": false,
+        "properties": {
+          "at": { "format": "date-time", "type": "string" },
+          "error": { "type": "string" },
+          "status": { "type": "string" },
+          "version": { "type": "string" }
+        },
+        "required": ["status", "at"],
+        "type": "object"
+      },
+      "ValidateInviteResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ValidateInviteResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "valid": { "type": "boolean" }
+        },
+        "required": ["valid"],
+        "type": "object"
+      },
+      "ValidatePasswordResetResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/ValidatePasswordResetResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "valid": { "type": "boolean" }
+        },
+        "required": ["valid"],
+        "type": "object"
+      },
+      "VerifyTOTPRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/VerifyTOTPRequest.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "challenge_token": { "type": "string" },
+          "code": { "type": "string" }
+        },
+        "required": ["challenge_token", "code"],
+        "type": "object"
+      },
+      "VerifyTOTPResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": ["https://example.com/api/schemas/VerifyTOTPResponse.json"],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "token": { "type": "string" },
+          "username": { "type": "string" }
+        },
+        "required": ["username", "token"],
+        "type": "object"
+      }
+    }
+  },
+  "info": { "title": "Arza API", "version": "dev" },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/account/oauth-grants": {
+      "get": {
+        "operationId": "listOAuthGrants",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/OAuthGrant" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/oauth-grants/{id}": {
+      "delete": {
+        "operationId": "revokeOAuthGrant",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/password": {
+      "post": {
+        "operationId": "changePassword",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ChangePasswordRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/sessions": {
+      "delete": {
+        "operationId": "revokeOtherSessions",
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listSessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/SessionInfo" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/sessions/{id}": {
+      "delete": {
+        "operationId": "revokeSession",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/tokens": {
+      "get": {
+        "operationId": "listTokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/APIToken" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createToken",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTokenRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateTokenResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/tokens/{id}": {
+      "delete": {
+        "operationId": "revokeToken",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/totp/disable": {
+      "post": {
+        "operationId": "disableTOTP",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DisableTOTPRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/totp/enable": {
+      "post": {
+        "operationId": "enableTOTP",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnableTOTPRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EnableTOTPResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/account/totp/setup": {
+      "post": {
+        "operationId": "setupTOTP",
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TOTPSetup" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/activity": {
+      "get": {
+        "operationId": "listActivity",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "entity_id", "schema": { "type": "string" } },
+          {
+            "description": "Only changes of this kind that haven't been undone.",
+            "explode": false,
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "description": "Only changes of this kind that haven't been undone.",
+              "enum": ["created", "updated", "deleted"],
+              "type": "string"
+            }
+          },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } },
+          { "explode": false, "in": "query", "name": "offset", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/Activity" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/activity/{id}/undo": {
+      "post": {
+        "operationId": "undoActivity",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/articles/{id}/copy": {
+      "get": {
+        "operationId": "getArticleCopy",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GetArticleCopyResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/invite/accept": {
+      "post": {
+        "operationId": "acceptInvite",
+        "parameters": [{ "in": "header", "name": "User-Agent", "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptInviteRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AcceptInviteResponse" } } },
+            "description": "OK",
+            "headers": { "Set-Cookie": { "schema": { "type": "string" } } }
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/invite/{token}": {
+      "get": {
+        "operationId": "validateInvite",
+        "parameters": [{ "in": "path", "name": "token", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ValidateInviteResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "signIn",
+        "parameters": [{ "in": "header", "name": "User-Agent", "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SignInRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SignInResponse" } } },
+            "description": "OK",
+            "headers": { "Set-Cookie": { "schema": { "type": "string" } } }
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login/totp": {
+      "post": {
+        "operationId": "verifyTOTP",
+        "parameters": [{ "in": "header", "name": "User-Agent", "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerifyTOTPRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerifyTOTPResponse" } } },
+            "description": "OK",
+            "headers": { "Set-Cookie": { "schema": { "type": "string" } } }
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "signOut",
+        "responses": {
+          "204": { "description": "No Content", "headers": { "Set-Cookie": { "schema": { "type": "string" } } } },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset": {
+      "post": {
+        "operationId": "resetPassword",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResetPasswordRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset/{token}": {
+      "get": {
+        "operationId": "validatePasswordReset",
+        "parameters": [{ "in": "path", "name": "token", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ValidatePasswordResetResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/status": {
+      "get": {
+        "operationId": "authStatus",
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthStatus" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/edition": {
+      "post": {
+        "operationId": "setBookEdition",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetBookEditionRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/books/{id}/editions": {
+      "get": {
+        "operationId": "listBookEditions",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/Edition" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/add": {
+      "post": {
+        "operationId": "addTitle",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddTitleRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddTitleResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/search": {
+      "get": {
+        "operationId": "searchCatalog",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "kind", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "q", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/Result" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "operationId": "listDevices",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/DeviceStatus" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerDevice",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterDeviceRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterDeviceResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "delete": {
+        "operationId": "removeDevice",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/entities": {
+      "get": {
+        "operationId": "listEntities",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "type", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "parent_id", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "root_only", "schema": { "type": "boolean" } },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } },
+          { "explode": false, "in": "query", "name": "offset", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createEntity",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateEntityInput" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/entities/{id}": {
+      "delete": {
+        "operationId": "deleteEntity",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "get": {
+        "operationId": "getEntity",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GetEntityResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateEntity",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateEntityInput" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/entities/{id}/links": {
+      "get": {
+        "operationId": "entityLinks",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/EntityLinks" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/episodes/{id}/done": {
+      "post": {
+        "operationId": "toggleEpisode",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ToggleEpisodeRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/media/up-next": {
+      "get": {
+        "operationId": "mediaUpNext",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/UpNextItem" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{id}/progress": {
+      "get": {
+        "operationId": "showProgress",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ShowProgressSummary" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/media/{id}/refresh": {
+      "post": {
+        "operationId": "refreshMedia",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshResult" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/money/summary": {
+      "get": {
+        "operationId": "moneySummary",
+        "parameters": [{ "explode": false, "in": "query", "name": "month", "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MoneySummary" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/music/listens": {
+      "post": {
+        "operationId": "recordMusicListen",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecordMusicListenRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/music/stats": {
+      "get": {
+        "operationId": "musicStats",
+        "parameters": [{ "explode": false, "in": "query", "name": "days", "schema": { "format": "int64", "type": "integer" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MusicStatsSummary" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "listNotifications",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/Notification" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/read": {
+      "post": {
+        "operationId": "readNotifications",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReadNotificationsRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/oauth/clients/{id}": {
+      "get": {
+        "operationId": "getOAuthClient",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GetOAuthClientResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/photos": {
+      "get": {
+        "operationId": "listPhotos",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "album_id", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "loose", "schema": { "type": "boolean" } },
+          { "explode": false, "in": "query", "name": "favourite", "schema": { "type": "boolean" } },
+          { "explode": false, "in": "query", "name": "year", "schema": { "format": "int64", "type": "integer" } },
+          { "explode": false, "in": "query", "name": "cursor", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotosPage" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/photos/duplicates": {
+      "get": {
+        "operationId": "listPhotoDuplicates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "items": { "$ref": "#/components/schemas/PhotoDuplicateGroup" }, "type": ["array", "null"] }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/photos/on-this-day": {
+      "get": {
+        "operationId": "photosOnThisDay",
+        "parameters": [{ "explode": false, "in": "query", "name": "tz", "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/PhotoItem" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/photos/{id}/rotate": {
+      "post": {
+        "operationId": "rotatePhoto",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RotatePhotoRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotoItem" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/playlists/{id}/tracks": {
+      "put": {
+        "operationId": "setPlaylistTracks",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SetPlaylistTracksRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/podcasts/{id}/refresh": {
+      "post": {
+        "operationId": "refreshPodcast",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshPodcastResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/push/devices": {
+      "delete": {
+        "operationId": "unregisterPushDevice",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UnregisterPushDeviceRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "registerPushDevice",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterPushDeviceRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/relations": {
+      "delete": {
+        "operationId": "unlinkEntities",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "source_id", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "target_id", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "type", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "linkEntities",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LinkEntitiesRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/schedule": {
+      "get": {
+        "operationId": "listSchedule",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "from", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "to", "schema": { "type": "string" } },
+          {
+            "description": "IANA time zone the days are in. Defaults to the time_zone setting.",
+            "explode": false,
+            "in": "query",
+            "name": "tz",
+            "schema": { "description": "IANA time zone the days are in. Defaults to the time_zone setting.", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/ScheduleItem" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "q", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "type", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "additionalProperties": {}, "type": "object" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateSetting",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateSettingRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/system/update": {
+      "get": {
+        "operationId": "checkUpdate",
+        "parameters": [{ "explode": false, "in": "query", "name": "refresh", "schema": { "type": "boolean" } }],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateInfo" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      },
+      "post": {
+        "operationId": "triggerUpdate",
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TriggerUpdateResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{id}/complete": {
+      "post": {
+        "operationId": "completeTask",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompleteTaskRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/training/exercises": {
+      "get": {
+        "operationId": "searchExercises",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "q", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/Exercise" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/training/summary": {
+      "get": {
+        "operationId": "trainingSummary",
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TrainingSummary" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/trash": {
+      "get": {
+        "operationId": "listTrash",
+        "parameters": [
+          { "explode": false, "in": "query", "name": "type", "schema": { "type": "string" } },
+          { "explode": false, "in": "query", "name": "limit", "schema": { "format": "int64", "type": "integer" } },
+          { "explode": false, "in": "query", "name": "offset", "schema": { "format": "int64", "type": "integer" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/EntitySummary" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/trash/{id}/restore": {
+      "post": {
+        "operationId": "restoreTrash",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Entity" } } }, "description": "OK" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/types": {
+      "get": {
+        "operationId": "listTypes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "items": { "$ref": "#/components/schemas/EntityType" }, "type": ["array", "null"] } }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/uploads": {
+      "post": {
+        "operationId": "startUpload",
+        "requestBody": {
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartUploadRequest" } } },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/StartUploadResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/uploads/{id}": {
+      "delete": {
+        "operationId": "abortUpload",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "204": { "description": "No Content" },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    },
+    "/api/v1/uploads/{id}/finish": {
+      "post": {
+        "operationId": "finishUpload",
+        "parameters": [{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": {
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FinishUploadResponse" } } },
+            "description": "OK"
+          },
+          "default": {
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ErrorModel" } } },
+            "description": "Error"
+          }
+        }
+      }
+    }
+  }
+}

@@ -8,7 +8,14 @@ export type { MediaKind }
 
 export type LibraryItem = EntitySummary & { created_at: string; episodes_aired: number; episodes_watched: number }
 export type EpisodeItem = EntitySummary & { season: number; number: number }
-type UpNextItem = { show: LibraryItem; next: EpisodeItem; episodes_aired: number; episodes_watched: number }
+type UpNextEntry = {
+  item: EntitySummary
+  next_episode: EntitySummary
+  watched: number
+  total: number
+  remaining: number
+  aired?: string
+}
 
 export const STATUSES = KINDS.movie.statuses
 
@@ -138,33 +145,35 @@ export function useRefreshPodcast(id: string) {
 }
 
 export function useUpNext() {
-  const qc = useQueryClient()
   return useQuery({
     queryKey: libraryKeys.upNext,
-    queryFn: async () => {
-      const [shows, episodes] = await Promise.all([listAll("show"), fetchEpisodes(qc)])
-      const grouped = byShow(episodes)
-      const on = today()
-      const out: UpNextItem[] = []
-      for (const sh of shows) {
-        const eps = grouped.get(sh.id) ?? []
-        const p = progressOf(eps, on)
-        const status = prop(sh, "status")
-        if (status !== "in_progress" && !(status !== "done" && status !== "dropped" && p.watched > 0)) continue
-        const regular = eps.filter((e) => e.season > 0).sort(byNumber)
-        let furthest = -1
-        regular.forEach((e, i) => {
-          if (prop(e, "done") === true) furthest = i
-        })
-        const pick = (from: number) => regular.slice(from).find((e) => prop(e, "done") !== true && aired(e, on))
-        const next = pick(furthest + 1) ?? pick(0)
-        if (next) {
-          const show = { ...sh, created_at: createdAt(sh.id), episodes_aired: p.aired, episodes_watched: p.watched }
-          out.push({ show, next, episodes_aired: p.aired, episodes_watched: p.watched })
-        }
-      }
-      return out
-    },
+    queryFn: async (): Promise<UpNextEntry[]> => (await unwrap(api.GET("/api/v1/media/up-next"))) ?? [],
+  })
+}
+
+export function useRefreshMedia() {
+  const refresh = useRefreshLibrary()
+  return useMutation({
+    mutationFn: (id: string) => unwrap(api.POST("/api/v1/media/{id}/refresh", { params: { path: { id } } })),
+    onSuccess: refresh,
+  })
+}
+
+export function useBookEditions(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["library", "editions", id],
+    enabled,
+    queryFn: async () => (await unwrap(api.GET("/api/v1/books/{id}/editions", { params: { path: { id } } }))) ?? [],
+    staleTime: 5 * 60_000,
+  })
+}
+
+export function useSetBookEdition() {
+  const refresh = useRefreshLibrary()
+  return useMutation({
+    mutationFn: ({ id, editionId }: { id: string; editionId: string }) =>
+      unwrap(api.POST("/api/v1/books/{id}/edition", { params: { path: { id } }, body: { edition_id: editionId } })),
+    onSuccess: refresh,
   })
 }
 

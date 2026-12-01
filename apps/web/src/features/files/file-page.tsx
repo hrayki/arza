@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { keys, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
 import { BackLink, BarButton, barButton, Page, Section, TopBar } from "@/components/page"
+import { EntityLinksSection } from "@/components/entity-links"
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
 import { EntityNotes } from "@/features/editor/entity-notes"
@@ -130,6 +131,8 @@ export function FilePage() {
       <Section title="Your notes" className="mt-10">
         <EntityNotes entity={f} placeholder="Notes about this file…" />
       </Section>
+
+      <EntityLinksSection entityId={f.id} className="mt-8" />
     </Page>
   )
 }

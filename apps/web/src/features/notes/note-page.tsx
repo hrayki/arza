@@ -18,6 +18,7 @@ import { MarkdownEditor, type MarkdownEditorHandle } from "@/features/editor/mar
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { BackLink, barButton } from "@/components/page"
+import { EntityLinksSection } from "@/components/entity-links"
 import { typedInto } from "./new-note"
 import { restore } from "./note-tree"
 import { useDocumentTitle } from "@/lib/document-title"
@@ -202,6 +203,7 @@ function NoteEditor({ note }: { note: Entity }) {
               onOpenEntity={openEntity}
             />
           </div>
+          <EntityLinksSection entityId={note.id} className="mt-10 border-t pt-6" />
         </div>
       </div>
     </div>

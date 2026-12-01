@@ -81,9 +81,14 @@ export function ImportExport() {
             </Button>
           </>
         )}
-        <Button asChild variant="outline" title="Everything, as a zip">
+        <Button asChild variant="outline" title="Full Arza backup zip (re-importable)">
           <a href="/api/v1/export" download>
-            <Download /> Export
+            <Download /> Export backup
+          </a>
+        </Button>
+        <Button asChild variant="outline" title="Markdown notes, files by real name, and calendar.ics">
+          <a href="/api/v1/export?format=readable" download>
+            <Download /> Export readable
           </a>
         </Button>
       </div>

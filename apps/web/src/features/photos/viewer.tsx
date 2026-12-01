@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router"
-import { ChevronLeft, ChevronRight, Download, FolderOpen, Trash2, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, Download, FolderOpen, Heart, RotateCw, Trash2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { useDeleteEntity } from "@/api/hooks"
 import { confirmAction } from "@/components/confirm"
 import { fileUrl } from "@/features/files/api"
 import { cn } from "@/lib/utils"
-import { type Photo, previewUrl } from "./api"
+import { contentUrl, type Photo, previewUrl, useRotatePhoto, useTogglePhotoFavourite } from "./api"
 import { MoveToAlbum } from "./move-menu"
 
 const when = (iso: string) =>
@@ -18,7 +19,6 @@ const when = (iso: string) =>
     minute: "2-digit",
   })
 
-/** A photo or video full screen: arrows, swipes and the keyboard move through the list. */
 export function PhotoViewer({
   photos,
   index,
@@ -32,6 +32,10 @@ export function PhotoViewer({
 }) {
   const p = photos[index]
   const remove = useDeleteEntity()
+  const fav = useTogglePhotoFavourite()
+  const rotate = useRotatePhoto()
+  const [localFav, setLocalFav] = useState<Record<string, boolean>>({})
+  const [localVer, setLocalVer] = useState<Record<string, string>>({})
   const touch = useRef<number | null>(null)
   const go = (d: number) => {
     const i = index + d
@@ -48,10 +52,11 @@ export function PhotoViewer({
     return () => window.removeEventListener("keydown", key)
   })
   useEffect(() => {
-    // The next and previous photos load before they're needed.
     for (const n of [photos[index + 1], photos[index - 1]]) if (n?.kind === "image") new Image().src = previewUrl(n)
   }, [index, photos])
   if (!p) return null
+  const isFav = p.id in localFav ? localFav[p.id] : Boolean(p.favourite)
+  const effective: Photo = { ...p, version: localVer[p.id] ?? p.version }
   const action = "rounded-full p-2 text-white/85 hover:bg-white/15 hover:text-white disabled:opacity-40"
   return (
     <div
@@ -71,6 +76,39 @@ export function PhotoViewer({
         <div className="min-w-0 flex-1 px-1">
           <div className="truncate text-sm font-medium">{when(p.taken_at)}</div>
         </div>
+        <button
+          className={action}
+          aria-label={isFav ? "Remove from favourites" : "Favourite"}
+          title={isFav ? "Remove from favourites" : "Favourite"}
+          onClick={() => {
+            const next = !isFav
+            setLocalFav((m) => ({ ...m, [p.id]: next }))
+            fav.mutate({ id: p.id, favourite: next }, { onError: () => setLocalFav((m) => ({ ...m, [p.id]: !next })) })
+          }}
+        >
+          <Heart className={cn("size-5", isFav && "fill-current text-(--rubric)")} />
+        </button>
+        {p.kind === "image" && (
+          <button
+            className={action}
+            disabled={rotate.isPending}
+            aria-label="Rotate clockwise"
+            title="Rotate 90°"
+            onClick={() =>
+              rotate.mutate(
+                { id: p.id, degrees: 90 },
+                {
+                  onSuccess: (updated) => {
+                    if (updated.version) setLocalVer((m) => ({ ...m, [p.id]: updated.version! }))
+                  },
+                  onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't rotate photo"),
+                },
+              )
+            }
+          >
+            <RotateCw className={cn("size-5", rotate.isPending && "animate-spin")} />
+          </button>
+        )}
         <MoveToAlbum ids={[p.id]} current={p.album ?? null} />
         <a className={action} href={fileUrl(p.id, "content", true)} aria-label="Download the original">
           <Download className="size-5" />
@@ -104,8 +142,8 @@ export function PhotoViewer({
         ) : (
           <div ref={zoom.ref} className="flex size-full touch-none items-center justify-center" {...zoom.handlers}>
             <img
-              key={p.id}
-              src={zoom.scale > 1.5 && /\.(jpe?g|png|webp|gif|avif)$/i.test(p.title) ? fileUrl(p.id) : previewUrl(p)}
+              key={`${effective.id}:${effective.version ?? ""}`}
+              src={zoom.scale > 1.5 && /\.(jpe?g|png|webp|gif|avif)$/i.test(p.title) ? contentUrl(effective) : previewUrl(effective)}
               alt={p.title}
               draggable={false}
               className={cn("max-h-full max-w-full object-contain select-none", zoom.zoomed ? "cursor-grab" : "cursor-zoom-in")}
@@ -134,7 +172,6 @@ export function PhotoViewer({
 
 type Zoom = { s: number; x: number; y: number }
 
-/** Zooming a photo: pinch, double-tap or double-click, the wheel, and dragging it around once zoomed. */
 function useZoom(photo?: string) {
   const ref = useRef<HTMLDivElement>(null)
   const [z, setZ] = useState<Zoom>({ s: 1, x: 0, y: 0 })
