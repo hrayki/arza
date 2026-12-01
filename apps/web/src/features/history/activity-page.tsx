@@ -81,9 +81,10 @@ export function ActivityPage() {
                       <div className={computer ? "truncate font-mono text-sm" : "truncate text-sm font-medium"}>{title}</div>
                       <div className="truncate text-xs text-muted-foreground">
                         {computer
-                          ? `${who} ${a.action} this on ${text(a.changes.computer) || "a computer"}${outcome ? ` (${outcome})` : ""}`
+                          ? `${who} ${a.action} this on ${text(a.changes.computer) || "a computer"}`
                           : `${who} ${did[a.action] ?? a.action} this ${typeName(type).toLowerCase()}`}{" "}
                         · {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
+                        {computer && outcome && ` · ${outcome}`}
                       </div>
                     </div>
                   </>
