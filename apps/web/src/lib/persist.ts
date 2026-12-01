@@ -9,13 +9,11 @@ const kept = new Set([
   "library",
   "money",
   "training",
-  "exercise-progress",
   "body",
   "tasks",
   "calendar",
   "music",
   "photos",
-  "types",
   "notifications",
   "notes",
   "files",
@@ -84,28 +82,37 @@ export async function restoreCache(qc: QueryClient): Promise<string | undefined>
     if (!saved) return
     if (saved.build !== build || Date.now() - saved.at > maxAge) return void forgetCache()
     hydrate(qc, saved.state)
+    for (const q of saved.state.queries) qc.getQueryCache().find({ queryKey: q.queryKey, exact: true })?.invalidate()
     return saved.user
   } catch {
     return
   }
 }
 
-/** Keeps the main views' data as it changes. */
+/** Keeps the main views' data as it changes, and at once when the page is left. */
 export function keepCache(qc: QueryClient) {
   let timer: number | undefined
+  const save = async () => {
+    window.clearTimeout(timer)
+    timer = undefined
+    const user = (qc.getQueryData(["me"]) as { username?: string } | undefined)?.username
+    if (!user) return
+    const locked = lockedFolders(qc)
+    const state = dehydrate(qc, { shouldDehydrateQuery: (q) => keep(q, locked) })
+    try {
+      await request((await store("readwrite")).put({ build, user, at: Date.now(), state } satisfies Saved, "queries"))
+    } catch {
+      return
+    }
+  }
   qc.getQueryCache().subscribe((e) => {
     if (e.type !== "updated" && e.type !== "removed") return
     window.clearTimeout(timer)
-    timer = window.setTimeout(async () => {
-      const user = (qc.getQueryData(["me"]) as { username?: string } | undefined)?.username
-      if (!user) return
-      const locked = lockedFolders(qc)
-      const state = dehydrate(qc, { shouldDehydrateQuery: (q) => keep(q, locked) })
-      try {
-        await request((await store("readwrite")).put({ build, user, at: Date.now(), state } satisfies Saved, "queries"))
-      } catch {
-        return
-      }
-    }, 2000)
+    timer = window.setTimeout(save, 2000)
   })
+  const leaving = () => {
+    if (timer !== undefined) void save()
+  }
+  window.addEventListener("pagehide", leaving)
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && leaving())
 }

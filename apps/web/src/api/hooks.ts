@@ -9,7 +9,6 @@ export const keys = {
   search: (q: string, types: string[]) => ["search", q, types] as const,
   calendar: (from: string, to: string) => ["calendar", from, to] as const,
   calendarAll: ["calendar"] as const,
-  types: ["types"] as const,
   tokens: ["tokens"] as const,
 }
 
@@ -151,7 +150,6 @@ export function useAILock() {
       qc.setQueryData(keys.entity(e.id), e)
       qc.invalidateQueries({ queryKey: keys.tree })
       qc.invalidateQueries({ queryKey: ["files"] })
-      qc.invalidateQueries({ queryKey: ["permissions", "hidden"] })
     },
   })
 }
