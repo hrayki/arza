@@ -234,6 +234,7 @@ function TimeZone() {
       }
       action={
         <Select
+          key={zone ? "set" : "unset"}
           value={zone}
           onChange={(z) => z && set.mutate(z)}
           options={zones.map((z) => ({ value: z, label: zoneName(z) }))}
