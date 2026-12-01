@@ -10,14 +10,17 @@ curl -fsSLO https://raw.githubusercontent.com/hrayki/arza/main/docker-compose.ym
 docker compose up -d
 ```
 
-Check the container logs (`docker compose logs arza`): on first start, Arza prints a one-time invitation link to create
-your account with a username and password. Once the account exists, no further accounts can be created.
+Check the container logs (`docker compose logs arza`): on first start, Arza prints a one-time setup link to create your
+account with a username and password. It starts with `ARZA_PUBLIC_URL` when set, otherwise `http://localhost:8080`;
+open it through your reverse proxy if the server is elsewhere. Once the account exists, no further accounts can be
+created.
 
 ### Without Docker
 
-Build the single static binary (`pnpm build`) and run `arza serve`. Data lives in `./arza-data` by default and the server
-listens on `127.0.0.1:7700`. Install `ffmpeg`, `poppler-utils` (`pdftotext`, `pdftoppm`) and `libheif` when you want
-audio/video metadata, PDF search indexing and HEIC photo thumbnails.
+Build the single static binary (`pnpm build`), or download the signed `arza-linux-amd64` or `arza-linux-arm64` from
+GitHub releases, and run `arza serve`. Outside the container image, Arza can't update itself. Data lives in
+`./arza-data` by default and the server listens on `127.0.0.1:7700`. Install `ffmpeg`, `poppler-utils` (`pdftotext`,
+`pdftoppm`) and `libheif` when you want audio/video metadata, PDF search indexing and HEIC photo thumbnails.
 
 ## HTTPS
 
@@ -40,28 +43,34 @@ Only set `ARZA_CLIENT_IP_HEADER` when the container port is bound to `127.0.0.1`
 
 ## Updating
 
-The container image ships a small launcher around the `arza` binary. Open **Settings → Server** and click **Update** to
-download the latest signed release. Before starting the new binary, the launcher snapshots `arza.db`; if the new
-version fails its health check, it restores the snapshot and falls back to the previous binary automatically.
+The container image ships a small launcher around the `arza` binary. When a newer release is out, **Settings → Updates**
+shows **Update to vX.Y.Z**, which downloads the signed release. Before starting the new binary, the launcher snapshots
+`arza.db`; if the new version doesn't pass its health check within 20 seconds, it restores the snapshot and falls back
+to the previous binary automatically.
 
-When a release requires a newer container image (for updated system tools), Settings tells you to pull the new image
-(`docker compose pull && docker compose up -d`).
+Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
+newer, the image's binary or one installed from Settings.
 
 ## Account CLI
 
-Run commands inside the container with `docker compose exec arza …`:
+Run commands inside the container with `docker compose exec arza arza-launcher …`, which uses the same binary as the
+running server:
 
 ```sh
-arza invite                 # print a one-time setup link (only when no account exists)
-arza reset-password         # print a one-time password reset link
-arza token create NAME      # create an API/MCP bearer token
-arza status                 # version, database size, last snapshot, connected computers
+arza-launcher invite                         # print a one-time setup link (only when no account exists)
+arza-launcher reset-password                 # print a one-time password reset link
+arza-launcher token create NAME [read|write] # create an API/MCP bearer token (default write)
+arza-launcher status                         # version, data folder, storage, item counts, snapshot count
 ```
+
+A password reset signs out every session; changing your password in Settings signs out every other one. **Settings →
+Account → Signed in** lists them.
 
 ## Backups and disk-less hosts
 
-With local disk storage, your entire server is `arza.db` and `files/` inside `ARZA_DATA_DIR`. `arza snapshot FILE`
-creates a consistent SQLite snapshot while the server is running.
+With local disk storage, your entire server is `arza.db` and `files/` inside `ARZA_DATA_DIR`. Arza makes no automatic
+snapshots on local disk: back up the data folder, or run `arza snapshot FILE` on a schedule, which makes a consistent
+SQLite snapshot while the server is running.
 
 When you configure an S3-compatible bucket (see [configuration](configuration.md#storage-local-or-s3-compatible-bucket)),
 Arza stores files in the bucket and writes `arza.db` snapshots to the same bucket shortly after changes and on shutdown,
@@ -72,11 +81,13 @@ Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`). Run only one server at a
 redeploy the new one waits for the old one to hand over, so if your platform keeps the old container until the new one
 passes a health check, don't point that check at `/healthz`.
 
-To restore manually:
+To restore manually, stop the server first; `arza restore` refuses to run while a server is using the data directory.
+With Compose: `docker compose stop arza && docker compose run --rm arza restore /data/FILE && docker compose up -d`.
 
 ```sh
-arza restore FILE           # restore a local snapshot into ARZA_DATA_DIR
+arza restore FILE           # restore a snapshot file, or a bucket key like snapshots/20261129T120000Z.db
 arza restore -bucket        # restore the latest snapshot from the configured S3 bucket
 ```
 
-You can also export all user data as a portable zip from **Settings → Data → Export** and import it into a fresh server.
+You can also export all your data, files included, as a portable zip from **Settings → Account → Import and export**
+and import it into another server; items it already has are skipped.

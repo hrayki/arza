@@ -11,7 +11,7 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
 
 ## What it holds
 
-- **Notes:** Markdown in folders with KaTeX math and links (`arza:<id>`) to anything else in your library. Use them for
+- **Notes:** Markdown in folders with links (`arza:<id>`) to anything else in your library. Use them for
   scratch pads, long-term docs, wishlists, quotes, or a pinned context note for your AI.
 - **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications.
 - **Files and photos:** Real folders for documents, archives and photo galleries. Text-bearing files (PDFs, DOCX, EPUBs,
@@ -38,7 +38,8 @@ enable **Can use my computers** (off by default).
 - **Web:** Built into the server.
 - **Android:** Native Kotlin app for notes, search, schedule and reminders, files and photos, media, Health Connect,
   and offline music playback. Download the APK from GitHub releases.
-- **Desktop tray:** Small background Go service for Linux, macOS and Windows that links your computer to MCP.
+- **Desktop tray:** Small background Go service for Linux, macOS and Windows that links your computer to MCP. Pair it
+  with `arza-tray pair`, then `arza-tray install` starts it at login.
 
 ## Self-hosting
 

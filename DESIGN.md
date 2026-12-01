@@ -78,8 +78,10 @@ Controls and rows 6 px (`rounded-md`), cards and tiles 12 px (`rounded-xl`), she
 | A part of a page with a title | `Card`, `Section` |
 | A choice from a list | `Select`, never the browser's |
 | A question | `confirm.tsx`, never the browser's |
+| A word that describes a thing (a genre) | `Tag` |
 
 ## What the check holds
 
-`pnpm check` fails when a page has its own `<h1>`, its own tab row or filter chips, a colour written out, or a type
-size or corner that isn't on the scale. The few files allowed to are listed in `apps/web/scripts/check-design.mjs`.
+`pnpm check` fails when a page has its own `<h1>`, its own tab row or chips, a colour written out or taken from
+Tailwind's palette, or a type size or corner that isn't on the scale. The few files allowed to are listed in
+`apps/web/scripts/check-design.mjs`.
