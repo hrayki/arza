@@ -10,6 +10,8 @@ const updateKey = ["system-update"] as const
 
 const bare = (v?: string) => (v ?? "").trim().replace(/^v/, "")
 
+const named = (v: string) => (/^\d/.test(v.trim()) ? `v${v.trim()}` : v.trim())
+
 async function backAfterRestart(from: string) {
   const deadline = Date.now() + 180_000
   let away = false
@@ -34,9 +36,13 @@ export function UpdateSettings() {
   const qc = useQueryClient()
   const { data: info } = useQuery({ queryKey: updateKey, queryFn: () => unwrap(api.GET("/api/v1/system/update")) })
   const [restarting, setRestarting] = useState(false)
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const check = useMutation({
     mutationFn: () => unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } })),
-    onSuccess: (res) => qc.setQueryData(updateKey, res),
+    onSuccess: (res) => {
+      qc.setQueryData(updateKey, res)
+      setCheckedAt(new Date())
+    },
   })
   const update = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/system/update")),
@@ -54,6 +60,14 @@ export function UpdateSettings() {
   if (!info) return null
 
   const last = info.last_status
+  const checked = checkedAt
+    ? `, checked ${Date.now() - checkedAt.getTime() < 60_000 ? "just now" : formatDistanceToNow(checkedAt, { addSuffix: true })}`
+    : ""
+  const latest = info.latest_version
+    ? `Latest is ${named(info.latest_version)}${checked}.`
+    : checkedAt
+      ? "Couldn't find the latest release."
+      : ""
   const busy = restarting || last?.status === "updating"
   const status = busy
     ? "Updating… Arza restarts when it's done."
@@ -64,8 +78,8 @@ export function UpdateSettings() {
           ? `${info.latest_version} is out.`
           : `${info.latest_version} is out. This server can't update itself: update it where you installed Arza.`
         : info.latest_version && bare(info.latest_version) === bare(info.current_version)
-          ? "Up to date."
-          : ""
+          ? `Up to date. ${latest}`
+          : latest
   const history =
     busy || !last
       ? ""
@@ -82,7 +96,7 @@ export function UpdateSettings() {
       <Section title="Arza">
         <Line
           first
-          label={`Version ${info.current_version}`}
+          label={`Version ${named(info.current_version)}`}
           detail={
             (text || notes) && (
               <>
