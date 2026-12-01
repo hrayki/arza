@@ -1,41 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { Button } from "@/components/ui/button"
+import {
+  backAfterRestart,
+  bare,
+  named,
+  setUpdateRestarting,
+  updateKey,
+  useUpdateInfo,
+  useUpdateRestarting,
+} from "@/components/update-button"
 import { Line, Section } from "./account-settings"
-
-const updateKey = ["system-update"] as const
-
-const bare = (v?: string) => (v ?? "").trim().replace(/^v/, "")
-
-const named = (v: string) => (/^\d/.test(v.trim()) ? `v${v.trim()}` : v.trim())
-
-async function backAfterRestart(from: string) {
-  const deadline = Date.now() + 180_000
-  let away = false
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000))
-    try {
-      const res = await fetch("/api/v1/system/update", { cache: "no-store" })
-      if (!res.ok) {
-        away = true
-        continue
-      }
-      const info = (await res.json()) as { current_version?: string }
-      if (away || info.current_version !== from) return true
-    } catch {
-      away = true
-    }
-  }
-  return false
-}
 
 export function UpdateSettings() {
   const qc = useQueryClient()
-  const { data: info } = useQuery({ queryKey: updateKey, queryFn: () => unwrap(api.GET("/api/v1/system/update")) })
-  const [restarting, setRestarting] = useState(false)
+  const { data: info } = useUpdateInfo()
+  const restarting = useUpdateRestarting()
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const check = useMutation({
     mutationFn: () => unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } })),
@@ -47,12 +30,12 @@ export function UpdateSettings() {
   const update = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/system/update")),
     onSuccess: async () => {
-      setRestarting(true)
+      setUpdateRestarting(true)
       if (await backAfterRestart(info?.current_version ?? "")) {
         window.location.reload()
         return
       }
-      setRestarting(false)
+      setUpdateRestarting(false)
       qc.invalidateQueries({ queryKey: updateKey })
       toast.error("Arza hasn't come back yet. Reload the page in a minute.")
     },

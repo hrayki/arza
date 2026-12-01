@@ -6,6 +6,7 @@ import { api, unwrap } from "@/api/client"
 import { usePlace, usePlaces } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
+import { UpdateButton } from "@/components/update-button"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -113,7 +114,8 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
             </Link>
           ))}
         </nav>
-        <Reminders className={cn(row, "mt-2 size-9 justify-center")} />
+        <UpdateButton className={cn(row, "mt-2 size-9 justify-center")} side="right" align="end" />
+        <Reminders className={cn(row, "mt-1 size-9 justify-center")} side="right" align="end" />
         <YouMenu className="mt-1" full />
       </aside>
     )
@@ -205,19 +207,20 @@ function Foot() {
       title={label}
       aria-label={label}
       aria-current={at(to) ? "page" : undefined}
-      className={cn(row, "size-8 shrink-0 justify-center", at(to) && rowOn)}
+      className={cn(row, "size-7.5 shrink-0 justify-center", at(to) && rowOn)}
     >
       <Icon className="size-4" strokeWidth={1.7} />
     </Link>
   )
   return (
-    <div className="shrink-0 border-t px-3 pt-2 pb-2.5">
-      <div className="flex items-center pl-1.5">
+    <div className="shrink-0 border-t px-2.5 pt-2 pb-2.5">
+      <div className="flex items-center pl-1">
         <YouMenu />
-        <span className="ml-2.5 min-w-0 flex-1 truncate text-[14px] font-medium">{account?.username}</span>
-        <Reminders className={cn(row, "size-8 shrink-0 justify-center")} />
-        {tool("/settings", Settings, "Settings")}
+        <span className="ml-2 min-w-0 flex-1 truncate text-[14px] font-medium">{account?.username}</span>
+        <UpdateButton className={cn(row, "size-7.5 shrink-0 justify-center")} />
         {tool("/activity", History, "Recent activity")}
+        <Reminders className={cn(row, "size-7.5 shrink-0 justify-center")} />
+        {tool("/settings", Settings, "Settings")}
       </div>
     </div>
   )
