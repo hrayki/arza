@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -229,14 +230,47 @@ func (s *Service) SetEpisodeDone(ctx context.Context, episodeID uuid.UUID, done 
 }
 
 func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, trackIDs []uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
+	p, err := writer(ctx)
+	if err != nil {
 		return err
 	}
-	e, err := s.store.Q().GetEntity(ctx, playlistID, false)
-	if err != nil || e.Type != "playlist" {
-		return domain.ErrNotFound
+	if err := s.checkLockedForAI(ctx, p, &playlistID); err != nil {
+		return err
 	}
-	return s.store.Q().ReplaceRelations(ctx, playlistID, domain.RelationInPlaylist, trackIDs)
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		e, err := q.GetEntity(ctx, playlistID, false)
+		if err != nil || e.Type != "playlist" {
+			return domain.ErrNotFound
+		}
+		for _, id := range trackIDs {
+			t, err := q.GetEntity(ctx, id, false)
+			if errors.Is(err, domain.ErrNotFound) || (err == nil && t.Type != "track") {
+				return domain.Invalid("track_ids", "%s is not a track", id)
+			} else if err != nil {
+				return err
+			}
+		}
+		before, err := q.RelationTargets(ctx, playlistID, domain.RelationInPlaylist)
+		if err != nil {
+			return err
+		}
+		if before == nil {
+			before = []uuid.UUID{}
+		}
+		if err := q.ReplaceRelations(ctx, playlistID, domain.RelationInPlaylist, trackIDs); err != nil {
+			return err
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID: &playlistID, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+			Action:  domain.ActionUpdated,
+			Changes: map[string]any{"type": e.Type, "title": e.Title, "tracks_before": before},
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.publish("playlist", playlistID, nil, domain.ActionUpdated)
+	return nil
 }
 
 type ScheduleItem struct {

@@ -564,6 +564,31 @@ func (q *Queries) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UU
 	return err
 }
 
+func (q *Queries) GetRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (*domain.Relation, error) {
+	var label string
+	var pos sql.NullFloat64
+	err := q.db.QueryRowContext(ctx,
+		`SELECT label, position FROM relations WHERE source_id = ? AND target_id = ? AND type = ?`,
+		sourceID.String(), targetID.String(), relType).Scan(&label, &pos)
+	if isNoRows(err) {
+		return nil, domain.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	r := &domain.Relation{SourceID: sourceID, TargetID: targetID, Type: relType, Label: label}
+	if pos.Valid {
+		r.Position = &pos.Float64
+	}
+	return r, nil
+}
+
+func (q *Queries) RelationTargets(ctx context.Context, sourceID uuid.UUID, relType string) ([]uuid.UUID, error) {
+	return scanIDs(q.db.QueryContext(ctx,
+		`SELECT target_id FROM relations WHERE source_id = ? AND type = ? ORDER BY COALESCE(position, 0), created_at`,
+		sourceID.String(), relType))
+}
+
 func (q *Queries) ReplaceRelations(ctx context.Context, sourceID uuid.UUID, relType string, targets []uuid.UUID) error {
 	if _, err := q.db.ExecContext(ctx, `DELETE FROM relations WHERE source_id = ? AND type = ?`, sourceID.String(), relType); err != nil {
 		return err

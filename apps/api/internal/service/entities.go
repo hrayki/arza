@@ -350,7 +350,41 @@ func (s *Service) LinkEntities(ctx context.Context, sourceID, targetID uuid.UUID
 	if relType == "" {
 		relType = domain.RelationAttachedTo
 	}
-	return s.store.Q().UpsertRelation(ctx, sourceID, targetID, relType, label, nil)
+	if sourceID == targetID {
+		return domain.Invalid("target_id", "an item can't be linked to itself")
+	}
+	var src *domain.Entity
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		if src, err = q.GetEntity(ctx, sourceID, false); errors.Is(err, domain.ErrNotFound) {
+			return domain.Invalid("source_id", "no item with id %s", sourceID)
+		} else if err != nil {
+			return err
+		}
+		dst, err := q.GetEntity(ctx, targetID, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Invalid("target_id", "no item with id %s", targetID)
+		} else if err != nil {
+			return err
+		}
+		changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
+		if before, err := q.GetRelation(ctx, sourceID, targetID, relType); err == nil {
+			changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+		if err := q.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
+			return err
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID: &sourceID, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+			Action: domain.ActionLinked, Changes: changes,
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.publish(src.Type, sourceID, nil, domain.ActionUpdated)
+	return nil
 }
 
 func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
@@ -364,7 +398,34 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 	if relType == "" {
 		relType = domain.RelationAttachedTo
 	}
-	return s.store.Q().DeleteRelation(ctx, sourceID, targetID, relType)
+	var typ string
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		before, err := q.GetRelation(ctx, sourceID, targetID, relType)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		src, err := q.GetEntity(ctx, sourceID, true)
+		if err != nil {
+			return err
+		}
+		typ = src.Type
+		if err := q.DeleteRelation(ctx, sourceID, targetID, relType); err != nil {
+			return err
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID: &sourceID, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+			Action: domain.ActionUnlinked,
+			Changes: map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "relation": relType,
+				"label": before.Label, "position": before.Position},
+		})
+	})
+	if err != nil || typ == "" {
+		return err
+	}
+	s.publish(typ, sourceID, nil, domain.ActionUpdated)
+	return nil
 }
 
 func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]domain.Relation, error) {
@@ -465,7 +526,17 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 		if err != nil {
 			return err
 		}
-		if act.UndoneAt != nil || act.EntityID == nil {
+		if act.UndoneAt != nil {
+			return domain.Invalid("id", "activity cannot be undone")
+		}
+		if key, ok := act.Changes["setting"].(string); ok && act.EntityID == nil {
+			typ = "settings"
+			if err := q.SetSetting(ctx, key, act.Changes["before"]); err != nil {
+				return err
+			}
+			return q.MarkActivityUndone(ctx, activityID)
+		}
+		if act.EntityID == nil {
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		eid = *act.EntityID
@@ -480,6 +551,15 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			}
 		}
 		switch act.Action {
+		case domain.ActionLinked, domain.ActionUnlinked:
+			cur, err := q.GetEntity(ctx, eid, true)
+			if err != nil {
+				return err
+			}
+			typ = cur.Type
+			if err := undoLink(ctx, q, eid, act); err != nil {
+				return err
+			}
 		case domain.ActionCreated:
 			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
 				typ = cur.Type
@@ -511,6 +591,22 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 				}
 			}
 		case domain.ActionUpdated:
+			if raw, ok := act.Changes["tracks_before"].([]any); ok {
+				typ = "playlist"
+				var ids []uuid.UUID
+				for _, v := range raw {
+					str, _ := v.(string)
+					if id, err := uuid.Parse(str); err == nil {
+						if _, err := q.GetEntity(ctx, id, true); err == nil {
+							ids = append(ids, id)
+						}
+					}
+				}
+				if err := q.ReplaceRelations(ctx, eid, domain.RelationInPlaylist, ids); err != nil {
+					return err
+				}
+				break
+			}
 			beforeRaw, ok := act.Changes["before"]
 			if !ok {
 				return domain.Invalid("id", "no prior snapshot to restore")
@@ -558,6 +654,33 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	}
 	s.publish(typ, eid, nil, "undone")
 	return nil
+}
+
+func undoLink(ctx context.Context, q *store.Queries, source uuid.UUID, act *domain.Activity) error {
+	targetStr, _ := act.Changes["target"].(string)
+	target, err := uuid.Parse(targetStr)
+	if err != nil {
+		return domain.Invalid("id", "activity cannot be undone")
+	}
+	relType, _ := act.Changes["relation"].(string)
+	restore := func(label any, position any) error {
+		if _, err := q.GetEntity(ctx, target, true); err != nil {
+			return domain.Invalid("id", "the linked item no longer exists")
+		}
+		l, _ := label.(string)
+		var pos *float64
+		if f, ok := position.(float64); ok {
+			pos = &f
+		}
+		return q.UpsertRelation(ctx, source, target, relType, l, pos)
+	}
+	if act.Action == domain.ActionUnlinked {
+		return restore(act.Changes["label"], act.Changes["position"])
+	}
+	if before, ok := act.Changes["before"].(map[string]any); ok {
+		return restore(before["label"], before["position"])
+	}
+	return q.DeleteRelation(ctx, source, target, relType)
 }
 
 type entitySnapshot struct {

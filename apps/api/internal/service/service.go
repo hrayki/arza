@@ -238,11 +238,33 @@ func (s *Service) UpdateSetting(ctx context.Context, key string, value any) erro
 	if err != nil {
 		return err
 	}
-	if err := s.store.Q().SetSetting(ctx, key, value); err != nil {
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		current, err := q.GetSettings(ctx)
+		if err != nil {
+			return err
+		}
+		if err := q.SetSetting(ctx, key, value); err != nil {
+			return err
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+			Action:  domain.ActionUpdated,
+			Changes: map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value},
+		})
+	})
+	if err != nil {
 		return err
 	}
 	s.publish("settings", uuid.Nil, nil, "updated")
 	return nil
+}
+
+var settingLabels = map[string]string{
+	"currency":        "Currency",
+	"time_zone":       "Time zone",
+	"weight_unit":     "Weight unit",
+	"allow_computers": "Can use my computers",
+	"theme":           "Theme",
 }
 
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)

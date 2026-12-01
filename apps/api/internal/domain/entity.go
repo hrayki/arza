@@ -59,9 +59,11 @@ type Activity struct {
 }
 
 const (
-	ActionCreated = "created"
-	ActionUpdated = "updated"
-	ActionDeleted = "deleted"
+	ActionCreated  = "created"
+	ActionUpdated  = "updated"
+	ActionDeleted  = "deleted"
+	ActionLinked   = "linked"
+	ActionUnlinked = "unlinked"
 )
 
 const (
