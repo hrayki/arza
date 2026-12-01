@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -49,6 +50,10 @@ func main() {
 			os.Exit(2)
 		}
 		v := strings.TrimSpace(os.Args[2])
+		if !semver.MatchString(v) {
+			fmt.Fprintf(os.Stderr, "error: %q is not a version like 1.2.0 (X.Y.Z, no leading v)\n", v)
+			os.Exit(2)
+		}
 		if err := os.WriteFile(filepath.Join(root, "VERSION"), []byte(v+"\n"), 0o644); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
@@ -56,6 +61,8 @@ func main() {
 		fmt.Println("set VERSION to", v)
 	}
 }
+
+var semver = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 func findRoot() string {
 	dir, _ := os.Getwd()
