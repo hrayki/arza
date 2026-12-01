@@ -169,10 +169,10 @@ export function MusicItemPage() {
               aria-label="Playlist name"
               onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== data.title && rename.mutate(e.target.value.trim())}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-              className="mt-1 w-full bg-transparent font-serif text-[2.9rem] leading-[1.02] font-medium tracking-tight italic outline-none max-sm:text-[32px]"
+              className="mt-1 w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight italic outline-none max-sm:text-[24px]"
             />
           ) : (
-            <h1 className="mt-1 font-serif text-[2.9rem] leading-[1.02] font-medium tracking-tight text-balance italic max-sm:text-[32px]">
+            <h1 className="mt-1 font-serif text-[32px] leading-tight font-medium tracking-tight text-balance italic max-sm:text-[24px]">
               {data.title}
             </h1>
           )}
