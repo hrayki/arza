@@ -240,8 +240,13 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 			return domain.Invalid("id", "built-in folders cannot be deleted")
 		}
 		typ, parentID = cur.Type, cur.ParentID
-		if err := q.SoftDeleteEntity(ctx, id); err != nil {
+		cascaded, err := trashWith(ctx, q, id)
+		if err != nil {
 			return err
+		}
+		changes := map[string]any{"type": cur.Type, "title": cur.Title}
+		if len(cascaded) > 0 {
+			changes["cascade"] = cascaded
 		}
 		return q.RecordActivity(ctx, domain.Activity{
 			EntityID:   &id,
@@ -249,7 +254,7 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 			ActorID:    p.Actor.ID,
 			ActorLabel: p.Actor.Label,
 			Action:     domain.ActionDeleted,
-			Changes:    map[string]any{"type": cur.Type, "title": cur.Title},
+			Changes:    changes,
 		})
 	})
 	if err != nil {
@@ -257,6 +262,59 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 	}
 	s.publish(typ, id, parentID, domain.ActionDeleted)
 	return nil
+}
+
+func trashWith(ctx context.Context, q *store.Queries, id uuid.UUID) ([]uuid.UUID, error) {
+	inside, err := q.LiveDescendants(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	files, err := q.IDsOfType(ctx, append([]uuid.UUID{id}, inside...), "file")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[uuid.UUID]bool{id: true}
+	var cascaded []uuid.UUID
+	for _, c := range inside {
+		if !seen[c] {
+			seen[c] = true
+			cascaded = append(cascaded, c)
+		}
+	}
+	for _, f := range files {
+		tracks, err := q.TracksOfFile(ctx, f, false)
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tracks {
+			if !seen[t] {
+				seen[t] = true
+				cascaded = append(cascaded, t)
+			}
+		}
+	}
+	if err := q.SoftDeleteEntity(ctx, id); err != nil {
+		return nil, err
+	}
+	for _, c := range cascaded {
+		if err := q.SoftDeleteEntity(ctx, c); err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return nil, err
+		}
+	}
+	return cascaded, nil
+}
+
+func cascadeIDs(changes map[string]any) []uuid.UUID {
+	raw, _ := changes["cascade"].([]any)
+	out := make([]uuid.UUID, 0, len(raw))
+	for _, v := range raw {
+		if str, ok := v.(string); ok {
+			if id, err := uuid.Parse(str); err == nil {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 func (s *Service) ListEntities(ctx context.Context, f store.ListFilter) ([]domain.EntitySummary, error) {
@@ -425,7 +483,7 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 		case domain.ActionCreated:
 			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
 				typ = cur.Type
-				if err := q.SoftDeleteEntity(ctx, eid); err != nil {
+				if _, err := trashWith(ctx, q, eid); err != nil {
 					return err
 				}
 			}
@@ -433,8 +491,24 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			if err := q.RestoreEntity(ctx, eid); err != nil {
 				return err
 			}
-			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
-				typ = cur.Type
+			for _, c := range cascadeIDs(act.Changes) {
+				if err := q.RestoreEntity(ctx, c); err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
+			}
+			cur, err := q.GetEntity(ctx, eid, false)
+			if err != nil {
+				return err
+			}
+			typ = cur.Type
+			if cur.ParentID != nil {
+				if gone, err := q.IsDeleted(ctx, *cur.ParentID); err != nil {
+					return err
+				} else if gone {
+					if err := q.SetParent(ctx, eid, nil); err != nil {
+						return err
+					}
+				}
 			}
 		case domain.ActionUpdated:
 			beforeRaw, ok := act.Changes["before"]

@@ -35,6 +35,7 @@ type Service struct {
 	push            push.Sender
 	trays           *trayHub
 	fileNudge       chan struct{}
+	indexMu         sync.Mutex
 	httpClient      *http.Client
 	updateMu        sync.Mutex
 	updateCache     *UpdateInfo
@@ -96,6 +97,7 @@ func (s *Service) StartBackground(ctx context.Context) {
 	go s.runOpenData(ctx)
 	go s.runSnapshots(ctx)
 	go s.runLease(ctx)
+	go s.runMaintenance(ctx)
 }
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
