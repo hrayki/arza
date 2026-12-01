@@ -151,6 +151,12 @@ func (s *Service) SetSeriesItems(ctx context.Context, seriesID uuid.UUID, entrie
 	if err := s.checkLockedForAI(ctx, p, &seriesID); err != nil {
 		return nil, err
 	}
+	for _, entry := range entries {
+		id := entry.ID
+		if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+			return nil, err
+		}
+	}
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
 		ser, err := q.GetEntity(ctx, seriesID, false)
 		if err != nil || ser.Type != "series" {
@@ -162,9 +168,6 @@ func (s *Service) SetSeriesItems(ctx context.Context, seriesID uuid.UUID, entrie
 		for i, entry := range entries {
 			if seen[entry.ID] {
 				continue
-			}
-			if err := s.checkLockedForAI(ctx, p, &entry.ID); err != nil {
-				return err
 			}
 			item, err := q.GetEntity(ctx, entry.ID, false)
 			if errors.Is(err, domain.ErrNotFound) {
