@@ -24,17 +24,21 @@ export const meQuery = queryOptions({
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
+const page = 500
+
+async function listEvery(type: string) {
+  const out = []
+  for (let offset = 0; ; offset += page) {
+    const got = (await unwrap(api.GET("/api/v1/entities", { params: { query: { type, limit: page, offset } } }))) ?? []
+    out.push(...got)
+    if (got.length < page) return out
+  }
+}
+
 export function useTree() {
   return useQuery({
     queryKey: keys.tree,
-    queryFn: async () => {
-      const [folders, notes] = await Promise.all(
-        ["folder", "note"].map(
-          async (type) => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type, limit: 500 } } }))) ?? [],
-        ),
-      )
-      return [...folders, ...notes]
-    },
+    queryFn: async () => (await Promise.all(["folder", "note"].map(listEvery))).flat(),
   })
 }
 
