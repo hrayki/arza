@@ -8,6 +8,7 @@ import { useTree } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
 import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
+import { Reminders } from "@/components/reminders"
 import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
@@ -189,7 +190,7 @@ function useDoorSwipe() {
 const headButton =
   "relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
 
-/** A phone's top bar: the name of the page, which opens the list of every page, then search and the person. */
+/** A phone's top bar: the name of the page, which opens the list of every page, then search, reminders and the person. */
 function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => void }) {
   const name = usePageName()
   return (
@@ -207,6 +208,7 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
         <button onClick={onSearch} aria-label="Search" className={headButton}>
           <Search className="size-5" />
         </button>
+        <Reminders className={cn(headButton, "[&>svg]:size-5")} side="bottom" align="end" />
         <YouMenu className="ml-1 size-7.5" full />
       </div>
     </header>

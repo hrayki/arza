@@ -1,12 +1,68 @@
-import { useQueryClient } from "@tanstack/react-query"
+import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
 import { useEffect } from "react"
+import { toast } from "sonner"
+import { dueLine, fetchNotifications, notificationsKey } from "@/components/reminders"
+import { useOpenEntity } from "@/lib/open-entity"
 
 type Change = { id?: string; type: string; parent_id?: string; action?: string }
 
-const broad = [["tree"], ["calendar"], ["library"], ["tasks"], ["stats"], ["search"], ["activity"], ["today"], ["files"], ["notes"]]
+const library = [["library"]]
+const music = [["music"]]
+const files = [["files"], ["file-folders"], ["photos"], ["music"]]
+
+const byType: Record<string, QueryKey[]> = {
+  note: [["tree"], ["notes"]],
+  folder: [["tree"], ["notes"]],
+  event: [["calendar"]],
+  task: [["tasks"], ["calendar"]],
+  movie: library,
+  show: library,
+  book: library,
+  game: library,
+  podcast: library,
+  article: library,
+  episode: [["library"], ["calendar"]],
+  album: music,
+  track: music,
+  artist: music,
+  playlist: music,
+  file: files,
+  file_folder: files,
+  workout: [["training"], ["exercise-history"], ["entities", "workout"]],
+  routine: [["training"]],
+  measurement: [["body"]],
+  health_day: [["body"]],
+  money_account: [["money"]],
+  transaction: [["money"]],
+  budget: [["money"]],
+}
+
+const everything = [
+  ...new Set(
+    Object.values(byType)
+      .flat()
+      .map((k) => JSON.stringify(k)),
+  ),
+].map((k) => JSON.parse(k) as QueryKey)
+
+const toasted = new Set<string>()
+
+async function remind(qc: QueryClient, open: (id: string) => void) {
+  const list = await qc.fetchQuery({ queryKey: notificationsKey, queryFn: fetchNotifications, staleTime: 0 })
+  const fresh = list.filter((n) => !n.read_at && !toasted.has(n.id) && Date.now() - new Date(n.created_at).getTime() < 15 * 60_000)
+  for (const n of fresh.slice(0, 3)) {
+    toasted.add(n.id)
+    toast(n.title || "Untitled task", {
+      description: dueLine(n),
+      duration: 30_000,
+      action: n.entity_id ? { label: "Open", onClick: () => open(n.entity_id!) } : undefined,
+    })
+  }
+}
 
 export function useLiveUpdates() {
   const qc = useQueryClient()
+  const openEntity = useOpenEntity()
   useEffect(() => {
     let pending = new Map<string, Change>()
     let timer: number | undefined
@@ -16,32 +72,36 @@ export function useLiveUpdates() {
       timer = undefined
       const changes = [...pending.values()]
       pending = new Map()
+      const stale = new Map<string, QueryKey>()
+      const mark = (key: QueryKey) => stale.set(JSON.stringify(key), key)
       if (resync) {
         resync = false
-        qc.invalidateQueries()
-        return
+        everything.forEach(mark)
+        mark(["entity"])
+        mark(notificationsKey)
+        mark(["settings"])
       }
-      let entities = false
       for (const c of changes) {
         if (c.type === "notification") {
-          qc.invalidateQueries({ queryKey: ["notifications", "list"] })
+          if (c.action === "created") void remind(qc, (id) => void openEntity(id))
+          else mark(notificationsKey)
           continue
         }
         if (c.type === "settings") {
-          qc.invalidateQueries({ queryKey: ["settings"] })
+          mark(["settings"])
           continue
         }
-        entities = true
-        if (c.id) qc.invalidateQueries({ queryKey: ["entity", c.id] })
-        if (c.parent_id) qc.invalidateQueries({ queryKey: ["entity", c.parent_id] })
-        if (c.type === "transaction" || c.type === "money_account" || c.type === "budget") qc.invalidateQueries({ queryKey: ["money"] })
-        if (c.type === "measurement") qc.invalidateQueries({ queryKey: ["body"] })
-        if (c.type === "workout" || c.type === "routine") {
-          qc.invalidateQueries({ queryKey: ["training"] })
-          qc.invalidateQueries({ queryKey: ["exercise-history"] })
+        if (c.type === "device") {
+          mark(["devices"])
+          continue
         }
+        if (c.id) mark(["entity", c.id])
+        if (c.parent_id) mark(["entity", c.parent_id])
+        ;(byType[c.type] ?? everything).forEach(mark)
+        mark(["search"])
+        mark(["activity"])
       }
-      if (entities) for (const key of broad) qc.invalidateQueries({ queryKey: key })
+      for (const key of stale.values()) qc.invalidateQueries({ queryKey: key })
     }
     const schedule = () => {
       timer ??= window.setTimeout(flush, 300)
@@ -51,10 +111,10 @@ export function useLiveUpdates() {
     source.onmessage = (e) => {
       try {
         const c = JSON.parse(e.data) as Change
-        pending.set(`${c.type}:${c.id ?? ""}`, c)
+        pending.set(`${c.type}:${c.id ?? ""}:${c.action ?? ""}`, c)
         schedule()
       } catch {
-        /* ignore malformed */
+        return
       }
     }
     let opened = false
@@ -69,5 +129,5 @@ export function useLiveUpdates() {
       source.close()
       window.clearTimeout(timer)
     }
-  }, [qc])
+  }, [qc, openEntity])
 }

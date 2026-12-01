@@ -4,6 +4,7 @@ import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type Luci
 import { useSyncExternalStore, type ReactNode } from "react"
 import { api, unwrap } from "@/api/client"
 import { usePlace, usePlaces } from "@/components/places"
+import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
 import {
   DropdownMenu,
@@ -112,7 +113,8 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
             </Link>
           ))}
         </nav>
-        <YouMenu className="mt-2" full />
+        <Reminders className={cn(row, "mt-2 size-9 justify-center")} />
+        <YouMenu className="mt-1" full />
       </aside>
     )
   }
@@ -213,6 +215,7 @@ function Foot() {
       <div className="flex items-center pl-1.5">
         <YouMenu />
         <span className="ml-2.5 min-w-0 flex-1 truncate text-[14px] font-medium">{account?.username}</span>
+        <Reminders className={cn(row, "size-8 shrink-0 justify-center")} />
         {tool("/settings", Settings, "Settings")}
         {tool("/activity", History, "Recent activity")}
       </div>
