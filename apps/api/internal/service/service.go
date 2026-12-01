@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -232,11 +234,57 @@ func (s *Service) UpdateSetting(ctx context.Context, key string, value any) erro
 	if p.IsAI() && key == "allow_computers" {
 		return domain.ErrForbidden
 	}
+	value, err = validSetting(key, value)
+	if err != nil {
+		return err
+	}
 	if err := s.store.Q().SetSetting(ctx, key, value); err != nil {
 		return err
 	}
 	s.publish("settings", uuid.Nil, nil, "updated")
 	return nil
+}
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+func validSetting(key string, value any) (any, error) {
+	if value == nil {
+		return nil, nil
+	}
+	if key == "allow_computers" {
+		if _, ok := value.(bool); !ok {
+			return nil, domain.Invalid("value", "allow_computers is true or false")
+		}
+		return value, nil
+	}
+	str, ok := value.(string)
+	if !ok {
+		return nil, domain.Invalid("value", "%s takes text", key)
+	}
+	str = strings.TrimSpace(str)
+	switch key {
+	case "currency":
+		str = strings.ToUpper(str)
+		if !currencyCode.MatchString(str) {
+			return nil, domain.Invalid("value", "expected a three-letter ISO 4217 code like USD or EUR, got %q", str)
+		}
+	case "time_zone":
+		if str == "" || str == "Local" {
+			return nil, domain.Invalid("value", "expected an IANA time zone like Europe/Lisbon")
+		}
+		if _, err := time.LoadLocation(str); err != nil {
+			return nil, domain.Invalid("value", "unknown time zone %q; expected an IANA name like Europe/Lisbon", str)
+		}
+	case "weight_unit":
+		if str != "kg" && str != "lb" {
+			return nil, domain.Invalid("value", "weight_unit is kg or lb")
+		}
+	case "theme":
+		if str != "light" && str != "dark" && str != "system" {
+			return nil, domain.Invalid("value", "theme is light, dark or system")
+		}
+	}
+	return str, nil
 }
 
 func (s *Service) runOpenData(ctx context.Context) {

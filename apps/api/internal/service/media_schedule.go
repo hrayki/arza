@@ -261,11 +261,12 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 	if err != nil {
 		return nil, err
 	}
+	var loc *time.Location
 	if timeZone == "" {
-		timeZone = s.GetSettingString(ctx, "time_zone", "UTC")
-	}
-	loc, err := time.LoadLocation(timeZone)
-	if err != nil {
+		if loc, err = time.LoadLocation(s.GetSettingString(ctx, "time_zone", "UTC")); err != nil {
+			loc = time.UTC
+		}
+	} else if loc, err = time.LoadLocation(timeZone); err != nil {
 		return nil, domain.Invalid("tz", "unknown time zone %q", timeZone)
 	}
 	if fromDate == "" {
