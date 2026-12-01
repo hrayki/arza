@@ -343,6 +343,31 @@ func (s *Server) registerRoutes() {
 			return &struct{}{}, mapErr(s.svc.RevokeAPIToken(ctx, id))
 		})
 
+	huma.Register(api, huma.Operation{OperationID: "listSessions", Method: http.MethodGet, Path: "/api/v1/account/sessions"},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []service.SessionInfo }, error) {
+			res, err := s.svc.ListSessions(ctx)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []service.SessionInfo }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "revokeSession", Method: http.MethodDelete, Path: "/api/v1/account/sessions/{id}"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{}, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{}{}, mapErr(s.svc.RevokeSession(ctx, id))
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "revokeOtherSessions", Method: http.MethodDelete, Path: "/api/v1/account/sessions"},
+		func(ctx context.Context, _ *struct{}) (*struct{}, error) {
+			return &struct{}{}, mapErr(s.svc.RevokeOtherSessions(ctx))
+		})
+
 	huma.Register(api, huma.Operation{OperationID: "listOAuthGrants", Method: http.MethodGet, Path: "/api/v1/account/oauth-grants"},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body []store.OAuthGrant }, error) {
 			res, err := s.svc.ListOAuthGrants(ctx)

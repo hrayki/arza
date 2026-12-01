@@ -195,6 +195,12 @@ func (q *Queries) RevokeSession(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+func (q *Queries) RevokeOtherSessions(ctx context.Context, keep uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET revoked_at = ? WHERE id != ? AND revoked_at IS NULL`,
+		formatTime(time.Now()), keep.String())
+	return err
+}
+
 func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT id, user_agent, created_at, expires_at, last_seen_at, unlocked_until

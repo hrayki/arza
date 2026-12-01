@@ -287,7 +287,8 @@ func (s *Service) SignOut(ctx context.Context) error {
 }
 
 func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
-	if _, err := writer(ctx); err != nil {
+	p, err := owner(ctx)
+	if err != nil {
 		return err
 	}
 	acc, err := s.store.Q().GetAccount(ctx)
@@ -301,7 +302,51 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	if err != nil {
 		return domain.Invalid("new_password", "%s", err.Error())
 	}
-	return s.store.Q().UpdateAccountPassword(ctx, h)
+	return s.store.InTx(ctx, func(q *store.Queries) error {
+		if err := q.UpdateAccountPassword(ctx, h); err != nil {
+			return err
+		}
+		return q.RevokeOtherSessions(ctx, p.SessionID)
+	})
+}
+
+type SessionInfo struct {
+	ID         uuid.UUID `json:"id"`
+	UserAgent  string    `json:"user_agent"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	Current    bool      `json:"current"`
+}
+
+func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
+	p, err := owner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.store.Q().ListSessions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SessionInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, SessionInfo{ID: r.ID, UserAgent: r.UserAgent, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, Current: r.ID == p.SessionID})
+	}
+	return out, nil
+}
+
+func (s *Service) RevokeSession(ctx context.Context, id uuid.UUID) error {
+	if _, err := owner(ctx); err != nil {
+		return err
+	}
+	return s.store.Q().RevokeSession(ctx, id)
+}
+
+func (s *Service) RevokeOtherSessions(ctx context.Context) error {
+	p, err := owner(ctx)
+	if err != nil {
+		return err
+	}
+	return s.store.Q().RevokeOtherSessions(ctx, p.SessionID)
 }
 
 func (s *Service) CreatePasswordResetLink(ctx context.Context) (string, error) {
@@ -337,6 +382,9 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 			return ErrLinkExpired
 		}
 		if err := q.UpdateAccountPassword(ctx, pwHash); err != nil {
+			return err
+		}
+		if err := q.RevokeOtherSessions(ctx, uuid.Nil); err != nil {
 			return err
 		}
 		return q.UseAccountLink(ctx, link.ID)

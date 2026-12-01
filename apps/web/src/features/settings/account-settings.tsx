@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { formatDistanceToNow } from "date-fns"
 import { BadgeCheck } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { encode } from "uqr"
 import { api, unwrap } from "@/api/client"
 import { keys, meQuery } from "@/api/hooks"
+import { confirmAction } from "@/components/confirm"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -18,6 +20,7 @@ export function AccountSettings() {
   return (
     <div className="space-y-8">
       <Profile />
+      <Sessions />
       <Preferences />
       <ImportExport />
     </div>
@@ -91,6 +94,103 @@ function Profile() {
       </div>
       <Line label="Password" action={<ChangePassword />} />
       <TwoFactor />
+    </Section>
+  )
+}
+
+function deviceName(ua: string) {
+  if (!ua) return "Unknown device"
+  if (/^Arza Android/i.test(ua)) return "Arza for Android"
+  if (/^arza-tray/i.test(ua)) return "Arza tray"
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Firefox\//.test(ua)
+      ? "Firefox"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : null
+  const os = /Android/.test(ua)
+    ? "Android"
+    : /iPhone|iPad/.test(ua)
+      ? "iOS"
+      : /Mac OS X/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : null
+  if (browser && os) return `${browser} on ${os}`
+  return browser ?? os ?? ua.slice(0, 60)
+}
+
+function Sessions() {
+  const qc = useQueryClient()
+  const { data } = useQuery({
+    queryKey: ["account", "sessions"],
+    queryFn: () => unwrap(api.GET("/api/v1/account/sessions")),
+  })
+  const refresh = () => qc.invalidateQueries({ queryKey: ["account", "sessions"] })
+  const revoke = useMutation({
+    mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id } } })),
+    onSettled: refresh,
+  })
+  const revokeOthers = useMutation({
+    mutationFn: () => unwrap(api.DELETE("/api/v1/account/sessions")),
+    onSuccess: () => toast.success("Signed out everywhere else"),
+    onSettled: refresh,
+  })
+  const sessions = data ?? []
+  const others = sessions.filter((s) => !s.current)
+
+  return (
+    <Section
+      title="Signed in"
+      action={
+        others.length > 0 && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={revokeOthers.isPending}
+            onClick={() =>
+              confirmAction("Sign out everywhere else?", {
+                body: "Every other browser and phone has to sign in again.",
+                action: "Sign out",
+                destructive: true,
+              }).then((ok) => ok && revokeOthers.mutate())
+            }
+          >
+            Sign out everywhere else
+          </Button>
+        )
+      }
+    >
+      {sessions.map((s, i) => (
+        <Line
+          key={s.id}
+          first={i === 0}
+          label={deviceName(s.user_agent)}
+          detail={s.current ? "This browser" : `Active ${formatDistanceToNow(new Date(s.last_seen_at), { addSuffix: true })}`}
+          action={
+            !s.current && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={revoke.isPending}
+                onClick={() =>
+                  confirmAction(`Sign out ${deviceName(s.user_agent)}?`, { action: "Sign out", destructive: true }).then(
+                    (ok) => ok && revoke.mutate(s.id),
+                  )
+                }
+              >
+                Sign out
+              </Button>
+            )
+          }
+        />
+      ))}
     </Section>
   )
 }
