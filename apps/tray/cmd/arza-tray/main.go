@@ -21,6 +21,7 @@ import (
 	"github.com/coder/websocket/wsjson"
 
 	"github.com/hrayki/arza/apps/tray/internal/agent"
+	"github.com/hrayki/arza/apps/tray/internal/autostart"
 	"github.com/hrayki/arza/apps/tray/internal/config"
 )
 
@@ -52,6 +53,8 @@ while "Can use my computers" is on in Arza's Settings.
 
 Usage:
   arza-tray pair SERVER   Pair this computer: asks for the token Arza showed when you paired it
+  arza-tray install       Run arza-tray now and every time you log in
+  arza-tray uninstall     Stop it and stop starting it at login
   arza-tray               Run in this terminal
   arza-tray version       Print the version
 
@@ -97,6 +100,16 @@ func run(args []string) int {
 		return runTray(configPath, *background)
 	case "pair":
 		return pair(configPath, flags.Arg(0))
+	case "install":
+		return install(configPath, configPath != defaultConfig)
+	case "uninstall":
+		msg, err := autostart.Uninstall()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "arza-tray:", err)
+			return 1
+		}
+		fmt.Println(msg)
+		return 0
 	case "version":
 		fmt.Println(version)
 		return 0
@@ -305,6 +318,37 @@ func pair(configPath, rawServer string) int {
 		return 1
 	}
 	fmt.Printf("Paired with %s (saved in %s).\n", server, configPath)
-	fmt.Println("Next: run `arza-tray` to connect.")
+	fmt.Println("Next: run `arza-tray install` to keep it running and start it at every login, or `arza-tray` to run it in this terminal.")
+	return 0
+}
+
+func install(configPath string, custom bool) int {
+	if _, err := config.Load(configPath); err != nil {
+		if errors.Is(err, config.ErrNotPaired) {
+			fmt.Fprintln(os.Stderr, "arza-tray: pair this computer first: arza-tray pair SERVER")
+			return 2
+		}
+		fmt.Fprintln(os.Stderr, "arza-tray:", err)
+		return 1
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "arza-tray:", err)
+		return 1
+	}
+	exe, _ = filepath.Abs(exe)
+	args := []string{"run"}
+	if runtime.GOOS == "windows" {
+		args = append(args, "--background")
+	}
+	if custom {
+		args = append(args, "--config", configPath)
+	}
+	msg, err := autostart.Install(autostart.Spec{Exe: exe, Args: args, Path: os.Getenv("PATH")})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "arza-tray:", err)
+		return 1
+	}
+	fmt.Println(msg)
 	return 0
 }
