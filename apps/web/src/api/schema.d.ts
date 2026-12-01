@@ -542,7 +542,7 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["registerPushDevice"];
-        delete?: never;
+        delete: operations["unregisterPushDevice"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1377,6 +1377,15 @@ export interface components {
              */
             readonly $schema?: string;
             starting: boolean;
+        };
+        UnregisterPushDeviceRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/UnregisterPushDeviceRequest.json
+             */
+            readonly $schema?: string;
+            token: string;
         };
         UpdateEntityInput: {
             /**
@@ -2705,6 +2714,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RegisterPushDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    unregisterPushDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnregisterPushDeviceRequest"];
             };
         };
         responses: {

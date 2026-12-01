@@ -921,15 +921,20 @@ func (s *Server) registerRoutes() {
 	huma.Register(api, huma.Operation{OperationID: "registerPushDevice", Method: http.MethodPost, Path: "/api/v1/push/devices"},
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Token string `json:"token"`
-				Name  string `json:"name,omitempty"`
+				Token string `json:"token" minLength:"1" maxLength:"4096"`
+				Name  string `json:"name,omitempty" maxLength:"200"`
 			}
 		}) (*struct{}, error) {
-			p, ok := domain.PrincipalFrom(ctx)
-			if !ok {
-				return nil, huma.Error401Unauthorized("unauthorized")
+			return &struct{}{}, mapErr(s.svc.RegisterPushDevice(ctx, in.Body.Token, in.Body.Name))
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "unregisterPushDevice", Method: http.MethodDelete, Path: "/api/v1/push/devices"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				Token string `json:"token" minLength:"1" maxLength:"4096"`
 			}
-			return &struct{}{}, mapErr(s.svc.Store().Q().UpsertPushDevice(ctx, in.Body.Token, p.SessionID, in.Body.Name))
+		}) (*struct{}, error) {
+			return &struct{}{}, mapErr(s.svc.UnregisterPushDevice(ctx, in.Body.Token))
 		})
 }
 
