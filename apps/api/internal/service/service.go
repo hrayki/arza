@@ -343,9 +343,10 @@ const (
 func (s *Service) OnLeaseLost(f func()) { s.leaseLostHook = f }
 
 func (s *Service) changeCount(ctx context.Context) (int64, error) {
+	quiet := s.store.QuietChanges()
 	var n int64
 	err := s.store.DB().QueryRowContext(ctx, "SELECT total_changes()").Scan(&n)
-	return n, err
+	return n - quiet, err
 }
 
 func (s *Service) runLease(ctx context.Context) {

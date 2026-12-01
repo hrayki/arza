@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 )
 
@@ -17,22 +18,25 @@ type DBTX interface {
 type Store struct {
 	db       *sql.DB
 	opendata *sql.DB
+	quiet    *atomic.Int64
 }
 
 func New(mainDB, openDataDB *sql.DB) *Store {
-	return &Store{db: mainDB, opendata: openDataDB}
+	return &Store{db: mainDB, opendata: openDataDB, quiet: &atomic.Int64{}}
 }
+
+func (s *Store) QuietChanges() int64 { return s.quiet.Load() }
 
 func (s *Store) DB() *sql.DB       { return s.db }
 func (s *Store) OpenData() *sql.DB { return s.opendata }
-func (s *Store) Q() *Queries       { return &Queries{db: s.db, opendata: s.opendata} }
+func (s *Store) Q() *Queries       { return &Queries{db: s.db, opendata: s.opendata, quiet: s.quiet} }
 
 func (s *Store) InTx(ctx context.Context, fn func(q *Queries) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	q := &Queries{db: tx, opendata: s.opendata}
+	q := &Queries{db: tx, opendata: s.opendata, quiet: s.quiet}
 	if err := fn(q); err != nil {
 		_ = tx.Rollback()
 		return err
@@ -43,6 +47,20 @@ func (s *Store) InTx(ctx context.Context, fn func(q *Queries) error) error {
 type Queries struct {
 	db       DBTX
 	opendata *sql.DB
+	quiet    *atomic.Int64
+}
+
+const touchEvery = time.Minute
+
+func (q *Queries) touch(ctx context.Context, query string, args ...any) error {
+	res, err := q.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && q.quiet != nil {
+		q.quiet.Add(n)
+	}
+	return nil
 }
 
 func formatTime(t time.Time) string {

@@ -167,8 +167,9 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Sess
 }
 
 func (q *Queries) TouchSession(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
-	return err
+	now := time.Now()
+	return q.touch(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?`,
+		formatTime(now), id.String(), formatTime(now.Add(-touchEvery)))
 }
 
 func (q *Queries) RevokeSession(ctx context.Context, id uuid.UUID) error {
@@ -291,8 +292,9 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (*API
 }
 
 func (q *Queries) TouchAPIToken(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
-	return err
+	now := time.Now()
+	return q.touch(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)`,
+		formatTime(now), id.String(), formatTime(now.Add(-touchEvery)))
 }
 
 func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
@@ -517,13 +519,14 @@ func (q *Queries) GetDeviceByHash(ctx context.Context, tokenHash []byte) (*Devic
 }
 
 func (q *Queries) TouchDevice(ctx context.Context, id uuid.UUID, platform, version string) error {
-	_, err := q.db.ExecContext(ctx,
+	now := time.Now()
+	return q.touch(ctx,
 		`UPDATE devices SET last_seen = ?,
 		   platform = CASE WHEN ? != '' THEN ? ELSE platform END,
 		   version = CASE WHEN ? != '' THEN ? ELSE version END
-		 WHERE id = ?`,
-		formatTime(time.Now()), platform, platform, version, version, id.String())
-	return err
+		 WHERE id = ? AND (last_seen IS NULL OR last_seen < ? OR (? != '' AND platform != ?) OR (? != '' AND version != ?))`,
+		formatTime(now), platform, platform, version, version, id.String(), formatTime(now.Add(-touchEvery)),
+		platform, platform, version, version)
 }
 
 func (q *Queries) ListDevices(ctx context.Context) ([]Device, error) {
