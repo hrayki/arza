@@ -194,7 +194,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_item",
-		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, workout, routine, money_account, transaction, budget, playlist).",
+		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, series, workout, routine, money_account, transaction, budget, playlist).",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -825,6 +825,43 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"playlist_id": pid, "tracks": len(tids)}), nil, nil
+	})
+
+	type seriesEntryIn struct {
+		ID       string   `json:"id" jsonschema:"Item UUID matching the series kind"`
+		Position *float64 `json:"position,omitempty" jsonschema:"Optional sort position (defaults to 1-based list order)"`
+		Label    string   `json:"label,omitempty" jsonschema:"Optional volume label (e.g. Book 1, Vol. 2, Part 3)"`
+	}
+	type setSeriesIn struct {
+		ID    string          `json:"id" jsonschema:"Series UUID"`
+		Items []seriesEntryIn `json:"items" jsonschema:"Ordered entries for the series"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_series",
+		Description: "Replace the ordered entries and optional volume labels of a media series (every entry must match the series kind).",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setSeriesIn) (*mcp.CallToolResult, any, error) {
+		sid, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries := make([]service.SeriesEntryInput, 0, len(in.Items))
+		for _, item := range in.Items {
+			id, err := domain.ParseID("items.id", item.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			entries = append(entries, service.SeriesEntryInput{
+				ID:       id,
+				Position: item.Position,
+				Label:    item.Label,
+			})
+		}
+		res, err := svc.SetSeriesItems(ctx, sid, entries)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
 	})
 
 	type musicStatsIn struct {

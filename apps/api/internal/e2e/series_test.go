@@ -1,8 +1,15 @@
 package e2e
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/mcpserver"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -92,5 +99,79 @@ func TestSeriesOrderingSameTypeValidationAndUndo(t *testing.T) {
 	movies, err := h.svc.ListSeries(ctx, "movie")
 	if err != nil || len(movies) != 0 {
 		t.Fatalf("expected 0 movie series, got %+v (err=%v)", movies, err)
+	}
+}
+
+func TestMCPSetSeries(t *testing.T) {
+	h, _ := newOwnerServer(t)
+	uCtx := userCtx("dev")
+	ctx := context.Background()
+
+	m1, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{Type: "movie", Title: "The Curse of the Black Pearl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{Type: "movie", Title: "Dead Man's Chest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{Type: "book", Title: "Wrong Kind"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ser, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{
+		Type:       "series",
+		Title:      "Pirates of the Caribbean",
+		Properties: map[string]any{"kind": "movie", "collapse": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mcpHandler := mcpserver.NewHandler(h.svc, "test")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := domain.Principal{Username: "dev", CanWrite: true, Actor: domain.Actor{Kind: domain.ActorClient, Label: "test-ai"}}
+		mcpHandler.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
+	}))
+	defer ts.Close()
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, nil)
+	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
+	if err != nil {
+		t.Fatalf("connect mcp: %v", err)
+	}
+	defer session.Close()
+
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "set_series",
+		Arguments: map[string]any{
+			"id": ser.ID.String(),
+			"items": []map[string]any{
+				{"id": m1.ID.String(), "label": "Part 1"},
+				{"id": m2.ID.String(), "label": "Part 2"},
+			},
+		},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("set_series failed: err=%v res=%+v", err, res)
+	}
+
+	badRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "set_series",
+		Arguments: map[string]any{
+			"id":    ser.ID.String(),
+			"items": []map[string]any{{"id": b1.ID.String()}},
+		},
+	})
+	if err == nil && !badRes.IsError {
+		t.Fatalf("expected book inside movie series to fail via MCP")
+	}
+
+	got, err := h.svc.GetSeries(uCtx, ser.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 2 || got.Items[0].Item.ID != m1.ID || got.Items[1].Label != "Part 2" {
+		t.Fatalf("unexpected series after MCP set_series: %+v", got)
 	}
 }
