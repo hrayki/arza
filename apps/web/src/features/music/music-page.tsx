@@ -167,7 +167,7 @@ export function MusicPage() {
         }
       />
       {!isLoading && tracks.length === 0 ? (
-        <Teach icon={Disc3} title="No music yet" actions={data?.folder && <UploadMusic folder={data.folder} />}>
+        <Teach icon={Disc3} title="No music yet" actions={data?.folder && <UploadMusic folder={data.folder} quiet />}>
           Upload your songs and Arza sorts them by artist and album. Songs added in Files show here when they're in the Music folder. They
           count toward your storage.
         </Teach>
@@ -203,7 +203,7 @@ function summary(data: MusicLibrary, tab: NonNullable<MusicSearch["tab"]> | "son
   }
 }
 
-function UploadMusic({ folder }: { folder: string }) {
+function UploadMusic({ folder, quiet }: { folder: string; quiet?: boolean }) {
   const upload = useUpload(folder)
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -223,7 +223,14 @@ function UploadMusic({ folder }: { folder: string }) {
           e.target.value = ""
         }}
       />
-      <Button size="sm" className="h-8" onClick={() => input.current?.click()} aria-label="Upload music" title="Upload music">
+      <Button
+        size="sm"
+        variant={quiet ? "outline" : "default"}
+        className="h-8"
+        onClick={() => input.current?.click()}
+        aria-label="Upload music"
+        title="Upload music"
+      >
         <Upload className="size-3.5" />
         <span className="max-sm:hidden">Upload</span>
       </Button>

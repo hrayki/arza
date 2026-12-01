@@ -40,7 +40,7 @@ export function PhotosPage() {
         {tab === "all" && (
           <>
             <OnThisDay />
-            <Timeline view={{}} empty={<Empty />} />
+            <Timeline view={{}} empty={<Empty folder={folder} />} />
           </>
         )}
         {tab === "albums" && <Albums root={folder} />}
@@ -83,9 +83,9 @@ export function PhotoAlbumPage() {
   )
 }
 
-function Empty() {
+function Empty({ folder }: { folder?: string }) {
   return (
-    <Teach icon={Images} title="No photos yet">
+    <Teach icon={Images} title="No photos yet" actions={folder && <UploadPhotos folder={folder} quiet />}>
       Upload photos and videos. Arza sorts them by date and place. Pictures added in Files show here when they're in the Photos folder.
     </Teach>
   )
@@ -304,6 +304,8 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
   const [year, setYear] = useState<number | null>(null)
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const view = useMemo(() => (year ? { ...base, to: new Date(year + 1, 0, 1).toISOString() } : base), [base, year])
+  const first = usePhotos(base)
+  const none = first.isSuccess && !first.data?.pages.some((p) => p.items?.length)
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s)
@@ -314,7 +316,7 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
   return (
     <div className="flex gap-4">
       <div className="min-w-0 flex-1">
-        <div className="mb-3 flex min-h-8 items-center justify-end gap-2">
+        <div className={cn("mb-3 flex min-h-8 items-center justify-end gap-2", none && "hidden")}>
           {selected ? (
             <>
               <span className="mr-auto text-sm tabular-nums">
@@ -443,7 +445,7 @@ function Days({
   )
 }
 
-function UploadPhotos({ folder }: { folder: string }) {
+function UploadPhotos({ folder, quiet }: { folder: string; quiet?: boolean }) {
   const upload = useUpload(folder)
   const input = useRef<HTMLInputElement>(null)
   return (
@@ -465,7 +467,7 @@ function UploadPhotos({ folder }: { folder: string }) {
           e.target.value = ""
         }}
       />
-      <Button size="sm" onClick={() => input.current?.click()}>
+      <Button size="sm" variant={quiet ? "outline" : "default"} onClick={() => input.current?.click()}>
         <Upload className="size-3.5" />
         Upload
       </Button>

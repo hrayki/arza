@@ -178,11 +178,27 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
           <CollectionSkeleton kind={kind} />
         ) : items.length === 0 ? (
           mixed ? (
-            <Teach icon={Library} title="Nothing here yet">
+            <Teach
+              icon={Library}
+              title="Nothing here yet"
+              actions={
+                <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+                  <Plus className="size-3.5" /> {noun ? `Add ${noun}` : "Add"}
+                </Button>
+              }
+            >
               The movies, shows, books, games and podcasts you keep track of.
             </Teach>
           ) : (
-            <Teach icon={info.icon} title={`No ${info.plural.toLowerCase()} yet`}>
+            <Teach
+              icon={info.icon}
+              title={`No ${info.plural.toLowerCase()} yet`}
+              actions={
+                <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+                  <Plus className="size-3.5" /> {noun ? `Add ${noun}` : "Add"}
+                </Button>
+              }
+            >
               {teach[kind].body}
             </Teach>
           )

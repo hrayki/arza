@@ -726,7 +726,7 @@ function TeachMoney({ onLog }: { onLog: () => void }) {
       icon={Wallet}
       title="Nothing logged this month"
       actions={
-        <Button size="sm" onClick={onLog}>
+        <Button size="sm" variant="outline" onClick={onLog}>
           <Plus className="size-3.5" /> Log money
         </Button>
       }
