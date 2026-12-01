@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import {
   dueLabel,
   isDone,
+  nextWeek,
   parseQuickAdd,
   repeatLabel,
   tp,
@@ -370,14 +371,16 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
             )}
             {!p.due_date && (
               <div className="flex gap-1">
-                {[
-                  ["Today", 0],
-                  ["Tomorrow", 1],
-                  ["Next week", 7],
-                ].map(([label, days]) => (
+                {(
+                  [
+                    ["Today", new Date()],
+                    ["Tomorrow", addDays(new Date(), 1)],
+                    ["Next week", nextWeek(new Date())],
+                  ] as const
+                ).map(([label, day]) => (
                   <button
                     key={label}
-                    onClick={() => set({ due_date: ymd(new Date(Date.now() + Number(days) * 86400000)) })}
+                    onClick={() => set({ due_date: ymd(day) })}
                     className="rounded-[3px] px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
                   >
                     {label}

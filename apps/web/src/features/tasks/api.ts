@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { addDays, format, isToday, isTomorrow, nextDay, parseISO, differenceInCalendarDays, type Day } from "date-fns"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { keys } from "@/api/hooks"
+import { WEEK_STARTS_ON } from "@/features/calendar/events"
 
 export type TaskItem = EntitySummary & { overdue: boolean }
 export type TaskView = "upcoming" | "done"
@@ -129,6 +130,8 @@ export function useDeleteTask() {
 
 export const ymd = (d: Date) => format(d, "yyyy-MM-dd")
 
+export const nextWeek = (from: Date) => nextDay(from, WEEK_STARTS_ON)
+
 export function dueLabel(due: string, time?: unknown) {
   const d = parseISO(due)
   const diff = differenceInCalendarDays(d, new Date())
@@ -195,14 +198,16 @@ export function parseQuickAdd(input: string): NewTask {
     if (m[1].toLowerCase() === "tonight" && !props.due_time) props.due_time = "20:00"
   })
   take(/\s(tomorrow|tmrw)\b/i, () => (props.due_date = ymd(addDays(now, 1))))
-  take(/\snext week\b/i, () => (props.due_date = ymd(nextDay(now, 1))))
+  take(/\snext week\b/i, () => (props.due_date = ymd(nextWeek(now))))
   take(/\s(?:on\s+)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?\b/i, (m) => {
     props.due_date = ymd(nextDay(now, weekdays[m[1].toLowerCase()]))
   })
-  take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/, (m) => {
-    props.due_time = `${m[1].padStart(2, "0")}:${m[2]}`
-    props.due_date ??= ymd(now)
+  take(/\s(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?(?!\w)/i, (m) => {
+    const hour = (Number(m[1]) % 12) + (m[3].toLowerCase() === "p" ? 12 : 0)
+    props.due_time = `${String(hour).padStart(2, "0")}:${m[2] ?? "00"}`
   })
+  take(/\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b/, (m) => (props.due_time = `${m[1].padStart(2, "0")}:${m[2]}`))
+  if (props.due_time) props.due_date ??= ymd(now)
   if (props.repeat && !props.due_date) props.due_date = ymd(now)
   return { title: text.replace(/\s+/g, " ").trim() || input.trim(), properties: props }
 }
