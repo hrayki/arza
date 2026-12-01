@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -186,10 +187,7 @@ func runServe() {
 		_ = svc.EnsureDevAccount(updateCtx, "dev", "arza-dev-password")
 	} else if has, err := svc.HasAccount(updateCtx); err == nil && !has {
 		if tok, err := svc.CreateSetupInvite(updateCtx); err == nil {
-			base := cfg.PublicURL
-			if base == "" {
-				base = "http://" + cfg.Addr
-			}
+			base := linkBase(cfg)
 			fmt.Fprintf(os.Stderr, "\nFirst-time setup link: %s/join/%s\n\n", base, tok)
 		}
 	}
@@ -237,10 +235,7 @@ func runInvite() {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	base := cfg.PublicURL
-	if base == "" {
-		base = "http://" + cfg.Addr
-	}
+	base := linkBase(cfg)
 	fmt.Printf("%s/join/%s\n", base, tok)
 }
 
@@ -257,10 +252,7 @@ func runResetPassword() {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	base := cfg.PublicURL
-	if base == "" {
-		base = "http://" + cfg.Addr
-	}
+	base := linkBase(cfg)
 	fmt.Printf("%s/reset/%s\n", base, tok)
 }
 
@@ -393,4 +385,18 @@ func runOpenAPI() {
 		os.Exit(1)
 	}
 	_, _ = os.Stdout.Write(b)
+}
+
+func linkBase(cfg config.Config) string {
+	if cfg.PublicURL != "" {
+		return cfg.PublicURL
+	}
+	host, port, err := net.SplitHostPort(cfg.Addr)
+	if err != nil {
+		return "http://" + cfg.Addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
