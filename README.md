@@ -15,13 +15,16 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
   scratch pads, long-term docs, wishlists, quotes, or a pinned context note for your AI.
 - **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications.
 - **Files and photos:** Real folders for documents, archives and photo galleries. Text-bearing files (PDFs, DOCX, EPUBs,
-  plain text) are indexed quietly for full-text search and readable by your AI on demand. Photos support favourites,
-  90° rotation, On This Day memories, and duplicate review. Files can link to library items and be locked away from AI.
+  plain text) are indexed quietly for full-text search; over MCP your AI can also inspect, create, extract, merge, and
+  convert library files (PDFs, images, ZIPs, audio/video) into new files without overwriting originals. Photos support
+  favourites, 90° rotation, On This Day memories, and duplicate review. Files can link to library items and be locked
+  away from AI.
 - **Music:** Your own audio library, streamable on the web and synced offline to Android, with play-count and listening
   history stats.
 - **Media:** Books, movies, TV shows, games, podcasts and articles, filled in automatically from open catalogs (Open
   Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Airing shows and podcasts refresh
-  automatically with an Up Next shelf, books support picking an Open Library edition, and every item holds your notes.
+  automatically with an Up Next shelf, books support picking an Open Library edition, same-type titles can be grouped
+  into ordered series (optionally collapsed on the shelf), and every item holds your notes.
 - **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates) and training and body
   (workouts and Android Health Connect).
 

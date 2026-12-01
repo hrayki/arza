@@ -20,7 +20,8 @@ created.
 Build the single static binary (`pnpm build`), or download the signed `arza-linux-amd64` or `arza-linux-arm64` from
 GitHub releases, and run `arza serve`. Outside the container image, Arza can't update itself. Data lives in
 `./arza-data` by default and the server listens on `127.0.0.1:7700`. Install `ffmpeg`, `poppler-utils` (`pdftotext`,
-`pdftoppm`) and `libheif` when you want audio/video metadata, PDF search indexing and HEIC photo thumbnails.
+`pdftoppm`, `pdfseparate`, `pdfunite`) and `libheif` when you want audio/video metadata and transforms, PDF search
+indexing and page tools, and HEIC photo thumbnails.
 
 ## HTTPS
 
