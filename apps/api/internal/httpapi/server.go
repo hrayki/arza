@@ -455,7 +455,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, domain.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, service.ErrLinkExpired):
+	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired):
 		status = http.StatusGone
 	default:
 		var ve *domain.ValidationError
@@ -488,7 +488,7 @@ func mapErr(err error) error {
 		return huma.Error403Forbidden(err.Error())
 	case errors.Is(err, domain.ErrNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, service.ErrLinkExpired):
+	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired):
 		return huma.Error410Gone(err.Error())
 	}
 	var ve *domain.ValidationError

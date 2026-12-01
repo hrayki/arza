@@ -50,7 +50,9 @@ export function ResetPasswordPage() {
   if (linkError) {
     return (
       <AuthLayout title="Link not valid" footer={backToSignIn}>
-        <p className="text-center text-sm text-muted-foreground">{linkError}</p>
+        <p className="text-center text-sm text-muted-foreground">
+          {linkError.replace(/\.$/, "")}. Run <code className="font-mono text-xs">arza reset-password</code> on the server for a new one.
+        </p>
       </AuthLayout>
     )
   }

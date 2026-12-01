@@ -29,9 +29,10 @@ const (
 )
 
 var (
-	ErrLinkExpired = errors.New("invitation link has expired or already been used")
-	ErrAlreadyInit = errors.New("server already has an account")
-	ErrTOTPNeeded  = errors.New("two-factor code required")
+	ErrLinkExpired      = errors.New("this setup link has expired or was already used")
+	ErrResetLinkExpired = errors.New("this reset link has expired or was already used")
+	ErrAlreadyInit      = errors.New("server already has an account")
+	ErrTOTPNeeded       = errors.New("two-factor code required")
 )
 
 type AuthStatus struct {
@@ -364,7 +365,7 @@ func (s *Service) CreatePasswordResetLink(ctx context.Context) (string, error) {
 func (s *Service) ValidatePasswordReset(ctx context.Context, token string) error {
 	link, err := s.store.Q().GetAccountLink(ctx, "password_reset", auth.HashToken(token))
 	if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-		return ErrLinkExpired
+		return ErrResetLinkExpired
 	}
 	return nil
 }
@@ -377,7 +378,7 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 	return s.store.InTx(ctx, func(q *store.Queries) error {
 		link, err := q.GetAccountLink(ctx, "password_reset", auth.HashToken(token))
 		if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-			return ErrLinkExpired
+			return ErrResetLinkExpired
 		}
 		if err := q.UpdateAccountPassword(ctx, pwHash); err != nil {
 			return err
