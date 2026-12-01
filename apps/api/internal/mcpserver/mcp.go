@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
@@ -13,6 +16,15 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
+
+const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, health/training, and optionally paired desktop computers.
+
+- Read the arza://context resource (or call get_context) when you want the user's pinned context notes.
+- Call describe_types before creating or updating an item type whose property keys you are unsure of.
+- Link to any library item inside a Markdown body using [Title](arza:<uuid>).
+- Prefer edit_body over update_item when changing part of a note so you do not overwrite the whole body.
+- Locked items and locked folders are hidden from AI clients everywhere.
+- Most library changes are logged in recent_activity and can be reversed with undo_activity.`
 
 func boolPtr(b bool) *bool { return &b }
 
@@ -27,13 +39,83 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "arza",
 		Version: version,
-	}, nil)
+	}, &mcp.ServerOptions{
+		Instructions: serverInstructions,
+	})
 
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
 	roWorld := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(true)}
 	writeSafe := &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)}
 	writeWorld := &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true)}
 	destructive := &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)}
+
+	s.AddResource(&mcp.Resource{
+		URI:         "arza://context",
+		Name:        "context",
+		Title:       "Pinned context notes",
+		Description: "The user's pinned notes in Arza, intended as standing context for AI assistants.",
+		MIMEType:    "text/markdown",
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		notes, err := svc.PinnedNotes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		var b strings.Builder
+		if len(notes) == 0 {
+			b.WriteString("No pinned notes.\n")
+		} else {
+			for i, n := range notes {
+				if i > 0 {
+					b.WriteString("\n---\n\n")
+				}
+				fmt.Fprintf(&b, "# %s\n\n", n.Title)
+				if n.Body != nil && strings.TrimSpace(*n.Body) != "" {
+					b.WriteString(strings.TrimSpace(*n.Body))
+					b.WriteByte('\n')
+				}
+			}
+		}
+		return &mcp.ReadResourceResult{
+			Contents: []*mcp.ResourceContents{{
+				URI:      req.Params.URI,
+				MIMEType: "text/markdown",
+				Text:     b.String(),
+			}},
+		}, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "get_context",
+		Description: "Read the user's pinned notes (same content as the arza://context resource) for standing context and preferences.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		notes, err := svc.PinnedNotes(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(notes), nil, nil
+	})
+
+	type describeTypesIn struct {
+		Types []string `json:"types,omitempty" jsonschema:"Optional subset of type names to inspect (omit to list all types)"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "describe_types",
+		Description: "Inspect the schema (property keys, value kinds, enum options, and parent rules) for Arza item types.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in describeTypesIn) (*mcp.CallToolResult, any, error) {
+		all := domain.Types()
+		if len(in.Types) == 0 {
+			return jsonResult(all), nil, nil
+		}
+		out := make([]*domain.EntityType, 0, len(in.Types))
+		for _, t := range all {
+			if slices.Contains(in.Types, t.Name) {
+				out = append(out, t)
+			}
+		}
+		return jsonResult(out), nil, nil
+	})
 
 	type searchIn struct {
 		Query string   `json:"query" jsonschema:"Words to search for across titles, notes, and indexed documents"`
@@ -56,10 +138,11 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, workout, routine, measurement, health_day, money_account, transaction, budget)"`
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
 		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 200, at most 500)"`
+		Offset   int      `json:"offset,omitempty" jsonschema:"Number of items to skip for pagination (default 0)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_items",
-		Description: "List items in your library by type or parent folder/show.",
+		Description: "List items in your library by type or parent folder/show, with limit and offset pagination.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listIn) (*mcp.CallToolResult, any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -67,7 +150,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		res, err := svc.ListEntities(ctx, store.ListFilter{
-			Types: in.Types, ParentID: pid, Limit: in.Limit,
+			Types: in.Types, ParentID: pid, Limit: in.Limit, Offset: in.Offset,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -80,7 +163,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_item",
-		Description: "Get an item's full details, markdown body, typed properties, metadata, and linked relations.",
+		Description: "Get an item's full details, markdown body, typed properties, metadata, linked relations, and backlinks.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -92,7 +175,13 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		rels, _ := svc.ListRelations(ctx, id)
-		return jsonResult(map[string]any{"item": e, "relations": rels}), nil, nil
+		links, _ := svc.EntityLinks(ctx, id)
+		out := map[string]any{"item": e, "relations": rels}
+		if links != nil {
+			out["linked_items"] = links.Relations
+			out["backlinks"] = links.Backlinks
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	type createIn struct {
@@ -123,15 +212,15 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	type updateIn struct {
 		ID          string         `json:"id" jsonschema:"Item UUID"`
 		Title       *string        `json:"title,omitempty" jsonschema:"New title"`
-		Body        *string        `json:"body,omitempty" jsonschema:"New markdown body"`
+		Body        *string        `json:"body,omitempty" jsonschema:"New full markdown body (replaces existing body; prefer edit_body for partial edits)"`
 		Properties  map[string]any `json:"properties,omitempty" jsonschema:"Property updates (set a key to null to clear)"`
 		MoveTo      string         `json:"move_to,omitempty" jsonschema:"Move into folder or parent UUID"`
 		ClearParent bool           `json:"clear_parent,omitempty" jsonschema:"Move out of its current folder"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_item",
-		Description: "Update an existing item's title, body, typed properties, or folder.",
-		Annotations: writeSafe,
+		Description: "Update an existing item's title, full body, typed properties, or folder.",
+		Annotations: destructive,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -150,9 +239,32 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(e), nil, nil
 	})
 
+	type editBodyIn struct {
+		ID         string `json:"id" jsonschema:"Item UUID"`
+		Mode       string `json:"mode,omitempty" jsonschema:"Edit mode: replace (default), append, or prepend"`
+		OldText    string `json:"old_text,omitempty" jsonschema:"Exact substring to replace (required for replace mode)"`
+		NewText    string `json:"new_text" jsonschema:"Replacement text, or text to append/prepend"`
+		ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"In replace mode, replace every occurrence instead of requiring a single unique match"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "edit_body",
+		Description: "Make a targeted replace, append, or prepend edit to an item's Markdown body without rewriting the whole note.",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in editBodyIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		e, err := svc.EditEntityBody(ctx, id, in.OldText, in.NewText, in.ReplaceAll, in.Mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(e), nil, nil
+	})
+
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "delete_item",
-		Description: "Move an item to the trash. Can be undone via undo_activity.",
+		Description: "Move an item to the trash. Can be undone via undo_activity or restore_entity.",
 		Annotations: destructive,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -163,6 +275,39 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"deleted": id}), nil, nil
+	})
+
+	type listTrashIn struct {
+		Types  []string `json:"types,omitempty" jsonschema:"Optional item types to filter trash by"`
+		Limit  int      `json:"limit,omitempty" jsonschema:"Maximum trashed items to return (default 50, max 200)"`
+		Offset int      `json:"offset,omitempty" jsonschema:"Number of items to skip"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_trash",
+		Description: "List items currently in the trash (kept for 30 days before permanent purge). Locked items are never returned.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listTrashIn) (*mcp.CallToolResult, any, error) {
+		res, err := svc.ListTrash(ctx, in.Types, in.Limit, in.Offset)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "restore_entity",
+		Description: "Restore a trashed item back into the library.",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		e, err := svc.RestoreEntity(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(e), nil, nil
 	})
 
 	type linkIn struct {
@@ -187,6 +332,30 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"linked": true}), nil, nil
+	})
+
+	type unlinkIn struct {
+		SourceID string `json:"source_id" jsonschema:"Source item UUID"`
+		TargetID string `json:"target_id" jsonschema:"Target item UUID"`
+		Type     string `json:"type,omitempty" jsonschema:"Relation type (defaults to attached_to)"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "unlink_items",
+		Description: "Remove a link between two library items.",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in unlinkIn) (*mcp.CallToolResult, any, error) {
+		src, err := domain.ParseID("source_id", in.SourceID)
+		if err != nil {
+			return nil, nil, err
+		}
+		dst, err := domain.ParseID("target_id", in.TargetID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := svc.UnlinkEntities(ctx, src, dst, in.Type); err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(map[string]any{"unlinked": true}), nil, nil
 	})
 
 	type readFileIn struct {
@@ -303,6 +472,128 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(e), nil, nil
 	})
 
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "up_next",
+		Description: "List active TV shows and podcasts with the next unwatched or unlistened episode for each.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		res, err := svc.UpNext(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "show_progress",
+		Description: "Get watched/total episode counts per season and the next episode for a TV show or podcast.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		res, err := svc.ShowProgress(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "refresh_media",
+		Description: "Fetch new episodes and updated air status for a TV show or podcast from its catalog source.",
+		Annotations: writeWorld,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		res, err := svc.RefreshTitle(ctx, id, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_editions",
+		Description: "List available Open Library editions (covers, page counts, formats, ISBNs) for a book in your library.",
+		Annotations: roWorld,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		res, err := svc.ListBookEditions(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	type setEditionIn struct {
+		ID        string `json:"id" jsonschema:"Book UUID"`
+		EditionID string `json:"edition_id" jsonschema:"Open Library edition id (e.g. OL12345M) from list_editions"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_edition",
+		Description: "Apply an Open Library edition to a book, updating its cover, page count, ISBN, and edition_id.",
+		Annotations: writeWorld,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setEditionIn) (*mcp.CallToolResult, any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		res, err := svc.SetBookEdition(ctx, id, in.EditionID)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
+	type setPlaylistIn struct {
+		ID       string   `json:"id" jsonschema:"Playlist UUID"`
+		TrackIDs []string `json:"track_ids" jsonschema:"Ordered list of track UUIDs to place in the playlist"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "set_playlist",
+		Description: "Set the ordered list of tracks in a music playlist.",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setPlaylistIn) (*mcp.CallToolResult, any, error) {
+		pid, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		tids := make([]uuid.UUID, 0, len(in.TrackIDs))
+		for _, raw := range in.TrackIDs {
+			tid, err := domain.ParseID("track_ids", raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			tids = append(tids, tid)
+		}
+		if err := svc.SetPlaylistTracks(ctx, pid, tids); err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(map[string]any{"playlist_id": pid, "tracks": len(tids)}), nil, nil
+	})
+
+	type musicStatsIn struct {
+		Days int `json:"days,omitempty" jsonschema:"Optional trailing day window (e.g. 30 or 365; omit or 0 for all time)"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "music_stats",
+		Description: "Get music listening stats: total plays, listening time, top tracks, top artists, and recent plays.",
+		Annotations: ro,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in musicStatsIn) (*mcp.CallToolResult, any, error) {
+		res, err := svc.MusicStats(ctx, in.Days)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(res), nil, nil
+	})
+
 	type monthIn struct {
 		Month string `json:"month,omitempty" jsonschema:"Month YYYY-MM (defaults to current month)"`
 	}
@@ -347,8 +638,8 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "undo_activity",
-		Description: "Undo a recent change from recent_activity.",
-		Annotations: writeSafe,
+		Description: "Undo a recent change from recent_activity (can trash a newly created item or revert an edit).",
+		Annotations: destructive,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
