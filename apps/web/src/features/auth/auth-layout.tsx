@@ -1,8 +1,11 @@
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { useEffect, type ReactNode } from "react"
 import { Seal } from "@/components/seal"
 
 export function AuthLayout({ title, children, footer }: { title: string; children: ReactNode; footer?: ReactNode }) {
+  useEffect(() => {
+    document.title = title
+  }, [title])
   return (
     <div className="flex min-h-full flex-col items-center justify-center bg-background px-4 py-12">
       <div className="flex w-full max-w-sm flex-col gap-5">

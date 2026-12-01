@@ -20,10 +20,12 @@ import { cn } from "@/lib/utils"
 import { BackLink, barButton } from "@/components/page"
 import { typedInto } from "./new-note"
 import { restore } from "./note-tree"
+import { useDocumentTitle } from "@/lib/document-title"
 
 export function NotePage() {
   const { noteId } = useParams({ from: "/app/notes/$noteId" })
   const { data: note, error } = useEntity(noteId)
+  useDocumentTitle(note ? note.title || "Untitled" : undefined)
   if (error instanceof ApiError && error.status === 404) {
     return <div className="p-10 text-sm text-muted-foreground">This note doesn’t exist (or was deleted).</div>
   }

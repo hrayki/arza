@@ -22,6 +22,7 @@ import {
   type Album,
 } from "./music-page"
 import { playList, type Track } from "./player"
+import { useDocumentTitle } from "@/lib/document-title"
 
 const itemKey = (id: string) => ["music", id] as const
 
@@ -132,6 +133,7 @@ export function MusicItemPage() {
       void navigate({ to: "/music" })
     },
   })
+  useDocumentTitle(data?.title)
   if (!data) return null
   const tracks = data.tracks ?? []
   const playlist = data.type === "playlist"

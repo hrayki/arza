@@ -11,12 +11,14 @@ import { Button } from "@/components/ui/button"
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText } from "./api"
 import { KindIcon } from "./files-page"
+import { useDocumentTitle } from "@/lib/document-title"
 
 const textPeek = 1 << 16
 
 export function FilePage() {
   const { id } = useParams({ from: "/app/files/$id" })
   const { data: f, isLoading } = useEntity(id)
+  useDocumentTitle(f?.title)
   const { data: folders = [] } = useFileFolders()
   const qc = useQueryClient()
   const navigate = useNavigate()

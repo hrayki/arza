@@ -18,12 +18,14 @@ import { kindInfo } from "./kinds"
 import { LogViewingButton } from "./title-viewings"
 import { Episodes, PodcastEpisodes } from "./title-episodes"
 import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, SeriesLine } from "./title-parts"
+import { useDocumentTitle } from "@/lib/document-title"
 
 const md = mediaMeta
 
 export function TitlePage() {
   const { id } = useParams({ from: "/app/library/$id" })
   const { data: entity, error } = useEntity(id)
+  useDocumentTitle(entity?.title)
   if (error instanceof ApiError && error.status === 404) {
     return <div className="p-10 text-sm text-muted-foreground">This title doesn’t exist (or was deleted).</div>
   }

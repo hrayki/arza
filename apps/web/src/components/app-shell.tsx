@@ -17,6 +17,7 @@ import { preloadEditor } from "@/features/editor/lazy-editor"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
 import { NoteTree } from "@/features/notes/note-tree"
+import { usePageTitle } from "@/lib/document-title"
 import { useLiveUpdates } from "@/lib/live-updates"
 import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
@@ -33,6 +34,9 @@ export function AppShell() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const [finding, setFinding] = useState(false)
   const [map, setMap] = useState(false)
+  const name = usePageName()
+  const { doors, active } = usePlace()
+  usePageTitle(active && active !== doors[0] ? active.label : name)
   useLiveUpdates()
 
   useEffect(() => setMap(false), [path])
