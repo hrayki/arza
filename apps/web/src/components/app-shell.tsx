@@ -4,7 +4,7 @@ import { formatDistanceToNow } from "date-fns"
 import { ChevronDown, NotebookPen, Plus, Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { api, unwrap } from "@/api/client"
-import { useCreateEntity, useTree } from "@/api/hooks"
+import { useTree } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
 import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
+import { useNewNote } from "@/features/notes/new-note"
 import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
 import { useLiveUpdates } from "@/lib/live-updates"
@@ -27,8 +28,7 @@ import { cn } from "@/lib/utils"
  * phone the places are the bar at the bottom, and the page's name at the top opens the same list.
  */
 export function AppShell() {
-  const navigate = useNavigate()
-  const create = useCreateEntity()
+  const newNote = useNewNote()
   const mobile = useIsMobile()
   const typing = useTyping()
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -68,14 +68,12 @@ export function AppShell() {
       if (!e.altKey || e.ctrlKey || e.metaKey) return
       if (e.code === "KeyN") {
         e.preventDefault()
-        create
-          .mutateAsync({ type: "note", title: "", body: "" })
-          .then((n) => navigate({ to: "/notes/$noteId", params: { noteId: n.id }, search: { focus: "title" } }))
+        void newNote()
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [create, navigate])
+  }, [newNote])
 
   const swipe = useDoorSwipe()
   const search = () => setFinding(true)
@@ -189,7 +187,7 @@ function useDoorSwipe() {
 const headButton =
   "relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
 
-/** A phone's top bar: the name of the page, which opens the list of every page, then search, the bell and the person. */
+/** A phone's top bar: the name of the page, which opens the list of every page, then search and the person. */
 function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => void }) {
   const name = usePageName()
   return (
@@ -265,13 +263,8 @@ export function NotesLayout() {
 
 export function NotesHome() {
   const mobile = useIsMobile()
-  const create = useCreateEntity()
-  const navigate = useNavigate()
+  const newNote = useNewNote()
   const tree = useTree()
-  const newNote = () =>
-    create
-      .mutateAsync({ type: "note", title: "", body: "" })
-      .then((n) => navigate({ to: "/notes/$noteId", params: { noteId: n.id }, search: { focus: "title" } }))
   if (mobile)
     return (
       <div className="h-full overflow-y-auto">
@@ -294,7 +287,7 @@ export function NotesHome() {
         </Teach>
       </div>
     )
-  return <RecentNotes onNew={() => newNote()} />
+  return <RecentNotes onNew={() => void newNote()} />
 }
 
 // The notes landing on a wide screen: the latest notes to pick up where you left off.
@@ -308,6 +301,7 @@ function RecentNotes({ onNew }: { onNew: () => void }) {
     <Page>
       <PageHeader
         title="Recently edited"
+        level={2}
         actions={
           <Button size="sm" onClick={onNew}>
             <Plus className="size-3.5" /> New note
@@ -320,7 +314,7 @@ function RecentNotes({ onNew }: { onNew: () => void }) {
             key={n.id}
             to="/notes/$noteId"
             params={{ noteId: n.id }}
-            className="flex min-h-28 flex-col rounded-2xl border bg-card p-4 hover:bg-accent/40"
+            className="flex min-h-28 flex-col rounded-xl border bg-card p-4 hover:bg-accent/40"
           >
             <span className="line-clamp-2 font-medium">{n.title || "Untitled"}</span>
             {n.snippet && <span className="mt-1 line-clamp-3 text-xs text-muted-foreground">{n.snippet}</span>}

@@ -5,6 +5,7 @@ import { useCreateEntity, useSearch } from "@/api/hooks"
 import { mediaDoors, usePlaces } from "@/components/places"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { AddTitleDialog } from "@/features/library/add-title-dialog"
+import { useNewNote } from "@/features/notes/new-note"
 import { parseQuickAdd } from "@/features/tasks/api"
 import { useOpenEntity } from "@/lib/open-entity"
 import { toggleTheme } from "@/lib/theme"
@@ -37,9 +38,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     fn()
   }
 
+  const newUntitled = useNewNote()
   const newNote = async (title = "") => {
+    if (!title) return void newUntitled()
     const e = await create.mutateAsync({ type: "note", title, body: "" })
-    navigate({ to: "/notes/$noteId", params: { noteId: e.id }, search: title ? {} : { focus: "title" } })
+    navigate({ to: "/notes/$noteId", params: { noteId: e.id } })
   }
 
   const trimmed = query.trim()
