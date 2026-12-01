@@ -1,0 +1,285 @@
+package app.arza.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.RotateRight
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.arza.arza
+import app.arza.data.PhotoItem
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+@Composable
+fun PhotoViewerOverlay(
+    photos: List<PhotoItem>,
+    startIndex: Int,
+    onDismiss: () -> Unit,
+    onUpdated: (PhotoItem) -> Unit,
+    onDeleted: (String) -> Unit,
+) {
+    if (photos.isEmpty()) {
+        onDismiss()
+        return
+    }
+    val context = LocalContext.current
+    val app = context.arza
+    val scope = rememberCoroutineScope()
+    val colors = LocalArzaColors.current
+
+    val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
+    var chromeVisible by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    val current = photos.getOrNull(pagerState.currentPage) ?: return
+
+    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0E0C0A))) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            key = { photos[it].id },
+        ) { page ->
+            val photo = photos[page]
+            var scale by remember(photo.id, photo.version) { mutableFloatStateOf(1f) }
+            var offset by remember(photo.id, photo.version) { mutableStateOf(Offset.Zero) }
+            Box(
+                modifier =
+                    Modifier.fillMaxSize()
+                        .pointerInput(photo.id) {
+                            detectTapGestures(
+                                onTap = { chromeVisible = !chromeVisible },
+                                onDoubleTap = {
+                                    if (scale > 1.2f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.4f
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(photo.id) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 4.5f)
+                                scale = nextScale
+                                offset = if (nextScale > 1.02f) offset + pan else Offset.Zero
+                            }
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                val variant = if (photo.kind == "video") "thumb" else "preview"
+                AsyncImage(
+                    model = app.api.fileUrl(photo.id, variant, photo.version),
+                    contentDescription = photo.title,
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                        Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offset.x
+                            translationY = offset.y
+                        },
+                )
+            }
+        }
+
+        if (chromeVisible) {
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Brush.verticalGradient(listOf(Color(0xCC0E0C0A), Color.Transparent)))
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close", tint = Color(0xFFF1E8D8))
+                }
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        current.title.ifBlank { "Photo" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFFF1E8D8),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val meta = buildList {
+                        if (current.takenAt.isNotBlank()) add(formatShortDate(current.takenAt))
+                        if (current.width > 0 && current.height > 0) add("${current.width} × ${current.height}")
+                        if (current.kind == "video" && current.duration > 0) add(formatDuration(current.duration))
+                    }
+                    if (meta.isNotEmpty()) {
+                        Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5AA98))
+                    }
+                }
+                Text(
+                    "${pagerState.currentPage + 1}/${photos.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFFB5AA98),
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+            }
+
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD90E0C0A))))
+                        .navigationBarsPadding()
+                        .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ViewerAction(
+                    icon = if (current.favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    label = if (current.favourite) "Favourited" else "Favourite",
+                    tint = if (current.favourite) colors.rubric else Color(0xFFF1E8D8),
+                    enabled = !busy,
+                    onClick = {
+                        val next = !current.favourite
+                        onUpdated(current.copy(favourite = next))
+                        scope.launch { runCatching { app.api.togglePhotoFavourite(current.id, next) } }
+                    },
+                )
+                if (current.kind == "image") {
+                    ViewerAction(
+                        icon = Icons.AutoMirrored.Filled.RotateRight,
+                        label = "Rotate",
+                        tint = Color(0xFFF1E8D8),
+                        enabled = !busy,
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                runCatching { app.api.rotatePhoto(current.id, 90) }.onSuccess { updated -> onUpdated(updated) }
+                                busy = false
+                            }
+                        },
+                    )
+                }
+                ViewerAction(
+                    icon = Icons.Default.Share,
+                    label = if (current.kind == "video") "Open" else "Share",
+                    tint = Color(0xFFF1E8D8),
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val mime = if (current.kind == "video") "video/*" else "image/*"
+                            runCatching {
+                                downloadAndShareFile(
+                                    context = context,
+                                    app = app,
+                                    fileId = current.id,
+                                    fileName = current.title.ifBlank { "photo.jpg" },
+                                    mime = mime,
+                                    version = current.version,
+                                    viewOnly = current.kind == "video",
+                                )
+                            }
+                            busy = false
+                        }
+                    },
+                )
+                ViewerAction(
+                    icon = Icons.Default.Delete,
+                    label = "Delete",
+                    tint = Color(0xFFEC6F50),
+                    enabled = !busy,
+                    onClick = { confirmDelete = true },
+                )
+            }
+        }
+
+        if (busy) {
+            CircularProgressIndicator(
+                color = Color(0xFFF1E8D8),
+                modifier = Modifier.align(Alignment.Center).size(36.dp),
+            )
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete photo?", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("This moves it to Trash.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        busy = true
+                        val targetId = current.id
+                        scope.launch {
+                            runCatching { app.api.deleteEntity(targetId) }.onSuccess { onDeleted(targetId) }
+                            busy = false
+                        }
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ViewerAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        IconButton(enabled = enabled, onClick = onClick) { Icon(icon, contentDescription = label, tint = tint) }
+        Spacer(Modifier.size(1.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD6CCBB))
+    }
+}

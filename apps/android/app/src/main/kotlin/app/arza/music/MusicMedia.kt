@@ -14,7 +14,7 @@ object MusicMedia {
     const val SONGS = "songs"
     const val PARENT = "parent"
 
-    fun metadata(t: Track, playable: Boolean = true): MediaMetadata =
+    fun metadata(t: Track, api: Api? = null, playable: Boolean = true): MediaMetadata =
         MediaMetadata.Builder()
             .setTitle(t.title)
             .setArtist(t.artist.ifBlank { null })
@@ -22,15 +22,16 @@ object MusicMedia {
             .setTrackNumber(t.trackNumber.takeIf { it > 0 })
             .setDiscNumber(t.discNumber.takeIf { it > 0 })
             .setDurationMs((t.duration * 1000).toLong().takeIf { it > 0 })
+            .apply { if (api != null && t.cover.isNotBlank()) setArtworkUri(api.mediaUrl(t.cover).toUri()) }
             .setIsPlayable(playable)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
 
-    fun request(t: Track, parent: String?): MediaItem =
+    fun request(t: Track, parent: String?, api: Api? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(t.id)
-            .setMediaMetadata(metadata(t))
+            .setMediaMetadata(metadata(t, api))
             .setRequestMetadata(
                 MediaItem.RequestMetadata.Builder().setExtras(Bundle().apply { parent?.let { putString(PARENT, it) } }).build()
             )
@@ -39,7 +40,7 @@ object MusicMedia {
     fun playable(t: Track, store: MusicStore, api: Api, parent: String? = null): MediaItem {
         val local = store.localFile(t.fileId)
         val uri = if (local.isFile) Uri.fromFile(local) else api.fileUrl(t.fileId).toUri()
-        return request(t, parent).buildUpon().setUri(uri).build()
+        return request(t, parent, api).buildUpon().setUri(uri).build()
     }
 
     fun folder(id: String, title: String, subtitle: String? = null): MediaItem =

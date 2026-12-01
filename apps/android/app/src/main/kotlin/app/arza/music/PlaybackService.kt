@@ -2,9 +2,11 @@ package app.arza.music
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -19,10 +21,24 @@ import app.arza.arza
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scrobbleJob: Job? = null
+    private var trackedId: String? = null
+    private var playedMs: Long = 0L
+    private var lastTickAt: Long = 0L
+    private var recordedForCurrent = false
 
     override fun onCreate() {
         super.onCreate()
@@ -37,6 +53,25 @@ class PlaybackService : MediaLibraryService() {
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build()
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    resetScrobble(mediaItem?.mediaId)
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    val id = player.currentMediaItem?.mediaId
+                    if (id != trackedId) resetScrobble(id)
+                    if (isPlaying) {
+                        lastTickAt = SystemClock.elapsedRealtime()
+                        startTicker(player)
+                    } else {
+                        accumulate()
+                        scrobbleJob?.cancel()
+                    }
+                }
+            }
+        )
         val open =
             PendingIntent.getActivity(
                 this,
@@ -47,6 +82,41 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, player, Library()).setSessionActivity(open).build()
     }
 
+    private fun resetScrobble(id: String?) {
+        trackedId = id
+        playedMs = 0L
+        lastTickAt = SystemClock.elapsedRealtime()
+        recordedForCurrent = false
+    }
+
+    private fun accumulate() {
+        if (lastTickAt > 0L) {
+            val now = SystemClock.elapsedRealtime()
+            playedMs += (now - lastTickAt).coerceAtLeast(0L)
+            lastTickAt = now
+        }
+    }
+
+    private fun startTicker(player: ExoPlayer) {
+        scrobbleJob?.cancel()
+        scrobbleJob = scope.launch {
+            while (isActive && player.isPlaying) {
+                delay(2_000)
+                accumulate()
+                val id = trackedId
+                if (id != null && !recordedForCurrent) {
+                    val durMs = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 60_000L
+                    val threshold = minOf(30_000L, (durMs * 0.5).toLong().coerceAtLeast(5_000L))
+                    if (playedMs >= threshold) {
+                        recordedForCurrent = true
+                        val sec = (durMs / 1000.0).coerceAtLeast(playedMs / 1000.0)
+                        scope.launch(Dispatchers.IO) { runCatching { arza.api.recordMusicListen(id, sec) } }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -55,6 +125,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        scrobbleJob?.cancel()
+        scope.cancel()
         session?.run {
             player.release()
             release()
@@ -113,7 +185,7 @@ class PlaybackService : MediaLibraryService() {
             val t = arza.music.store.track(mediaId)
             return Futures.immediateFuture(
                 if (t == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-                else LibraryResult.ofItem(MusicMedia.request(t, null), null)
+                else LibraryResult.ofItem(MusicMedia.request(t, null, arza.api), null)
             )
         }
 
@@ -144,7 +216,7 @@ class PlaybackService : MediaLibraryService() {
                             .distinctBy { it.artistId }
                             .sortedBy { it.artist.lowercase() }
                             .map { MusicMedia.folder("artist:${it.artistId}", it.artist.ifBlank { "Artist" }) }
-                    else -> MusicMedia.tracksOf(parentId, all).map { MusicMedia.request(it, parentId) }
+                    else -> MusicMedia.tracksOf(parentId, all).map { MusicMedia.request(it, parentId, arza.api) }
                 }
             val from = (page * pageSize).coerceAtLeast(0)
             val slice = if (pageSize <= 0 || pageSize == Int.MAX_VALUE) items else items.drop(from).take(pageSize)
