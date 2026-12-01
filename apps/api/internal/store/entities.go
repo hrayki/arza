@@ -442,11 +442,13 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	args = append(args, limit)
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at,
-		        snippet(entities_fts, 2, '[', ']', '...', 18)
+		        CASE WHEN e.type IN ('file', 'article') AND COALESCE(e.body, '') = ''
+		             THEN snippet(entities_fts, 3, '[', ']', '...', 18)
+		             ELSE snippet(entities_fts, 2, '[', ']', '...', 18) END
 		 FROM entities_fts f
 		 JOIN entities e ON e.id = f.entity_id
 		 WHERE entities_fts MATCH ? AND e.deleted_at IS NULL`+typeCond+lockCond+`
-		 ORDER BY bm25(entities_fts, 10.0, 4.0, 1.0) LIMIT ?`, args...)
+		 ORDER BY bm25(entities_fts, 0.0, 10.0, 4.0, 1.0) LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
