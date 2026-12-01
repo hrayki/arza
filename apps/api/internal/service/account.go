@@ -569,6 +569,9 @@ func (s *Service) SetupTOTP(ctx context.Context) (*TOTPSetup, error) {
 	if err != nil {
 		return nil, err
 	}
+	if acc.TOTPEnabledAt != nil {
+		return nil, domain.Invalid("totp", "two-factor sign-in is already on; turn it off first")
+	}
 	secret, err := auth.GenerateTOTPSecret()
 	if err != nil {
 		return nil, err
