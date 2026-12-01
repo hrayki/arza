@@ -92,6 +92,11 @@ const mmss = (sec: number) => {
 }
 
 const trainingKey = ["training"] as const
+const railKey = ["entities", "workout"] as const
+const refreshWorkouts = (qc: QueryClient) => {
+  qc.invalidateQueries({ queryKey: trainingKey })
+  qc.invalidateQueries({ queryKey: railKey })
+}
 const workoutsKey = ["training", "workouts"] as const
 const settingsKey = ["settings"] as const
 
@@ -302,19 +307,9 @@ export function useStartWorkout() {
   return useMutation({
     mutationFn: (routine?: string) => startWorkout(qc, routine),
     onSuccess: (w) => {
-      qc.invalidateQueries({ queryKey: trainingKey })
+      refreshWorkouts(qc)
       navigate({ to: "/health", search: { workout: w.id } })
     },
-    onError: (e) => toast.error(e.message),
-  })
-}
-
-export function useNewRoutine() {
-  const navigate = useNavigate()
-  return useMutation({
-    mutationFn: () =>
-      unwrap(api.POST("/api/v1/entities", { body: { type: "routine", title: "New routine", properties: { exercises: [] } } })),
-    onSuccess: (r) => navigate({ to: "/health", search: { routine: r.id } }),
     onError: (e) => toast.error(e.message),
   })
 }
@@ -374,10 +369,10 @@ function groups(rows: SetRow[]) {
 }
 
 export function WorkoutView({ id }: { id: string }) {
-  const { data: entity, isLoading, error } = useEntity(id)
+  const { data: entity, isFetchedAfterMount, error } = useEntity(id)
   const { data: summary } = useTraining()
   const unit = useWeightUnit()
-  if (isLoading || !summary)
+  if ((!isFetchedAfterMount && !error) || !summary)
     return (
       <Page bar={<Bar />}>
         <div className="mt-16 flex justify-center text-muted-foreground">
@@ -467,16 +462,15 @@ function WorkoutEditor({ entity, unit }: { entity: Entity; unit: Unit }) {
     setPicking(false)
   }
 
-  // Finishing goes straight back to Health. Sets left unticked are out, unless nothing was ticked; the toast can put
-  // them back.
   const [finishing, setFinishing] = useState(false)
   const finish = async () => {
     flush()
-    if (!rows.length) return discard()
+    const filled = rows.filter((r) => (r.reps ?? 0) > 0 || (r.weight ?? 0) > 0 || (r.seconds ?? 0) > 0 || (r.distance ?? 0) > 0)
+    if (!filled.length) return discard()
     setFinishing(true)
-    const ticked = rows.some((r) => r.done === true)
-    const kept = rows.filter((r) => !ticked || r.done !== false).map((r) => ({ ...r, done: undefined }))
-    const dropped = ticked ? rows.filter((r) => r.done === false).map((r) => ({ ...r, done: undefined })) : []
+    const ticked = filled.some((r) => r.done === true)
+    const kept = filled.filter((r) => !ticked || r.done !== false).map((r) => ({ ...r, done: undefined }))
+    const dropped = ticked ? filled.filter((r) => r.done === false).map((r) => ({ ...r, done: undefined })) : []
     try {
       await unwrap(
         api.PATCH("/api/v1/entities/{id}", {
@@ -488,7 +482,7 @@ function WorkoutEditor({ entity, unit }: { entity: Entity; unit: Unit }) {
       setFinishing(false)
       return toast.error(e instanceof Error ? e.message : "Couldn't finish it")
     }
-    qc.invalidateQueries({ queryKey: trainingKey })
+    refreshWorkouts(qc)
     qc.invalidateQueries({ queryKey: ["entity", entity.id] })
     toast.success(
       "Workout saved",
@@ -504,7 +498,7 @@ function WorkoutEditor({ entity, unit }: { entity: Entity; unit: Unit }) {
                     body: { properties: { sets: [...kept, ...dropped] } },
                   }),
                 )
-                qc.invalidateQueries({ queryKey: trainingKey })
+                refreshWorkouts(qc)
                 qc.invalidateQueries({ queryKey: ["entity", entity.id] })
               },
             },
@@ -523,7 +517,7 @@ function WorkoutEditor({ entity, unit }: { entity: Entity; unit: Unit }) {
       return
     flush()
     await unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: entity.id } } }))
-    qc.invalidateQueries({ queryKey: trainingKey })
+    refreshWorkouts(qc)
     navigate({ to: "/health", search: {} })
   }
 
@@ -655,8 +649,8 @@ function ExerciseBlock({
   return (
     <section className="rounded-xl border">
       <button className="flex w-full items-center gap-3 px-3 pt-3 pb-2 text-left" onClick={() => setShowHistory((v) => !v)}>
-        <ExerciseDrawing id={exerciseId ?? history?.info?.id} name={name} className="size-11 rounded-md bg-muted" />
-        <span className="font-medium text-sky-700 dark:text-sky-400">{name}</span>
+        <Drawing id={exerciseId ?? history?.info?.id} name={name} className="size-11" />
+        <span className="font-medium">{name}</span>
       </button>
       {showHistory && history && (
         <div className="mx-4 mb-2 rounded-xl bg-muted/50 p-3 text-xs">
@@ -694,11 +688,11 @@ function ExerciseBlock({
             key={k}
             className={cn(
               "group grid grid-cols-[2rem_1fr_5rem_4.5rem_2.5rem] items-center gap-x-2 px-3 py-1 max-md:grid-cols-[1.5rem_1fr_4.5rem_4rem_2.5rem]",
-              active && done && "bg-emerald-500/10",
+              active && done && "bg-muted/70",
             )}
           >
             <button
-              className={cn("text-center text-sm tabular-nums", r.warmup ? "text-amber-600" : "text-muted-foreground")}
+              className={cn("text-center text-sm tabular-nums", r.warmup ? "font-semibold text-madder" : "text-muted-foreground")}
               title={r.warmup ? "Warm-up (tap to make it a working set)" : "Tap to mark as a warm-up"}
               onClick={() => onChange(k, { warmup: !r.warmup || undefined })}
             >
@@ -724,7 +718,7 @@ function ExerciseBlock({
                 onClick={() => onToggle(k)}
                 className={cn(
                   "mx-auto flex size-8 items-center justify-center rounded-md border transition-colors",
-                  done ? "border-emerald-600 bg-emerald-600 text-white" : "text-muted-foreground hover:bg-muted",
+                  done ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
                 )}
               >
                 <Check className="size-4" />
@@ -753,6 +747,14 @@ function ExerciseBlock({
         )}
       </div>
     </section>
+  )
+}
+
+function Drawing({ id, name, className }: { id?: string; name: string; className: string }) {
+  return (
+    <span className={cn("block shrink-0 rounded-md bg-muted", className)}>
+      <ExerciseDrawing id={id} name={name} className="size-full" />
+    </span>
   )
 }
 
@@ -803,7 +805,7 @@ function RestBar({ rest, onDone, onAdd }: { rest: { until: number; total: number
     <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur max-md:pb-[env(safe-area-inset-bottom)]">
       <div className="h-1 bg-muted">
         <div
-          className="h-full bg-sky-500 transition-[width] duration-200"
+          className="h-full bg-azurite transition-[width] duration-200"
           style={{ width: `${Math.max(0, (left / rest.total) * 100)}%` }}
         />
       </div>
@@ -824,7 +826,7 @@ function RestBar({ rest, onDone, onAdd }: { rest: { until: number; total: number
 
 function ExercisePicker({ onPick, onClose }: { onPick: (e: Exercise | { name: string; id?: string }) => void; onClose: () => void }) {
   const [q, setQ] = useState("")
-  const { data: found } = useQuery({
+  const { data: found, isFetching } = useQuery({
     queryKey: ["exercises", q.trim()],
     queryFn: () => unwrap(api.GET("/api/v1/training/exercises", { params: { query: { q: q.trim(), limit: 20 } } })),
     enabled: q.trim().length > 1,
@@ -838,6 +840,13 @@ function ExercisePicker({ onPick, onClose }: { onPick: (e: Exercise | { name: st
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") onClose()
+            if (e.key !== "Enter" || q.trim().length < 2 || (!found && isFetching)) return
+            e.preventDefault()
+            onPick(list[0] ?? { name: q.trim() })
+          }}
+          aria-label="Find an exercise"
           placeholder="Find an exercise, e.g. bench, rdl, pull-up"
           className="h-11 min-w-0 flex-1 bg-transparent text-sm outline-none"
         />
@@ -849,7 +858,7 @@ function ExercisePicker({ onPick, onClose }: { onPick: (e: Exercise | { name: st
         {list.map((e) => (
           <li key={e.id}>
             <button className="flex w-full items-center gap-3 px-3 py-1.5 text-left hover:bg-muted" onClick={() => onPick(e)}>
-              <ExerciseDrawing id={e.id} name={e.name} className="size-10 rounded-md bg-muted" />
+              <Drawing id={e.id} name={e.name} className="size-10" />
               <span className="text-sm">{e.name}</span>
               <span className="ml-auto text-xs text-muted-foreground">
                 {[e.muscles?.[0], e.equipment].filter(Boolean).join(" · ").replace(/_/g, " ")}
@@ -874,9 +883,27 @@ function ExercisePicker({ onPick, onClose }: { onPick: (e: Exercise | { name: st
 }
 
 export function RoutineView({ id }: { id: string }) {
-  const { data: entity, isLoading, error } = useEntity(id)
+  if (id === "new") return <NewRoutine />
+  return <SavedRoutine id={id} />
+}
+
+function NewRoutine() {
   const { data: summary } = useTraining()
-  if (isLoading || !summary)
+  if (!summary)
+    return (
+      <Page bar={<Bar />}>
+        <div className="mt-16 flex justify-center text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+        </div>
+      </Page>
+    )
+  return <RoutineEditor summary={summary} />
+}
+
+function SavedRoutine({ id }: { id: string }) {
+  const { data: entity, isFetchedAfterMount, error } = useEntity(id)
+  const { data: summary } = useTraining()
+  if ((!isFetchedAfterMount && !error) || !summary)
     return (
       <Page bar={<Bar />}>
         <div className="mt-16 flex justify-center text-muted-foreground">
@@ -935,41 +962,63 @@ function RoutineDays({ value, onChange }: { value: string; onChange: (days: stri
   )
 }
 
-function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }) {
+function RoutineEditor({ entity, summary }: { entity?: Entity; summary: Summary }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const unit = useWeightUnit()
-  const [rows, setRows] = useState<PlanRow[]>(
-    () => ((entity.properties as Record<string, unknown>).exercises as PlanRow[] | undefined) ?? [],
-  )
-  const [title, setTitle] = useState(entity.title)
+  const props = (entity?.properties ?? {}) as Record<string, unknown>
+  const [rows, setRows] = useState<PlanRow[]>(() => (props.exercises as PlanRow[] | undefined) ?? [])
+  const [title, setTitle] = useState(entity?.title ?? "")
+  const [days, setDays] = useState(String(props.days ?? ""))
   const [picking, setPicking] = useState(false)
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
   const activeWorkout = useMemo(() => (summary.workouts ?? []).find((w) => w.active), [summary])
+  useEffect(
+    () => () => {
+      if (pending.current) clearTimeout(pending.current)
+    },
+    [],
+  )
 
+  const created = useRef<Promise<Entity> | null>(null)
   const patch = useMutation({
-    mutationFn: (body: components["schemas"]["UpdateEntityInput"]) =>
-      unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id: entity.id } }, body })),
+    mutationFn: async (body: { title?: string; properties?: Record<string, unknown> }) => {
+      const id = entity?.id ?? (created.current && (await created.current).id)
+      if (id) return unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body }))
+      created.current = unwrap(
+        api.POST("/api/v1/entities", {
+          body: {
+            type: "routine",
+            title: body.title ?? (title.trim() || "New routine"),
+            properties: { exercises: rows, ...(days ? { days } : {}), ...body.properties },
+          },
+        }),
+      )
+      created.current.catch(() => (created.current = null))
+      return created.current
+    },
     onSuccess: (e) => {
-      qc.setQueryData(["entity", entity.id], e)
+      qc.setQueryData(["entity", e.id], e)
       qc.invalidateQueries({ queryKey: trainingKey })
+      if (!entity) navigate({ to: "/health", search: { routine: e.id }, replace: true })
     },
     onError: (e) => toast.error(e.message),
   })
   const save = (next: PlanRow[]) => {
     setRows(next)
     if (pending.current) clearTimeout(pending.current)
-    pending.current = setTimeout(() => patch.mutate({ properties: { exercises: next } }), 600)
+    pending.current = setTimeout(() => patch.mutate({ properties: { exercises: next } }), entity ? 600 : 0)
   }
   const start = useMutation({
-    mutationFn: () => startWorkout(qc, entity.id),
+    mutationFn: () => startWorkout(qc, entity!.id),
     onSuccess: (w) => {
-      qc.invalidateQueries({ queryKey: trainingKey })
+      refreshWorkouts(qc)
       navigate({ to: "/health", search: { workout: w.id } })
     },
     onError: (e) => toast.error(e.message),
   })
   const remove = async () => {
+    if (!entity) return navigate({ to: "/health", search: { view: "workouts" } })
     if (!(await confirmAction("Delete this routine?", { action: "Delete", destructive: true }))) return
     await unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: entity.id } } }))
     qc.invalidateQueries({ queryKey: trainingKey })
@@ -988,14 +1037,14 @@ function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }
       bar={
         <Bar>
           <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={remove}>
-            <Trash2 className="size-3.5" />
-            Delete
+            {entity ? <Trash2 className="size-3.5" /> : <X className="size-3.5" />}
+            {entity ? "Delete" : "Cancel"}
           </Button>
           <Button
             size="sm"
             className="h-8"
             onClick={() => start.mutate()}
-            disabled={start.isPending || rows.length === 0 || !!activeWorkout}
+            disabled={!entity || start.isPending || rows.length === 0 || !!activeWorkout}
           >
             <Play className="size-3.5" />
             Start
@@ -1004,23 +1053,29 @@ function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }
       }
     >
       <input
+        autoFocus={!entity}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        onBlur={() => title.trim() && title !== entity.title && patch.mutate({ title: title.trim() })}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onBlur={() => title.trim() && title.trim() !== entity?.title && patch.mutate({ title: title.trim() })}
+        placeholder="New routine"
         aria-label="Routine name"
         className="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none max-md:text-xl"
       />
       {activeWorkout && <p className="mt-1 text-xs text-muted-foreground">Finish the workout in progress to start another.</p>}
       <RoutineDays
-        value={String((entity.properties as Record<string, unknown>).days ?? "")}
-        onChange={(days) => patch.mutate({ properties: { days } })}
+        value={days}
+        onChange={(next) => {
+          setDays(next)
+          patch.mutate({ properties: { days: next } })
+        }}
       />
 
       <div className="mt-6 flex flex-col gap-3">
         {rows.map((r, i) => (
           <div key={i} className="rounded-xl border p-3">
             <div className="flex items-center gap-3">
-              <ExerciseDrawing id={r.exercise_id} name={r.exercise} className="size-10 rounded-md bg-muted" />
+              <Drawing id={r.exercise_id} name={r.exercise} className="size-10" />
               <span className="font-medium">{r.exercise}</span>
               <div className="ml-auto flex items-center">
                 <Button size="icon" variant="ghost" className="size-7" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
@@ -1094,7 +1149,7 @@ function RoutineEditor({ entity, summary }: { entity: Entity; summary: Summary }
           Add an exercise
         </Button>
       )}
-      {entity.body && <p className="mt-6 text-sm whitespace-pre-wrap text-muted-foreground">{entity.body}</p>}
+      {entity?.body && <p className="mt-6 text-sm whitespace-pre-wrap text-muted-foreground">{entity.body}</p>}
     </Page>
   )
 }
