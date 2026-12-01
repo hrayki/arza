@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -55,6 +56,8 @@ func main() {
 }
 
 const leaseWait = 3 * time.Minute
+
+var errDataDirInUse = errors.New("data directory in use")
 
 func boot(cfg config.Config) (*service.Service, func(), error) {
 	mgr, err := storage.New(cfg.DataDir, cfg.S3)
@@ -117,6 +120,17 @@ func (s *switchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func runServe() {
 	cfg := config.Load()
 	log := newLogger(cfg)
+
+	unlock, err := lockDataDir(cfg.DataDir)
+	if errors.Is(err, errDataDirInUse) {
+		fmt.Fprintf(os.Stderr, "boot: another arza server is already running with the data directory %s\n", cfg.DataDir)
+		os.Exit(1)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "boot: lock the data directory: %v\n", err)
+		os.Exit(1)
+	}
+	defer unlock()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -302,6 +316,16 @@ func runRestore(args []string) {
 	bucket := fs.Bool("bucket", false, "restore latest snapshot from configured S3 bucket")
 	_ = fs.Parse(args)
 	cfg := config.Load()
+	unlock, err := lockDataDir(cfg.DataDir)
+	if errors.Is(err, errDataDirInUse) {
+		fmt.Fprintf(os.Stderr, "error: an arza server is running with the data directory %s. Stop it, then restore; restoring under a running server loses data.\n", cfg.DataDir)
+		os.Exit(1)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: lock the data directory: %v\n", err)
+		os.Exit(1)
+	}
+	defer unlock()
 	mgr, err := storage.New(cfg.DataDir, cfg.S3)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
