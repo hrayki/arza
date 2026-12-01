@@ -40,6 +40,7 @@ const (
 	trayCallTimeout    = 60 * time.Second
 	ComputerWriteMax   = 8 << 20
 	activitySubjectMax = 500
+	activityOutcomeMax = 160
 )
 
 var ErrComputerDisconnected = errors.New("the computer disconnected before it answered")
@@ -341,7 +342,7 @@ func (s *Service) recordComputerCall(ctx context.Context, p domain.Principal, de
 
 func computerOutcome(method string, res any, callErr error) string {
 	if callErr != nil {
-		return clip("failed: "+callErr.Error(), activitySubjectMax)
+		return clip("failed: "+callErr.Error(), activityOutcomeMax)
 	}
 	m, _ := res.(map[string]any)
 	switch method {
