@@ -101,6 +101,22 @@ android {
     }
 }
 
+val releaseSigned = signing.getProperty("storeFile") != null
+
+tasks
+    .matching { it.name in setOf("packageRelease", "bundleRelease") }
+    .configureEach {
+        val signed = releaseSigned
+        doFirst {
+            if (!signed) {
+                throw GradleException(
+                    "A release build needs a signing key: point ARZA_ANDROID_SIGNING at a keystore.properties " +
+                        "(storeFile, storePassword, keyAlias, keyPassword)"
+                )
+            }
+        }
+    }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3")
@@ -108,28 +124,21 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-    implementation("androidx.savedstate:savedstate-ktx:1.5.0")
-    implementation("androidx.browser:browser:1.10.0")
-    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("io.nayuki:qrcodegen:1.8.0")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
     implementation("com.squareup.okhttp3:okhttp:5.5.0")
-    implementation("com.squareup.okhttp3:okhttp-sse:5.5.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("com.mikepenz:multiplatform-markdown-renderer-m3:0.45.0")
     implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     implementation("io.coil-kt.coil3:coil-svg:3.6.3")
     implementation(platform("com.google.firebase:firebase-bom:35.0.0"))
     implementation("com.google.firebase:firebase-messaging")
+    implementation("com.google.firebase:firebase-installations")
 }
