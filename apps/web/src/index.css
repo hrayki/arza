@@ -584,7 +584,8 @@
     [class*="text-2xl"],
     [class*="text-3xl"],
     [class*="text-4xl"],
-    [class*="text-[2"]
+    [class*="text-[2"],
+    [class*="text-[3"]
   ) {
     font-size: max(16px, 1em);
   }
