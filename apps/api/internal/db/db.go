@@ -50,6 +50,21 @@ ALTER TABLE sessions DROP COLUMN unlocked_until;
 ALTER TABLE account DROP COLUMN display_name;
 CREATE INDEX IF NOT EXISTS idx_entities_deleted ON entities(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
+CREATE TEMP TABLE dup_tracks AS
+	SELECT t.id AS id, (
+		SELECT o.id FROM entities o
+		WHERE o.type = 'track' AND o.deleted_at IS NULL AND json_extract(o.properties, '$.file') = json_extract(t.properties, '$.file')
+		ORDER BY o.created_at, o.id LIMIT 1
+	) AS keep
+	FROM entities t WHERE t.type = 'track' AND t.deleted_at IS NULL AND json_extract(t.properties, '$.file') IS NOT NULL;
+DELETE FROM dup_tracks WHERE id = keep;
+UPDATE OR IGNORE relations SET target_id = (SELECT keep FROM dup_tracks d WHERE d.id = relations.target_id)
+	WHERE target_id IN (SELECT id FROM dup_tracks);
+UPDATE entities SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+	WHERE id IN (SELECT id FROM dup_tracks);
+DELETE FROM entities_fts WHERE entity_id IN (SELECT id FROM dup_tracks);
+DELETE FROM entities_trgm WHERE entity_id IN (SELECT id FROM dup_tracks);
+DROP TABLE dup_tracks;
 `,
 }
 

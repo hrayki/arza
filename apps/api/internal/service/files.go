@@ -301,8 +301,7 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	if err != nil {
 		return nil, err
 	}
-	if text == "" {
-		// On-demand index if not yet processed by background worker.
+	if indexed, _ := e.Metadata["indexed"].(bool); text == "" && !indexed {
 		s.indexOneFile(ctx, id)
 		text, _ = s.store.Q().GetFileText(ctx, id)
 	}
@@ -352,8 +351,13 @@ func (s *Service) runFileIndexer(ctx context.Context) {
 }
 
 func (s *Service) indexOneFile(ctx context.Context, id uuid.UUID) {
+	s.indexMu.Lock()
+	defer s.indexMu.Unlock()
 	e, err := s.store.Q().GetEntity(ctx, id, false)
 	if err != nil || e.Type != "file" {
+		return
+	}
+	if indexed, _ := e.Metadata["indexed"].(bool); indexed {
 		return
 	}
 	md := e.Metadata
@@ -491,25 +495,46 @@ func (s *Service) importAudioTrack(ctx context.Context, fileEntity *domain.Entit
 	if g := res.Tags["genre"]; g != "" {
 		props["genre"] = g
 	}
+	thumb, _ := fileEntity.Metadata["thumb"].(string)
+	existing, err := s.store.Q().TracksOfFile(ctx, fileEntity.ID, true)
+	if err != nil {
+		return
+	}
+	if len(existing) > 0 {
+		cur, err := s.store.Q().GetEntity(ctx, existing[0], false)
+		if err != nil {
+			return
+		}
+		cur.Title = title
+		for k, v := range props {
+			cur.Properties[k] = v
+		}
+		if s.store.Q().UpdateEntity(ctx, cur, nil) == nil {
+			if thumb != "" {
+				cur.Metadata["thumb"] = thumb
+				_ = s.store.Q().SetMetadata(ctx, cur.ID, cur.Metadata, "upload")
+			}
+			s.publish("track", cur.ID, nil, domain.ActionUpdated)
+		}
+		return
+	}
 	track := &domain.Entity{
 		ID: domain.NewID(), Type: "track", Title: title,
 		Properties: props, Metadata: map[string]any{},
 	}
-	if thumb, ok := fileEntity.Metadata["thumb"].(string); ok {
+	if thumb != "" {
 		track.Metadata["thumb"] = thumb
 	}
-	_ = s.store.Q().InsertEntity(ctx, track)
-	s.publish("track", track.ID, nil, domain.ActionCreated)
+	if s.store.Q().InsertEntity(ctx, track) == nil {
+		s.publish("track", track.ID, nil, domain.ActionCreated)
+	}
 }
 
 func (s *Service) findOrCreateByTitle(ctx context.Context, typ, title string, props map[string]any) uuid.UUID {
-	existing, err := s.store.Q().ListEntities(ctx, store.ListFilter{Types: []string{typ}, Limit: 500})
-	if err == nil {
-		for _, item := range existing {
-			if strings.EqualFold(item.Title, title) {
-				return item.ID
-			}
-		}
+	if id, ok, err := s.store.Q().FindByTitle(ctx, typ, title); err != nil {
+		return uuid.Nil
+	} else if ok {
+		return id
 	}
 	e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Properties: props, Metadata: map[string]any{}}
 	if s.store.Q().InsertEntity(ctx, e) != nil {

@@ -214,6 +214,10 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('c1', 'file_folder', 'One', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 3)`,
 		`INSERT INTO entities (id, type, title, properties, metadata, parent_id, created_at, updated_at, seq) VALUES ('c2', 'file_folder', 'Two', '{}', '{}', 'c1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 4)`,
 		`UPDATE entities SET parent_id = 'c2' WHERE id = 'c1'`,
+		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('t1', 'track', 'Song', '{"file":"n1"}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 5)`,
+		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('t2', 'track', 'Song', '{"file":"n1"}', '{}', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z', 6)`,
+		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('p1', 'playlist', 'Mix', '{}', '{}', '2026-01-03T00:00:00Z', '2026-01-03T00:00:00Z', 7)`,
+		`INSERT INTO relations (id, source_id, target_id, type, position, created_at) VALUES ('r1', 'p1', 't2', 'in_playlist', 0, '2026-01-03T00:00:00Z')`,
 	} {
 		if _, err := old.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q[:40], err)
@@ -246,5 +250,13 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 	var stuck int
 	if err := upgraded.QueryRowContext(ctx, `SELECT count(*) FROM entities WHERE id IN ('c1', 'c2') AND parent_id IS NOT NULL`).Scan(&stuck); err != nil || stuck != 0 {
 		t.Fatalf("%d folders still in a cycle after the upgrade: %v", stuck, err)
+	}
+	var tracks int
+	var inPlaylist string
+	if err := upgraded.QueryRowContext(ctx, `SELECT count(*) FROM entities WHERE type = 'track' AND deleted_at IS NULL`).Scan(&tracks); err != nil || tracks != 1 {
+		t.Fatalf("%d live tracks for one file after the upgrade: %v", tracks, err)
+	}
+	if err := upgraded.QueryRowContext(ctx, `SELECT target_id FROM relations WHERE source_id = 'p1'`).Scan(&inPlaylist); err != nil || inPlaylist != "t1" {
+		t.Fatalf("the playlist lost its track: %q %v", inPlaylist, err)
 	}
 }
