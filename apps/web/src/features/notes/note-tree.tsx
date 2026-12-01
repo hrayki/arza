@@ -12,6 +12,7 @@ import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/men
 import { PageHeader } from "@/components/page"
 import { cn } from "@/lib/utils"
 import { usePersistentSet } from "@/lib/use-persistent"
+import { useNewNote } from "./new-note"
 
 type Node = EntitySummary & { children: Node[] }
 
@@ -79,10 +80,10 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const remove = useDeleteEntity()
   const qc = useQueryClient()
 
+  const createNote = useNewNote()
   const newNote = async (parentId?: string) => {
-    const e = await create.mutateAsync({ type: "note", title: "", body: "", parent_id: parentId })
     if (parentId) setExpanded(parentId, true)
-    navigate({ to: "/notes/$noteId", params: { noteId: e.id }, search: { focus: "title" } })
+    await createNote(parentId)
   }
   const newFolder = async (parentId?: string) => {
     const e = await create.mutateAsync({ type: "folder", title: "New folder", parent_id: parentId })

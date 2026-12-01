@@ -9,6 +9,7 @@ import { MarkdownEditor, type MarkdownEditorHandle } from "@/features/editor/mar
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { BackLink } from "@/components/page"
+import { typedInto } from "./new-note"
 
 export function NotePage() {
   const { noteId } = useParams({ from: "/app/notes/$noteId" })
@@ -27,8 +28,10 @@ function NoteEditor({ note }: { note: Entity }) {
   const openEntity = useOpenEntity()
   const { focus } = useSearch({ from: "/app/notes/$noteId" })
   const editor = useRef<MarkdownEditorHandle>(null)
+  const titleInput = useRef<HTMLInputElement>(null)
+  const [typed] = useState(() => (focus === "title" ? typedInto(note.id) : null))
 
-  const [title, setTitle] = useState(note.title)
+  const [title, setTitle] = useState(note.title || typed?.title || "")
   const [saveState, setSaveState] = useState<SaveState>("saved")
   const [conflict, setConflict] = useState<Entity | null>(null)
 
@@ -81,6 +84,13 @@ function NoteEditor({ note }: { note: Entity }) {
     pending.current = { ...pending.current, ...change }
     if (!conflict) schedule()
   }
+
+  useEffect(() => {
+    if (!typed) return
+    if (typed.title || typed.body) queue({ ...(typed.title ? { title: typed.title } : {}), ...(typed.body ? { body: typed.body } : {}) })
+    if (typed.enter) editor.current?.focus()
+    else titleInput.current?.setSelectionRange(typed.title.length, typed.title.length)
+  }, [])
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -146,8 +156,9 @@ function NoteEditor({ note }: { note: Entity }) {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-8 pt-6 pb-16 max-md:px-4 max-md:pt-2">
           <input
+            ref={titleInput}
             value={title}
-            autoFocus={focus === "title"}
+            autoFocus={focus === "title" && !typed?.enter}
             placeholder="Untitled"
             onChange={(e) => {
               setTitle(e.target.value)
@@ -164,8 +175,8 @@ function NoteEditor({ note }: { note: Entity }) {
           <div className="mt-4">
             <MarkdownEditor
               ref={editor}
-              initialValue={note.body ?? ""}
-              autoFocus={focus !== "title"}
+              initialValue={note.body || typed?.body || ""}
+              autoFocus={focus !== "title" || Boolean(typed?.enter)}
               onChange={(body) => queue({ body })}
               onOpenEntity={openEntity}
             />
