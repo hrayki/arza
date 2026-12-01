@@ -26,6 +26,7 @@ const byType: Record<string, QueryKey[]> = {
   track: music,
   artist: music,
   playlist: music,
+  music_listen: music,
   file: files,
   file_folder: files,
   workout: [["training"], ["exercise-history"], ["entities", "workout"]],
@@ -97,6 +98,7 @@ export function useLiveUpdates() {
         }
         if (c.id) mark(["entity", c.id])
         if (c.parent_id) mark(["entity", c.parent_id])
+        mark(["entity-links"])
         ;(byType[c.type] ?? everything).forEach(mark)
         mark(["search"])
         mark(["activity"])

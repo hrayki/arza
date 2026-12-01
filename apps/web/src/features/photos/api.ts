@@ -1,6 +1,6 @@
-import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { api, unwrap, type EntitySummary } from "@/api/client"
-import { asFileItem, fileUrl, listAll } from "@/features/files/api"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { api, unwrap } from "@/api/client"
+import { fileUrl } from "@/features/files/api"
 
 export type Photo = {
   id: string
@@ -11,154 +11,160 @@ export type Photo = {
   height?: number
   duration?: number
   album?: string
+  favourite?: boolean
+  thumb: boolean
+  version?: string
 }
 
-type Row = Photo & { parent: string; at: number; thumb: boolean }
-type Library = { root?: string; folders: EntitySummary[]; photos: Row[] }
+type PhotoDuplicateGroup = {
+  reason: string
+  photos: Photo[]
+}
 
 const photosKey = ["photos"] as const
 
-/** Which photos: all, an album (at any depth), or loose: the ones directly in Photos (or the album), in no album. */
-export type PhotoView = { album?: string; loose?: boolean; to?: string }
+export type PhotoView = { album?: string; loose?: boolean; favourite?: boolean; year?: number }
 
-const num = (v: unknown) => (typeof v === "number" ? v : undefined)
+type RawPhoto = {
+  id: string
+  title: string
+  kind: string
+  taken_at: string
+  width?: number
+  height?: number
+  duration?: number
+  album_id?: string
+  favourite?: boolean
+  thumb: boolean
+  version?: string
+}
 
-function asPhoto(e: EntitySummary, root: string): Row {
-  const md = e.metadata ?? {}
-  const at = typeof md.taken_at === "string" ? Date.parse(md.taken_at) : Date.parse(asFileItem(e).created_at)
+function toPhoto(r: RawPhoto): Photo {
   return {
-    id: e.id,
-    title: e.title,
-    kind: String(md.kind ?? ""),
-    taken_at: new Date(at).toISOString(),
-    width: num(md.width),
-    height: num(md.height),
-    duration: num(md.duration),
-    album: e.parent_id && e.parent_id !== root ? e.parent_id : undefined,
-    parent: e.parent_id ?? "",
-    at,
-    thumb: typeof md.thumb === "string",
+    id: r.id,
+    title: r.title,
+    kind: r.kind,
+    taken_at: r.taken_at,
+    width: r.width,
+    height: r.height,
+    duration: r.duration,
+    album: r.album_id,
+    favourite: Boolean(r.favourite),
+    thumb: r.thumb,
+    version: r.version,
   }
 }
 
-function inside(folders: EntitySummary[], from: string) {
-  const out = new Set([from])
-  for (let grew = true; grew;) {
-    grew = false
-    for (const f of folders)
-      if (f.parent_id && out.has(f.parent_id) && !out.has(f.id)) {
-        out.add(f.id)
-        grew = true
-      }
-  }
-  return out
-}
-
-const libraryQuery = queryOptions({
-  queryKey: [...photosKey, "library"],
-  queryFn: async (): Promise<Library> => {
-    const all = await listAll({ type: "file_folder" })
-    const root = all.find((f) => f.builtin === "photos")?.id
-    if (!root) return { folders: [], photos: [] }
-    const tree = inside(all, root)
-    const files = (await Promise.all([...tree].map((parent_id) => listAll({ type: "file", parent_id })))).flat()
-    const photos = files
-      .filter((f) => f.metadata?.kind === "image" || f.metadata?.kind === "video")
-      .map((f) => asPhoto(f, root))
-      .sort((a, b) => b.at - a.at || b.id.localeCompare(a.id))
-    return { root, folders: all.filter((f) => f.id !== root && tree.has(f.id)), photos }
-  },
-  staleTime: 60_000,
-})
-
-function pick(lib: Library, view: Omit<PhotoView, "to">) {
-  if (!lib.root) return []
-  const from = view.album ?? lib.root
-  if (view.loose) return lib.photos.filter((p) => p.parent === from)
-  const tree = inside(lib.folders, from)
-  return lib.photos.filter((p) => tree.has(p.parent))
-}
-
-export const usePhotos = (view: PhotoView) => {
-  const qc = useQueryClient()
-  return useInfiniteQuery({
-    queryKey: [...photosKey, "list", view.album ?? "", !!view.loose, view.to ?? ""],
+export const usePhotos = (view: PhotoView) =>
+  useInfiniteQuery({
+    queryKey: [...photosKey, "list", view.album ?? "", !!view.loose, !!view.favourite, view.year ?? 0],
     queryFn: async ({ pageParam }) => {
-      const lib = await qc.fetchQuery(libraryQuery)
-      const to = view.to ? Date.parse(view.to) : Infinity
-      const all = pick(lib, view).filter((p) => p.at < to)
-      const next = pageParam + 200
-      return { folder: lib.root, items: all.slice(pageParam, next), next: next < all.length ? next : undefined }
+      const res = await unwrap(
+        api.GET("/api/v1/photos", {
+          params: {
+            query: {
+              album_id: view.album || undefined,
+              loose: view.loose || undefined,
+              favourite: view.favourite || undefined,
+              year: view.year || undefined,
+              cursor: pageParam || undefined,
+              limit: 120,
+            },
+          },
+        }),
+      )
+      return {
+        folder: res.root_id,
+        items: (res.photos ?? []).map(toPhoto),
+        albums: (res.albums ?? []).map((a) => ({
+          id: a.id,
+          title: a.title,
+          parent_id: a.parent_id,
+          count: a.count,
+          cover_id: a.cover_id,
+          cover_version: a.cover_version,
+        })),
+        years: res.years ?? [],
+        total: res.total,
+        next: res.next_cursor || undefined,
+      }
     },
-    initialPageParam: 0,
+    initialPageParam: "",
     getNextPageParam: (last) => last.next,
   })
-}
 
-export const usePhotoYears = (view: PhotoView) =>
+export const usePhotosMeta = () =>
   useQuery({
-    ...libraryQuery,
-    select: (lib) => {
-      const years = new Map<number, number>()
-      for (const p of pick(lib, view)) {
-        const y = new Date(p.at).getFullYear()
-        years.set(y, (years.get(y) ?? 0) + 1)
+    queryKey: [...photosKey, "meta"],
+    queryFn: async () => {
+      const res = await unwrap(api.GET("/api/v1/photos", { params: { query: { limit: 1 } } }))
+      return {
+        folder: res.root_id,
+        albums: (res.albums ?? []).map((a) => ({
+          id: a.id,
+          title: a.title,
+          parent_id: a.parent_id,
+          count: a.count,
+          cover_id: a.cover_id,
+          cover_version: a.cover_version,
+        })),
+        years: res.years ?? [],
+        total: res.total,
       }
-      return [...years].map(([year, count]) => ({ year, count })).sort((a, b) => b.year - a.year)
     },
+    staleTime: 30_000,
   })
 
 export const useOnThisDay = () =>
   useQuery({
-    ...libraryQuery,
-    select: (lib) => {
-      const now = new Date()
+    queryKey: [...photosKey, "on-this-day"],
+    queryFn: async () => {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+      const items = ((await unwrap(api.GET("/api/v1/photos/on-this-day", { params: { query: { tz } } }))) ?? []).map(toPhoto)
+      const nowYear = new Date().getFullYear()
       const out: { year: number; years_ago: number; photos: Photo[] }[] = []
-      const day = lib.photos
-        .filter((p) => {
-          const d = new Date(p.at)
-          return d.getMonth() === now.getMonth() && d.getDate() === now.getDate() && d.getFullYear() < now.getFullYear()
-        })
-        .slice(0, 300)
-      for (const p of day) {
-        const year = new Date(p.at).getFullYear()
-        if (out.at(-1)?.year !== year) out.push({ year, years_ago: now.getFullYear() - year, photos: [] })
+      for (const p of items) {
+        const year = new Date(p.taken_at).getFullYear()
+        if (out.at(-1)?.year !== year) out.push({ year, years_ago: nowYear - year, photos: [] })
         const m = out.at(-1)!
         if (m.photos.length < 24) m.photos.push(p)
       }
       return out
     },
+    staleTime: 60_000,
   })
 
-export const useAlbums = (parent?: string) =>
+export const usePhotoDuplicates = (enabled: boolean) =>
   useQuery({
-    ...libraryQuery,
-    select: (lib) => {
-      const from = parent ?? lib.root
-      const albums = lib.folders
-        .filter((f) => f.parent_id === from)
-        .map((f) => {
-          const photos = pick(lib, { album: f.id })
-          return {
-            id: f.id,
-            title: f.title,
-            count: photos.length,
-            covers: photos
-              .filter((p) => p.thumb)
-              .slice(0, 4)
-              .map((p) => p.id),
-            latest: photos[0]?.at ?? -Infinity,
-          }
-        })
-        .sort((a, b) => b.latest - a.latest)
-      return { folder: lib.root, albums }
+    queryKey: [...photosKey, "duplicates"],
+    enabled,
+    queryFn: async (): Promise<PhotoDuplicateGroup[]> => {
+      const groups = (await unwrap(api.GET("/api/v1/photos/duplicates"))) ?? []
+      return groups.map((g) => ({
+        reason: g.reason,
+        photos: (g.photos ?? []).map(toPhoto),
+      }))
     },
   })
 
-export const thumbUrl = (p: Pick<Photo, "id">) => fileUrl(p.id, "thumb")
-export const previewUrl = (p: Pick<Photo, "id">) => fileUrl(p.id, "preview")
+export const useAlbums = (parent?: string) => {
+  const meta = usePhotosMeta()
+  const root = meta.data?.folder
+  const target = parent ?? root
+  const albums = (meta.data?.albums ?? []).filter((a) => (a.parent_id ?? root) === target)
+  return {
+    ...meta,
+    data: meta.data ? { folder: root, albums, allAlbums: meta.data.albums } : undefined,
+  }
+}
 
-/** Makes a new album: a folder inside Photos, or inside an album. */
+const withVersion = (url: string, version?: string) =>
+  version ? `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}` : url
+
+export const thumbUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "thumb"), p.version)
+export const previewUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "preview"), p.version)
+export const contentUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "content"), p.version)
+
 export function useNewAlbum() {
   const qc = useQueryClient()
   return useMutation({
@@ -171,7 +177,6 @@ export function useNewAlbum() {
   })
 }
 
-/** Moves photos into an album, or back into Photos itself (no album). */
 export function useMovePhotos() {
   const qc = useQueryClient()
   return useMutation({
@@ -181,6 +186,29 @@ export function useMovePhotos() {
     onSettled: () => {
       qc.invalidateQueries({ queryKey: photosKey })
       qc.invalidateQueries({ queryKey: ["file-folders"] })
+    },
+  })
+}
+
+export function useTogglePhotoFavourite() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, favourite }: { id: string; favourite: boolean }) =>
+      unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { properties: { favourite } } })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: photosKey })
+    },
+  })
+}
+
+export function useRotatePhoto() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, degrees }: { id: string; degrees: number }) =>
+      unwrap(api.POST("/api/v1/photos/{id}/rotate", { params: { path: { id } }, body: { degrees } })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: photosKey })
+      qc.invalidateQueries({ queryKey: ["entity"] })
     },
   })
 }

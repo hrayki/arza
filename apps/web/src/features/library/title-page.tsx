@@ -1,18 +1,20 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router"
-import { BookOpen, MoreHorizontal, Trash2 } from "lucide-react"
+import { BookCopy, BookOpen, Check, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type Entity } from "@/api/client"
 import { useEntity, useUpdateEntity } from "@/api/hooks"
 import { Clamp, Detail, Fact, Facts } from "@/components/detail"
+import { EntityLinksSection } from "@/components/entity-links"
 import { BackLink, barButton, Page, Section, Tag, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { mediaDoors, useBelongsTo } from "@/components/places"
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { cn } from "@/lib/utils"
-import { libraryKeys, mediaMeta, statusesFor } from "./api"
+import { libraryKeys, mediaMeta, statusesFor, useBookEditions, useRefreshMedia, useSetBookEdition } from "./api"
 import { Attribution, Poster, StatusPicker } from "./bits"
 import { kindInfo } from "./kinds"
 import { LogViewingButton } from "./title-viewings"
@@ -47,15 +49,18 @@ function Redirect({ to }: { to: string }) {
 
 function Title({ entity }: { entity: Entity }) {
   const update = useUpdateEntity()
+  const refreshMedia = useRefreshMedia()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const isShow = entity.type === "show"
+  const isPodcast = entity.type === "podcast"
   const isBook = entity.type === "book"
   const isGame = entity.type === "game"
   const info = kindInfo(entity.type)
   const back = [info.path, mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural] as const
   const props = entity.properties as Record<string, unknown>
   const [title, setTitle] = useState(entity.title)
+  const [pickingEdition, setPickingEdition] = useState(false)
   useBelongsTo(info.path)
 
   const setProp = (patch: Record<string, unknown>) =>
@@ -96,6 +101,30 @@ function Title({ entity }: { entity: Entity }) {
 
   const bar = (
     <TopBar back={<BackLink to={back[0]} label={back[1]} />}>
+      {(isShow || isPodcast) && (
+        <button
+          className={barButton}
+          disabled={refreshMedia.isPending}
+          title="Check for new episodes"
+          aria-label="Refresh episodes"
+          onClick={() =>
+            refreshMedia.mutate(entity.id, {
+              onSuccess: (r) =>
+                toast.success(r.added > 0 ? `Added ${r.added} new ${r.added === 1 ? "episode" : "episodes"}` : "Up to date"),
+              onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't refresh"),
+            })
+          }
+        >
+          <RefreshCw className={cn(refreshMedia.isPending && "animate-spin")} />
+          <span className="max-md:hidden">Refresh</span>
+        </button>
+      )}
+      {isBook && Boolean(md(entity, "provider_id")) && (
+        <button className={barButton} title="Choose edition" aria-label="Choose edition" onClick={() => setPickingEdition(true)}>
+          <BookCopy />
+          <span className="max-md:hidden">Edition</span>
+        </button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button className={barButton} title="More" aria-label="More">
@@ -199,8 +228,84 @@ function Title({ entity }: { entity: Entity }) {
           <EntityNotes entity={entity} short placeholder={`Your thoughts on ${entity.title}…`} />
         </Section>
 
+        <EntityLinksSection entityId={entity.id} className="mt-8" />
+
         {entity.metadata_source && <Attribution className="mt-10" source={entity.metadata_source} kind={entity.type} />}
       </Detail>
+      {isBook && (
+        <EditionPickerDialog
+          open={pickingEdition}
+          onOpenChange={setPickingEdition}
+          bookId={entity.id}
+          currentEdition={typeof props.edition_id === "string" ? props.edition_id : undefined}
+        />
+      )}
     </Page>
+  )
+}
+
+function EditionPickerDialog({
+  open,
+  onOpenChange,
+  bookId,
+  currentEdition,
+}: {
+  open: boolean
+  onOpenChange: (v: boolean) => void
+  bookId: string
+  currentEdition?: string
+}) {
+  const { data: editions = [], isLoading } = useBookEditions(bookId, open)
+  const choose = useSetBookEdition()
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Choose an edition</DialogTitle>
+        </DialogHeader>
+        {isLoading ? (
+          <div className="flex justify-center py-8">
+            <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : editions.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">No editions found on Open Library.</p>
+        ) : (
+          <div className="max-h-96 divide-y overflow-y-auto rounded-xl border">
+            {editions.map((ed) => {
+              const selected = currentEdition === ed.id
+              const meta = [ed.publisher, ed.published, ed.format, ed.pages ? `${ed.pages} pages` : "", ed.isbn].filter(Boolean).join(" · ")
+              return (
+                <button
+                  key={ed.id}
+                  disabled={choose.isPending}
+                  onClick={() =>
+                    choose.mutate(
+                      { id: bookId, editionId: ed.id },
+                      {
+                        onSuccess: () => {
+                          toast.success("Edition updated")
+                          onOpenChange(false)
+                        },
+                        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't apply edition"),
+                      },
+                    )
+                  }
+                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-accent"
+                >
+                  <div className="w-10 shrink-0">
+                    <Poster src={ed.cover} title={ed.title} kind="book" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium">{ed.title}</div>
+                    {meta && <div className="truncate text-xs text-muted-foreground">{meta}</div>}
+                  </div>
+                  {selected && <Check className="size-4 shrink-0 text-(--indigo)" />}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

@@ -133,7 +133,7 @@ const ownMusicRoute = createRoute({
   path: "/music",
   component: lazyRouteComponent(() => import("@/features/music/music-page"), "MusicPage"),
   validateSearch: (s: Record<string, unknown>): MusicSearch =>
-    s.tab === "playlists" || s.tab === "albums" || s.tab === "artists" ? { tab: s.tab } : {},
+    s.tab === "playlists" || s.tab === "albums" || s.tab === "artists" || s.tab === "stats" ? { tab: s.tab } : {},
 })
 
 const photosRoute = createRoute({

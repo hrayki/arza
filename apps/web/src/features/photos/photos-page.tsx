@@ -1,27 +1,37 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
-import { Check, ChevronLeft, FolderInput, Images, Loader2, Play, Plus, Upload } from "lucide-react"
+import { Check, ChevronLeft, Copy, FolderInput, Heart, Images, Loader2, Play, Plus, Trash2, Upload } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { useEntity } from "@/api/hooks"
-import { askValue } from "@/components/confirm"
-import { Page, PageHeader } from "@/components/page"
+import { useDeleteEntity, useEntity } from "@/api/hooks"
+import { askValue, confirmAction } from "@/components/confirm"
+import { Page, PageHeader, Tag } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { pickedFromInput } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
 import { clock } from "@/features/music/player-bar"
 import { cn } from "@/lib/utils"
-import { type Photo, type PhotoView, thumbUrl, useAlbums, useNewAlbum, useOnThisDay, usePhotos, usePhotoYears } from "./api"
+import {
+  type Photo,
+  type PhotoView,
+  thumbUrl,
+  useAlbums,
+  useNewAlbum,
+  useOnThisDay,
+  usePhotoDuplicates,
+  usePhotos,
+  usePhotosMeta,
+} from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoViewer } from "./viewer"
 
-type Tab = "all" | "albums"
+type Tab = "all" | "favourites" | "albums" | "duplicates"
 
-/** The person's photos and videos: everything inside the Photos folder, by day; its folders as albums. */
 export function PhotosPage() {
   const [tab, setTab] = useState<Tab>("all")
-  const albums = useAlbums()
-  const folder = albums.data?.folder
+  const meta = usePhotosMeta()
+  const folder = meta.data?.folder
   return (
     <Page>
       <PageHeader
@@ -31,7 +41,9 @@ export function PhotosPage() {
           onChange: setTab,
           options: [
             ["all", "All"],
+            ["favourites", "Favourites"],
             ["albums", "Albums"],
+            ["duplicates", "Duplicates"],
           ],
         }}
         actions={folder && <UploadPhotos folder={folder} />}
@@ -43,13 +55,23 @@ export function PhotosPage() {
             <Timeline view={{}} empty={<Empty folder={folder} />} />
           </>
         )}
+        {tab === "favourites" && (
+          <Timeline
+            view={{ favourite: true }}
+            empty={
+              <Teach icon={Heart} title="No favourites yet">
+                Heart any photo in the viewer to keep it here.
+              </Teach>
+            }
+          />
+        )}
         {tab === "albums" && <Albums root={folder} />}
+        {tab === "duplicates" && <Duplicates />}
       </div>
     </Page>
   )
 }
 
-/** One album (a folder inside Photos): the albums inside it, then its photos. */
 export function PhotoAlbumPage() {
   const { id } = useParams({ strict: false }) as { id: string }
   const entity = useEntity(id)
@@ -86,12 +108,107 @@ export function PhotoAlbumPage() {
 function Empty({ folder }: { folder?: string }) {
   return (
     <Teach icon={Images} title="No photos yet" actions={folder && <UploadPhotos folder={folder} quiet />}>
-      Upload photos and videos. Arza sorts them by date and place. Pictures added in Files show here when they're in the Photos folder.
+      Upload photos and videos. Arza sorts them by date. Pictures added in Files show here when they're in the Photos folder.
     </Teach>
   )
 }
 
-/** The Albums tab: the albums in Photos, a new one, and the photos in none. */
+function Duplicates() {
+  const { data: groups = [], isLoading } = usePhotoDuplicates(true)
+  const remove = useDeleteEntity()
+  const qc = useQueryClient()
+  const [viewer, setViewer] = useState<{ photos: Photo[]; index: number } | null>(null)
+
+  if (isLoading) return <Loader2 className="size-5 animate-spin text-muted-foreground" />
+  if (!groups.length)
+    return (
+      <Teach icon={Copy} title="No duplicates found">
+        Exact copies and near-identical photos will show up here so you can keep the best one.
+      </Teach>
+    )
+
+  const trashRest = async (photos: Photo[]) => {
+    const rest = photos.slice(1)
+    if (
+      !(await confirmAction(`Move ${rest.length} duplicate ${rest.length === 1 ? "photo" : "photos"} to trash?`, {
+        body: `Keeps “${photos[0].title}”. You can restore trashed photos from Recent activity.`,
+        action: "Trash duplicates",
+        destructive: true,
+      }))
+    )
+      return
+    for (const p of rest) {
+      await remove.mutateAsync({ id: p.id, type: "file" })
+    }
+    qc.invalidateQueries({ queryKey: ["photos"] })
+    toast.success(`Moved ${rest.length} to trash`)
+  }
+
+  return (
+    <div className="space-y-6">
+      {groups.map((g, gi) => (
+        <section key={gi} className="rounded-xl border p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Tag>{g.reason === "exact" ? "Exact copy" : "Similar"}</Tag>
+              <span className="text-xs text-muted-foreground tabular-nums">{g.photos.length} photos</span>
+            </div>
+            <Button size="sm" variant="outline" disabled={remove.isPending} onClick={() => void trashRest(g.photos)}>
+              <Trash2 className="size-3.5" /> Keep best, trash {g.photos.length - 1}
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {g.photos.map((p, pi) => (
+              <div key={p.id} className="min-w-0">
+                <button
+                  onClick={() => setViewer({ photos: g.photos, index: pi })}
+                  className="relative block aspect-square w-full overflow-hidden rounded-xl bg-muted"
+                >
+                  <img src={thumbUrl(p)} alt={p.title} loading="lazy" className="size-full object-cover" />
+                  {pi === 0 && (
+                    <span className="absolute top-2 left-2 rounded-md bg-foreground/85 px-1.5 py-0.5 text-[11px] font-medium text-background">
+                      Best
+                    </span>
+                  )}
+                  {p.favourite && <Heart className="absolute top-2 right-2 size-4 fill-current text-(--rubric) drop-shadow" />}
+                </button>
+                <div className="mt-1.5 flex items-center justify-between gap-1">
+                  <div className="min-w-0">
+                    <div className="truncate text-xs font-medium">{p.title}</div>
+                    <div className="text-[11px] text-muted-foreground tabular-nums">
+                      {p.width && p.height ? `${p.width}×${p.height}` : ""}
+                    </div>
+                  </div>
+                  <button
+                    aria-label={`Trash ${p.title}`}
+                    title="Move to trash"
+                    onClick={async () => {
+                      await remove.mutateAsync({ id: p.id, type: "file" })
+                      qc.invalidateQueries({ queryKey: ["photos"] })
+                      toast.success("Moved to trash")
+                    }}
+                    className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-destructive"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {viewer && (
+        <PhotoViewer
+          photos={viewer.photos}
+          index={viewer.index}
+          onIndex={(index) => setViewer({ ...viewer, index })}
+          onClose={() => setViewer(null)}
+        />
+      )}
+    </div>
+  )
+}
+
 function Albums({ root }: { root?: string }) {
   const [loose, setLoose] = useState(false)
   if (loose)
@@ -128,60 +245,50 @@ function NewAlbumButton({ parent }: { parent: string }) {
   )
 }
 
-/** An album's look: its newest pictures, up to four, the way Files shows a folder. */
-function Collage({ ids }: { ids: string[] }) {
-  const n = ids.length
-  if (n === 0)
+function AlbumCover({ coverId, coverVersion }: { coverId?: string; coverVersion?: string }) {
+  if (!coverId)
     return (
       <div className="flex aspect-square w-full items-center justify-center rounded-xl bg-muted">
         <Images className="size-8 text-muted-foreground" />
       </div>
     )
   return (
-    <div
-      className={cn(
-        "grid aspect-square w-full gap-0.5 overflow-hidden rounded-xl bg-muted",
-        n === 1 ? "grid-cols-1" : "grid-cols-2",
-        n >= 3 && "grid-rows-2",
-      )}
-    >
-      {ids.map((id, i) => (
-        <img
-          key={id}
-          src={thumbUrl({ id })}
-          alt=""
-          loading="lazy"
-          className={cn("size-full object-cover transition-opacity group-hover:opacity-90", n === 3 && i === 0 && "row-span-2")}
-        />
-      ))}
+    <div className="aspect-square w-full overflow-hidden rounded-xl bg-muted">
+      <img
+        src={thumbUrl({ id: coverId, version: coverVersion })}
+        alt=""
+        loading="lazy"
+        className="size-full object-cover transition-opacity group-hover:opacity-90"
+      />
     </div>
   )
 }
 
 function AlbumGrid({ parent, root, onLoose }: { parent?: string; root?: string; onLoose?: () => void }) {
   const { data, isLoading } = useAlbums(parent)
-  const looseYears = usePhotoYears({ loose: true })
   const loose = usePhotos({ loose: true })
   const ask = useAskNewAlbum()
   if (isLoading) return null
-  const looseCount = onLoose ? (looseYears.data ?? []).reduce((n, y) => n + y.count, 0) : 0
+  const loosePage = loose.data?.pages[0]
+  const looseCount = onLoose ? (loosePage?.total ?? 0) : 0
+  const looseCover = loosePage?.items[0]
   const tile = "flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-muted-foreground"
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5">
       {onLoose && looseCount > 0 && (
         <button onClick={onLoose} className="group min-w-0 text-left">
-          <Collage ids={(loose.data?.pages[0]?.items ?? []).slice(0, 4).map((p) => p.id)} />
+          <AlbumCover coverId={looseCover?.id} coverVersion={looseCover?.version} />
           <div className="mt-2 truncate text-sm font-medium">No album</div>
-          <div className="text-xs text-muted-foreground">
+          <div className="text-xs text-muted-foreground tabular-nums">
             {looseCount} {looseCount === 1 ? "item" : "items"}
           </div>
         </button>
       )}
       {(data?.albums ?? []).map((a) => (
         <Link key={a.id} to="/photos/albums/$id" params={{ id: a.id }} className="group min-w-0">
-          <Collage ids={a.covers ?? []} />
+          <AlbumCover coverId={a.cover_id} coverVersion={a.cover_version} />
           <div className="mt-2 truncate text-sm font-medium">{a.title}</div>
-          <div className="text-xs text-muted-foreground">
+          <div className="text-xs text-muted-foreground tabular-nums">
             {a.count} {a.count === 1 ? "item" : "items"}
           </div>
         </Link>
@@ -211,33 +318,31 @@ const dayLabel = (d: Date) => {
   })
 }
 
-// The years with photos, beside the timeline: picking one starts the timeline there.
 function Years({
-  view,
+  years,
   year,
   onYear,
   chips,
 }: {
-  view: PhotoView
+  years: number[]
   year: number | null
   onYear: (y: number | null) => void
   chips?: boolean
 }) {
-  const { data: years = [] } = usePhotoYears(view)
   if (years.length < 2) return null
   if (chips)
     return (
       <nav aria-label="Years" className="mb-4 flex gap-1.5 overflow-x-auto md:hidden">
         {years.map((y, i) => (
           <button
-            key={y.year}
-            onClick={() => onYear(i === 0 ? null : y.year)}
+            key={y}
+            onClick={() => onYear(i === 0 && year === null ? null : year === y ? null : y)}
             className={cn(
               "shrink-0 rounded-full border px-3 py-1 text-sm tabular-nums",
-              (year ?? years[0].year) === y.year ? "border-foreground bg-foreground text-background" : "text-muted-foreground",
+              (year ?? years[0]) === y ? "border-foreground bg-foreground text-background" : "text-muted-foreground",
             )}
           >
-            {y.year}
+            {y}
           </button>
         ))}
       </nav>
@@ -246,22 +351,20 @@ function Years({
     <nav aria-label="Years" className="sticky top-4 flex shrink-0 flex-col items-end gap-0.5 self-start text-sm max-md:hidden">
       {years.map((y, i) => (
         <button
-          key={y.year}
-          onClick={() => onYear(i === 0 ? null : y.year)}
-          title={`${y.count} ${y.count === 1 ? "photo" : "photos"}`}
+          key={y}
+          onClick={() => onYear(i === 0 ? null : y)}
           className={cn(
             "rounded-md px-2 py-0.5 tabular-nums hover:bg-accent",
-            (year ?? years[0].year) === y.year ? "font-semibold text-foreground" : "text-muted-foreground",
+            (year ?? years[0]) === y ? "font-semibold text-foreground" : "text-muted-foreground",
           )}
         >
-          {y.year}
+          {y}
         </button>
       ))}
     </nav>
   )
 }
 
-// Photos taken on today's date in earlier years, a card for each year.
 function OnThisDay() {
   const { data: memories = [] } = useOnThisDay()
   const [open, setOpen] = useState<{ year: number; index: number } | null>(null)
@@ -303,7 +406,9 @@ function OnThisDay() {
 function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNode }) {
   const [year, setYear] = useState<number | null>(null)
   const [selected, setSelected] = useState<Set<string> | null>(null)
-  const view = useMemo(() => (year ? { ...base, to: new Date(year + 1, 0, 1).toISOString() } : base), [base, year])
+  const meta = usePhotosMeta()
+  const years = base.album || base.loose || base.favourite ? [] : (meta.data?.years ?? [])
+  const view = useMemo(() => (year ? { ...base, year } : base), [base, year])
   const first = usePhotos(base)
   const none = first.isSuccess && !first.data?.pages.some((p) => p.items?.length)
   const toggle = (id: string) =>
@@ -342,7 +447,7 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
             </Button>
           )}
         </div>
-        <Years view={base} year={year} onYear={setYear} chips />
+        <Years years={years} year={year} onYear={setYear} chips />
         {year && (
           <div className="mb-4 flex items-center gap-2 text-sm">
             <span className="font-medium">From {year}</span>
@@ -351,9 +456,9 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
             </Button>
           </div>
         )}
-        <Days key={view.to ?? ""} view={view} empty={empty} selected={selected} onToggle={toggle} />
+        <Days key={String(year ?? "")} view={view} empty={empty} selected={selected} onToggle={toggle} />
       </div>
-      <Years view={base} year={year} onYear={setYear} />
+      <Years years={years} year={year} onYear={setYear} />
     </div>
   )
 }
@@ -413,7 +518,7 @@ function Days({
                   alt={p.title}
                   loading="lazy"
                   className={cn(
-                    "size-full object-cover transition-all hover:opacity-90",
+                    "size-full object-cover transition-transform hover:opacity-90",
                     selected?.has(p.id) && "scale-90 rounded-[3px] opacity-80",
                   )}
                 />
@@ -426,6 +531,9 @@ function Days({
                   >
                     {selected.has(p.id) && <Check className="size-3" strokeWidth={3} />}
                   </span>
+                )}
+                {p.favourite && !selected && (
+                  <Heart className="absolute top-1.5 right-1.5 size-3.5 fill-current text-(--rubric) drop-shadow" />
                 )}
                 {p.kind === "video" && (
                   <span className="absolute right-1 bottom-1 flex items-center gap-0.5 rounded-[3px] bg-black/60 px-1 text-[11px] text-white">

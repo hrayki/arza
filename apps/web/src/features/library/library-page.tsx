@@ -171,7 +171,9 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         />
       </PageTools>
 
-      {kind === "show" && !mixed && <UpNext />}
+      {(mixed || kind === "show" || kind === "podcast") && (
+        <UpNext kind={mixed ? undefined : kind === "show" || kind === "podcast" ? kind : undefined} />
+      )}
 
       <div className="mt-6">
         {isLoading ? (
@@ -217,40 +219,49 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   )
 }
 
-function UpNext() {
+function UpNext({ kind }: { kind?: "show" | "podcast" }) {
   const { data = [] } = useUpNext()
   const log = useLogViewings()
-  if (!data.length) return null
+  const rows = kind ? data.filter((u) => u.item.type === kind) : data
+  if (!rows.length) return null
   return (
     <section className="mt-6">
       <h2 className="mb-2 text-sm font-semibold">Up next</h2>
       <div className="flex gap-3 overflow-x-auto pb-2">
-        {data.map((u) => (
-          <div key={u.show.id} className="flex w-72 shrink-0 gap-3 rounded-xl border p-2.5">
-            <Link to="/library/$id" params={{ id: u.show.id }} className="w-14 shrink-0">
-              <Poster src={mediaMeta(u.show, "thumb")} title={u.show.title} kind="show" />
-            </Link>
-            <div className="flex min-w-0 flex-1 flex-col">
-              <Link to="/library/$id" params={{ id: u.show.id }} className="truncate text-sm font-medium hover:underline">
-                {u.show.title}
+        {rows.map((u) => {
+          const ep = u.next_episode
+          const season = Number((ep.properties as Record<string, unknown>)?.season ?? 0)
+          const num = Number((ep.properties as Record<string, unknown>)?.number ?? 0)
+          const epLabel = u.item.type === "show" && season > 0 ? `S${season}E${num} · ${ep.title}` : ep.title
+          return (
+            <div key={u.item.id} className="flex w-72 shrink-0 gap-3 rounded-xl border p-2.5">
+              <Link to="/library/$id" params={{ id: u.item.id }} className="w-14 shrink-0">
+                <Poster src={mediaMeta(u.item, "thumb")} title={u.item.title} kind={u.item.type} />
               </Link>
-              <div className="truncate text-xs text-muted-foreground">
-                S{u.next.season}E{u.next.number} · {u.next.title}
+              <div className="flex min-w-0 flex-1 flex-col">
+                <Link to="/library/$id" params={{ id: u.item.id }} className="truncate text-sm font-medium hover:underline">
+                  {u.item.title}
+                </Link>
+                <div className="truncate text-xs text-muted-foreground">{epLabel}</div>
+                <Progress done={u.watched} total={u.total} className="mt-auto" />
               </div>
-              <Progress done={u.episodes_watched} total={u.episodes_aired} className="mt-auto" />
+              <button
+                title={u.item.type === "podcast" ? "Mark listened" : "Mark watched today"}
+                aria-label={`Mark ${ep.title} done`}
+                disabled={log.isPending}
+                onClick={() =>
+                  log.mutate(
+                    { ids: [ep.id] },
+                    { onSuccess: () => toast.success(u.item.type === "podcast" ? `Listened: ${ep.title}` : `Watched S${season}E${num}`) },
+                  )
+                }
+                className="flex size-8 shrink-0 items-center justify-center self-center rounded-full border hover:bg-accent"
+              >
+                <Check className="size-4" />
+              </button>
             </div>
-            <button
-              title="Mark watched today"
-              disabled={log.isPending}
-              onClick={() =>
-                log.mutate({ ids: [u.next.id] }, { onSuccess: () => toast.success(`Watched S${u.next.season}E${u.next.number}`) })
-              }
-              className="flex size-8 shrink-0 items-center justify-center self-center rounded-full border hover:bg-accent"
-            >
-              <Check className="size-4" />
-            </button>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </section>
   )

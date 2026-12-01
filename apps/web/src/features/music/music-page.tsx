@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
-import { useRef, type ReactNode } from "react"
+import { BarChart3, Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
+import { useRef, useState, type ReactNode } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
-import { Page, PageHeader, PageTools, Section } from "@/components/page"
+import { FilterChips, Page, PageHeader, PageTools, Section } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { pickedFromInput } from "@/features/files/api"
@@ -130,13 +130,20 @@ export async function loadMusic(): Promise<MusicLibrary> {
 
 export const useMusic = () => useQuery({ queryKey: musicKey, queryFn: loadMusic })
 
-export type MusicSearch = { tab?: "playlists" | "albums" | "artists" }
+const useMusicStats = (days = 0) =>
+  useQuery({
+    queryKey: [...musicKey, "stats", days],
+    queryFn: () => unwrap(api.GET("/api/v1/music/stats", { params: { query: { days } } })),
+  })
+
+export type MusicSearch = { tab?: "playlists" | "albums" | "artists" | "stats" }
 
 const tabs = [
   ["songs", "Songs"],
   ["playlists", "Playlists"],
   ["albums", "Albums"],
   ["artists", "Artists"],
+  ["stats", "Stats"],
 ] as const
 
 /** The person's own music, to listen to: what they uploaded, by album, artist, song or playlist. */
@@ -180,6 +187,7 @@ export function MusicPage() {
           {tab === "artists" && <Artists />}
           {tab === "songs" && <TrackList tracks={tracks} covers />}
           {tab === "playlists" && <Playlists />}
+          {tab === "stats" && <MusicStats tracks={tracks} />}
         </>
       )}
     </Page>
@@ -198,6 +206,8 @@ function summary(data: MusicLibrary, tab: NonNullable<MusicSearch["tab"]> | "son
     }
     case "artists":
       return count(data.artists.length, "artist")
+    case "stats":
+      return "Listening history"
     default:
       return count(data.tracks.length, "song")
   }
@@ -411,7 +421,129 @@ export function PlaylistCover({ name, className }: { name: string; className?: s
   )
 }
 
-/** Songs to play from: a click plays the list from there; the one playing is marked. */
+function MusicStats({ tracks }: { tracks: Track[] }) {
+  const [days, setDays] = useState<"0" | "30" | "7">("30")
+  const { data } = useMusicStats(Number(days))
+  const byId = new Map(tracks.map((t) => [t.id, t]))
+
+  const fmtHours = (secs: number) => {
+    const mins = Math.round(secs / 60)
+    if (mins < 60) return `${mins} min`
+    const h = Math.floor(mins / 60)
+    const rem = mins % 60
+    return rem ? `${h}h ${rem}m` : `${h}h`
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div className="font-serif text-[40px] leading-none font-medium tracking-tight tabular-nums">
+            {data ? count(data.total_plays, "play") : "—"}
+          </div>
+          {data && data.total_plays > 0 && (
+            <div className="mt-1 text-sm text-muted-foreground tabular-nums">
+              {fmtHours(data.total_seconds)} across {count(data.unique_tracks, "song")}
+            </div>
+          )}
+        </div>
+        <FilterChips
+          value={days}
+          onChange={setDays}
+          options={[
+            { id: "7", label: "7 days" },
+            { id: "30", label: "30 days" },
+            { id: "0", label: "All time" },
+          ]}
+        />
+      </div>
+
+      {data && data.total_plays === 0 ? (
+        <Teach icon={BarChart3} title="No plays recorded yet">
+          Plays are logged automatically once you listen to a song for 30 seconds.
+        </Teach>
+      ) : (
+        data && (
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+            <Section title="Top songs" className="mt-0">
+              <div className="divide-y rounded-xl border">
+                {(data.top_tracks ?? []).slice(0, 10).map((st, i) => {
+                  const playable = byId.get(st.track_id)
+                  return (
+                    <button
+                      key={st.track_id}
+                      disabled={!playable}
+                      onClick={() => playable && playList(tracks, { start: playable.id })}
+                      className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent/60 disabled:opacity-60"
+                    >
+                      <span className="w-5 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{st.title}</span>
+                        {st.artist && <span className="block truncate text-xs text-muted-foreground">{st.artist}</span>}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count(st.plays, "play")}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </Section>
+            <div className="space-y-8">
+              {(data.top_artists ?? []).length > 0 && (
+                <Section title="Top artists" className="mt-0">
+                  <div className="divide-y rounded-xl border">
+                    {(data.top_artists ?? []).slice(0, 8).map((a, i) => (
+                      <div key={a.artist_id || a.name} className="flex items-center gap-3 px-3 py-2 text-sm">
+                        <span className="w-5 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                        {a.artist_id ? (
+                          <Link
+                            to="/music/$id"
+                            params={{ id: a.artist_id }}
+                            className="min-w-0 flex-1 truncate font-medium hover:underline"
+                          >
+                            {a.name}
+                          </Link>
+                        ) : (
+                          <span className="min-w-0 flex-1 truncate font-medium">{a.name}</span>
+                        )}
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count(a.plays, "play")}</span>
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+              )}
+              {(data.recent ?? []).length > 0 && (
+                <Section title="Recently played" className="mt-0">
+                  <div className="divide-y rounded-xl border">
+                    {(data.recent ?? []).slice(0, 8).map((r, i) => {
+                      const playable = byId.get(r.track_id)
+                      return (
+                        <button
+                          key={`${r.track_id}-${i}`}
+                          disabled={!playable}
+                          onClick={() => playable && playList(tracks, { start: playable.id })}
+                          className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent/60 disabled:opacity-60"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{r.title}</span>
+                            {r.artist && <span className="block truncate text-xs text-muted-foreground">{r.artist}</span>}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                            {new Date(r.played_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </Section>
+              )}
+            </div>
+          </div>
+        )
+      )}
+    </div>
+  )
+}
+
 export function TrackList({
   tracks,
   numbered,
@@ -424,6 +556,8 @@ export function TrackList({
   actions?: (t: Track, i: number) => ReactNode
 }) {
   const { track: now, playing } = usePlayer()
+  const { data: stats } = useMusicStats(0)
+  const plays = stats?.track_counts ?? {}
   return (
     <div className="-mx-2">
       {tracks.map((t, i) => {
@@ -459,6 +593,7 @@ export function TrackList({
               </span>
               {covers && <span className="w-1/4 shrink-0 truncate text-xs text-muted-foreground max-lg:hidden">{t.album}</span>}
             </button>
+            {plays[t.id] ? <span className="shrink-0 text-xs text-muted-foreground tabular-nums max-sm:hidden">{plays[t.id]}</span> : null}
             <span className="w-10 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
               {t.duration ? clock(t.duration) : ""}
             </span>

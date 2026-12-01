@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { api } from "@/api/client"
 
 export type Track = {
   id: string
@@ -28,6 +29,20 @@ let state: State = { queue: [], index: -1, playing: false, position: 0, duration
 const listeners = new Set<() => void>()
 let audio: HTMLAudioElement | null = null
 let shown = 0
+let recordedKey = ""
+let playSeq = 0
+
+function recordListenIfDue(a: HTMLAudioElement, force = false) {
+  const t = current()
+  if (!t) return
+  const key = `${playSeq}:${t.id}`
+  if (recordedKey === key) return
+  const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (t.duration ?? 0)
+  const threshold = dur > 0 ? Math.min(30, dur * 0.5) : 30
+  if (!force && a.currentTime < threshold) return
+  recordedKey = key
+  void api.POST("/api/v1/music/listens", { body: { track_id: t.id, duration_s: dur || a.currentTime } }).catch(() => {})
+}
 
 function set(next: Partial<State>) {
   state = { ...state, ...next }
@@ -44,9 +59,13 @@ function element(): HTMLAudioElement {
   a.preload = "auto"
   a.addEventListener("play", () => set({ playing: true }))
   a.addEventListener("pause", () => set({ playing: false }))
-  a.addEventListener("ended", () => next())
+  a.addEventListener("ended", () => {
+    recordListenIfDue(a, true)
+    next()
+  })
   a.addEventListener("loadedmetadata", () => set({ duration: a.duration || 0 }))
   a.addEventListener("timeupdate", () => {
+    recordListenIfDue(a)
     const now = Date.now()
     if (now - shown > 500) {
       shown = now
@@ -60,6 +79,7 @@ function element(): HTMLAudioElement {
 function load(index: number, autoplay = true) {
   const t = state.queue[index]
   if (!t) return
+  playSeq++
   const a = element()
   set({ index, position: 0, duration: t.duration ?? 0 })
   a.src = src(t)

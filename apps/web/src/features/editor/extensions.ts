@@ -1,4 +1,4 @@
-import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete"
+import { autocompletion, closeBrackets, closeBracketsKeymap, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language"
@@ -16,6 +16,7 @@ import {
   WidgetType,
 } from "@codemirror/view"
 import { tags as t } from "@lezer/highlight"
+import { api } from "@/api/client"
 
 export type EditorHooks = {
   onOpenEntity: (id: string) => void
@@ -58,7 +59,70 @@ const theme = EditorView.theme({
   },
   ".cm-arza-link:hover": { textDecorationColor: "var(--link)" },
   ".cm-arza-link-raw": { color: "var(--link)" },
+  ".cm-tooltip.cm-tooltip-autocomplete": {
+    backgroundColor: "var(--popover)",
+    color: "var(--popover-foreground)",
+    border: "1px solid var(--border)",
+    borderRadius: "10px",
+    boxShadow: "0 8px 24px -4px rgb(0 0 0 / 0.14)",
+    overflow: "hidden",
+    padding: "4px",
+  },
+  ".cm-tooltip-autocomplete ul li": {
+    borderRadius: "6px",
+    padding: "5px 10px",
+    fontFamily: "var(--font-sans)",
+    fontSize: "13px",
+  },
+  ".cm-tooltip-autocomplete ul li[aria-selected]": {
+    backgroundColor: "var(--accent)",
+    color: "var(--accent-foreground)",
+  },
+  ".cm-completionDetail": {
+    color: "var(--muted-foreground)",
+    marginLeft: "8px",
+    fontStyle: "normal",
+    fontSize: "11px",
+  },
 })
+
+async function linkCompletion(ctx: CompletionContext): Promise<CompletionResult | null> {
+  const before = ctx.matchBefore(/\[\[[^[\]\n]*$/)
+  if (!before) return null
+  const q = before.text.slice(2).trim()
+  let items: { id: string; title: string; type: string }[] = []
+  try {
+    if (q.length >= 2) {
+      const { data } = await api.GET("/api/v1/search", { params: { query: { q, limit: 12 } } })
+      items = data ?? []
+    } else {
+      const { data } = await api.GET("/api/v1/entities", { params: { query: { limit: 12 } } })
+      items = (data ?? []).filter((it) => !q || it.title.toLowerCase().includes(q.toLowerCase()))
+    }
+  } catch {
+    return null
+  }
+  const usable = items.filter((it) => it.type !== "folder" && it.type !== "file_folder" && it.title)
+  if (!usable.length) return null
+  return {
+    from: before.from,
+    filter: false,
+    options: usable.map((it) => ({
+      label: it.title,
+      detail: it.type,
+      apply: (view, _completion, from, to) => {
+        const after = view.state.doc.sliceString(to, to + 2)
+        const end = after === "]]" ? to + 2 : to
+        const safeTitle = it.title.replace(/[[\]]/g, "")
+        const text = `[${safeTitle}](arza:${it.id})`
+        view.dispatch({
+          changes: { from, to: end, insert: text },
+          selection: { anchor: from + text.length },
+        })
+      },
+    })),
+  }
+}
 
 const LINK_RE = /\[([^\]\n]*)\]\(arza:([0-9a-fA-F-]{36})\)/g
 
@@ -214,6 +278,7 @@ export function editorExtensions(hooks: EditorHooks, onChange: (value: string) =
     history(),
     drawSelection(),
     closeBrackets(),
+    autocompletion({ override: [linkCompletion], activateOnTyping: true, icons: false }),
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage }),
     syntaxHighlighting(highlight),
