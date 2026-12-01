@@ -21,7 +21,7 @@ func NewHandler(svc *service.Service, version string) http.Handler {
 	server := NewServer(svc, version)
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
-	}, nil)
+	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
 }
 
 func NewServer(svc *service.Service, version string) *mcp.Server {
