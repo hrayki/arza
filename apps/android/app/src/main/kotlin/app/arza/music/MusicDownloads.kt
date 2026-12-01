@@ -1,0 +1,88 @@
+package app.arza.music
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.ServiceInfo
+import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.ForegroundInfo
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import app.arza.R
+import app.arza.arza
+
+object MusicDownloads {
+    private const val WORK = "music-downloads"
+    const val CHANNEL = "music-downloads"
+    const val NOTIFICATION = 7301
+
+    fun start(context: Context) {
+        val work =
+            OneTimeWorkRequestBuilder<MusicDownloadWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
+    }
+
+    fun cancel(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(WORK)
+    }
+}
+
+class MusicDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val app = applicationContext.arza
+        if (!app.session.state.value.signedIn) return Result.success()
+        val store = app.music.store
+        runCatching { store.refresh() }
+        if (!app.session.state.value.signedIn) return Result.success()
+        store.dropUnwanted()
+        val todo = store.wanted().filter { !store.localFile(it.fileId).exists() }.distinctBy { it.fileId }
+        if (todo.isEmpty()) return Result.success()
+        runCatching { setForeground(info(0, todo.size)) }
+        store.setDownloading(true)
+        var failed = 0
+        try {
+            for ((i, t) in todo.withIndex()) {
+                if (isStopped || !app.session.state.value.signedIn) break
+                runCatching { app.api.downloadTo(app.api.fileUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
+                store.rescan()
+                runCatching { setForeground(info(i + 1, todo.size)) }
+            }
+        } finally {
+            store.setDownloading(false)
+        }
+        return when {
+            !app.session.state.value.signedIn -> Result.success()
+            failed > 0 && runAttemptCount < 5 -> Result.retry()
+            else -> Result.success()
+        }
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = info(0, 0)
+
+    private fun info(done: Int, total: Int): ForegroundInfo {
+        val nm = applicationContext.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(
+                MusicDownloads.CHANNEL,
+                applicationContext.getString(R.string.music_downloads),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+        )
+        val n =
+            NotificationCompat.Builder(applicationContext, MusicDownloads.CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_arza)
+                .setContentTitle(if (total == 1) "Keeping a song on this phone" else "Keeping $total songs on this phone")
+                .setProgress(total, done, total == 0)
+                .setOngoing(true)
+                .setSilent(true)
+                .build()
+        return ForegroundInfo(MusicDownloads.NOTIFICATION, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+    }
+}

@@ -27,7 +27,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.arza.arza
+import app.arza.data.ApiException
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 fun SignInScreen() {
@@ -35,7 +37,8 @@ fun SignInScreen() {
     val app = context.arza
     val scope = rememberCoroutineScope()
 
-    var serverUrl by remember { mutableStateOf(app.session.state.value.serverUrl.ifBlank { "http://localhost:7700" }) }
+    val expired = remember { app.session.state.value.expired }
+    var serverUrl by remember { mutableStateOf(app.session.state.value.serverUrl) }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var challenge by remember { mutableStateOf("") }
@@ -51,6 +54,14 @@ fun SignInScreen() {
             Text("Arza", style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(6.dp))
             Text("Sign in to your server", style = MaterialTheme.typography.bodyMedium, color = LocalArzaColors.current.mutedText)
+            if (expired) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Your session ended. Sign in again.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = LocalArzaColors.current.rubric,
+                )
+            }
             Spacer(Modifier.height(24.dp))
 
             if (challenge.isBlank()) {
@@ -62,6 +73,15 @@ fun SignInScreen() {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (isUnencryptedRemote(serverUrl)) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "This address isn't encrypted: your password and library would cross the network readable. " +
+                            "Use https:// unless the server is on your own network.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalArzaColors.current.rubric,
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = username,
@@ -121,10 +141,10 @@ fun SignInScreen() {
                                 if (res.twoFactor && res.challengeToken.isNotBlank()) {
                                     challenge = res.challengeToken
                                 } else if (res.token.isNotBlank()) {
-                                    app.session.save(serverUrl, res.token, res.username)
+                                    app.signedIn(serverUrl, res.token, res.username)
                                 }
                             }
-                            .onFailure { error = it.message ?: "Sign in failed" }
+                            .onFailure { error = signInError(it) }
                         busy = false
                     }
                 },
@@ -133,4 +153,32 @@ fun SignInScreen() {
             }
         }
     }
+}
+
+private fun signInError(e: Throwable): String =
+    when {
+        e is ApiException && e.code == 401 -> "Wrong username, password or code"
+        e is ApiException && e.code == 429 -> "Too many tries. Wait a minute and try again."
+        e is ApiException -> "The server answered ${e.code}"
+        e is IllegalArgumentException -> "That isn't a server address"
+        else -> "Couldn't reach the server"
+    }
+
+fun isUnencryptedRemote(address: String): Boolean {
+    val url = address.trim().toHttpUrlOrNull() ?: return false
+    if (url.scheme != "http") return false
+    val host = url.host.lowercase()
+    if (host == "localhost" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home.arpa")) return false
+    val parts = host.split(".").mapNotNull { it.toIntOrNull() }
+    if (parts.size == 4) {
+        val (a, b) = parts
+        return !(a == 10 ||
+            a == 127 ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) ||
+            (a == 100 && b in 64..127) ||
+            (a == 169 && b == 254))
+    }
+    if (host.contains(":")) return !(host == "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80"))
+    return true
 }

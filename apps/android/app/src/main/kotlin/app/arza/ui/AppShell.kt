@@ -1,5 +1,11 @@
 package app.arza.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +37,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,11 +66,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.edit
+import androidx.health.connect.client.PermissionController
+import app.arza.MainActivity
 import app.arza.arza
 import app.arza.data.ActivityEntry
 import app.arza.data.EntitySummary
 import app.arza.data.ScheduleItem
 import app.arza.health.HealthSync
+import app.arza.music.MusicMedia
+import app.arza.push.Push
 import coil3.compose.AsyncImage
 import java.time.LocalDate
 import kotlinx.coroutines.launch
@@ -83,10 +97,33 @@ private enum class Tab(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell() {
+fun AppShell(open: String? = null, onOpened: () -> Unit = {}) {
     var tab by remember { mutableStateOf(Tab.Schedule) }
-    val app = LocalContext.current.arza
-    val playback by app.music.state.collectAsState()
+    val context = LocalContext.current
+    val app = context.arza
+    val playing by app.music.player.now.collectAsState()
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    LaunchedEffect(open) {
+        when (open) {
+            MainActivity.OPEN_SCHEDULE -> tab = Tab.Schedule
+            MainActivity.OPEN_MUSIC -> tab = Tab.Music
+        }
+        if (open != null) onOpened()
+    }
+    LaunchedEffect(Unit) {
+        app.music.player.attach()
+        if (Push.available && Build.VERSION.SDK_INT >= 33) {
+            val prefs = context.getSharedPreferences("push", Context.MODE_PRIVATE)
+            val granted =
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            if (!granted && !prefs.getBoolean("asked", false)) {
+                prefs.edit { putBoolean("asked", true) }
+                askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        HealthSync.syncIfDue(app)
+    }
 
     Scaffold(
         topBar = {
@@ -100,16 +137,18 @@ fun AppShell() {
         },
         bottomBar = {
             Column {
-                playback.currentTrack?.let { tr ->
+                playing?.let { tr ->
                     Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(tr.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            IconButton(onClick = { app.music.togglePlayPause() }) {
-                                Icon(if (playback.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, "Play/Pause")
+                            IconButton(onClick = { app.music.player.previous() }) { Icon(Icons.Default.SkipPrevious, "Previous") }
+                            IconButton(onClick = { app.music.player.toggle() }) {
+                                Icon(if (tr.playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (tr.playing) "Pause" else "Play")
                             }
+                            IconButton(enabled = tr.hasNext, onClick = { app.music.player.next() }) { Icon(Icons.Default.SkipNext, "Next") }
                         }
                     }
                 }
@@ -509,31 +548,46 @@ private fun LibraryScreen() {
 @Composable
 private fun MusicScreen() {
     val app = LocalContext.current.arza
-    val scope = rememberCoroutineScope()
-    val playback by app.music.state.collectAsState()
-    var tracks by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    val music by app.music.store.state.collectAsState()
+    var error by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) { runCatching { app.api.listEntities("track") }.onSuccess { tracks = it } }
+    LaunchedEffect(Unit) {
+        runCatching { app.music.store.refresh() }
+            .onSuccess { app.music.store.downloadMissing() }
+            .onFailure { if (music.tracks.isEmpty()) error = "Couldn't reach your server" }
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(enabled = !playback.syncing && tracks.isNotEmpty(), onClick = { scope.launch { app.music.syncAll(tracks) } }) {
-                Text(if (playback.syncing) "Syncing offline..." else "Keep all offline (${playback.downloadedIds.size}/${tracks.size})")
+            val kept = music.tracks.filter { music.kept(it) }
+            val offline = kept.count { music.isOffline(it) }
+            Button(enabled = music.tracks.isNotEmpty(), onClick = { app.music.store.setKeepAll(!music.keepAll) }) {
+                Text(if (music.keepAll) "Keeping all on this phone ($offline/${kept.size})" else "Keep all on this phone")
             }
+            if (music.downloading)
+                Text("Downloading...", style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
         }
+        if (error.isNotBlank()) Text(error, style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
         Spacer(Modifier.height(12.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tracks) { tr ->
-                val fid = tr.properties["file"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val offline = playback.downloadedIds.contains(fid)
-                Card(modifier = Modifier.fillMaxWidth().clickable { app.music.play(tr) }) {
+            items(music.tracks, key = { it.id }) { tr ->
+                val offline = music.isOffline(tr)
+                val kept = music.kept(tr)
+                Card(
+                    modifier =
+                        Modifier.fillMaxWidth().clickable { app.music.player.play(music.tracks, start = tr.id, parent = MusicMedia.SONGS) }
+                ) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(tr.title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        IconButton(onClick = { scope.launch { runCatching { app.music.downloadTrack(fid) } } }) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tr.title, style = MaterialTheme.typography.bodyMedium)
+                            if (tr.artist.isNotBlank())
+                                Text(tr.artist, style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
+                        }
+                        IconButton(enabled = !music.keepAll, onClick = { app.music.store.setKept(tr, !kept) }) {
                             Icon(
                                 if (offline) Icons.Default.CloudDone else Icons.Default.CloudDownload,
-                                contentDescription = if (offline) "Saved offline" else "Download offline",
-                                tint = if (offline) LocalArzaColors.current.earth else LocalArzaColors.current.mutedText,
+                                contentDescription = if (offline) "On this phone" else if (kept) "Downloading" else "Keep on this phone",
+                                tint = if (offline || kept) LocalArzaColors.current.earth else LocalArzaColors.current.mutedText,
                             )
                         }
                     }
@@ -551,6 +605,17 @@ private fun SettingsScreen() {
     val sess by app.session.state.collectAsState()
     var healthMsg by remember { mutableStateOf("") }
 
+    fun syncHealth() {
+        HealthSync.turnOn(context)
+        healthMsg = "Syncing..."
+        scope.launch { healthMsg = runCatching { HealthSync.sync(app) }.getOrElse { "Sync failed: ${it.message}" } }
+    }
+
+    val askHealth =
+        rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
+            if (HealthSync.canRead(granted)) syncHealth() else healthMsg = "Arza needs permission to read Health Connect"
+        }
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Signed in as ${sess.username}", style = MaterialTheme.typography.titleMedium)
         Text(sess.serverUrl, style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
@@ -561,9 +626,23 @@ private fun SettingsScreen() {
             }
         }
 
-        Button(onClick = { scope.launch { healthMsg = HealthSync.syncToday(context, app.api) } }) { Text("Sync Health Connect") }
+        Button(
+            onClick = {
+                if (!HealthSync.isAvailable(context)) {
+                    healthMsg = "Health Connect is not installed"
+                } else {
+                    scope.launch {
+                        val granted = HealthSync.granted(context)
+                        if (HealthSync.enabled(context) && HealthSync.canRead(granted)) syncHealth()
+                        else askHealth.launch(HealthSync.permissions)
+                    }
+                }
+            }
+        ) {
+            Text("Sync Health Connect")
+        }
         if (healthMsg.isNotBlank()) Text(healthMsg, style = MaterialTheme.typography.bodySmall)
 
-        OutlinedButton(onClick = { app.session.clear() }) { Text("Sign out") }
+        OutlinedButton(onClick = { app.signOut() }) { Text("Sign out") }
     }
 }

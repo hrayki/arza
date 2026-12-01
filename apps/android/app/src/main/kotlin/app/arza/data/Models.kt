@@ -55,6 +55,19 @@ data class ScheduleItem(
     val repeat: String = "",
 )
 
+@Serializable data class PushDevice(val token: String, val name: String = "")
+
+@Serializable
+data class AppNotification(
+    val id: String,
+    val kind: String = "",
+    val title: String = "",
+    val body: String = "",
+    @SerialName("entity_id") val entityId: String? = null,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("read_at") val readAt: String? = null,
+)
+
 @Serializable
 data class ActivityEntry(
     val id: String,
