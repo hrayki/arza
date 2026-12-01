@@ -340,6 +340,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/books/{id}/edition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["setBookEdition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/books/{id}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBookEditions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/add": {
         parameters: {
             query?: never;
@@ -436,6 +468,22 @@ export interface paths {
         patch: operations["updateEntity"];
         trace?: never;
     };
+    "/api/v1/entities/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["entityLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/episodes/{id}/done": {
         parameters: {
             query?: never;
@@ -452,6 +500,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/media/up-next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["mediaUpNext"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/{id}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["showProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["refreshMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/money/summary": {
         parameters: {
             query?: never;
@@ -460,6 +556,38 @@ export interface paths {
             cookie?: never;
         };
         get: operations["moneySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/music/listens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordMusicListen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/music/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["musicStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -510,6 +638,70 @@ export interface paths {
         get: operations["getOAuthClient"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPhotos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/duplicates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPhotoDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/on-this-day": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["photosOnThisDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["rotatePhoto"];
         delete?: never;
         options?: never;
         head?: never;
@@ -692,6 +884,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listTrash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trash/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["restoreTrash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/types": {
         parameters: {
             query?: never;
@@ -838,6 +1062,12 @@ export interface components {
             entity: components["schemas"]["Entity"];
             existed: boolean;
         };
+        ArtistListenStat: {
+            artist_id?: string;
+            name: string;
+            /** Format: int64 */
+            plays: number;
+        };
         AuthStatus: {
             /**
              * Format: uri
@@ -942,6 +1172,20 @@ export interface components {
             readonly $schema?: string;
             password: string;
         };
+        Edition: {
+            cover?: string;
+            format?: string;
+            id: string;
+            isbn?: string;
+            language?: string;
+            /** Format: int64 */
+            pages?: number;
+            published?: string;
+            publisher?: string;
+            series?: string;
+            subtitle?: string;
+            title: string;
+        };
         EnableTOTPRequest: {
             /**
              * Format: uri
@@ -988,6 +1232,16 @@ export interface components {
             updated_at: string;
             /** Format: int64 */
             version: number;
+        };
+        EntityLinks: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/EntityLinks.json
+             */
+            readonly $schema?: string;
+            backlinks: components["schemas"]["EntitySummary"][] | null;
+            relations: components["schemas"]["LinkedItem"][] | null;
         };
         EntitySummary: {
             builtin?: string;
@@ -1134,6 +1388,12 @@ export interface components {
             target_id: string;
             type?: string;
         };
+        LinkedItem: {
+            direction: string;
+            item: components["schemas"]["EntitySummary"];
+            label?: string;
+            relation_type: string;
+        };
         MoneySummary: {
             /**
              * Format: uri
@@ -1159,6 +1419,28 @@ export interface components {
             /** Format: double */
             total_budget: number;
         };
+        MusicStatsSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/MusicStatsSummary.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            days: number;
+            recent: components["schemas"]["RecentListen"][] | null;
+            top_artists: components["schemas"]["ArtistListenStat"][] | null;
+            top_tracks: components["schemas"]["TrackListenStat"][] | null;
+            /** Format: int64 */
+            total_plays: number;
+            /** Format: double */
+            total_seconds: number;
+            track_counts: {
+                [key: string]: number;
+            };
+            /** Format: int64 */
+            unique_tracks: number;
+        };
         Notification: {
             body: string;
             /** Format: date-time */
@@ -1181,6 +1463,57 @@ export interface components {
             redirect_uri: string;
             scope: string;
         };
+        PhotoAlbum: {
+            /** Format: int64 */
+            count: number;
+            cover_id?: string;
+            cover_version?: string;
+            id: string;
+            parent_id?: string;
+            title: string;
+        };
+        PhotoDuplicateGroup: {
+            photos: components["schemas"]["PhotoItem"][] | null;
+            reason: string;
+        };
+        PhotoItem: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PhotoItem.json
+             */
+            readonly $schema?: string;
+            album_id?: string;
+            /** Format: double */
+            duration?: number;
+            favourite?: boolean;
+            /** Format: int64 */
+            height?: number;
+            id: string;
+            kind: string;
+            locked?: boolean;
+            taken_at: string;
+            thumb: boolean;
+            title: string;
+            version?: string;
+            /** Format: int64 */
+            width?: number;
+        };
+        PhotosPage: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/PhotosPage.json
+             */
+            readonly $schema?: string;
+            albums: components["schemas"]["PhotoAlbum"][] | null;
+            next_cursor?: string;
+            photos: components["schemas"]["PhotoItem"][] | null;
+            root_id: string;
+            /** Format: int64 */
+            total: number;
+            years: number[] | null;
+        };
         ReadNotificationsRequest: {
             /**
              * Format: uri
@@ -1189,6 +1522,24 @@ export interface components {
              */
             readonly $schema?: string;
             ids?: string[] | null;
+        };
+        RecentListen: {
+            artist?: string;
+            /** Format: date-time */
+            played_at: string;
+            title: string;
+            track_id: string;
+        };
+        RecordMusicListenRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RecordMusicListenRequest.json
+             */
+            readonly $schema?: string;
+            /** Format: double */
+            duration_s?: number;
+            track_id: string;
         };
         RefreshPodcastResponse: {
             /**
@@ -1199,6 +1550,17 @@ export interface components {
             readonly $schema?: string;
             /** Format: int64 */
             added: number;
+        };
+        RefreshResult: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RefreshResult.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            added: number;
+            air_status?: string;
         };
         RegisterDeviceRequest: {
             /**
@@ -1265,6 +1627,16 @@ export interface components {
             title: string;
             year?: string;
         };
+        RotatePhotoRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/RotatePhotoRequest.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            degrees: number;
+        };
         ScheduleItem: {
             all_day?: boolean;
             date?: string;
@@ -1283,6 +1655,14 @@ export interface components {
             start?: string;
             title: string;
         };
+        SeasonProgress: {
+            /** Format: int64 */
+            season: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            watched: number;
+        };
         SessionInfo: {
             /** Format: date-time */
             created_at: string;
@@ -1292,6 +1672,15 @@ export interface components {
             last_seen_at: string;
             user_agent: string;
         };
+        SetBookEditionRequest: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/SetBookEditionRequest.json
+             */
+            readonly $schema?: string;
+            edition_id: string;
+        };
         SetPlaylistTracksRequest: {
             /**
              * Format: uri
@@ -1300,6 +1689,23 @@ export interface components {
              */
             readonly $schema?: string;
             track_ids: string[] | null;
+        };
+        ShowProgressSummary: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/api/schemas/ShowProgressSummary.json
+             */
+            readonly $schema?: string;
+            item: components["schemas"]["EntitySummary"];
+            next_episode?: components["schemas"]["EntitySummary"];
+            /** Format: int64 */
+            remaining: number;
+            seasons: components["schemas"]["SeasonProgress"][] | null;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            watched: number;
         };
         SignInRequest: {
             /**
@@ -1376,6 +1782,18 @@ export interface components {
             readonly $schema?: string;
             done: boolean;
         };
+        TrackListenStat: {
+            album?: string;
+            artist?: string;
+            /** Format: date-time */
+            last_played: string;
+            /** Format: int64 */
+            plays: number;
+            /** Format: double */
+            seconds: number;
+            title: string;
+            track_id: string;
+        };
         TrainingSummary: {
             /**
              * Format: uri
@@ -1411,6 +1829,17 @@ export interface components {
              */
             readonly $schema?: string;
             token: string;
+        };
+        UpNextItem: {
+            aired?: string;
+            item: components["schemas"]["EntitySummary"];
+            next_episode: components["schemas"]["EntitySummary"];
+            /** Format: int64 */
+            remaining: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            watched: number;
         };
         UpdateEntityInput: {
             /**
@@ -2220,6 +2649,72 @@ export interface operations {
             };
         };
     };
+    setBookEdition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetBookEditionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listBookEditions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Edition"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     addTitle: {
         parameters: {
             query?: never;
@@ -2539,6 +3034,37 @@ export interface operations {
             };
         };
     };
+    entityLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityLinks"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     toggleEpisode: {
         parameters: {
             query?: never;
@@ -2574,6 +3100,97 @@ export interface operations {
             };
         };
     };
+    mediaUpNext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpNextItem"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    showProgress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowProgressSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    refreshMedia: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     moneySummary: {
         parameters: {
             query?: {
@@ -2592,6 +3209,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MoneySummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    recordMusicListen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordMusicListenRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    musicStats: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicStatsSummary"];
                 };
             };
             /** @description Error */
@@ -2683,6 +3362,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GetOAuthClientResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPhotos: {
+        parameters: {
+            query?: {
+                album_id?: string;
+                loose?: boolean;
+                favourite?: boolean;
+                year?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotosPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPhotoDuplicates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoDuplicateGroup"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    photosOnThisDay: {
+        parameters: {
+            query?: {
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoItem"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    rotatePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotatePhotoRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoItem"];
                 };
             };
             /** @description Error */
@@ -3156,6 +3966,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTrash: {
+        parameters: {
+            query?: {
+                type?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntitySummary"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restoreTrash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Entity"];
                 };
             };
             /** @description Error */

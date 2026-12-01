@@ -141,8 +141,10 @@ var registry = []*EntityType{
 		Description: "An uploaded file: document, photo, audio, video, or archive. Created by uploading.",
 		HasBody:     true,
 		ParentTypes: []string{"file_folder"},
-		Fields:      []Field{},
-		Managed:     true,
+		Fields: []Field{
+			{Key: "favourite", Label: "Favourite", Kind: KindBool, Description: "Starred photo or file."},
+		},
+		Managed: true,
 	},
 	{
 		Name:        "file_folder",

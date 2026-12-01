@@ -163,6 +163,10 @@ func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.E
 const podcastRefreshEvery = 30 * time.Minute
 
 func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error) {
+	return s.refreshPodcast(ctx, id, false)
+}
+
+func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) (int, error) {
 	p, err := writer(ctx)
 	if err != nil {
 		return 0, err
@@ -179,7 +183,7 @@ func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error)
 	if feed == "" || !ok {
 		return 0, nil
 	}
-	if e.MetadataFetchedAt != nil && time.Since(*e.MetadataFetchedAt) < podcastRefreshEvery {
+	if !force && e.MetadataFetchedAt != nil && time.Since(*e.MetadataFetchedAt) < podcastRefreshEvery {
 		if keys, _, err := s.store.Q().ChildEpisodeKeys(ctx, id); err == nil && len(keys) > 0 {
 			return 0, nil
 		}
@@ -217,6 +221,395 @@ func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error)
 		s.publish("episode", uuid.Nil, &id, domain.ActionCreated)
 	}
 	return added, nil
+}
+
+type RefreshResult struct {
+	Added     int    `json:"added"`
+	AirStatus string `json:"air_status,omitempty"`
+}
+
+func (s *Service) RefreshTitle(ctx context.Context, id uuid.UUID, force bool) (*RefreshResult, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	e, err := s.store.Q().GetEntity(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	switch e.Type {
+	case "podcast":
+		added, err := s.refreshPodcast(ctx, id, force)
+		if err != nil {
+			return nil, err
+		}
+		return &RefreshResult{Added: added}, nil
+	case "show":
+		provID, _ := e.Metadata["provider_id"].(string)
+		if provID == "" {
+			return &RefreshResult{}, nil
+		}
+		prov := s.providerFor(catalog.KindShow)
+		if prov == nil {
+			return &RefreshResult{}, nil
+		}
+		t, err := prov.Fetch(ctx, catalog.KindShow, provID)
+		if err != nil {
+			return nil, err
+		}
+		md := make(map[string]any, len(e.Metadata)+4)
+		for k, v := range e.Metadata {
+			md[k] = v
+		}
+		if t.AirStatus != "" {
+			md["air_status"] = t.AirStatus
+		}
+		if t.Overview != "" {
+			md["overview"] = t.Overview
+		}
+		if t.Runtime > 0 {
+			md["runtime"] = t.Runtime
+		}
+		if t.Network != "" {
+			md["network"] = t.Network
+		}
+		if len(t.Genres) > 0 {
+			md["genres"] = t.Genres
+		}
+		added := 0
+		err = s.store.InTx(ctx, func(q *store.Queries) error {
+			existing, err := q.ChildEpisodes(ctx, id)
+			if err != nil {
+				return err
+			}
+			haveID := map[string]bool{}
+			haveSE := map[string]bool{}
+			for _, ep := range existing {
+				if pid, _ := ep.Metadata["provider_id"].(string); pid != "" {
+					haveID[pid] = true
+				}
+				se := fmt.Sprintf("%d:%d", intMeta(ep.Properties["season"]), intMeta(ep.Properties["number"]))
+				haveSE[se] = true
+			}
+			for i, ep := range t.Episodes {
+				num := ep.Number
+				if num <= 0 {
+					num = i + 1
+				}
+				se := fmt.Sprintf("%d:%d", ep.Season, num)
+				if (ep.ID != "" && haveID[ep.ID]) || haveSE[se] {
+					continue
+				}
+				if err := q.InsertEntity(ctx, episodeEntity(id, ep, num)); err != nil {
+					return err
+				}
+				haveID[ep.ID] = true
+				haveSE[se] = true
+				added++
+			}
+			return q.SetMetadata(ctx, id, md, prov.Name())
+		})
+		if err != nil {
+			return nil, err
+		}
+		if added > 0 {
+			s.publish("episode", uuid.Nil, &id, domain.ActionCreated)
+		}
+		s.publish("show", id, nil, domain.ActionUpdated)
+		return &RefreshResult{Added: added, AirStatus: t.AirStatus}, nil
+	default:
+		return nil, domain.Invalid("id", "only TV shows and podcasts can be refreshed")
+	}
+}
+
+func (s *Service) runMediaRefresh(ctx context.Context) {
+	first := time.NewTimer(2 * time.Minute)
+	defer first.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-first.C:
+		s.refreshAiringMedia(ctx)
+	}
+	tick := time.NewTicker(6 * time.Hour)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			s.refreshAiringMedia(ctx)
+		}
+	}
+}
+
+func (s *Service) refreshAiringMedia(ctx context.Context) {
+	bgCtx := domain.WithPrincipal(ctx, domain.Principal{
+		Actor:    domain.Actor{Kind: domain.ActorSystem, ID: "media-refresh", Label: "Media refresh"},
+		CanWrite: true,
+	})
+	items, err := s.store.Q().AllOfTypes(bgCtx, false, "show", "podcast")
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		if ctx.Err() != nil {
+			return
+		}
+		st, _ := it.Properties["status"].(string)
+		if st == "dropped" {
+			continue
+		}
+		if it.Type == "show" {
+			air, _ := it.Metadata["air_status"].(string)
+			if strings.EqualFold(air, "ended") || strings.EqualFold(air, "canceled") {
+				continue
+			}
+		} else if st != "in_progress" && st != "want" {
+			continue
+		}
+		full, err := s.store.Q().GetEntity(bgCtx, it.ID, false)
+		if err != nil {
+			continue
+		}
+		if full.MetadataFetchedAt != nil && time.Since(*full.MetadataFetchedAt) < 12*time.Hour {
+			continue
+		}
+		rctx, cancel := context.WithTimeout(bgCtx, 30*time.Second)
+		_, _ = s.RefreshTitle(rctx, it.ID, false)
+		cancel()
+	}
+}
+
+type UpNextItem struct {
+	Item        domain.EntitySummary `json:"item"`
+	NextEpisode domain.EntitySummary `json:"next_episode"`
+	Watched     int                  `json:"watched"`
+	Total       int                  `json:"total"`
+	Remaining   int                  `json:"remaining"`
+	Aired       string               `json:"aired,omitempty"`
+}
+
+type SeasonProgress struct {
+	Season  int `json:"season"`
+	Total   int `json:"total"`
+	Watched int `json:"watched"`
+}
+
+type ShowProgressSummary struct {
+	Item        domain.EntitySummary  `json:"item"`
+	Watched     int                   `json:"watched"`
+	Total       int                   `json:"total"`
+	Remaining   int                   `json:"remaining"`
+	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty"`
+	Seasons     []SeasonProgress      `json:"seasons"`
+}
+
+func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "show", "podcast")
+	if err != nil {
+		return nil, err
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	out := []UpNextItem{}
+	for _, it := range items {
+		st, _ := it.Properties["status"].(string)
+		if st == "dropped" || st == "done" {
+			continue
+		}
+		eps, err := s.store.Q().ChildEpisodes(ctx, it.ID)
+		if err != nil || len(eps) == 0 {
+			continue
+		}
+		watched := 0
+		var nextAired, nextAny *domain.EntitySummary
+		for i := range eps {
+			if done, _ := eps[i].Properties["done"].(bool); done {
+				watched++
+				continue
+			}
+			if nextAny == nil {
+				nextAny = &eps[i]
+			}
+			aired, _ := eps[i].Metadata["aired"].(string)
+			if nextAired == nil && (aired == "" || aired <= today) {
+				nextAired = &eps[i]
+			}
+		}
+		if st != "in_progress" && watched == 0 {
+			continue
+		}
+		pick := nextAired
+		if pick == nil {
+			pick = nextAny
+		}
+		if pick == nil {
+			continue
+		}
+		aired, _ := pick.Metadata["aired"].(string)
+		out = append(out, UpNextItem{
+			Item:        it,
+			NextEpisode: *pick,
+			Watched:     watched,
+			Total:       len(eps),
+			Remaining:   len(eps) - watched,
+			Aired:       aired,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Item.UpdatedAt.After(out[j].Item.UpdatedAt)
+	})
+	return out, nil
+}
+
+func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgressSummary, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	e, err := s.store.Q().GetEntity(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	if e.Type != "show" && e.Type != "podcast" {
+		return nil, domain.Invalid("id", "not a show or podcast")
+	}
+	eps, err := s.store.Q().ChildEpisodes(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	bySeason := map[int]*SeasonProgress{}
+	watched := 0
+	var next *domain.EntitySummary
+	for i := range eps {
+		sec := intMeta(eps[i].Properties["season"])
+		sp := bySeason[sec]
+		if sp == nil {
+			sp = &SeasonProgress{Season: sec}
+			bySeason[sec] = sp
+		}
+		sp.Total++
+		if done, _ := eps[i].Properties["done"].(bool); done {
+			watched++
+			sp.Watched++
+		} else if next == nil {
+			cp := eps[i]
+			next = &cp
+		}
+	}
+	seasons := make([]SeasonProgress, 0, len(bySeason))
+	for _, sp := range bySeason {
+		seasons = append(seasons, *sp)
+	}
+	sort.Slice(seasons, func(i, j int) bool { return seasons[i].Season < seasons[j].Season })
+	return &ShowProgressSummary{
+		Item: domain.EntitySummary{
+			ID: e.ID, Type: e.Type, Title: e.Title, ParentID: e.ParentID,
+			Properties: e.Properties, Metadata: e.Metadata, Locked: e.Locked, UpdatedAt: e.UpdatedAt,
+		},
+		Watched:     watched,
+		Total:       len(eps),
+		Remaining:   len(eps) - watched,
+		NextEpisode: next,
+		Seasons:     seasons,
+	}, nil
+}
+
+func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]catalog.Edition, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &bookID); err != nil {
+		return nil, err
+	}
+	e, err := s.store.Q().GetEntity(ctx, bookID, false)
+	if err != nil {
+		return nil, err
+	}
+	if e.Type != "book" {
+		return nil, domain.Invalid("id", "not a book")
+	}
+	workID, _ := e.Metadata["provider_id"].(string)
+	if workID == "" {
+		return []catalog.Edition{}, nil
+	}
+	ol, ok := s.providerFor(catalog.KindBook).(*catalog.OpenLibrary)
+	if !ok {
+		return []catalog.Edition{}, nil
+	}
+	return ol.Editions(ctx, workID)
+}
+
+func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionID string) (*domain.Entity, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &bookID); err != nil {
+		return nil, err
+	}
+	e, err := s.store.Q().GetEntity(ctx, bookID, false)
+	if err != nil {
+		return nil, err
+	}
+	if e.Type != "book" {
+		return nil, domain.Invalid("id", "not a book")
+	}
+	ol, ok := s.providerFor(catalog.KindBook).(*catalog.OpenLibrary)
+	if !ok {
+		return nil, domain.Invalid("edition_id", "book catalog unavailable")
+	}
+	ed, err := ol.Edition(ctx, strings.TrimSpace(editionID))
+	if err != nil {
+		return nil, domain.Invalid("edition_id", "%s", err.Error())
+	}
+	md := make(map[string]any, len(e.Metadata)+6)
+	for k, v := range e.Metadata {
+		md[k] = v
+	}
+	if ed.Pages > 0 {
+		md["pages"] = ed.Pages
+	}
+	if ed.ISBN != "" {
+		md["isbn"] = ed.ISBN
+	}
+	if ed.Publisher != "" {
+		md["publisher"] = ed.Publisher
+	}
+	if ed.Published != "" {
+		md["published"] = ed.Published
+	}
+	if ed.Format != "" {
+		md["edition_format"] = ed.Format
+	}
+	if ed.Title != "" {
+		md["edition_title"] = ed.Title
+	}
+	if ed.Cover != "" {
+		if keys, err := s.cacher.Cache(ctx, ed.Cover); err == nil {
+			md["poster"] = keys
+			delete(md, "poster_url")
+		} else {
+			md["poster_url"] = ed.Cover
+		}
+	}
+	if err := s.store.Q().SetMetadata(ctx, bookID, md, ol.Name()); err != nil {
+		return nil, err
+	}
+	return s.UpdateEntity(ctx, bookID, UpdateEntityInput{
+		Properties: map[string]any{"edition_id": ed.ID},
+	})
 }
 
 func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {

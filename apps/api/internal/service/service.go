@@ -107,6 +107,7 @@ func (s *Service) StartBackground(ctx context.Context) {
 	go s.runSnapshots(ctx)
 	go s.runLease(ctx)
 	go s.runMaintenance(ctx)
+	go s.runMediaRefresh(ctx)
 }
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {

@@ -20,7 +20,7 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 3
+const CurrentSchemaVersion = 4
 
 var migrations = map[int]string{
 	2: `
@@ -65,6 +65,17 @@ UPDATE entities SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_
 DELETE FROM entities_fts WHERE entity_id IN (SELECT id FROM dup_tracks);
 DELETE FROM entities_trgm WHERE entity_id IN (SELECT id FROM dup_tracks);
 DROP TABLE dup_tracks;
+`,
+	4: `
+CREATE TABLE IF NOT EXISTS music_listens (
+    id         TEXT PRIMARY KEY,
+    track_id   TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    played_at  TEXT NOT NULL,
+    duration_s REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_music_listens_track ON music_listens(track_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_music_listens_time ON music_listens(played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_entities_file_dhash ON entities(json_extract(metadata, '$.dhash')) WHERE type = 'file' AND deleted_at IS NULL;
 `,
 }
 

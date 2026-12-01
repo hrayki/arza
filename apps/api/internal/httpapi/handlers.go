@@ -953,6 +953,214 @@ func (s *Server) registerRoutes() {
 		}) (*struct{}, error) {
 			return &struct{}{}, mapErr(s.svc.UnregisterPushDevice(ctx, in.Body.Token))
 		})
+
+	huma.Register(api, huma.Operation{OperationID: "entityLinks", Method: http.MethodGet, Path: "/api/v1/entities/{id}/links"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{ Body *service.EntityLinks }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.EntityLinks(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.EntityLinks }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "listTrash", Method: http.MethodGet, Path: "/api/v1/trash"},
+		func(ctx context.Context, in *struct {
+			Type   string `query:"type"`
+			Limit  int    `query:"limit"`
+			Offset int    `query:"offset"`
+		}) (*struct{ Body []domain.EntitySummary }, error) {
+			var types []string
+			if in.Type != "" {
+				for _, t := range strings.Split(in.Type, ",") {
+					if v := strings.TrimSpace(t); v != "" {
+						types = append(types, v)
+					}
+				}
+			}
+			res, err := s.svc.ListTrash(ctx, types, in.Limit, in.Offset)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []domain.EntitySummary }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "restoreTrash", Method: http.MethodPost, Path: "/api/v1/trash/{id}/restore"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{ Body *domain.Entity }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			e, err := s.svc.RestoreEntity(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *domain.Entity }{Body: e}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "listPhotos", Method: http.MethodGet, Path: "/api/v1/photos"},
+		func(ctx context.Context, in *struct {
+			AlbumID   string `query:"album_id"`
+			Loose     bool   `query:"loose"`
+			Favourite bool   `query:"favourite"`
+			Year      int    `query:"year"`
+			Cursor    string `query:"cursor"`
+			Limit     int    `query:"limit"`
+		}) (*struct{ Body *service.PhotosPage }, error) {
+			aid, err := domain.ParseOptionalID("album_id", in.AlbumID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.ListPhotos(ctx, service.PhotosQuery{
+				AlbumID: aid, Loose: in.Loose, Favourite: in.Favourite, Year: in.Year, Cursor: in.Cursor, Limit: in.Limit,
+			})
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.PhotosPage }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "photosOnThisDay", Method: http.MethodGet, Path: "/api/v1/photos/on-this-day"},
+		func(ctx context.Context, in *struct {
+			TZ string `query:"tz"`
+		}) (*struct{ Body []service.PhotoItem }, error) {
+			res, err := s.svc.PhotosOnThisDay(ctx, in.TZ)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []service.PhotoItem }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "listPhotoDuplicates", Method: http.MethodGet, Path: "/api/v1/photos/duplicates"},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []service.PhotoDuplicateGroup }, error) {
+			res, err := s.svc.ListPhotoDuplicates(ctx)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []service.PhotoDuplicateGroup }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "rotatePhoto", Method: http.MethodPost, Path: "/api/v1/photos/{id}/rotate"},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id"`
+			Body struct {
+				Degrees int `json:"degrees"`
+			}
+		}) (*struct{ Body *service.PhotoItem }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.RotatePhoto(ctx, id, in.Body.Degrees)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.PhotoItem }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "refreshMedia", Method: http.MethodPost, Path: "/api/v1/media/{id}/refresh"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{ Body *service.RefreshResult }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.RefreshTitle(ctx, id, true)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.RefreshResult }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "mediaUpNext", Method: http.MethodGet, Path: "/api/v1/media/up-next"},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []service.UpNextItem }, error) {
+			res, err := s.svc.UpNext(ctx)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []service.UpNextItem }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "showProgress", Method: http.MethodGet, Path: "/api/v1/media/{id}/progress"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{ Body *service.ShowProgressSummary }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.ShowProgress(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.ShowProgressSummary }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "listBookEditions", Method: http.MethodGet, Path: "/api/v1/books/{id}/editions"},
+		func(ctx context.Context, in *struct {
+			ID string `path:"id"`
+		}) (*struct{ Body []catalog.Edition }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.ListBookEditions(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body []catalog.Edition }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "setBookEdition", Method: http.MethodPost, Path: "/api/v1/books/{id}/edition"},
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id"`
+			Body struct {
+				EditionID string `json:"edition_id"`
+			}
+		}) (*struct{ Body *domain.Entity }, error) {
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			res, err := s.svc.SetBookEdition(ctx, id, in.Body.EditionID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *domain.Entity }{Body: res}, nil
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "recordMusicListen", Method: http.MethodPost, Path: "/api/v1/music/listens"},
+		func(ctx context.Context, in *struct {
+			Body struct {
+				TrackID   string  `json:"track_id"`
+				DurationS float64 `json:"duration_s,omitempty"`
+			}
+		}) (*struct{}, error) {
+			tid, err := domain.ParseID("track_id", in.Body.TrackID)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{}{}, mapErr(s.svc.RecordListen(ctx, tid, in.Body.DurationS))
+		})
+
+	huma.Register(api, huma.Operation{OperationID: "musicStats", Method: http.MethodGet, Path: "/api/v1/music/stats"},
+		func(ctx context.Context, in *struct {
+			Days int `query:"days"`
+		}) (*struct{ Body *service.MusicStatsSummary }, error) {
+			res, err := s.svc.MusicStats(ctx, in.Days)
+			if err != nil {
+				return nil, mapErr(err)
+			}
+			return &struct{ Body *service.MusicStatsSummary }{Body: res}, nil
+		})
 }
 
 func (s *Server) makeCookie(token string) http.Cookie {

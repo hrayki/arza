@@ -388,11 +388,21 @@ func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	if err := s.svc.ExportZip(r.Context(), tmp); err != nil {
+	readable := r.URL.Query().Get("format") == "readable"
+	if readable {
+		err = s.svc.ExportReadableZip(r.Context(), tmp)
+	} else {
+		err = s.svc.ExportZip(r.Context(), tmp)
+	}
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	name := fmt.Sprintf("arza-export-%s.zip", time.Now().UTC().Format("2006-01-02"))
+	prefix := "arza-export"
+	if readable {
+		prefix = "arza-readable"
+	}
+	name := fmt.Sprintf("%s-%s.zip", prefix, time.Now().UTC().Format("2006-01-02"))
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	http.ServeContent(w, r, name, time.Now(), tmp)

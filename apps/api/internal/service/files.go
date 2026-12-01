@@ -418,6 +418,9 @@ func (s *Service) indexOneFile(ctx context.Context, id uuid.UUID) {
 			md["preview"] = pk
 		}
 	}
+	if res.DHash != "" {
+		md["dhash"] = res.DHash
+	}
 	md["indexed"] = true
 	_ = s.store.Q().SetMetadata(ctx, id, md, "upload")
 	if res.Text != "" {
