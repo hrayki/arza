@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
@@ -469,7 +468,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(res), nil, nil
 	})
 
-	_ = uuid.Nil
 	return s
 }
 

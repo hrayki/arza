@@ -2,7 +2,6 @@ package service
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -178,12 +177,4 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 		return nil
 	})
 	return imported, err
-}
-
-func (s *Service) ExportZipBytes(ctx context.Context) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := s.ExportZip(ctx, &buf); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }

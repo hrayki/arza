@@ -284,4 +284,3 @@ func (s *Service) TrainingSummary(ctx context.Context) (*TrainingSummary, error)
 }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
-func round1(v float64) float64 { return math.Round(v*10) / 10 }

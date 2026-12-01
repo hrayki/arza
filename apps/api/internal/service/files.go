@@ -2,7 +2,6 @@ package service
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -569,5 +568,3 @@ func detectMIME(name, contentType string, head []byte) string {
 	contentType, _, _ = strings.Cut(contentType, ";")
 	return contentType
 }
-
-var _ = bytes.NewReader

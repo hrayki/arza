@@ -159,10 +159,11 @@ func TestActivityUndoAndExportImportRoundTrip(t *testing.T) {
 		t.Fatalf("undo did not restore body: %+v", after)
 	}
 
-	zipBytes, err := svc1.ExportZipBytes(uctx)
-	if err != nil {
+	var zipBuf bytes.Buffer
+	if err := svc1.ExportZip(uctx, &zipBuf); err != nil {
 		t.Fatalf("export zip: %v", err)
 	}
+	zipBytes := zipBuf.Bytes()
 
 	svc2, _ := newTestService(t)
 	if err := svc2.EnsureDevAccount(context.Background(), "owner", "arza-dev-password"); err != nil {

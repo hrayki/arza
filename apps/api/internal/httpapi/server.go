@@ -121,29 +121,6 @@ func (s *Server) attachPrincipal(r *http.Request) context.Context {
 	return ctx
 }
 
-func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
-	secure := strings.HasPrefix(s.svc.Config().PublicURL, "https://")
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    token,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   30 * 24 * 3600,
-	})
-}
-
-func (s *Server) clearSessionCookie(w http.ResponseWriter) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		MaxAge:   -1,
-	})
-}
-
 func (s *Server) clientIP(r *http.Request) string {
 	if h := s.svc.Config().ClientIPHeader; h != "" {
 		if v := r.Header.Get(h); v != "" {

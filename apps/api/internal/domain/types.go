@@ -530,21 +530,6 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-func (t *EntityType) Refs(props map[string]any) map[string]uuid.UUID {
-	out := map[string]uuid.UUID{}
-	for _, f := range t.Fields {
-		if f.Kind != KindRef {
-			continue
-		}
-		if s, ok := props[f.Key].(string); ok {
-			if id, err := uuid.Parse(s); err == nil {
-				out[f.Key] = id
-			}
-		}
-	}
-	return out
-}
-
 var RepeatOptions = []string{"daily", "weekly", "monthly", "yearly"}
 var Weekdays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)

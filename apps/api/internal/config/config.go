@@ -17,7 +17,6 @@ type Config struct {
 	LogFormat           string
 	PushRelay           string
 	AllowPrivateNetwork bool
-	ReleasesURL         string
 	S3                  storage.S3Config
 }
 
@@ -47,11 +46,6 @@ func Load() Config {
 		pushRelay = "https://push.arza.app"
 	}
 
-	releasesURL := os.Getenv("ARZA_RELEASES_URL")
-	if releasesURL == "" {
-		releasesURL = "https://api.github.com/repos/hrayki/arza/releases/latest"
-	}
-
 	return Config{
 		Addr:                addr,
 		PublicURL:           strings.TrimRight(os.Getenv("ARZA_PUBLIC_URL"), "/"),
@@ -60,7 +54,6 @@ func Load() Config {
 		LogFormat:           os.Getenv("ARZA_LOG_FORMAT"),
 		PushRelay:           pushRelay,
 		AllowPrivateNetwork: strings.EqualFold(os.Getenv("ARZA_ALLOW_PRIVATE_NETWORK"), "true") || os.Getenv("ARZA_ALLOW_PRIVATE_NETWORK") == "1",
-		ReleasesURL:         releasesURL,
 		S3: storage.S3Config{
 			Endpoint:           os.Getenv("ARZA_S3_ENDPOINT"),
 			Region:             os.Getenv("ARZA_S3_REGION"),

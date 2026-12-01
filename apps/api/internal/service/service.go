@@ -35,7 +35,6 @@ type Service struct {
 	push            push.Sender
 	trays           *trayHub
 	fileNudge       chan struct{}
-	mu              sync.RWMutex
 	httpClient      *http.Client
 	updateMu        sync.Mutex
 	updateCache     *UpdateInfo

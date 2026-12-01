@@ -6,18 +6,11 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 var ErrPrivate = errors.New("refusing to connect to a private or local address")
-
-var allowPrivate atomic.Bool
-
-func AllowPrivate(v bool) { allowPrivate.Store(v) }
-
-func PrivateAllowed() bool { return allowPrivate.Load() }
 
 var blocked = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
@@ -45,9 +38,6 @@ func IsPublic(a netip.Addr) bool {
 }
 
 func Control(_, address string, _ syscall.RawConn) error {
-	if allowPrivate.Load() {
-		return nil
-	}
 	ap, err := netip.ParseAddrPort(address)
 	if err != nil {
 		return fmt.Errorf("netguard: %w", err)
