@@ -901,7 +901,7 @@ export interface components {
             created_at: string;
             id: string;
             /** Format: date-time */
-            last_seen: string;
+            last_seen?: string;
             name: string;
             platform: string;
             version: string;
@@ -911,7 +911,7 @@ export interface components {
             created_at: string;
             id: string;
             /** Format: date-time */
-            last_seen: string;
+            last_seen?: string;
             name: string;
             online: boolean;
             platform: string;

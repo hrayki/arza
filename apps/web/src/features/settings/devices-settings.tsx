@@ -77,9 +77,13 @@ export function DevicesSettings() {
           {paired && (
             <div className="space-y-3 px-4 py-3 text-sm">
               <p>
-                Run this on <b>{paired.name}</b>. It is shown only once.
+                On <b>{paired.name}</b>, run this and paste the token when it asks. The token is shown only once.
               </p>
-              <CopyBlock label="Command" value={`arza-tray --server ${window.location.origin} --token ${paired.token}`} />
+              <CopyBlock label="Command" value={`arza-tray pair ${window.location.origin}`} />
+              <CopyBlock label="Token" value={paired.token} />
+              <p className="text-muted-foreground">
+                Then <code className="font-mono text-xs">arza-tray install</code> keeps it running and starts it at every login.
+              </p>
             </div>
           )}
         </div>
@@ -124,7 +128,11 @@ function DeviceRow({ device: d, allowed }: { device: Device; allowed: boolean })
       <div className="min-w-0 flex-1">
         <div className="font-medium">{d.name}</div>
         <div className="text-xs text-muted-foreground">
-          {d.online ? "Online" : `Last seen ${formatDistanceToNow(new Date(d.last_seen), { addSuffix: true })}`}
+          {d.online
+            ? "Online"
+            : d.last_seen
+              ? `Last seen ${formatDistanceToNow(new Date(d.last_seen), { addSuffix: true })}`
+              : "Not connected yet"}
           {d.platform && ` · ${platformName(d.platform)}`}
         </div>
         <div className="mt-1.5 text-xs text-muted-foreground">
@@ -158,5 +166,5 @@ function DeviceRow({ device: d, allowed }: { device: Device; allowed: boolean })
 }
 
 function platformName(p: string) {
-  return { linux: "Linux", darwin: "macOS", win32: "Windows", browser: "Browser extension" }[p] ?? p
+  return { linux: "Linux", darwin: "macOS", windows: "Windows", win32: "Windows", browser: "Browser extension" }[p] ?? p
 }
