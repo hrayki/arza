@@ -4,9 +4,9 @@ import { cn } from "@/lib/utils"
 import { dueLabel, isDone, repeatLabel, tp, useCompleteTask, type TaskItem } from "./api"
 
 const ring: Record<string, string> = {
-  high: "border-rose-500 hover:bg-rose-500/15",
-  medium: "border-amber-500 hover:bg-amber-500/15",
-  low: "border-sky-500 hover:bg-sky-500/15",
+  high: "border-rubric hover:bg-rubric-soft",
+  medium: "border-ochre hover:bg-ochre-soft",
+  low: "border-azurite hover:bg-azurite-soft",
 }
 
 export function TaskCheck({ task }: { task: Pick<TaskItem, "id" | "properties"> }) {
@@ -72,7 +72,7 @@ export function TaskRow({
         <div className={cn("text-sm leading-snug", done && "text-muted-foreground line-through")}>{task.title || "Untitled task"}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground empty:hidden">
           {showDue && typeof p.due_date === "string" && (
-            <span className={cn(task.overdue && "font-medium text-rose-500")}>{dueLabel(p.due_date, p.due_time)}</span>
+            <span className={cn(task.overdue && "font-medium text-rubric")}>{dueLabel(p.due_date, p.due_time)}</span>
           )}
           {!showDue && typeof p.due_time === "string" && <span>{p.due_time}</span>}
           {typeof p.repeat === "string" && (

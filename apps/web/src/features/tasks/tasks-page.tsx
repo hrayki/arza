@@ -94,6 +94,7 @@ export function TasksPanel({
       <PageHeader
         className="mb-3"
         title="Tasks"
+        level={2}
         repeats={pane}
         tabs={{
           value: view,
@@ -159,7 +160,7 @@ function Grouped({
     <div className="space-y-5">
       {groups.map(([key, entries]) => (
         <div key={key}>
-          <h3 className={cn("mb-1 flex items-baseline gap-2 px-2 text-xs font-medium", key === "!" && "text-rose-500")}>
+          <h3 className={cn("mb-1 flex items-baseline gap-2 px-2 text-xs font-medium", key === "!" && "text-rubric")}>
             {key === "!"
               ? "Overdue"
               : key === "~"
@@ -242,6 +243,7 @@ function QuickAdd() {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && submit()}
+          aria-label="New task"
           placeholder="Add a task, like “Pay rent tomorrow”"
           className="h-8 w-full bg-transparent text-sm outline-none"
         />
