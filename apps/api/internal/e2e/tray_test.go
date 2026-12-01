@@ -146,6 +146,35 @@ func TestTrayLargeMessagesAndReconnect(t *testing.T) {
 		t.Fatal("connected device has no last_seen")
 	}
 
+	acts, err := svc.ListActivity(uctx, nil, "", 50, 0)
+	if err != nil {
+		t.Fatalf("list activity: %v", err)
+	}
+	var reads, writes int
+	for _, a := range acts {
+		if a.Changes["type"] != "computer" {
+			continue
+		}
+		if a.ActorLabel != "Claude" || a.Changes["computer"] != "laptop" {
+			t.Fatalf("computer activity misattributed: %+v", a)
+		}
+		switch a.Action {
+		case "read":
+			reads++
+		case "wrote":
+			writes++
+			if a.Changes["title"] != "/tmp/out" {
+				t.Fatalf("write activity title = %v", a.Changes["title"])
+			}
+		}
+		if err := svc.UndoActivity(uctx, a.ID); err == nil {
+			t.Fatal("a computer action should not be undoable")
+		}
+	}
+	if reads != 4 || writes != 1 {
+		t.Fatalf("activity has %d reads and %d writes, want 4 and 1", reads, writes)
+	}
+
 	if err := svc.RemoveDevice(uctx, dev.ID); err != nil {
 		t.Fatalf("remove device: %v", err)
 	}

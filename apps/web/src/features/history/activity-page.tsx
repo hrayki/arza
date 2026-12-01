@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { differenceInCalendarDays, formatDistanceToNow, isToday, isYesterday } from "date-fns"
-import { History, RotateCcw } from "lucide-react"
+import { History, Monitor, RotateCcw } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type Activity } from "@/api/client"
@@ -72,14 +72,18 @@ export function ActivityPage() {
                 const title = text(a.changes.title) || "Untitled"
                 const who = a.actor_kind === "user" ? "You" : a.actor_label || "An app"
                 const gone = a.action === "deleted" ? !a.undone_at : a.action === "created" && !!a.undone_at
+                const computer = type === "computer"
+                const outcome = text(a.changes.outcome)
                 const body = (
                   <>
-                    <IconChip icon={typeIcon(type)} color={typeColor(type)} className="size-8 rounded-md" />
+                    <IconChip icon={computer ? Monitor : typeIcon(type)} color={typeColor(type)} className="size-8 rounded-md" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{title}</div>
+                      <div className={computer ? "truncate font-mono text-sm" : "truncate text-sm font-medium"}>{title}</div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {who} {did[a.action] ?? a.action} this {typeName(type).toLowerCase()} ·{" "}
-                        {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
+                        {computer
+                          ? `${who} ${a.action} this on ${text(a.changes.computer) || "a computer"}${outcome ? ` (${outcome})` : ""}`
+                          : `${who} ${did[a.action] ?? a.action} this ${typeName(type).toLowerCase()}`}{" "}
+                        · {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
                       </div>
                     </div>
                   </>
@@ -93,7 +97,7 @@ export function ActivityPage() {
                         {body}
                       </button>
                     )}
-                    {a.undone_at ? (
+                    {!a.entity_id ? null : a.undone_at ? (
                       <span className="px-2 text-xs text-muted-foreground">Undone</span>
                     ) : (
                       <Button

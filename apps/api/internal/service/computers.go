@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -36,8 +37,9 @@ const (
 )
 
 const (
-	trayCallTimeout  = 60 * time.Second
-	ComputerWriteMax = 8 << 20
+	trayCallTimeout    = 60 * time.Second
+	ComputerWriteMax   = 8 << 20
+	activitySubjectMax = 500
 )
 
 var ErrComputerDisconnected = errors.New("the computer disconnected before it answered")
@@ -263,7 +265,8 @@ func (s *Service) RemoveDevice(ctx context.Context, id uuid.UUID) error {
 }
 
 func (s *Service) CallComputer(ctx context.Context, computer, method string, params map[string]any) (map[string]any, error) {
-	if _, err := writer(ctx); err != nil {
+	p, err := writer(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if !s.GetSettingBool(ctx, "allow_computers") {
@@ -280,6 +283,7 @@ func (s *Service) CallComputer(ctx context.Context, computer, method string, par
 		return nil, errors.New("no computer is currently connected")
 	}
 	res, callErr := c.Call(ctx, method, params)
+	s.recordComputerCall(context.WithoutCancel(ctx), p, c.device, method, params, res, callErr)
 	if callErr != nil {
 		return nil, fmt.Errorf("%s: %w", c.device.Name, callErr)
 	}
@@ -289,4 +293,85 @@ func (s *Service) CallComputer(ctx context.Context, computer, method string, par
 	}
 	out["computer"] = c.device.Name
 	return out, nil
+}
+
+var computerVerbs = map[string]string{
+	"shell":      "ran",
+	"read_file":  "read",
+	"write_file": "wrote",
+	"list_dir":   "listed",
+}
+
+func (s *Service) recordComputerCall(ctx context.Context, p domain.Principal, dev store.Device, method string, params map[string]any, res any, callErr error) {
+	key := "path"
+	if method == "shell" {
+		key = "command"
+	}
+	subject, _ := params[key].(string)
+	if method == "list_dir" && subject == "" {
+		subject = "~"
+	}
+	changes := map[string]any{
+		"type":     "computer",
+		"title":    clip(subject, activitySubjectMax),
+		"computer": dev.Name,
+		"method":   method,
+		"outcome":  computerOutcome(method, res, callErr),
+	}
+	if cwd, _ := params["cwd"].(string); cwd != "" {
+		changes["cwd"] = cwd
+	}
+	action := computerVerbs[method]
+	if action == "" {
+		action = method
+	}
+	err := s.store.Q().RecordActivity(ctx, domain.Activity{
+		ActorKind:  p.Actor.Kind,
+		ActorID:    p.Actor.ID,
+		ActorLabel: p.Actor.Label,
+		Action:     action,
+		Changes:    changes,
+	})
+	if err != nil {
+		s.log.Warn("record computer call", "err", err)
+		return
+	}
+	s.publish("activity", uuid.Nil, nil, action)
+}
+
+func computerOutcome(method string, res any, callErr error) string {
+	if callErr != nil {
+		return clip("failed: "+callErr.Error(), activitySubjectMax)
+	}
+	m, _ := res.(map[string]any)
+	switch method {
+	case "shell":
+		if m["timed_out"] == true {
+			return "timed out"
+		}
+		return fmt.Sprintf("exit code %v", m["exit_code"])
+	case "write_file":
+		return fmt.Sprintf("%v bytes written", m["bytes"])
+	case "read_file":
+		if m["truncated"] == true {
+			return "read, truncated"
+		}
+		return "read"
+	case "list_dir":
+		if entries, ok := m["entries"].([]any); ok {
+			return fmt.Sprintf("%d entries", len(entries))
+		}
+	}
+	return "done"
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := n
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
