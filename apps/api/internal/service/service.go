@@ -195,7 +195,6 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	}
 	out := map[string]any{
 		"currency":        "USD",
-		"time_zone":       "UTC",
 		"allow_computers": false,
 		"storage_mode":    "local",
 	}

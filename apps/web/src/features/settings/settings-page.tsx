@@ -269,8 +269,8 @@ export function SettingsPage() {
 
 // Words a person might look for, by the section that holds them.
 const holds: Partial<Record<SettingsTab, string>> = {
-  account: "username password two-factor 2fa theme light dark import export download",
-  devices: "devices computer desktop phone browser notifications push pair tray",
+  account: "username password two-factor 2fa theme light dark time zone reminders import export download",
+  devices: "devices computer desktop browser pair tray",
   ai: "mcp claude chatgpt codex cursor token connect api",
   updates: "update version release server",
 }

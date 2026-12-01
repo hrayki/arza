@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SegmentedControl } from "@/components/ui/select"
+import { SegmentedControl, Select } from "@/components/ui/select"
 import { setTheme, themeChoices, useTheme } from "@/lib/theme"
+import { deviceTimeZone, useSetTimeZone, useSettings } from "@/lib/time-zone"
 import { cn } from "@/lib/utils"
 import { ImportExport } from "./import-settings"
 
@@ -200,7 +201,50 @@ function Preferences() {
   return (
     <Section title="Preferences">
       <Line first label="Theme" action={<SegmentedControl value={preference} onChange={setTheme} options={themeChoices} size="sm" />} />
+      <TimeZone />
     </Section>
+  )
+}
+
+const zones = (() => {
+  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []
+  return [...new Set(["UTC", ...all, deviceTimeZone])].filter(Boolean)
+})()
+
+const zoneName = (z: string) => z.replace(/_/g, " ").replace(/\//g, " / ")
+
+function TimeZone() {
+  const { data } = useSettings()
+  const set = useSetTimeZone()
+  const zone = typeof data?.time_zone === "string" ? data.time_zone : ""
+  return (
+    <Line
+      label="Time zone"
+      detail={
+        zone && zone !== deviceTimeZone ? (
+          <>
+            Tasks remind you at their time here. This device is in {zoneName(deviceTimeZone)}.{" "}
+            <button className="text-foreground underline underline-offset-2" onClick={() => set.mutate(deviceTimeZone)}>
+              Use it
+            </button>
+          </>
+        ) : (
+          "Tasks remind you at their time here."
+        )
+      }
+      action={
+        <Select
+          value={zone}
+          onChange={(z) => z && set.mutate(z)}
+          options={zones.map((z) => ({ value: z, label: zoneName(z) }))}
+          placeholder="Not set"
+          size="sm"
+          align="end"
+          className="max-w-56"
+          aria-label="Time zone"
+        />
+      }
+    />
   )
 }
 

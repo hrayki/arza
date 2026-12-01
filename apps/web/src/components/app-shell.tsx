@@ -20,6 +20,7 @@ import { useNewNote } from "@/features/notes/new-note"
 import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
 import { useLiveUpdates } from "@/lib/live-updates"
+import { useDefaultTimeZone } from "@/lib/time-zone"
 import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
@@ -38,6 +39,7 @@ export function AppShell() {
   const { doors, active } = usePlace()
   usePageTitle(active && active !== doors[0] ? active.label : name)
   useLiveUpdates()
+  useDefaultTimeZone()
 
   useEffect(() => setMap(false), [path])
 
