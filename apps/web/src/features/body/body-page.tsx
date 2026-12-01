@@ -1,9 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Scale } from "lucide-react"
-import { useState } from "react"
-import { toast } from "sonner"
+import { useQuery } from "@tanstack/react-query"
 import { api, unwrap } from "@/api/client"
-import { Button } from "@/components/ui/button"
+import { Card } from "@/components/page"
 import { listAll, today, toKg, toUnit, useWeightUnit, type Unit } from "@/features/training/training-page"
 
 type Point = { id: string; date: string; weight?: number }
@@ -17,7 +14,6 @@ const shift = (date: string, days: number) => {
   return d.toISOString().slice(0, 10)
 }
 const fmt = (n: number | undefined, digits = 1) => (n === undefined ? "–" : n.toLocaleString(undefined, { maximumFractionDigits: digits }))
-const signed = (n: number, digits = 1) => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${fmt(Math.abs(n), digits)}`
 const shortDate = (date: string) =>
   new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })
 
@@ -86,61 +82,13 @@ export async function logWeight(weight: number, unit: Unit) {
   return unwrap(api.POST("/api/v1/entities", { body: { type: "measurement", title: "Measurements", properties: { date, weight: kg } } }))
 }
 
-/** Weight: the trend and a box to log today's. */
 export function WeightCard({ body }: { body: Body }) {
-  const qc = useQueryClient()
   const unit = useWeightUnit()
-  const [value, setValue] = useState("")
-  const log = useMutation({
-    mutationFn: (weight: number) => logWeight(weight, unit),
-    onSuccess: () => {
-      setValue("")
-      qc.invalidateQueries({ queryKey: bodyKey })
-    },
-    onError: (e) => toast.error(e.message),
-  })
-  const t = body.trend
   const points = (body.measurements ?? []).filter((m) => m.weight !== undefined)
   return (
-    <section className="rounded-2xl border bg-card p-5 max-md:p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="text-sm font-semibold">Weight</h2>
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-[32px] leading-[1.2] font-semibold tabular-nums">{t.latest ? fmt(toUnit(t.latest, unit)) : "–"}</span>
-        <span className="text-sm text-muted-foreground">{unit}</span>
-        {t.weekly_change !== undefined && (
-          <span className="text-sm text-muted-foreground tabular-nums">
-            {signed(toUnit(t.weekly_change, unit)!, 2)} {unit} a week
-          </span>
-        )}
-      </div>
-      {points.length >= 2 ? (
-        <WeightChart points={points} unit={unit} />
-      ) : (
-        <p className="mt-3 text-sm text-muted-foreground">Log your weight a few times to see its trend here.</p>
-      )}
-      <form
-        className="mt-4 flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault()
-          const n = Number(value.replace(",", "."))
-          if (n > 0) log.mutate(n)
-        }}
-      >
-        <Scale className="size-4 text-muted-foreground" />
-        <input
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => setValue(e.target.value.replace(/[^\d.,]/g, ""))}
-          placeholder={`Today's weight (${unit})`}
-          className="h-9 w-44 min-w-0 rounded-md border bg-transparent px-3 text-sm tabular-nums"
-        />
-        <Button size="sm" type="submit" disabled={!value || log.isPending}>
-          Log
-        </Button>
-      </form>
-    </section>
+    <Card title="Weight" action={<span className="tabular-nums">Last 90 days</span>}>
+      <WeightChart points={points} unit={unit} />
+    </Card>
   )
 }
 
@@ -156,13 +104,13 @@ function WeightChart({ points, unit }: { points: Point[]; unit: Unit }) {
   const x1 = Math.max(xs.at(-1)!, x0 + 1)
   const X = (v: number) => pad + ((v - x0) / (x1 - x0)) * (W - 2 * pad)
   const Y = (v: number) => pad + (1 - (v - lo) / (hi - lo)) * (H - 2 * pad)
-  // A 7-point moving average, so a single day's swing doesn't read as a change.
-  const smooth = ys.map((_, i) => {
+  const smooth = ys.map((v, i) => {
+    if (ys.length < 7) return v
     const s = ys.slice(Math.max(0, i - 3), i + 4)
     return s.reduce((a, b) => a + b, 0) / s.length
   })
   return (
-    <div className="mt-4">
+    <div>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-36 w-full" preserveAspectRatio="none" role="img" aria-label="Weight, last 90 days">
         <polyline
           points={smooth.map((v, i) => `${X(xs[i])},${Y(v)}`).join(" ")}

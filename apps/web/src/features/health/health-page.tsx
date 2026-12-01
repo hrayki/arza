@@ -24,7 +24,6 @@ import {
   today,
   toUnit,
   UnitButton,
-  useNewRoutine,
   useStartWorkout,
   useTraining,
   useWeightUnit,
@@ -52,7 +51,6 @@ const views = [
   ["workouts", "Workouts"],
 ] as const
 
-// Each of the body's numbers wears one colour and icon, in its tile, its chart and its row.
 const METRIC = {
   training: { icon: Dumbbell, color: "var(--chart-5)" },
   weight: { icon: Scale, color: "var(--chart-1)" },
@@ -91,7 +89,7 @@ function Health({ search }: { search: HealthSearch }) {
         <Link
           to="/health"
           search={{ workout: active.id }}
-          className="mb-6 flex items-center gap-3 rounded-2xl bg-foreground p-4 text-background"
+          className="mb-6 flex items-center gap-3 rounded-xl bg-foreground p-4 text-background"
         >
           <Dumbbell className="size-5" />
           <div className="min-w-0 flex-1">
@@ -151,6 +149,7 @@ function Today({ date, onDate, logMenu }: { date: string; onDate: (d: string) =>
   const monday = startOfWeek(parseISO(date), { weekStartsOn: 1 })
   const workouts = (training?.workouts ?? []).filter((w) => !w.active)
   const trained = (d: string) => workouts.some((w) => w.date === d)
+  const weighed = (body?.measurements ?? []).filter((m) => m.weight).length
 
   const entries: { at: number; key: string; node: ReactNode }[] = []
   for (const w of workouts.filter((w) => w.date === date)) {
@@ -194,7 +193,7 @@ function Today({ date, onDate, logMenu }: { date: string; onDate: (d: string) =>
       ) : (
         <div className="flex flex-col gap-6">
           <Tiles date={date} />
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          <div className={cn("grid grid-cols-1 items-start gap-6", weighed >= 2 && "lg:grid-cols-2")}>
             <Card title={date === today() ? "Today" : dayLabel(date)}>
               {entries.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nothing logged{date === today() ? " yet" : ""}.</p>
@@ -206,7 +205,7 @@ function Today({ date, onDate, logMenu }: { date: string; onDate: (d: string) =>
                 </ul>
               )}
             </Card>
-            {body && <WeightCard body={body} />}
+            {body && weighed >= 2 && <WeightCard body={body} />}
           </div>
         </div>
       )}
@@ -216,7 +215,6 @@ function Today({ date, onDate, logMenu }: { date: string; onDate: (d: string) =>
 
 type Look = { icon: ComponentType<{ className?: string }>; color: string }
 
-// The numbers that say how the body is doing, each a tile with its colour, its value and a line of the last days.
 function Tiles({ date }: { date: string }) {
   const { data: training } = useTraining()
   const { data: body } = useBody()
@@ -227,25 +225,26 @@ function Tiles({ date }: { date: string }) {
   const days = body?.days ?? []
   const weights = (body?.measurements ?? []).filter((m) => m.weight).slice(-12)
   const trend = body?.trend
+  const lastWeighed = weights.at(-1)?.date
   const lastWorkout = (training?.workouts ?? [])
     .filter((w) => !w.active)
     .sort((a, b) => (b.started_at ?? b.date).localeCompare(a.started_at ?? a.date))[0]
   const steps = days.find((d) => d.date === date)?.steps
   return (
     <>
-      <p className="mb-7 max-w-3xl font-serif text-[24px] leading-[1.3] text-pretty text-ink-2 max-md:text-[20px]">
+      <p className="mb-7 max-w-3xl font-serif text-[24px] leading-[1.3] text-pretty text-ink-2 lining-nums max-md:text-[20px]">
         <b className="font-medium text-foreground">
           {sessions === 0 ? "No workouts" : `${num(sessions)} ${sessions === 1 ? "workout" : "workouts"}`}
         </b>{" "}
         in the last seven days.
-        {trend?.latest ? (
+        {trend?.latest && trend.weekly_change !== undefined ? (
           <>
             {" "}
             <b className="font-medium text-foreground">
               {toUnit(trend.latest, unit)} {unit}
             </b>
             {trend.weekly_change
-              ? `, ${trend.weekly_change < 0 ? "down" : "up"} ${toUnit(Math.abs(trend.weekly_change), unit)} a week.`
+              ? `, ${trend.weekly_change < 0 ? "down" : "up"} ${toUnit(Math.abs(trend.weekly_change), unit)} ${unit} a week.`
               : ", steady."}
           </>
         ) : null}
@@ -264,9 +263,11 @@ function Tiles({ date }: { date: string }) {
             <>
               <Value v={String(toUnit(trend.latest, unit))} unit={unit} />
               <Sub>
-                {trend.weekly_change
-                  ? `${trend.weekly_change < 0 ? "↓" : "↑"} ${toUnit(Math.abs(trend.weekly_change), unit)} ${unit} a week`
-                  : "Steady"}
+                {trend.weekly_change === undefined
+                  ? lastWeighed && weighedOn(lastWeighed)
+                  : trend.weekly_change
+                    ? `${trend.weekly_change < 0 ? "↓" : "↑"} ${toUnit(Math.abs(trend.weekly_change), unit)} ${unit} a week`
+                    : "Steady"}
               </Sub>
             </>
           ) : (
@@ -322,6 +323,11 @@ function Tile({
       </div>
     </section>
   )
+}
+
+const weighedOn = (date: string) => {
+  const d = dayLabel(date)
+  return d === "Today" || d === "Yesterday" ? `Weighed ${d.toLowerCase()}` : `Weighed on ${d}`
 }
 
 const Value = ({ v, unit }: { v: string; unit: string }) => (
@@ -423,6 +429,7 @@ function LogWeight({ unit, onDone }: { unit: Unit; onDone: () => void }) {
       <input
         autoFocus
         inputMode="decimal"
+        aria-label={`Weight in ${unit}`}
         className="h-9 w-32 rounded-md border bg-transparent px-3 text-sm tabular-nums"
         placeholder="0.0"
         value={value}
@@ -436,11 +443,10 @@ function LogWeight({ unit, onDone }: { unit: Unit; onDone: () => void }) {
   )
 }
 
-// Workouts: the routines to start from, and what was done.
 function Workouts() {
   const { data: training } = useTraining()
   const start = useStartWorkout()
-  const newRoutine = useNewRoutine()
+  const navigate = useNavigate()
   const active = (training?.workouts ?? []).some((w) => w.active)
   const routines = training?.routines ?? []
   const done = (training?.workouts ?? []).filter((w) => !w.active)
@@ -454,7 +460,7 @@ function Workouts() {
         action={
           <>
             <UnitButton />
-            <Button size="sm" variant="outline" className="h-8" onClick={() => newRoutine.mutate()}>
+            <Button size="sm" variant="outline" className="h-8" onClick={() => navigate({ to: "/health", search: { routine: "new" } })}>
               <Plus className="size-3.5" /> New routine
             </Button>
           </>
