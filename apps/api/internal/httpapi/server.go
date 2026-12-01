@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -380,11 +381,21 @@ func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=\"arza-export-%s.zip\"", time.Now().UTC().Format("2006-01-02")))
-	if err := s.svc.ExportZip(r.Context(), w); err != nil {
+	tmp, err := os.CreateTemp("", "arza-export-*.zip")
+	if err != nil {
 		writeErr(w, err)
+		return
 	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if err := s.svc.ExportZip(r.Context(), tmp); err != nil {
+		writeErr(w, err)
+		return
+	}
+	name := fmt.Sprintf("arza-export-%s.zip", time.Now().UTC().Format("2006-01-02"))
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	http.ServeContent(w, r, name, time.Now(), tmp)
 }
 
 func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
@@ -392,18 +403,36 @@ func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, 512<<20))
+	tmp, err := os.CreateTemp("", "arza-import-*.zip")
 	if err != nil {
-		http.Error(w, "failed to read zip", http.StatusBadRequest)
+		writeErr(w, err)
 		return
 	}
-	n, err := s.svc.ImportZip(r.Context(), strings.NewReader(string(data)), int64(len(data)))
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	size, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, service.MaxUpload))
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		writeErrStatus(w, http.StatusRequestEntityTooLarge, "the export is larger than this server accepts")
+		return
+	}
+	if err != nil {
+		writeErrStatus(w, http.StatusBadRequest, "the upload didn't finish")
+		return
+	}
+	n, err := s.svc.ImportZip(r.Context(), tmp, size)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"imported": n})
+}
+
+func writeErrStatus(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 func (s *Server) publicBase(r *http.Request) string {
