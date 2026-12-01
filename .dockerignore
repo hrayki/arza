@@ -1,6 +1,7 @@
 **/node_modules
 .git
 .local
+arza-data
 .claude
 .mcp.json
 *.md

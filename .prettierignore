@@ -2,7 +2,6 @@ apps/web/src/api/schema.d.ts
 apps/web/src/api/openapi.json
 pnpm-lock.yaml
 **/dist
-**/release
 **/node_modules
 apps/android
 apps/api

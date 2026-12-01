@@ -5,7 +5,6 @@ apps/web/dist/
 apps/api/internal/webui/dist/*
 !apps/api/internal/webui/dist/.gitkeep
 
-*.exe
 *.log
 
 .env
@@ -16,7 +15,6 @@ apps/api/internal/webui/dist/*
 Thumbs.db
 
 *.env
-__pycache__/
 .claude/
 apps/android/app/google-services.json
 arza-data/

@@ -9,7 +9,7 @@
     "dev:reset": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev reset",
     "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && pnpm --filter web gen:api",
     "check": "pnpm check:server && pnpm check:tray && pnpm check:web && pnpm check:android",
-    "check:server": "cd apps/api && test -z \"$(gofmt -l .)\" && go vet ./... && go vet -tags release ./internal/e2e/ && go build ./... && go test -count=1 ./...",
+    "check:server": "cd apps/api && test -z \"$(gofmt -l .)\" && go vet ./... && go vet -tags release ./internal/e2e/ && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... && go build ./... && go test -count=1 ./...",
     "check:tray": "cd apps/tray && test -z \"$(gofmt -l .)\" && go vet ./... && go build ./... && go test -count=1 ./...",
     "test:release": "cd apps/api && go test -tags release -count=1 -v ./internal/e2e/",
     "check:web": "prettier --check \"apps/web/src/**/*.{ts,tsx,css}\" && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && (cd apps/web && pnpm dlx knip@6.44.2) && pnpm --filter web build",
