@@ -58,7 +58,7 @@ export function CalendarPage() {
       if (typeof p.due_date !== "string") continue
       const day = parseISO(p.due_date)
       if (day < range.start || day >= range.end) continue
-      const base = { key: `task:${t.id}`, id: t.id, recurring: typeof p.repeat === "string", title: `○ ${t.title}` }
+      const base = { key: `task:${t.id}`, id: t.id, recurring: typeof p.repeat === "string", title: t.title, task: true }
       if (typeof p.due_time === "string") {
         const start = parseISO(`${p.due_date}T${p.due_time}`)
         out.push({ ...base, allDay: false, start, end: addMinutes(start, 30) })

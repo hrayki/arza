@@ -1,7 +1,9 @@
 import { Repeat } from "lucide-react"
 import { addDays, addMinutes, format, isToday, startOfDay } from "date-fns"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { TaskMark } from "./task-mark"
 import { layoutDay, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
 
 const HOUR = 48
@@ -17,6 +19,7 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
   const scroller = useRef<HTMLDivElement>(null)
   const now = useNow()
+  const lanes = useLanes(scroller)
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: HOUR * 7.5 })
@@ -55,9 +58,11 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
                     ev.stopPropagation()
                     onOpen(e.id)
                   }}
-                  className="truncate rounded-[3px] bg-event-soft px-1.5 py-0.5 text-left text-xs"
+                  title={e.title || "Untitled"}
+                  className="flex items-center gap-1 rounded-[3px] bg-event-soft px-1.5 py-0.5 text-left text-xs"
                 >
-                  {e.title || "Untitled"}
+                  {e.task && <TaskMark />}
+                  <span className="truncate">{e.title || "Untitled"}</span>
                 </button>
               ))}
           </div>
@@ -90,36 +95,7 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
               {Array.from({ length: 24 }, (_, h) => (
                 <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-border/60" style={{ top: h * HOUR }} />
               ))}
-              {layoutDay(
-                timed.filter((e) => onDay(e, d)),
-                d,
-              ).map(({ e, topMin, durationMin, col, cols }) => (
-                <button
-                  key={e.key}
-                  onClick={(ev) => {
-                    ev.stopPropagation()
-                    onOpen(e.id)
-                  }}
-                  className="absolute overflow-hidden rounded-md border-l-2 border-event bg-event-soft px-1.5 py-0.5 text-left text-xs leading-tight hover:brightness-95"
-                  style={{
-                    top: (topMin / 60) * HOUR + 1,
-                    height: Math.max((durationMin / 60) * HOUR - 2, 16),
-                    left: `calc(${(col / cols) * 100}% + 2px)`,
-                    width: `calc(${100 / cols}% - 4px)`,
-                  }}
-                >
-                  <div className="flex items-center gap-1 truncate font-medium">
-                    <span className="truncate">{e.title || "Untitled"}</span>
-                    {e.recurring && <Repeat className="size-3 shrink-0 opacity-50" />}
-                  </div>
-                  {durationMin >= 45 && (
-                    <div className="truncate text-muted-foreground tabular-nums">
-                      {timeLabel(e.start)}–{timeLabel(e.end)}
-                      {e.location ? ` · ${e.location}` : ""}
-                    </div>
-                  )}
-                </button>
-              ))}
+              <DayEvents events={timed.filter((e) => onDay(e, d))} day={d} lanes={lanes} onOpen={onOpen} />
               {isToday(d) && (
                 <div
                   className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-today"
@@ -133,6 +109,95 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
         </div>
       </div>
     </div>
+  )
+}
+
+const MORE_WIDTH = 30
+const LANE_WIDTH = 64
+
+function useLanes(scroller: RefObject<HTMLDivElement | null>) {
+  const [lanes, setLanes] = useState(2)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const measure = () => setLanes(Math.max(1, Math.floor(((el.clientWidth - 56) / 7 - MORE_WIDTH) / LANE_WIDTH)))
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [scroller])
+  return lanes
+}
+
+function DayEvents({ events, day, lanes, onOpen }: { events: CalEvent[]; day: Date; lanes: number; onOpen: (id: string) => void }) {
+  const laid = layoutDay(events, day)
+  const crowded = new Set(laid.filter((l) => l.cols > lanes).map((l) => l.cluster))
+  const hidden = new Map<number, typeof laid>()
+  for (const l of laid) if (crowded.has(l.cluster) && l.col >= lanes) hidden.set(l.cluster, [...(hidden.get(l.cluster) ?? []), l])
+  return (
+    <>
+      {laid
+        .filter((l) => !crowded.has(l.cluster) || l.col < lanes)
+        .map(({ e, topMin, durationMin, col, cols, cluster }) => {
+          const across = crowded.has(cluster) ? lanes : cols
+          const room = crowded.has(cluster) ? `(100% - ${MORE_WIDTH}px)` : "100%"
+          return (
+            <button
+              key={e.key}
+              title={`${timeLabel(e.start)} ${e.title || "Untitled"}`}
+              onClick={(ev) => {
+                ev.stopPropagation()
+                onOpen(e.id)
+              }}
+              className="absolute overflow-hidden rounded-md border-l-2 border-event bg-event-soft px-1.5 py-0.5 text-left text-xs leading-tight hover:brightness-95"
+              style={{
+                top: (topMin / 60) * HOUR + 1,
+                height: Math.max((durationMin / 60) * HOUR - 2, 16),
+                left: `calc(${room} * ${col / across} + 2px)`,
+                width: `calc(${room} / ${across} - 4px)`,
+              }}
+            >
+              <div className="flex items-center gap-1 truncate font-medium">
+                {e.task && <TaskMark />}
+                <span className="truncate">{e.title || "Untitled"}</span>
+                {e.recurring && <Repeat className="size-3 shrink-0 opacity-50" />}
+              </div>
+              {durationMin >= 45 && (
+                <div className="truncate text-muted-foreground tabular-nums">
+                  {timeLabel(e.start)}–{timeLabel(e.end)}
+                  {e.location ? ` · ${e.location}` : ""}
+                </div>
+              )}
+            </button>
+          )
+        })}
+      {[...hidden.values()].map((more) => (
+        <Popover key={more[0].e.key}>
+          <PopoverTrigger asChild>
+            <button
+              onClick={(ev) => ev.stopPropagation()}
+              aria-label={`${more.length} more`}
+              className="absolute right-0.5 flex h-5 items-center justify-center rounded-md bg-muted text-[11px] font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground"
+              style={{ top: (Math.min(...more.map((m) => m.topMin)) / 60) * HOUR + 1, width: MORE_WIDTH - 4 }}
+            >
+              +{more.length}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-64 p-1" onClick={(ev) => ev.stopPropagation()}>
+            {more.map(({ e }) => (
+              <button
+                key={e.key}
+                onClick={() => onOpen(e.id)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+              >
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeLabel(e.start)}</span>
+                <span className="truncate">{e.title || "Untitled"}</span>
+              </button>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ))}
+    </>
   )
 }
 

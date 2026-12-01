@@ -11,6 +11,7 @@ export type CalEvent = {
   start: Date
   end: Date
   location?: string
+  task?: boolean
 }
 
 export const dayKey = (d: Date) => format(d, "yyyy-MM-dd")
@@ -77,12 +78,17 @@ export function layoutDay(events: CalEvent[], day: Date) {
     }))
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom)
 
-  const out: { e: CalEvent; top: number; bottom: number; col: number; cols: number }[] = []
+  const out: { e: CalEvent; top: number; bottom: number; col: number; cols: number; cluster: number }[] = []
   let cluster: typeof out = []
   let clusterEnd = -Infinity
+  let clusters = 0
   const close = () => {
     const cols = Math.max(0, ...cluster.map((c) => c.col)) + 1
-    cluster.forEach((c) => (c.cols = cols))
+    cluster.forEach((c) => {
+      c.cols = cols
+      c.cluster = clusters
+    })
+    clusters++
     out.push(...cluster)
     cluster = []
   }
@@ -91,7 +97,7 @@ export function layoutDay(events: CalEvent[], day: Date) {
     const used = new Set(cluster.filter((c) => c.bottom > it.top).map((c) => c.col))
     let col = 0
     while (used.has(col)) col++
-    cluster.push({ ...it, col, cols: 1 })
+    cluster.push({ ...it, col, cols: 1, cluster: 0 })
     clusterEnd = Math.max(clusterEnd, it.bottom)
   }
   if (cluster.length) close()

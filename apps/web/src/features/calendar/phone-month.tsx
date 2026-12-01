@@ -2,6 +2,7 @@ import { addDays, format, isSameDay, isSameMonth, isToday } from "date-fns"
 import { MapPin, Plus, Repeat } from "lucide-react"
 import { useRef } from "react"
 import { cn } from "@/lib/utils"
+import { TaskMark } from "./task-mark"
 import { dayKey, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
 
 type Props = {
@@ -95,12 +96,13 @@ export function PhoneMonth({ gridStart, anchor, events, onPick, onStep, onCreate
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
+                    {e.task && <TaskMark />}
                     <span className="truncate text-[15px] font-medium">{e.title || "Untitled"}</span>
                     {e.recurring && <Repeat className="size-3 shrink-0 opacity-50" />}
                   </span>
-                  {(!e.allDay || e.location) && (
+                  {((!e.allDay && !e.task) || e.location) && (
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                      {!e.allDay && <span className="tabular-nums">until {timeLabel(e.end)}</span>}
+                      {!e.allDay && !e.task && <span className="tabular-nums">until {timeLabel(e.end)}</span>}
                       {e.location && (
                         <span className="flex min-w-0 items-center gap-1 truncate">
                           <MapPin className="size-3 shrink-0" />
