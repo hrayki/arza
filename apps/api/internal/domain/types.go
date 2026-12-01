@@ -221,6 +221,18 @@ var registry = []*EntityType{
 		},
 	},
 	{
+		Name:        "series",
+		Label:       "Series",
+		Description: "An ordered series or multi-volume set of titles of the same media kind (e.g. a book series or film franchise).",
+		HasBody:     true,
+		ParentTypes: []string{},
+		Fields: []Field{
+			{Key: "kind", Label: "Kind", Kind: KindEnum, Options: SeriesKinds, Description: "Media kind held by this series: book, movie, show, game, or podcast."},
+			{Key: "collapse", Label: "Collapse on shelf", Kind: KindBool, Description: "When true, member titles collapse into one stacked series card on the shelf."},
+		},
+		normalize: normalizeSeries,
+	},
+	{
 		Name:        "album",
 		Label:       "Album",
 		Description: "An album in your music library.",
@@ -679,6 +691,17 @@ func normalizeMoney(p map[string]any) error {
 		} else {
 			p["category"] = c
 		}
+	}
+	return nil
+}
+
+func normalizeSeries(p map[string]any) error {
+	k, _ := p["kind"].(string)
+	if !slices.Contains(SeriesKinds, k) {
+		return Invalid("properties.kind", "series kind is required (book, movie, show, game, or podcast)")
+	}
+	if collapse, _ := p["collapse"].(bool); !collapse {
+		delete(p, "collapse")
 	}
 	return nil
 }

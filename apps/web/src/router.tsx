@@ -235,6 +235,12 @@ const titleRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/library/title-page"), "TitlePage"),
 })
 
+const seriesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/library/series/$id",
+  component: lazyRouteComponent(() => import("@/features/library/series-page"), "SeriesPage"),
+})
+
 const articleReadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library/$id/read",
@@ -265,6 +271,7 @@ const routeTree = rootRoute.addChildren([
     libraryRoute,
     gamesRoute,
     activityRoute,
+    seriesRoute,
     titleRoute,
     articleReadRoute,
     podcastsRoute,

@@ -220,7 +220,7 @@ function Title({ entity }: { entity: Entity }) {
 
         {overview && <Clamp text={overview} className="mt-5" />}
 
-        {(entity.type === "movie" || isGame) && <SeriesLine entity={entity} />}
+        {entity.type !== "article" && <SeriesLine entity={entity} />}
         {isShow && <Episodes show={entity} />}
         {entity.type === "podcast" && <PodcastEpisodes podcast={entity} />}
 

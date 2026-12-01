@@ -6,7 +6,7 @@ import { useOpenEntity } from "@/lib/open-entity"
 
 type Change = { id?: string; type: string; parent_id?: string; action?: string }
 
-const library = [["library"]]
+const library = [["library"], ["series"]]
 const music = [["music"]]
 const files = [["files"], ["file-folders"], ["photos"], ["music"]]
 
@@ -21,6 +21,7 @@ const byType: Record<string, QueryKey[]> = {
   game: library,
   podcast: library,
   article: library,
+  series: library,
   episode: [["library"], ["calendar"]],
   album: music,
   track: music,

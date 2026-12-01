@@ -591,6 +591,61 @@ func (q *Queries) RelationTargets(ctx context.Context, sourceID uuid.UUID, relTy
 		sourceID.String(), relType))
 }
 
+type LabeledTarget struct {
+	TargetID uuid.UUID
+	Position float64
+	Label    string
+}
+
+func (q *Queries) ReplaceLabeledRelations(ctx context.Context, sourceID uuid.UUID, relType string, entries []LabeledTarget) error {
+	if _, err := q.db.ExecContext(ctx, `DELETE FROM relations WHERE source_id = ? AND type = ?`, sourceID.String(), relType); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		pos := entry.Position
+		if err := q.UpsertRelation(ctx, sourceID, entry.TargetID, relType, entry.Label, &pos); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (q *Queries) ListRelationsByType(ctx context.Context, relType string) ([]domain.Relation, error) {
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT r.id, r.source_id, r.target_id, r.type, r.position, r.label, r.created_at
+		 FROM relations r
+		 JOIN entities s ON s.id = r.source_id AND s.deleted_at IS NULL
+		 JOIN entities t ON t.id = r.target_id AND t.deleted_at IS NULL
+		 WHERE r.type = ?
+		 ORDER BY COALESCE(r.position, 0), r.created_at`,
+		relType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Relation{}
+	for rows.Next() {
+		var idStr, srcStr, dstStr, typ, label, created string
+		var pos sql.NullFloat64
+		if err := rows.Scan(&idStr, &srcStr, &dstStr, &typ, &pos, &label, &created); err != nil {
+			return nil, err
+		}
+		id, _ := uuid.Parse(idStr)
+		src, _ := uuid.Parse(srcStr)
+		dst, _ := uuid.Parse(dstStr)
+		var p *float64
+		if pos.Valid {
+			v := pos.Float64
+			p = &v
+		}
+		out = append(out, domain.Relation{
+			ID: id, SourceID: src, TargetID: dst, Type: typ,
+			Position: p, Label: label, CreatedAt: parseTime(created),
+		})
+	}
+	return out, rows.Err()
+}
+
 func (q *Queries) ReplaceRelations(ctx context.Context, sourceID uuid.UUID, relType string, targets []uuid.UUID) error {
 	if _, err := q.db.ExecContext(ctx, `DELETE FROM relations WHERE source_id = ? AND type = ?`, sourceID.String(), relType); err != nil {
 		return err

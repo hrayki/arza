@@ -2,6 +2,7 @@ package app.arza.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,6 +66,7 @@ import app.arza.arza
 import app.arza.data.EntityDetail
 import app.arza.data.EntityLinks
 import app.arza.data.EntitySummary
+import app.arza.data.ItemSeriesContext
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -81,6 +86,7 @@ fun TitleDetailScreen(
     var entity by remember { mutableStateOf<EntityDetail?>(null) }
     var episodes by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
     var links by remember { mutableStateOf<EntityLinks?>(null) }
+    var seriesContexts by remember { mutableStateOf<List<ItemSeriesContext>>(emptyList()) }
     var selectedSeason by remember { mutableIntStateOf(-1) }
     var notesText by remember { mutableStateOf("") }
     var notesDirty by remember { mutableStateOf(false) }
@@ -111,13 +117,24 @@ fun TitleDetailScreen(
                                     selectedSeason = firstUnwatched ?: seasons.firstOrNull() ?: 0
                                 }
                             }
+                    } else {
+                        episodes = emptyList()
+                    }
+                    if (e.type in setOf("book", "movie", "show", "game", "podcast")) {
+                        runCatching { app.api.entitySeries(e.id) }.onSuccess { seriesContexts = it }
+                    } else {
+                        seriesContexts = emptyList()
                     }
                 }
             runCatching { app.api.entityLinks(entityId) }.onSuccess { links = it }
         }
     }
 
-    LaunchedEffect(entityId) { reload() }
+    LaunchedEffect(entityId) {
+        seriesContexts = emptyList()
+        selectedSeason = -1
+        reload()
+    }
 
     val e = entity
     if (readingArticle && e != null) {
@@ -335,6 +352,101 @@ fun TitleDetailScreen(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(lbl)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (seriesContexts.isNotEmpty()) {
+                items(seriesContexts, key = { "series:${it.series.id}" }) { ctx ->
+                    ArzaCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(Icons.Default.Layers, contentDescription = null, tint = colors.indigo, modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    ctx.series.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val posLabel =
+                                    listOf(ctx.label.ifBlank { "#${ctx.index}" }, "${ctx.done}/${ctx.total} finished").joinToString(" · ")
+                                Text(posLabel, style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
+                            }
+                        }
+                        if (ctx.prev != null || ctx.next != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (ctx.prev != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenEntityId(ctx.prev.item.id) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            ctx.prev.label.ifBlank { ctx.prev.item.title },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (ctx.next != null) {
+                                    OutlinedButton(
+                                        onClick = { onOpenEntityId(ctx.next.item.id) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            ctx.next.label.ifBlank { ctx.next.item.title },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            }
+                        }
+                        if (ctx.items.size > 1) {
+                            Spacer(Modifier.height(10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ctx.items.forEachIndexed { idx, entry ->
+                                    val isCurrent = entry.item.id == e.id
+                                    Row(
+                                        modifier =
+                                            Modifier.fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isCurrent) colors.surfaceRaised else Color.Transparent)
+                                                .clickable(enabled = !isCurrent) { onOpenEntityId(entry.item.id) }
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            entry.label.ifBlank { "#${idx + 1}" },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isCurrent) colors.indigo else colors.subtleText,
+                                            modifier = Modifier.width(44.dp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            entry.item.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isCurrent) MaterialTheme.colorScheme.onBackground else colors.mutedText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
                                 }
                             }
                         }

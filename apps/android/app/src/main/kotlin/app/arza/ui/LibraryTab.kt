@@ -23,11 +23,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.CatalogResult
 import app.arza.data.EntitySummary
+import app.arza.data.SeriesView
 import app.arza.data.UpNextItem
 import kotlinx.coroutines.launch
 
@@ -79,14 +82,21 @@ fun LibraryTab(
     var kind by remember { mutableStateOf("book") }
     var statusFilter by remember { mutableStateOf("all") }
     var items by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var seriesList by remember { mutableStateOf<List<SeriesView>>(emptyList()) }
     var upNext by remember { mutableStateOf<List<UpNextItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var showAdd by remember { mutableStateOf(false) }
+    var openSeries by remember { mutableStateOf<SeriesView?>(null) }
 
     fun reload() {
         scope.launch {
             loading = true
             runCatching { app.api.listAll(kind) }.onSuccess { items = it }
+            if (kind == "article") {
+                seriesList = emptyList()
+            } else {
+                runCatching { app.api.listSeries(kind) }.onSuccess { seriesList = it }
+            }
             runCatching { app.api.upNext() }.onSuccess { upNext = it }
             loading = false
         }
@@ -94,8 +104,19 @@ fun LibraryTab(
 
     LaunchedEffect(refreshSignal, kind) { reload() }
 
+    val collapsedSeries =
+        remember(seriesList, statusFilter) {
+            if (statusFilter == "all") seriesList.filter { it.collapse && it.items.isNotEmpty() } else emptyList()
+        }
+    val expandedSeries =
+        remember(seriesList, statusFilter) {
+            if (statusFilter == "all") seriesList.filter { !it.collapse && it.items.isNotEmpty() } else emptyList()
+        }
+    val collapsedItemIds = remember(collapsedSeries) { collapsedSeries.flatMap { s -> s.items.map { it.item.id } }.toSet() }
     val visible =
-        remember(items, statusFilter) { if (statusFilter == "all") items else items.filter { it.properties.str("status") == statusFilter } }
+        remember(items, statusFilter, collapsedItemIds) {
+            items.filter { (statusFilter == "all" || it.properties.str("status") == statusFilter) && it.id !in collapsedItemIds }
+        }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -221,7 +242,43 @@ fun LibraryTab(
             }
         }
 
-        if (!loading && visible.isEmpty()) {
+        if (expandedSeries.isNotEmpty()) {
+            item(key = "series-strip") {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(expandedSeries, key = { it.series.id }) { s ->
+                        ArzaCard(
+                            onClick = { openSeries = s },
+                            padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.Layers,
+                                    contentDescription = null,
+                                    tint = colors.indigo,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    s.series.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${s.done}/${s.total}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.mutedText,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!loading && visible.isEmpty() && collapsedSeries.isEmpty()) {
             item(key = "empty") {
                 val label = libraryKinds.firstOrNull { it.first == kind }?.second?.lowercase() ?: "items"
                 EmptyPlaceholder(
@@ -232,6 +289,57 @@ fun LibraryTab(
                 )
             }
         } else {
+            items(collapsedSeries, key = { "series:${it.series.id}" }) { s ->
+                val nextUp = s.items.firstOrNull { it.item.properties.str("status") != "done" }?.item ?: s.items.firstOrNull()?.item
+                val cover = nextUp?.let { posterUrlFor(it.metadata, app.api, large = false) }
+                ArzaCard(onClick = { openSeries = s }, padding = PaddingValues(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(modifier = Modifier.size(width = 56.dp, height = if (s.kind == "podcast") 56.dp else 78.dp)) {
+                            Box(
+                                modifier =
+                                    Modifier.align(Alignment.TopEnd)
+                                        .size(width = 50.dp, height = if (s.kind == "podcast") 50.dp else 72.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(colors.surfaceRaised)
+                                        .border(1.dp, colors.border, RoundedCornerShape(8.dp))
+                            )
+                            ArtworkBox(
+                                imageUrl = cover,
+                                title = s.series.title,
+                                cornerRadius = 8.dp,
+                                modifier =
+                                    Modifier.align(Alignment.BottomStart)
+                                        .size(width = 50.dp, height = if (s.kind == "podcast") 50.dp else 72.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                s.series.title,
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp, lineHeight = 23.sp),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatusPill("Series", colors.indigo)
+                                Text(
+                                    "${s.done}/${s.total} finished",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.mutedText,
+                                )
+                            }
+                            if (s.total > 0) {
+                                LinearProgressIndicator(
+                                    progress = { (s.done.toFloat() / s.total.toFloat()).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                    color = colors.indigo,
+                                    trackColor = colors.surfaceRaised,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             items(visible, key = { it.id }) { item ->
                 val status = item.properties.str("status")
                 val cover = posterUrlFor(item.metadata, app.api, large = false)
@@ -307,6 +415,102 @@ fun LibraryTab(
                     onOpenTitle(id)
                 },
             )
+        }
+    }
+
+    openSeries?.let { series ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { openSeries = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            SeriesDetailSheet(
+                series = series,
+                onOpenTitle = { id ->
+                    openSeries = null
+                    onOpenTitle(id)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+fun SeriesDetailSheet(series: SeriesView, onOpenTitle: (String) -> Unit) {
+    val app = LocalContext.current.arza
+    val colors = LocalArzaColors.current
+    val kindPlural = libraryKinds.firstOrNull { it.first == series.kind }?.second?.lowercase() ?: series.kind
+
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Default.Layers, contentDescription = null, tint = colors.indigo, modifier = Modifier.size(20.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(series.series.title, style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "$kindPlural series · ${series.done} of ${series.total} finished",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.mutedText,
+                )
+            }
+        }
+        if (series.total > 0) {
+            LinearProgressIndicator(
+                progress = { (series.done.toFloat() / series.total.toFloat()).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
+                color = colors.indigo,
+                trackColor = colors.surfaceRaised,
+            )
+        }
+        HorizontalDivider(color = colors.border)
+        if (series.items.isEmpty()) {
+            Text("No volumes in this series yet.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().height((series.items.size.coerceAtMost(6) * 76).dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(series.items.withIndex().toList(), key = { it.value.item.id }) { (idx, entry) ->
+                    val cover = posterUrlFor(entry.item.metadata, app.api, large = false)
+                    val status = entry.item.properties.str("status")
+                    val badge = entry.label.ifBlank { "#${idx + 1}" }
+                    ArzaCard(
+                        onClick = { onOpenTitle(entry.item.id) },
+                        padding = PaddingValues(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                badge,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.indigo,
+                                modifier = Modifier.width(52.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            ArtworkBox(
+                                imageUrl = cover,
+                                title = entry.item.title,
+                                cornerRadius = 6.dp,
+                                modifier = Modifier.size(width = 36.dp, height = if (series.kind == "podcast") 36.dp else 52.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    entry.item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (status.isNotBlank()) {
+                                    StatusPill(mediaStatusLabel(status, entry.item.type), mediaStatusColor(status))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

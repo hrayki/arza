@@ -216,6 +216,17 @@ class Api(private val session: SessionStore) {
 
     suspend fun upNext(): List<UpNextItem> = call(Request.Builder().url(url("/api/v1/media/up-next")).get().build())
 
+    suspend fun listSeries(kind: String? = null): List<SeriesView> {
+        val b = url("/api/v1/series").toHttpUrlOrNull()!!.newBuilder()
+        if (!kind.isNullOrBlank()) b.addQueryParameter("kind", kind)
+        return call(Request.Builder().url(b.build()).get().build())
+    }
+
+    suspend fun getSeries(id: String): SeriesView = call(Request.Builder().url(url("/api/v1/series/$id")).get().build())
+
+    suspend fun entitySeries(id: String): List<ItemSeriesContext> =
+        call(Request.Builder().url(url("/api/v1/entities/$id/series")).get().build())
+
     suspend fun refreshMedia(id: String): RefreshResult =
         call(Request.Builder().url(url("/api/v1/media/$id/refresh")).post("{}".toRequestBody(jsonType)).build())
 

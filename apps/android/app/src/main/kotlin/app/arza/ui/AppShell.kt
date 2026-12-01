@@ -62,6 +62,7 @@ import app.arza.arza
 import app.arza.data.AppNotification
 import app.arza.data.EntitySummary
 import app.arza.data.PhotoItem
+import app.arza.data.SeriesView
 import app.arza.data.SharedContent
 import app.arza.health.HealthSync
 import app.arza.push.Push
@@ -113,6 +114,7 @@ fun AppShell(
     var showNowPlaying by remember { mutableStateOf(false) }
     var viewerState by remember { mutableStateOf<ViewerState?>(null) }
     var openFileSheetId by remember { mutableStateOf<String?>(null) }
+    var openSeriesSheet by remember { mutableStateOf<SeriesView?>(null) }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -129,6 +131,7 @@ fun AppShell(
             "game",
             "podcast",
             "article" -> backStack.add(DetailRoute.Title(id))
+            "series" -> scope.launch { runCatching { app.api.getSeries(id) }.onSuccess { openSeriesSheet = it } }
             "file" -> openFileSheetId = id
             "task",
             "event" -> {
@@ -482,6 +485,23 @@ fun AppShell(
                 onOpenEntity = { e: EntitySummary ->
                     openFileSheetId = null
                     navigateToEntityType(e.id, e.type)
+                },
+            )
+        }
+    }
+
+    openSeriesSheet?.let { series ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { openSeriesSheet = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            SeriesDetailSheet(
+                series = series,
+                onOpenTitle = { titleId ->
+                    openSeriesSheet = null
+                    backStack.add(DetailRoute.Title(titleId))
                 },
             )
         }
