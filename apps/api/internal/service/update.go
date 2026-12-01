@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -57,8 +58,35 @@ func (s *Service) writeUpdateStatus(st UpdateStatusFile) {
 	_ = os.WriteFile(filepath.Join(s.cfg.DataDir, "update-status.json"), b, 0o600)
 }
 
-func normVersion(v string) string {
-	return strings.TrimPrefix(strings.TrimSpace(v), "v")
+func parseSemver(v string) ([3]int, bool) {
+	var out [3]int
+	core, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(v), "v"), "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+func newerVersion(latest, current string) bool {
+	l, ok1 := parseSemver(latest)
+	c, ok2 := parseSemver(current)
+	if !ok1 || !ok2 {
+		return false
+	}
+	for i := range l {
+		if l[i] != c[i] {
+			return l[i] > c[i]
+		}
+	}
+	return false
 }
 
 func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
@@ -107,9 +135,7 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 				if derr := json.NewDecoder(res.Body).Decode(&rel); derr == nil && !rel.Draft && !rel.Prerelease && rel.TagName != "" {
 					info.LatestVersion = rel.TagName
 					info.ReleaseURL = rel.HTMLURL
-					cur := normVersion(currentVersion)
-					lat := normVersion(rel.TagName)
-					info.UpdateAvailable = cur != "" && cur != "dev" && lat != "" && lat != cur
+					info.UpdateAvailable = newerVersion(rel.TagName, currentVersion)
 				}
 			} else if res.StatusCode != http.StatusNotFound {
 				info.CheckError = fmt.Sprintf("release check returned HTTP %d", res.StatusCode)
