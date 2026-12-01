@@ -64,6 +64,7 @@ func connectAndServe(ctx context.Context, wsURL, token string, log *slog.Logger)
 	hdr.Set("Authorization", "Bearer "+token)
 	hdr.Set("X-Arza-Tray-Version", version)
 
+	ag := agent.New("")
 	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
 	if err != nil {
 		return err
@@ -77,7 +78,7 @@ func connectAndServe(ctx context.Context, wsURL, token string, log *slog.Logger)
 			return err
 		}
 		go func(r agent.Request) {
-			resp := agent.Handle(ctx, r)
+			resp := ag.Handle(ctx, r)
 			_ = wsjson.Write(ctx, conn, resp)
 		}(req)
 	}
