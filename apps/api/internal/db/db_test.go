@@ -211,6 +211,9 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 		`INSERT INTO sessions (id, token_hash, created_at, expires_at, last_seen_at, unlocked_until) VALUES ('s1', x'01', '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')`,
 		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('f1', 'file_folder', 'Trips', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`,
 		`INSERT INTO entities (id, type, title, properties, metadata, parent_id, created_at, updated_at, seq) VALUES ('n1', 'file', 'map.pdf', '{}', '{}', 'f1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 2)`,
+		`INSERT INTO entities (id, type, title, properties, metadata, created_at, updated_at, seq) VALUES ('c1', 'file_folder', 'One', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 3)`,
+		`INSERT INTO entities (id, type, title, properties, metadata, parent_id, created_at, updated_at, seq) VALUES ('c2', 'file_folder', 'Two', '{}', '{}', 'c1', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 4)`,
+		`UPDATE entities SET parent_id = 'c2' WHERE id = 'c1'`,
 	} {
 		if _, err := old.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%s: %v", q[:40], err)
@@ -239,5 +242,9 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 	}
 	if err := upgraded.QueryRowContext(ctx, `SELECT parent_id FROM entities WHERE id = 'n1'`).Scan(&parent); err != nil || parent != "f1" {
 		t.Fatalf("file lost its folder in the upgrade: %q %v", parent, err)
+	}
+	var stuck int
+	if err := upgraded.QueryRowContext(ctx, `SELECT count(*) FROM entities WHERE id IN ('c1', 'c2') AND parent_id IS NOT NULL`).Scan(&stuck); err != nil || stuck != 0 {
+		t.Fatalf("%d folders still in a cycle after the upgrade: %v", stuck, err)
 	}
 }
