@@ -1,6 +1,5 @@
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { cn } from "@/lib/utils"
 
 /**
  * What an empty page shows: one line on what goes here and the page's own way to add something.
@@ -19,7 +18,7 @@ export function Teach({
   className?: string
 }) {
   return (
-    <section className={cn("border-t pt-5", className)}>
+    <section className={className}>
       <div className="flex items-start gap-3">
         {Icon && (
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted max-sm:hidden">
