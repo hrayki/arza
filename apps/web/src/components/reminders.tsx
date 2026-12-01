@@ -14,7 +14,7 @@ export const notificationsKey = ["notifications"] as const
 
 export const fetchNotifications = async () => (await unwrap(api.GET("/api/v1/notifications"))) ?? []
 
-export function useNotifications() {
+function useNotifications() {
   return useQuery({ queryKey: notificationsKey, queryFn: fetchNotifications, refetchInterval: 5 * 60_000 })
 }
 
