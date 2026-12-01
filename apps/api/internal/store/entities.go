@@ -302,29 +302,33 @@ func (q *Queries) ListEntities(ctx context.Context, f ListFilter) ([]domain.Enti
 		conds = append(conds, "e.parent_id IS NULL")
 	}
 	if f.ExcludeLocked {
-		conds = append(conds, "e.locked = 0")
+		conds = append(conds, "e.id NOT IN (SELECT id FROM locked_tree)")
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
 	query := `SELECT e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at FROM entities e`
+	if f.ExcludeLocked {
+		query = lockedTreeCTE + query
+	}
 	if len(conds) > 0 {
 		query += " WHERE " + strings.Join(conds, " AND ")
 	}
 	query += " ORDER BY e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?"
 	args = append(args, limit, max(0, f.Offset))
-
-	var lockedFolders map[uuid.UUID]bool
-	if f.ExcludeLocked {
-		lockedFolders = q.lockedAncestors(ctx)
-	}
 	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	return q.scanSummaries(ctx, rows, f.ExcludeLocked, lockedFolders)
+	return q.scanSummaries(ctx, rows, false, nil)
 }
+
+const lockedTreeCTE = `WITH RECURSIVE locked_tree(id) AS (
+	SELECT id FROM entities WHERE locked = 1
+	UNION
+	SELECT c.id FROM entities c JOIN locked_tree lt ON c.parent_id = lt.id
+) `
 
 func (q *Queries) scanSummaries(ctx context.Context, rows *sql.Rows, excludeLocked bool, lockedFolders map[uuid.UUID]bool) ([]domain.EntitySummary, error) {
 	out := []domain.EntitySummary{}

@@ -211,7 +211,11 @@ func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error)
 }
 
 func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {
-	if _, err := principal(ctx); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
 		return "", err
 	}
 	return s.store.Q().GetArticleCopy(ctx, id)

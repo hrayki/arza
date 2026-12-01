@@ -187,8 +187,14 @@ func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UU
 	if old, ok, err := s.store.Q().FileByHash(ctx, hash); err != nil {
 		return nil, false, err
 	} else if ok {
-		e, err := s.store.Q().GetEntity(ctx, old, false)
-		return e, true, err
+		hidden, err := s.lockedForAI(ctx, p, old)
+		if err != nil {
+			return nil, false, err
+		}
+		if !hidden {
+			e, err := s.store.Q().GetEntity(ctx, old, false)
+			return e, true, err
+		}
 	}
 	empty := ""
 	src := "upload"

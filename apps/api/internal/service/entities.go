@@ -30,6 +30,13 @@ type UpdateEntityInput struct {
 	ExpectedVersion *int           `json:"expected_version,omitempty"`
 }
 
+func (s *Service) lockedForAI(ctx context.Context, p domain.Principal, id uuid.UUID) (bool, error) {
+	if !p.IsAI() {
+		return false, nil
+	}
+	return s.store.Q().IsLockedOrInLockedFolder(ctx, id)
+}
+
 func (s *Service) checkLockedForAI(ctx context.Context, p domain.Principal, id *uuid.UUID) error {
 	if !p.IsAI() || id == nil {
 		return nil
@@ -308,22 +315,88 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 }
 
 func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
-	if _, err := principal(ctx); err != nil {
+	p, err := principal(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if action != "" && action != domain.ActionCreated && action != domain.ActionUpdated && action != domain.ActionDeleted {
 		return nil, domain.Invalid("action", "unknown action %q", action)
 	}
-	return s.store.Q().ListActivity(ctx, entityID, action, limit, offset)
+	if !p.IsAI() {
+		return s.store.Q().ListActivity(ctx, entityID, action, limit, offset)
+	}
+	if entityID != nil {
+		if err := s.checkLockedForAI(ctx, p, entityID); err != nil {
+			return nil, err
+		}
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	out := []domain.Activity{}
+	hidden := map[uuid.UUID]bool{}
+	skipped := 0
+	for page := offset; len(out) < limit; {
+		batch, err := s.store.Q().ListActivity(ctx, entityID, action, limit, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range batch {
+			h, err := s.activityHiddenFromAI(ctx, a, hidden)
+			if err != nil {
+				return nil, err
+			}
+			if h {
+				skipped++
+				continue
+			}
+			if len(out) < limit {
+				out = append(out, a)
+			}
+		}
+		if len(batch) < limit || skipped > 10*limit {
+			break
+		}
+		page += len(batch)
+	}
+	return out, nil
+}
+
+func (s *Service) activityHiddenFromAI(ctx context.Context, a domain.Activity, cache map[uuid.UUID]bool) (bool, error) {
+	if snapshotLocked(a.Changes["before"]) || snapshotLocked(a.Changes["after"]) {
+		return true, nil
+	}
+	if a.EntityID == nil {
+		return false, nil
+	}
+	if h, ok := cache[*a.EntityID]; ok {
+		return h, nil
+	}
+	h, err := s.store.Q().IsLockedOrInLockedFolder(ctx, *a.EntityID)
+	if err != nil {
+		return false, err
+	}
+	cache[*a.EntityID] = h
+	return h, nil
+}
+
+func snapshotLocked(v any) bool {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	locked, _ := m["locked"].(bool)
+	return locked
 }
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
+	p, err := writer(ctx)
+	if err != nil {
 		return err
 	}
 	var typ string
 	var eid uuid.UUID
-	err := s.store.InTx(ctx, func(q *store.Queries) error {
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
 		act, err := q.GetActivity(ctx, activityID)
 		if err != nil {
 			return err
@@ -332,6 +405,16 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		eid = *act.EntityID
+		if p.IsAI() {
+			if snapshotLocked(act.Changes["before"]) || snapshotLocked(act.Changes["after"]) {
+				return domain.ErrForbidden
+			}
+			if locked, err := q.IsLockedOrInLockedFolder(ctx, eid); err != nil {
+				return err
+			} else if locked {
+				return domain.ErrForbidden
+			}
+		}
 		switch act.Action {
 		case domain.ActionCreated:
 			if cur, err := q.GetEntity(ctx, eid, false); err == nil {
