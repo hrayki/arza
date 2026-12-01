@@ -27,6 +27,8 @@ export function AddTitleDialog({
   const add = useAddTitle()
   const [adding, setAdding] = useState<string | null>(null)
   const navigate = useNavigate()
+  const articles = initialKind === "article"
+  const kinds = articles ? [] : MEDIA_KINDS.filter((k) => k !== "article")
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 300)
@@ -46,9 +48,9 @@ export function AddTitleDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn(dialogTop, "gap-0 p-0 sm:max-w-xl")}>
         <DialogHeader className="border-b p-4 pb-3">
-          <DialogTitle className="text-base">Add to your library</DialogTitle>
-          <div className="mt-2 flex flex-wrap gap-1">
-            {MEDIA_KINDS.map((k) => {
+          <DialogTitle className="text-base">{articles ? "Save an article" : "Add to your library"}</DialogTitle>
+          <div className="mt-2 flex flex-wrap gap-1 empty:hidden">
+            {kinds.map((k) => {
               const K = KINDS[k]
               return (
                 <button
@@ -72,6 +74,7 @@ export function AddTitleDialog({
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                aria-label={info.search}
                 placeholder={info.search}
                 className="h-8 w-full rounded-md border bg-transparent pr-8 pl-8 text-sm outline-none focus:ring-1 focus:ring-ring"
               />
@@ -80,7 +83,7 @@ export function AddTitleDialog({
           </div>
         </DialogHeader>
 
-        <div className="max-h-[60vh] min-h-48 overflow-y-auto p-2">
+        <div className={cn("overflow-y-auto p-2", articles ? "min-h-32" : "h-[min(60vh,32rem)]")}>
           {error && <p className="p-4 text-sm text-destructive">{error.message}</p>}
           {!error && debounced.trim().length < 2 && (
             <p className="p-4 text-sm text-muted-foreground">
