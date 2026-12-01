@@ -148,7 +148,7 @@ function Title({ entity }: { entity: Entity }) {
                   e.currentTarget.blur()
                 }
               }}
-              className="field-sizing-content w-full resize-none bg-transparent font-serif text-[2.9rem] leading-[1.02] font-medium tracking-tight text-balance italic outline-none max-md:text-[32px] @max-3xl:text-center"
+              className="field-sizing-content w-full resize-none bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight text-balance italic outline-none max-md:text-[24px] @max-3xl:text-center"
             />
             {facts.length > 0 && <div className="mt-1 text-sm text-muted-foreground">{facts.join(" · ")}</div>}
             {genres.length > 0 && (
