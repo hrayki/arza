@@ -3,9 +3,9 @@ import { createRootRouteWithContext, createRoute, createRouter, lazyRouteCompone
 import { ApiError } from "@/api/client"
 import { meQuery } from "@/api/hooks"
 import { AppShell, NotesHome, NotesLayout } from "@/components/app-shell"
-import { RouteError } from "@/components/route-error"
+import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
-import { InvitePage } from "@/features/auth/setup-pages"
+import { SetupPage } from "@/features/auth/setup-pages"
 import type { SettingsTab } from "@/features/settings/settings-page"
 import type { HealthSearch } from "@/features/health/health-page"
 import type { MusicSearch } from "@/features/music/music-page"
@@ -23,7 +23,7 @@ const loginRoute = createRoute({
 const inviteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/join/$token",
-  component: InvitePage,
+  component: SetupPage,
 })
 
 const resetRoute = createRoute({
@@ -241,6 +241,8 @@ const articleReadRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/library/article-reader"), "ArticleReader"),
 })
 
+const notFoundRoute = createRoute({ getParentRoute: () => appRoute, path: "$", component: NotFound })
+
 const routeTree = rootRoute.addChildren([
   connectRoute,
   homeRoute,
@@ -269,11 +271,18 @@ const routeTree = rootRoute.addChildren([
     articlesRoute,
     healthRoute,
     moneyRoute,
+    notFoundRoute,
   ]),
 ])
 
 export function makeRouter(queryClient: QueryClient) {
-  return createRouter({ routeTree, context: { queryClient }, defaultPreload: "intent", defaultErrorComponent: RouteError })
+  return createRouter({
+    routeTree,
+    context: { queryClient },
+    defaultPreload: "intent",
+    defaultErrorComponent: RouteError,
+    defaultNotFoundComponent: NotFound,
+  })
 }
 
 declare module "@tanstack/react-router" {

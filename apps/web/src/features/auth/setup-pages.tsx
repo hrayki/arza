@@ -7,20 +7,18 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { AuthLayout } from "./auth-layout"
+import { startPage } from "./use-auth-config"
 
-const signInFooter = (
-  <>
-    Already have an account?{" "}
-    <Link to="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
-      Sign in
-    </Link>
-  </>
+const toSignIn = (
+  <Link to="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
+    Go to sign in
+  </Link>
 )
 
 function PasswordForm({
   submitLabel,
   onSubmit,
-  after = "/notes",
+  after = startPage,
 }: {
   submitLabel: string
   onSubmit: (password: string, username: string) => Promise<Me>
@@ -88,14 +86,14 @@ function PasswordForm({
   )
 }
 
-export function InvitePage() {
+export function SetupPage() {
   const { token } = useParams({ strict: false }) as { token?: string }
   const [valid, setValid] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!token) {
-      setLinkError("This link is incomplete. Copy the whole invitation link and try again.")
+      setLinkError("This link is incomplete. Copy the whole setup link and try again.")
       return
     }
     unwrap(api.GET("/api/v1/auth/invite/{token}", { params: { path: { token } } }))
@@ -105,17 +103,20 @@ export function InvitePage() {
 
   if (linkError) {
     return (
-      <AuthLayout title="Invitation not valid" footer={signInFooter}>
-        <p className="text-center text-sm text-muted-foreground">{linkError}</p>
+      <AuthLayout title="Link not valid" footer={toSignIn}>
+        <p className="text-center text-sm text-muted-foreground">
+          {linkError.replace(/\.$/, "")}. If Arza isn't set up yet, run <code className="font-mono text-xs">arza invite</code> on the server
+          for a new link.
+        </p>
       </AuthLayout>
     )
   }
 
   return (
-    <AuthLayout title="You're invited to Arza" footer={signInFooter}>
+    <AuthLayout title="Set up Arza">
       {valid && (
         <PasswordForm
-          submitLabel="Create account"
+          submitLabel="Finish setup"
           onSubmit={async (password, username) => {
             await unwrap(api.POST("/api/v1/auth/invite/accept", { body: { token: token!, username, password } }))
             return unwrap(api.GET("/api/v1/auth/status"))

@@ -1,3 +1,10 @@
+export const startPage = "/calendar"
+
 export function safeNext(next: string | undefined) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/today"
+  if (!next || !next.startsWith("/") || /^\/[/\\]/.test(next) || /[\\\u0000- \u007f]/.test(next)) return startPage
+  try {
+    return new URL(next, window.location.origin).origin === window.location.origin ? next : startPage
+  } catch {
+    return startPage
+  }
 }
