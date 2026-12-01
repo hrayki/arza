@@ -107,6 +107,7 @@ export function SegmentedControl<T extends string>({
     <div role="radiogroup" className={cn("inline-flex shrink-0 items-center rounded-md bg-muted p-0.5", className)}>
       {options.map((o) => (
         <button
+          type="button"
           key={o.value}
           role="radio"
           aria-checked={value === o.value}
