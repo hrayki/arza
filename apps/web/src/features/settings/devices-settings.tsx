@@ -122,7 +122,7 @@ function DeviceRow({ device: d, allowed }: { device: Device; allowed: boolean })
   return (
     <div className="flex items-start gap-3 px-4 py-3 text-sm">
       <span
-        className={cn("mt-1.5 size-2 shrink-0 rounded-full", d.online ? "bg-emerald-500" : "bg-muted-foreground/40")}
+        className={cn("mt-1.5 size-2 shrink-0 rounded-full", d.online ? "bg-earth" : "bg-muted-foreground/40")}
         aria-label={d.online ? "online" : "offline"}
       />
       <div className="min-w-0 flex-1">

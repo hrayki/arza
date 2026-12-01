@@ -39,7 +39,7 @@ const rules = [
   {
     what: "a colour from Tailwind's palette: use a token from index.css",
     find: /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|divide|shadow|accent|caret)-(?:red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange|stone|neutral|zinc|gray|slate)-\d{2,3}\b/,
-    allow: ["features/settings/devices-settings.tsx"],
+    allow: [],
   },
 ]
 
