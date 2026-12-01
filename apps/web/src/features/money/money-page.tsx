@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, getDaysInMonth, parseISO } from "date-fns"
-import { Check, ChevronDown, Paperclip, Pencil, Plus, Wallet } from "lucide-react"
+import { Banknote, Check, ChevronDown, CreditCard, Landmark, Paperclip, Pencil, PiggyBank, Plus, Wallet } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import type { components } from "@/api/schema"
-import { useCalendar, useUpdateEntity } from "@/api/hooks"
-import { Card, CardLink, IconChip, Page, PageHeader, PageTools, Stepper } from "@/components/page"
+import { useCalendar, useDeleteEntity, useUpdateEntity } from "@/api/hooks"
+import { Card, CardLink, FilterChips, IconChip, Page, PageHeader, PageTools, Stepper } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { SegmentedControl, Select } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
+import { restoreDeleted } from "@/features/tasks/api"
 import { LineChart } from "@/components/charts"
 import { cn } from "@/lib/utils"
 import { look } from "./categories"
@@ -37,6 +39,8 @@ type Tx = {
   date: string
   category?: string
   account?: string
+  accountId?: string
+  toAccountId?: string
   receipt?: string
 }
 type Bill = {
@@ -58,11 +62,21 @@ type Summary = {
   daily: number[]
   categories: { name: string; spent: number; budget?: number; budget_id?: string }[]
   transactions: Tx[]
-  accounts: { id: string; name: string; currency: string; closed?: boolean }[]
+  accounts: Account[]
   known_categories: string[]
   bills: Bill[]
 }
 type Kind = "spending" | "income" | "transfer"
+type Account = {
+  id: string
+  name: string
+  kind: string
+  currency: string
+  balance: number
+  closed?: boolean
+  opening_balance?: number
+  opening_date?: string
+}
 
 const moneyKey = (month: string) => ["money", "summary", month] as const
 const ledgerKey = ["money", "ledger"] as const
@@ -93,7 +107,9 @@ async function ledger() {
   const out = new Map<string, EntitySummary>()
   for (let offset = 0; ; offset += 500) {
     const page =
-      (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "transaction,budget", limit: 500, offset } } }))) ?? []
+      (await unwrap(
+        api.GET("/api/v1/entities", { params: { query: { type: "transaction,budget,money_account", limit: 500, offset } } }),
+      )) ?? []
     for (const e of page) out.set(e.id, e)
     if (page.length < 500) return [...out.values()]
   }
@@ -154,7 +170,19 @@ function billsDue(occurrences: Occurrence[], txs: Tx[], main: string): Bill[] {
 
 function build(month: string, r: Raw, items: EntitySummary[], occurrences: Occurrence[]): Summary {
   const main = r.currency
-  const accounts = (r.accounts ?? []).map((a) => ({ id: a.id, name: a.title, currency: a.currency, closed: a.closed }))
+  const accounts: Account[] = (r.accounts ?? []).map((a) => {
+    const e = items.find((i) => i.id === a.id)
+    return {
+      id: a.id,
+      name: a.title,
+      kind: a.kind,
+      currency: a.currency,
+      balance: a.balance,
+      closed: a.closed,
+      opening_balance: typeof e?.properties.opening_balance === "number" ? e.properties.opening_balance : undefined,
+      opening_date: str(e?.properties.opening_date) || undefined,
+    }
+  })
   const names = new Map(accounts.map((a) => [a.id, a.name]))
   const budgets = items.filter((e) => e.type === "budget")
   const all: Tx[] = items
@@ -168,6 +196,8 @@ function build(month: string, r: Raw, items: EntitySummary[], occurrences: Occur
       date: str(e.properties.date),
       category: str(e.properties.category) || undefined,
       account: names.get(str(e.properties.account)),
+      accountId: str(e.properties.account) || undefined,
+      toAccountId: str(e.properties.to_account) || undefined,
       receipt: str(e.properties.receipt) || undefined,
     }))
   const transactions = all.filter((t) => t.date.startsWith(month)).sort((a, b) => b.date.localeCompare(a.date))
@@ -230,7 +260,8 @@ export function MoneyPage() {
     summary.data && items.data && calendar.data && !calendar.isPlaceholderData
       ? build(month, summary.data, items.data, calendar.data)
       : undefined
-  const [logging, setLogging] = useState(false)
+  const [logging, setLogging] = useState<Tx | "new" | null>(null)
+  const [account, setAccount] = useState<Account | "new" | null>(null)
   const step = (n: number) => navigate({ search: (s) => ({ ...s, month: format(addMonths(parseISO(`${month}-01`), n), "yyyy-MM") }) })
   const show = (v: (typeof views)[number][0]) => navigate({ search: (s) => ({ ...s, view: v === "overview" ? undefined : v }) })
 
@@ -242,7 +273,7 @@ export function MoneyPage() {
         actions={
           <>
             {data && <CurrencyPick current={data.currency} used={data.transactions.map((t) => t.currency)} />}
-            <Button size="sm" className="h-8 max-sm:w-8 max-sm:px-0" onClick={() => setLogging(true)} aria-label="Log money">
+            <Button size="sm" className="h-8 max-sm:w-8 max-sm:px-0" onClick={() => setLogging("new")} aria-label="Log money">
               <Plus className="size-3.5" /> <span className="max-sm:hidden">Log</span>
             </Button>
           </>
@@ -259,29 +290,51 @@ export function MoneyPage() {
           }
         />
       </PageTools>
-      {data && view === "overview" && <Overview data={data} onAll={() => show("transactions")} />}
-      {data && view === "transactions" && <AllTransactions data={data} />}
-      {logging && data && <LogDialog data={data} onClose={() => setLogging(false)} />}
+      {data && view === "overview" && <Overview data={data} onAll={() => show("transactions")} onLog={setLogging} onAccount={setAccount} />}
+      {data && view === "transactions" && <AllTransactions data={data} onLog={setLogging} />}
+      {logging && data && (
+        <LogDialog
+          data={data}
+          editing={logging === "new" ? undefined : logging}
+          onAccount={() => setAccount("new")}
+          onClose={() => setLogging(null)}
+        />
+      )}
+      {account && data && <AccountDialog data={data} editing={account === "new" ? undefined : account} onClose={() => setAccount(null)} />}
     </Page>
   )
 }
 
-function Overview({ data, onAll }: { data: Summary; onAll: () => void }) {
+function Overview({
+  data,
+  onAll,
+  onLog,
+  onAccount,
+}: {
+  data: Summary
+  onAll: () => void
+  onLog: (t: Tx | "new") => void
+  onAccount: (a: Account | "new") => void
+}) {
   const hasBills = data.bills.length > 0
+  const hasTx = data.transactions.length > 0
   return (
     <div className="flex flex-col gap-6">
-      <Hero data={data} />
-      <div className={cn("grid grid-cols-1 items-start gap-6", (hasBills || data.transactions.length > 0) && "lg:grid-cols-2")}>
-        <Card title="Spending by category">
-          <Categories data={data} />
-        </Card>
-        {(hasBills || data.transactions.length > 0) && (
+      {hasTx || data.monthly_budget != null ? <Hero data={data} /> : <TeachMoney onLog={() => onLog("new")} />}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-6">
+          <Card title="Spending by category">
+            <Categories data={data} />
+          </Card>
+          <Accounts data={data} onAccount={onAccount} />
+        </div>
+        {(hasBills || hasTx) && (
           <div className="flex flex-col gap-6">
-            {data.transactions.length > 0 && (
+            {hasTx && (
               <Card title="Recent" action={<CardLink onClick={onAll}>All {data.transactions.length}</CardLink>}>
                 <ul className="-my-1.5">
                   {data.transactions.slice(0, 6).map((t) => (
-                    <TxRow key={t.id} t={t} day />
+                    <TxRow key={t.id} t={t} day onOpen={() => onLog(t)} />
                   ))}
                 </ul>
               </Card>
@@ -290,13 +343,10 @@ function Overview({ data, onAll }: { data: Summary; onAll: () => void }) {
           </div>
         )}
       </div>
-      {data.transactions.length === 0 && <TeachMoney />}
     </div>
   )
 }
 
-// Where the month stands: what's left of what there is to spend, how fast it's going against an even pace, and the
-// month's totals.
 function Hero({ data }: { data: Summary }) {
   const cur = data.currency
   const now = new Date()
@@ -305,7 +355,8 @@ function Hero({ data }: { data: Summary }) {
   const budget = data.monthly_budget
   const left = data.left ?? null
   const daysLeft = current ? days - now.getDate() + 1 : 0
-  const chart = data.spent > 0
+  const shownDays = current ? now.getDate() : data.month < format(now, "yyyy-MM") ? days : 0
+  const chart = data.spent > 0 && shownDays >= 2
   const perDay = left != null && daysLeft > 0 ? Math.floor((left / daysLeft) * 100) / 100 : 0
   return (
     <section className={cn("grid items-end gap-x-12 gap-y-6", chart && "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]")}>
@@ -325,7 +376,7 @@ function Hero({ data }: { data: Summary }) {
                 {left >= 0 ? (current ? "left this month" : "was left") : "over"}
               </span>
             </div>
-            <p className="mt-4 max-w-xl font-serif text-[20px] leading-[1.42] text-pretty text-ink-2 max-md:text-[18px]">
+            <p className="mt-4 max-w-xl font-serif text-[20px] leading-[1.42] text-pretty text-ink-2 lining-nums max-md:text-[18px]">
               <b className="font-medium text-foreground">{amount(data.spent, cur)}</b> spent of{" "}
               <b className="font-medium text-foreground">{amount(budget, cur)}</b>.{" "}
               {current && left > 0 && daysLeft > 0 && (
@@ -338,7 +389,7 @@ function Hero({ data }: { data: Summary }) {
             </p>
           </>
         ) : (
-          <p className="mt-4 font-serif text-[20px] text-ink-2">
+          <p className="mt-4 font-serif text-[20px] text-ink-2 lining-nums">
             <b className="font-medium text-foreground">{amount(data.spent, cur)}</b> spent this month
             {data.received > 0 ? `, ${amount(data.received, cur)} came in` : ""}.
           </p>
@@ -349,7 +400,6 @@ function Hero({ data }: { data: Summary }) {
   )
 }
 
-// Spending added up through the month, beside an even pace to the budget.
 function Pace({ data }: { data: Summary }) {
   const days = data.daily.length
   if (!days) return null
@@ -542,7 +592,6 @@ function Categories({ data }: { data: Summary }) {
   )
 }
 
-// The month's bills, the ones still to pay first.
 function Bills({ data }: { data: Summary }) {
   const total = data.bills.reduce((n, b) => n + (b.currency && b.currency !== data.currency ? 0 : b.cost), 0)
   const order = { missed: 0, due: 1, coming: 2, paid: 3 } as Record<string, number>
@@ -596,55 +645,58 @@ function Bills({ data }: { data: Summary }) {
   )
 }
 
-function TxRow({ t, day }: { t: Tx; day?: boolean }) {
+function TxRow({ t, day, onOpen }: { t: Tx; day?: boolean; onOpen: () => void }) {
   const { icon, color } = look(t.category, t.kind)
   return (
-    <li className="flex items-center gap-3 py-1.5">
-      <IconChip icon={icon} color={color} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-1.5 truncate text-sm">
-          {t.title}
-          {t.receipt && <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Has a receipt" />}
+    <li>
+      <button
+        onClick={onOpen}
+        title="Change or delete"
+        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-accent/60"
+      >
+        <IconChip icon={icon} color={color} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 truncate text-sm">
+            {t.title}
+            {t.receipt && <Paperclip className="size-3 shrink-0 text-muted-foreground" aria-label="Has a receipt" />}
+          </div>
+          <div className="truncate text-xs text-muted-foreground">
+            {[t.kind === "transfer" ? "Transfer" : t.category, t.account, day && format(parseISO(t.date), "d MMM")]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
         </div>
-        <div className="truncate text-xs text-muted-foreground">
-          {[t.kind === "transfer" ? "Transfer" : t.category, t.account, day && format(parseISO(t.date), "d MMM")]
-            .filter(Boolean)
-            .join(" · ")}
+        <div className="text-right text-sm tabular-nums">
+          <div className={cn(t.kind === "income" && "text-status-good")}>
+            {t.kind === "income" ? "+" : t.kind === "spending" ? "−" : ""}
+            {amount(t.amount, t.currency)}
+          </div>
         </div>
-      </div>
-      <div className="text-right text-sm tabular-nums">
-        <div className={cn(t.kind === "income" && "text-status-good")}>
-          {t.kind === "income" ? "+" : t.kind === "spending" ? "−" : ""}
-          {amount(t.amount, t.currency)}
-        </div>
-      </div>
+      </button>
     </li>
   )
 }
 
-// The month's transactions by day, narrowed to a category with a tap.
-function AllTransactions({ data }: { data: Summary }) {
-  const [only, setOnly] = useState<string | null>(null)
-  if (!data.transactions.length) return <TeachMoney />
+function AllTransactions({ data, onLog }: { data: Summary; onLog: (t: Tx | "new") => void }) {
+  const [only, setOnly] = useState("")
+  if (!data.transactions.length) return <TeachMoney onLog={() => onLog("new")} />
   const key = (t: Tx) => (t.kind === "transfer" ? "Transfers" : t.category || "Other")
   const counts = new Map<string, number>()
   for (const t of data.transactions) counts.set(key(t), (counts.get(key(t)) ?? 0) + 1)
-  const shown = only ? data.transactions.filter((t) => key(t) === only) : data.transactions
+  const shown = only && counts.has(only) ? data.transactions.filter((t) => key(t) === only) : data.transactions
   const days = new Map<string, Tx[]>()
   for (const t of shown) days.set(t.date, [...(days.get(t.date) ?? []), t])
-  const chip = (on: boolean) =>
-    cn("rounded-full border px-3 py-1 text-xs", on ? "border-foreground bg-foreground text-background" : "hover:bg-accent")
   return (
     <div>
-      <div className="mb-6 flex flex-wrap gap-1.5">
-        <button className={chip(only === null)} onClick={() => setOnly(null)}>
-          All <span className="opacity-60">{data.transactions.length}</span>
-        </button>
-        {[...counts.entries()].map(([name, n]) => (
-          <button key={name} className={chip(only === name)} onClick={() => setOnly(only === name ? null : name)}>
-            {name} <span className="opacity-60">{n}</span>
-          </button>
-        ))}
+      <div className="mb-6">
+        <FilterChips
+          value={only && counts.has(only) ? only : ""}
+          onChange={setOnly}
+          options={[
+            { id: "", label: "All", count: data.transactions.length },
+            ...[...counts.entries()].map(([name, n]) => ({ id: name, label: name, count: n })),
+          ]}
+        />
       </div>
       <div className="flex flex-col gap-6">
         {[...days.entries()].map(([d, list]) => {
@@ -657,7 +709,7 @@ function AllTransactions({ data }: { data: Summary }) {
               </div>
               <ul>
                 {list.map((t) => (
-                  <TxRow key={t.id} t={t} />
+                  <TxRow key={t.id} t={t} onOpen={() => onLog(t)} />
                 ))}
               </ul>
             </section>
@@ -668,16 +720,22 @@ function AllTransactions({ data }: { data: Summary }) {
   )
 }
 
-// What to do when the month is empty: an example of what to say, and a way to log by hand.
-function TeachMoney() {
+function TeachMoney({ onLog }: { onLog: () => void }) {
   return (
-    <Teach icon={Wallet} title="Nothing logged this month">
-      Log what you spend and receive.
+    <Teach
+      icon={Wallet}
+      title="Nothing logged this month"
+      actions={
+        <Button size="sm" onClick={onLog}>
+          <Plus className="size-3.5" /> Log money
+        </Button>
+      }
+    >
+      Log what you spend and what comes in, like 12.50 on groceries, and the month adds up here.
     </Teach>
   )
 }
 
-// The currencies with a daily rate in the ECB's reference rates, which totals are converted with.
 const CURRENCIES = [
   "EUR",
   "USD",
@@ -756,34 +814,40 @@ function CurrencyPick({ current, used }: { current: string; used: string[] }) {
   )
 }
 
-function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
+function LogDialog({ data, editing, onAccount, onClose }: { data: Summary; editing?: Tx; onAccount: () => void; onClose: () => void }) {
   const qc = useQueryClient()
-  const [kind, setKind] = useState<Kind>("spending")
-  const [sum, setSum] = useState("")
-  const [title, setTitle] = useState("")
-  const [category, setCategory] = useState("")
-  const [account, setAccount] = useState("")
-  const [toAccount, setToAccount] = useState("")
-  const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"))
-  const accounts = data.accounts.filter((a) => !a.closed)
+  const remove = useDeleteEntity()
+  const [kind, setKind] = useState<Kind>((editing?.kind as Kind) ?? "spending")
+  const [sum, setSum] = useState(editing ? String(editing.amount) : "")
+  const [title, setTitle] = useState(editing?.title ?? "")
+  const [category, setCategory] = useState(editing?.category ?? "")
+  const [account, setAccount] = useState(editing?.accountId ?? "")
+  const [toAccount, setToAccount] = useState(editing?.toAccountId ?? "")
+  const [date, setDate] = useState(editing?.date ?? format(new Date(), "yyyy-MM-dd"))
+  const accounts = data.accounts.filter((a) => !a.closed || a.id === account || a.id === toAccount)
   const log = useMutation({
     mutationFn: async () => {
       if (kind === "transfer" && (!account || !toAccount)) throw new Error("A transfer needs both accounts")
       const cat = kind === "transfer" ? "" : category || (kind === "spending" ? "Other" : "")
+      const name = (title.trim() || cat || "Transfer").slice(0, 200)
+      const currency = accounts.find((a) => a.id === account)?.currency || editing?.currency || data.currency
+      const properties = {
+        amount: Number(sum.replace(",", ".")),
+        currency,
+        kind,
+        date: date || format(new Date(), "yyyy-MM-dd"),
+        category: cat || null,
+        account: account || null,
+        to_account: kind === "transfer" ? toAccount : null,
+      }
+      if (editing)
+        return unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id: editing.id } }, body: { title: name, properties } }))
       return unwrap(
         api.POST("/api/v1/entities", {
           body: {
             type: "transaction",
-            title: (title.trim() || cat).slice(0, 200),
-            properties: {
-              amount: Number(sum.replace(",", ".")),
-              currency: accounts.find((a) => a.id === account)?.currency || data.currency,
-              kind,
-              date: date || format(new Date(), "yyyy-MM-dd"),
-              ...(cat ? { category: cat } : {}),
-              ...(account ? { account } : {}),
-              ...(kind === "transfer" ? { to_account: toAccount } : {}),
-            },
+            title: name,
+            properties: Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null)),
           },
         }),
       )
@@ -794,13 +858,40 @@ function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
     },
     onError: (err) => toast.error(err.message),
   })
+  const del = async () => {
+    if (!editing) return
+    await remove.mutateAsync({ id: editing.id, type: "transaction" })
+    qc.invalidateQueries({ queryKey: ["money"] })
+    onClose()
+    toast(`Deleted “${editing.title}”`, {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          await restoreDeleted(editing.id)
+          qc.invalidateQueries({ queryKey: ["money"] })
+        },
+      },
+    })
+  }
   const known = data.known_categories.filter((c) => (kind === "income" ? /income|salary/i.test(c) : !/^(salary|other income)$/i.test(c)))
+  if (category && !known.includes(category)) known.push(category)
+  const options = accounts.map((a) => ({ value: a.id, label: a.name }))
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Log money</DialogTitle>
+          <DialogTitle>{editing ? "Change transaction" : "Log money"}</DialogTitle>
         </DialogHeader>
+        <SegmentedControl
+          className="w-full"
+          value={kind}
+          onChange={(v) => setKind(v as Kind)}
+          options={[
+            { value: "spending", label: "Spent" },
+            { value: "income", label: "Received" },
+            { value: "transfer", label: "Moved" },
+          ]}
+        />
         <form
           className="space-y-3"
           onSubmit={(e) => {
@@ -808,16 +899,6 @@ function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
             if (Number(sum.replace(",", ".")) > 0) log.mutate()
           }}
         >
-          <SegmentedControl
-            className="w-full"
-            value={kind}
-            onChange={(v) => setKind(v as Kind)}
-            options={[
-              { value: "spending", label: "Spent" },
-              { value: "income", label: "Received" },
-              { value: "transfer", label: "Moved" },
-            ]}
-          />
           <div className="flex gap-2">
             <Input
               autoFocus
@@ -858,7 +939,7 @@ function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
               })}
             </div>
           )}
-          {accounts.length > 0 && (
+          {accounts.length > 0 ? (
             <div className="grid grid-cols-2 gap-2">
               <Select
                 className="w-full"
@@ -867,7 +948,7 @@ function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
                 aria-label="Account"
                 placeholder={kind === "transfer" ? "From…" : "Account (optional)"}
                 clearLabel={kind === "transfer" ? undefined : "No account"}
-                options={accounts.map((a) => ({ value: a.id, label: a.name }))}
+                options={options}
               />
               {kind === "transfer" && (
                 <Select
@@ -876,20 +957,213 @@ function LogDialog({ data, onClose }: { data: Summary; onClose: () => void }) {
                   onChange={setToAccount}
                   aria-label="To account"
                   placeholder="To…"
-                  options={accounts.map((a) => ({ value: a.id, label: a.name }))}
+                  options={options}
                 />
               )}
             </div>
+          ) : (
+            kind === "transfer" && (
+              <p className="text-sm text-muted-foreground">
+                Moving money needs two accounts.{" "}
+                <button type="button" className="text-foreground underline underline-offset-2" onClick={onAccount}>
+                  Add an account
+                </button>
+              </p>
+            )
           )}
-          <div className="flex items-center gap-3">
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Day" className="w-40" />
-          </div>
-          <div className="flex justify-end gap-2">
+          <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Day" className="w-40" />
+          <div className="flex items-center justify-end gap-2">
+            {editing && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-destructive hover:text-destructive"
+                onClick={del}
+                disabled={remove.isPending}
+              >
+                Delete
+              </Button>
+            )}
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" disabled={!(Number(sum.replace(",", ".")) > 0) || log.isPending}>
-              Log it
+              {editing ? "Save" : "Log it"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const accountKinds = [
+  { value: "current", label: "Current" },
+  { value: "savings", label: "Savings" },
+  { value: "cash", label: "Cash" },
+  { value: "card", label: "Card" },
+  { value: "other", label: "Other" },
+]
+
+const accountIcon = (kind: string) =>
+  ({ savings: PiggyBank, cash: Banknote, card: CreditCard })[kind as "savings" | "cash" | "card"] ?? Landmark
+
+function Accounts({ data, onAccount }: { data: Summary; onAccount: (a: Account | "new") => void }) {
+  const add = (
+    <Button variant="ghost" size="sm" className="h-7 px-1 text-xs text-muted-foreground" onClick={() => onAccount("new")}>
+      <Plus className="size-3.5" /> Add an account
+    </Button>
+  )
+  if (!data.accounts.length)
+    return (
+      <Card title="Accounts">
+        <p className="text-sm text-muted-foreground">Add the accounts you pay from to see what’s in each.</p>
+        <div className="mt-4">{add}</div>
+      </Card>
+    )
+  return (
+    <Card title="Accounts">
+      <ul className="-my-1.5">
+        {data.accounts.map((a) => (
+          <li key={a.id}>
+            <button
+              onClick={() => onAccount(a)}
+              title="Change this account"
+              className={cn(
+                "-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-accent/60",
+                a.closed && "opacity-55",
+              )}
+            >
+              <IconChip icon={accountIcon(a.kind)} color="var(--earth)" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm">{a.name}</div>
+                <div className="truncate text-xs text-muted-foreground">
+                  {[accountKinds.find((k) => k.value === a.kind)?.label, a.closed && "Closed"].filter(Boolean).join(" · ")}
+                </div>
+              </div>
+              <span className="shrink-0 text-sm tabular-nums">{amount(a.balance, a.currency)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-3">{add}</div>
+    </Card>
+  )
+}
+
+function AccountDialog({ data, editing, onClose }: { data: Summary; editing?: Account; onClose: () => void }) {
+  const qc = useQueryClient()
+  const remove = useDeleteEntity()
+  const [name, setName] = useState(editing?.name ?? "")
+  const [kind, setKind] = useState(editing?.kind || "current")
+  const [currency, setCurrency] = useState(editing?.currency || data.currency)
+  const [opening, setOpening] = useState(editing?.opening_balance != null ? String(editing.opening_balance) : "")
+  const [since, setSince] = useState(editing?.opening_date ?? "")
+  const [closed, setClosed] = useState(!!editing?.closed)
+  const currencies = [...new Set([currency, data.currency, ...CURRENCIES])]
+  const save = useMutation({
+    mutationFn: async () => {
+      const n = opening.trim() ? Number(opening.replace(",", ".")) : null
+      if (n !== null && !Number.isFinite(n)) throw new Error("The opening balance is a number, like 1200.50")
+      const properties = {
+        kind,
+        currency,
+        opening_balance: n,
+        opening_date: since || null,
+        closed: editing ? closed : null,
+      }
+      if (editing)
+        return unwrap(
+          api.PATCH("/api/v1/entities/{id}", { params: { path: { id: editing.id } }, body: { title: name.trim(), properties } }),
+        )
+      return unwrap(
+        api.POST("/api/v1/entities", {
+          body: {
+            type: "money_account",
+            title: name.trim(),
+            properties: Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null)),
+          },
+        }),
+      )
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["money"] })
+      onClose()
+    },
+    onError: (err) => toast.error(err.message),
+  })
+  const del = async () => {
+    if (!editing) return
+    await remove.mutateAsync({ id: editing.id, type: "money_account" })
+    qc.invalidateQueries({ queryKey: ["money"] })
+    onClose()
+    toast(`Deleted “${editing.name}”`, {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          await restoreDeleted(editing.id)
+          qc.invalidateQueries({ queryKey: ["money"] })
+        },
+      },
+    })
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{editing ? "Change account" : "Add an account"}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) save.mutate()
+          }}
+        >
+          <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, like Main account" aria-label="Name" />
+          <div className="grid grid-cols-2 gap-2">
+            <Select className="w-full" value={kind} onChange={setKind} aria-label="Kind" options={accountKinds} />
+            <Select
+              className="w-full"
+              value={currency}
+              onChange={setCurrency}
+              aria-label="Currency"
+              options={currencies.map((c) => ({ value: c, label: c }))}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>Balance</span>
+              <Input inputMode="decimal" value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0.00" />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              <span>As of</span>
+              <Input type="date" value={since} onChange={(e) => setSince(e.target.value)} />
+            </label>
+          </div>
+          {editing && (
+            <label className="flex items-center gap-2 text-sm">
+              <Switch checked={closed} onCheckedChange={setClosed} />
+              Closed
+            </label>
+          )}
+          <div className="flex items-center justify-end gap-2">
+            {editing && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="mr-auto text-destructive hover:text-destructive"
+                onClick={del}
+                disabled={remove.isPending}
+              >
+                Delete
+              </Button>
+            )}
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!name.trim() || save.isPending}>
+              {editing ? "Save" : "Add"}
             </Button>
           </div>
         </form>
