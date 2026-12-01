@@ -123,8 +123,7 @@ function Step({
 
 const insideKey = (id: string) => [...filesKey, "inside", id] as const
 
-const filesInside = async (id: string) =>
-  ((await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "file", parent_id: id, limit: 200 } } }))) ?? []).map(asFileItem)
+const filesInside = async (id: string) => (await listAll({ type: "file", parent_id: id })).map(asFileItem)
 
 export function FolderTile({ folder, all }: { folder: EntitySummary; all: EntitySummary[] }) {
   const navigate = useNavigate()
