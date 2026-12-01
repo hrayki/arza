@@ -530,6 +530,9 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		if key, ok := act.Changes["setting"].(string); ok && act.EntityID == nil {
+			if p.IsAI() && key == "allow_computers" {
+				return domain.ErrForbidden
+			}
 			typ = "settings"
 			if err := q.SetSetting(ctx, key, act.Changes["before"]); err != nil {
 				return err

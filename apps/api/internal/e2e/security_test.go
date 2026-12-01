@@ -238,3 +238,24 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 		}
 	}
 }
+
+func TestAICannotUndoItsWayToComputerAccess(t *testing.T) {
+	svc, _ := newTestService(t)
+	uctx, actx := userCtx("owner"), aiCtx("Claude")
+	if err := svc.UpdateSetting(uctx, "allow_computers", true); err != nil {
+		t.Fatalf("turn on: %v", err)
+	}
+	if err := svc.UpdateSetting(uctx, "allow_computers", false); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+	acts, err := svc.ListActivity(uctx, nil, domain.ActionUpdated, 1, 0)
+	if err != nil || len(acts) != 1 || acts[0].Changes["setting"] != "allow_computers" {
+		t.Fatalf("owner's change wasn't logged: %+v err=%v", acts, err)
+	}
+	if err := svc.UndoActivity(actx, acts[0].ID); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("AI undid the owner turning off computer access: %v", err)
+	}
+	if on := svc.GetSettingString(uctx, "allow_computers", ""); on == "true" {
+		t.Fatalf("computer access is back on")
+	}
+}
