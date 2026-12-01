@@ -172,32 +172,48 @@ function DayEvents({ events, day, lanes, onOpen }: { events: CalEvent[]; day: Da
           )
         })}
       {[...hidden.values()].map((more) => (
-        <Popover key={more[0].e.key}>
-          <PopoverTrigger asChild>
-            <button
-              onClick={(ev) => ev.stopPropagation()}
-              aria-label={`${more.length} more`}
-              className="absolute right-0.5 flex h-5 items-center justify-center rounded-md bg-muted text-[11px] font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground"
-              style={{ top: (Math.min(...more.map((m) => m.topMin)) / 60) * HOUR + 1, width: MORE_WIDTH - 4 }}
-            >
-              +{more.length}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-1" onClick={(ev) => ev.stopPropagation()}>
-            {more.map(({ e }) => (
-              <button
-                key={e.key}
-                onClick={() => onOpen(e.id)}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
-              >
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeLabel(e.start)}</span>
-                <span className="truncate">{e.title || "Untitled"}</span>
-              </button>
-            ))}
-          </PopoverContent>
-        </Popover>
+        <More
+          key={more[0].e.key}
+          events={more.map((m) => m.e)}
+          top={(Math.min(...more.map((m) => m.topMin)) / 60) * HOUR + 1}
+          onOpen={onOpen}
+        />
       ))}
     </>
+  )
+}
+
+function More({ events, top, onOpen }: { events: CalEvent[]; top: number; onOpen: (id: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          onClick={(ev) => ev.stopPropagation()}
+          aria-label={`${events.length} more`}
+          className="absolute right-0.5 flex h-5 items-center justify-center rounded-md bg-muted text-[11px] font-medium text-muted-foreground tabular-nums hover:bg-accent hover:text-foreground"
+          style={{ top, width: MORE_WIDTH - 4 }}
+        >
+          +{events.length}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-1" onClick={(ev) => ev.stopPropagation()}>
+        {events.map((e) => (
+          <button
+            key={e.key}
+            onClick={() => {
+              setOpen(false)
+              onOpen(e.id)
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-accent"
+          >
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeLabel(e.start)}</span>
+            {e.task && <TaskMark />}
+            <span className="truncate">{e.title || "Untitled"}</span>
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }
 
