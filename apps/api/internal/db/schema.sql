@@ -89,6 +89,7 @@ CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type, updated_at DESC, 
 CREATE INDEX IF NOT EXISTS idx_entities_parent ON entities(parent_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_deleted ON entities(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_file_hash ON entities(json_extract(metadata, '$.sha256')) WHERE type = 'file';
+CREATE INDEX IF NOT EXISTS idx_entities_file_dhash ON entities(json_extract(metadata, '$.dhash')) WHERE type = 'file' AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
 
 CREATE TABLE IF NOT EXISTS file_texts (
@@ -209,3 +210,13 @@ CREATE TABLE IF NOT EXISTS settings (
     value_json TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS music_listens (
+    id         TEXT PRIMARY KEY,
+    track_id   TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    played_at  TEXT NOT NULL,
+    duration_s REAL NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_music_listens_track ON music_listens(track_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_music_listens_time ON music_listens(played_at DESC);

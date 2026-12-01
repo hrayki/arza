@@ -7,13 +7,15 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	_ "image/gif"
 	"image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"math"
+	"math/bits"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +64,7 @@ type Result struct {
 	Text     string
 	Thumb    []byte
 	Preview  []byte
+	DHash    string
 	Tags     map[string]string
 }
 
@@ -178,6 +181,147 @@ func analyzeImage(ctx context.Context, data []byte, name string, r *Result) {
 	r.Width, r.Height = b.Dx(), b.Dy()
 	r.Thumb = thumbnail(img, ThumbWidth)
 	r.Preview = preview(img, ext)
+	r.DHash = dHash(img)
+}
+
+type RotatedImage struct {
+	Data    []byte
+	Mime    string
+	Ext     string
+	Width   int
+	Height  int
+	Thumb   []byte
+	Preview []byte
+	DHash   string
+}
+
+func RotateImage(ctx context.Context, data []byte, name string, degrees int) (*RotatedImage, error) {
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext == ".svg" {
+		return nil, errors.New("SVG images cannot be rotated")
+	}
+	norm := ((degrees % 360) + 360) % 360
+	var orientCode int
+	switch norm {
+	case 90:
+		orientCode = 6
+	case 180:
+		orientCode = 3
+	case 270:
+		orientCode = 8
+	default:
+		return nil, fmt.Errorf("rotation must be 90, 180, or 270 degrees, got %d", degrees)
+	}
+	decodable := data
+	if ext == ".heic" || ext == ".heif" {
+		tool := "heif-dec"
+		if !Have(tool) {
+			tool = "heif-convert"
+		}
+		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
+			return command(ctx, tool, "-q", "92", in, out)
+		})
+		if err != nil {
+			return nil, fmt.Errorf("decode HEIC: %w", err)
+		}
+		decodable = jpg
+	}
+	img, err := decodeImage(decodable)
+	if err != nil {
+		return nil, err
+	}
+	img = orient(img, exifOrientation(decodable))
+	img = orient(img, orientCode)
+	b := img.Bounds()
+	var buf bytes.Buffer
+	outMime, outExt := "image/jpeg", ".jpg"
+	if ext == ".png" {
+		outMime, outExt = "image/png", ".png"
+		if err := png.Encode(&buf, img); err != nil {
+			return nil, err
+		}
+	} else {
+		flat := image.NewRGBA(b)
+		draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+		draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Over)
+		if err := jpeg.Encode(&buf, flat, &jpeg.Options{Quality: 92}); err != nil {
+			return nil, err
+		}
+	}
+	return &RotatedImage{
+		Data:    buf.Bytes(),
+		Mime:    outMime,
+		Ext:     outExt,
+		Width:   b.Dx(),
+		Height:  b.Dy(),
+		Thumb:   thumbnail(img, ThumbWidth),
+		Preview: preview(img, outExt),
+		DHash:   dHash(img),
+	}, nil
+}
+
+func ComputeDHash(ctx context.Context, data []byte, name string) string {
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext == ".svg" {
+		return ""
+	}
+	decodable := data
+	if ext == ".heic" || ext == ".heif" {
+		tool := "heif-dec"
+		if !Have(tool) {
+			tool = "heif-convert"
+		}
+		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
+			return command(ctx, tool, "-q", "80", in, out)
+		})
+		if err != nil {
+			return ""
+		}
+		decodable = jpg
+	}
+	img, err := decodeImage(decodable)
+	if err != nil {
+		return ""
+	}
+	img = orient(img, exifOrientation(decodable))
+	return dHash(img)
+}
+
+func dHash(img image.Image) string {
+	dst := image.NewRGBA(image.Rect(0, 0, 9, 8))
+	xdraw.BiLinear.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
+	var h uint64
+	var bit uint
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			l1 := luma(dst.RGBAAt(x, y))
+			l2 := luma(dst.RGBAAt(x+1, y))
+			if l1 > l2 {
+				h |= 1 << bit
+			}
+			bit++
+		}
+	}
+	return fmt.Sprintf("%016x", h)
+}
+
+func luma(c interface {
+	RGBA() (uint32, uint32, uint32, uint32)
+}) uint32 {
+	r, g, b, _ := c.RGBA()
+	return (299*r + 587*g + 114*b) / 1000
+}
+
+func DHashDistance(a, b string) int {
+	if len(a) != 16 || len(b) != 16 {
+		return 64
+	}
+	ua, err1 := strconv.ParseUint(a, 16, 64)
+	ub, err2 := strconv.ParseUint(b, 16, 64)
+	if err1 != nil || err2 != nil {
+		return 64
+	}
+	return bits.OnesCount64(ua ^ ub)
 }
 
 func analyzeSVG(data []byte, r *Result) {

@@ -439,6 +439,189 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 	return s.store.Q().ListRelations(ctx, entityID)
 }
 
+type LinkedItem struct {
+	RelationType string               `json:"relation_type"`
+	Direction    string               `json:"direction"`
+	Label        string               `json:"label,omitempty"`
+	Item         domain.EntitySummary `json:"item"`
+}
+
+type EntityLinks struct {
+	Relations []LinkedItem           `json:"relations"`
+	Backlinks []domain.EntitySummary `json:"backlinks"`
+}
+
+func (s *Service) EntityLinks(ctx context.Context, entityID uuid.UUID) (*EntityLinks, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &entityID); err != nil {
+		return nil, err
+	}
+	rels, err := s.store.Q().ListRelations(ctx, entityID)
+	if err != nil {
+		return nil, err
+	}
+	linked := make([]LinkedItem, 0, len(rels))
+	for _, r := range rels {
+		if r.Type == domain.RelationInPlaylist {
+			continue
+		}
+		otherID := r.TargetID
+		dir := "out"
+		if r.TargetID == entityID {
+			otherID = r.SourceID
+			dir = "in"
+		}
+		if hidden, err := s.lockedForAI(ctx, p, otherID); err != nil || hidden {
+			continue
+		}
+		other, err := s.store.Q().GetEntity(ctx, otherID, false)
+		if err != nil {
+			continue
+		}
+		builtin, _ := other.Metadata["builtin"].(string)
+		linked = append(linked, LinkedItem{
+			RelationType: r.Type,
+			Direction:    dir,
+			Label:        r.Label,
+			Item: domain.EntitySummary{
+				ID: other.ID, Type: other.Type, Title: other.Title, ParentID: other.ParentID,
+				Properties: other.Properties, Metadata: other.Metadata, Locked: other.Locked,
+				Builtin: builtin, UpdatedAt: other.UpdatedAt,
+			},
+		})
+	}
+	backlinks, err := s.store.Q().ListBacklinks(ctx, entityID, p.IsAI())
+	if err != nil {
+		return nil, err
+	}
+	return &EntityLinks{Relations: linked, Backlinks: backlinks}, nil
+}
+
+func (s *Service) EditEntityBody(ctx context.Context, id uuid.UUID, oldText, newText string, replaceAll bool, mode string) (*domain.Entity, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	cur, err := s.store.Q().GetEntity(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	t, err := domain.LookupType(cur.Type)
+	if err != nil {
+		return nil, err
+	}
+	if !t.HasBody {
+		return nil, domain.Invalid("id", "%s items do not have a body", cur.Type)
+	}
+	body := ""
+	if cur.Body != nil {
+		body = *cur.Body
+	}
+	var next string
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "append":
+		if body == "" {
+			next = newText
+		} else if strings.HasSuffix(body, "\n") {
+			next = body + newText
+		} else {
+			next = body + "\n" + newText
+		}
+	case "prepend":
+		if body == "" {
+			next = newText
+		} else if strings.HasSuffix(newText, "\n") {
+			next = newText + body
+		} else {
+			next = newText + "\n" + body
+		}
+	case "", "replace":
+		if oldText == "" {
+			return nil, domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
+		}
+		count := strings.Count(body, oldText)
+		if count == 0 {
+			return nil, domain.Invalid("old_text", "text not found in body")
+		}
+		if count > 1 && !replaceAll {
+			return nil, domain.Invalid("old_text", "text appears %d times in body; provide more context or set replace_all=true", count)
+		}
+		if replaceAll {
+			next = strings.ReplaceAll(body, oldText, newText)
+		} else {
+			next = strings.Replace(body, oldText, newText, 1)
+		}
+	default:
+		return nil, domain.Invalid("mode", "mode must be replace, append, or prepend")
+	}
+	return s.UpdateEntity(ctx, id, UpdateEntityInput{Body: &next})
+}
+
+func (s *Service) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Q().ListTrash(ctx, types, p.IsAI(), limit, offset)
+}
+
+func (s *Service) RestoreEntity(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
+		return nil, err
+	}
+	var typ string
+	err = s.store.InTx(ctx, func(q *store.Queries) error {
+		cur, err := q.GetEntity(ctx, id, true)
+		if err != nil {
+			return err
+		}
+		typ = cur.Type
+		if err := q.RestoreEntity(ctx, id); err != nil {
+			return err
+		}
+		if cur.ParentID != nil {
+			if gone, err := q.IsDeleted(ctx, *cur.ParentID); err != nil {
+				return err
+			} else if gone {
+				if err := q.SetParent(ctx, id, nil); err != nil {
+					return err
+				}
+			}
+		}
+		return q.RecordActivity(ctx, domain.Activity{
+			EntityID:   &id,
+			ActorKind:  p.Actor.Kind,
+			ActorID:    p.Actor.ID,
+			ActorLabel: p.Actor.Label,
+			Action:     domain.ActionUpdated,
+			Changes:    map[string]any{"type": cur.Type, "title": cur.Title, "restored": true},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.publish(typ, id, nil, domain.ActionUpdated)
+	return s.store.Q().GetEntity(ctx, id, false)
+}
+
+func (s *Service) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Q().PinnedNotes(ctx, p.IsAI())
+}
+
 func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
 	p, err := principal(ctx)
 	if err != nil {
