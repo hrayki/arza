@@ -47,6 +47,9 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 		return nil, false, domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
 	if existingID, ok, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID); err == nil && ok {
+		if err := s.checkLockedForAI(ctx, p, &existingID); err != nil {
+			return nil, false, err
+		}
 		e, err := s.store.Q().GetEntity(ctx, existingID, false)
 		return e, true, err
 	}
@@ -160,7 +163,11 @@ func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.E
 const podcastRefreshEvery = 30 * time.Minute
 
 func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error) {
-	if _, err := writer(ctx); err != nil {
+	p, err := writer(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
 		return 0, err
 	}
 	e, err := s.store.Q().GetEntity(ctx, id, false)
