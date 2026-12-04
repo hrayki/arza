@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
+import { WorkoutBar } from "@/features/training/workout-bar"
 import { useNewNote } from "@/features/notes/new-note"
 import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
@@ -89,6 +90,7 @@ export function AppShell() {
         <main className="relative min-h-0 flex-1" {...swipe}>
           <Outlet />
         </main>
+        {!typing && <WorkoutBar />}
         {!typing && <UploadBar compact />}
         {!typing && <PlayerBar compact />}
         {!typing && <MobileBar />}
