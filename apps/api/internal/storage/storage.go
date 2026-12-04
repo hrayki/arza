@@ -415,9 +415,10 @@ func snapshotsToPrune(sorted []string, now time.Time) []string {
 }
 
 type Binary struct {
-	Version string
-	Data    []byte
-	Sig     []byte
+	Version  string
+	Data     []byte
+	Sig      []byte
+	SigMLDSA []byte
 }
 
 func (m *Manager) SaveBinary(ctx context.Context, name string, b Binary) error {
@@ -428,6 +429,9 @@ func (m *Manager) SaveBinary(ctx context.Context, name string, b Binary) error {
 		return err
 	}
 	if err := m.files.Put(ctx, binaryPrefix+name+".sig", b.Sig, "application/octet-stream"); err != nil {
+		return err
+	}
+	if err := m.files.Put(ctx, binaryPrefix+name+".mldsa.sig", b.SigMLDSA, "application/octet-stream"); err != nil {
 		return err
 	}
 	return m.files.Put(ctx, binaryPrefix+name+".version", []byte(b.Version), "text/plain")
@@ -460,7 +464,11 @@ func (m *Manager) LoadBinary(ctx context.Context, name string) (*Binary, error) 
 	if err != nil {
 		return nil, err
 	}
-	return &Binary{Version: strings.TrimSpace(string(ver)), Data: data, Sig: sig}, nil
+	pq, err := get(name + ".mldsa.sig")
+	if err != nil && !errors.Is(err, media.ErrNotFound) {
+		return nil, err
+	}
+	return &Binary{Version: strings.TrimSpace(string(ver)), Data: data, Sig: sig, SigMLDSA: pq}, nil
 }
 
 func encryptAge(plain []byte, passphrase string) ([]byte, error) {

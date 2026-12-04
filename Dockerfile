@@ -10,6 +10,7 @@ RUN pnpm --filter web build
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS go-build
 ARG VERSION=dev
 ARG RELEASE_PUBKEY=""
+ARG RELEASE_MLDSA_PUBKEY=""
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
@@ -18,7 +19,7 @@ RUN cd apps/api && go mod download
 COPY apps/api apps/api
 COPY --from=web /src/apps/api/internal/webui/dist apps/api/internal/webui/dist
 RUN cd apps/api && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-s -w -X github.com/hrayki/arza/apps/api/internal/httpapi.Version=${VERSION}" -o /out/arza ./cmd/arza
-RUN cd apps/api && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-s -w -X main.ReleasePublicKeyBase64=${RELEASE_PUBKEY}" -o /out/arza-launcher ./cmd/arza-launcher
+RUN cd apps/api && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -ldflags "-s -w -X main.ReleasePublicKeyBase64=${RELEASE_PUBKEY} -X main.ReleaseMLDSAPublicKeyBase64=${RELEASE_MLDSA_PUBKEY}" -o /out/arza-launcher ./cmd/arza-launcher
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
