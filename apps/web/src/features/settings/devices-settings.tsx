@@ -7,9 +7,9 @@ import { api, unwrap } from "@/api/client"
 import type { components } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { CopyBlock } from "./settings-page"
-import { Row, ThisComputer } from "./this-computer"
 
 type Device = components["schemas"]["DeviceStatus"]
 
@@ -42,7 +42,6 @@ export function DevicesSettings() {
 
   return (
     <div className="space-y-8">
-      <ThisComputer />
       <section>
         <div className="divide-y rounded-xl border">
           <Row
@@ -167,4 +166,30 @@ function DeviceRow({ device: d, allowed }: { device: Device; allowed: boolean })
 
 function platformName(p: string) {
   return { linux: "Linux", darwin: "macOS", windows: "Windows", win32: "Windows", browser: "Browser extension" }[p] ?? p
+}
+
+function Row({
+  title,
+  text,
+  checked,
+  disabled,
+  onChange,
+}: {
+  title: string
+  text: string
+  checked: boolean
+  disabled?: boolean
+  onChange: (on: boolean) => void
+}) {
+  return (
+    <div className="px-4 py-3">
+      <label className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-medium">{title}</div>
+          <div className="text-xs text-muted-foreground">{text}</div>
+        </div>
+        <Switch checked={checked} disabled={disabled} onCheckedChange={onChange} />
+      </label>
+    </div>
+  )
 }
