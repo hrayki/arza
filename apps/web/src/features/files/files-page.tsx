@@ -20,7 +20,6 @@ import { FilterChips, PageHeader, PageTools } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { useIsMobile } from "@/lib/use-mobile"
 import {
   asFileItem,
   canPickFolders,
@@ -54,7 +53,6 @@ export function FilesPage() {
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
-  const mobile = useIsMobile()
   const { folder } = useSearch({ strict: false }) as { folder?: string }
   const navigate = useNavigate()
   const upload = useUpload(folder)
@@ -136,7 +134,7 @@ export function FilesPage() {
                 <FolderPlus className="size-3.5" />
                 <span className="max-md:hidden">New folder</span>
               </Button>
-              {canPickFolders && !mobile ? (
+              {canPickFolders ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button size="sm" className="h-8">
