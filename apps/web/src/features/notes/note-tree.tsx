@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useNavigate, useParams } from "@tanstack/react-router"
+import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Lock, MoreHorizontal, Plus } from "lucide-react"
-import { useMemo, useState, type DragEvent } from "react"
+import { useEffect, useMemo, useState, type DragEvent } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { SectionHeader, useSectionOpen } from "@/components/sidebar-section"
@@ -44,6 +44,23 @@ export async function restore(id: string) {
   if (last) await unwrap(api.POST("/api/v1/activity/{id}/undo", { params: { path: { id: last.id } } }))
 }
 
+export function folderPaths(items: EntitySummary[]) {
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const pathOf = (i: EntitySummary) => {
+    const out: string[] = []
+    let cur: EntitySummary | undefined = i
+    while (cur && out.length < 10) {
+      out.unshift(cur.title || "Untitled")
+      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
+    }
+    return out.join(" / ")
+  }
+  return items
+    .filter((i) => i.type === "folder")
+    .map((f) => ({ id: f.id, path: pathOf(f) }))
+    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
+}
+
 /** The notes and their folders; `panel` is the column beside the open note, with its own heading. */
 export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const { data: items = [], isLoading } = useTree()
@@ -51,6 +68,12 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const [expanded, setExpanded] = usePersistentSet("arza.tree.expanded")
   const [renaming, setRenaming] = useState<string | null>(null)
   const aiLock = useAILock()
+  const folders = useMemo(() => folderPaths(items), [items])
+  const within = (id: string, ancestor: string) => {
+    const byId = new Map(items.map((i) => [i.id, i]))
+    for (let f = byId.get(id); f; f = f.parent_id ? byId.get(f.parent_id) : undefined) if (f.id === ancestor) return true
+    return false
+  }
   const menuItems = (P: MenuParts, node: Node, isFolder: boolean) => (
     <>
       {isFolder && (
@@ -60,7 +83,20 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
           <P.Item onSelect={() => setRenaming(node.id)}>Rename</P.Item>
         </>
       )}
-      {node.parent_id && <P.Item onSelect={() => move(node.id, null)}>Move to top level</P.Item>}
+      <P.Sub>
+        <P.SubTrigger>Move to</P.SubTrigger>
+        <P.SubContent className="max-h-80 max-w-[min(20rem,70vw)] overflow-y-auto">
+          {node.parent_id && <P.Item onSelect={() => move(node.id, null)}>Notes (top)</P.Item>}
+          {folders
+            .filter((f) => f.id !== node.parent_id && !(isFolder && within(f.id, node.id)))
+            .map((f) => (
+              <P.Item key={f.id} onSelect={() => move(node.id, f.id)}>
+                <span className="truncate">{f.path}</span>
+              </P.Item>
+            ))}
+          {!node.parent_id && folders.every((f) => isFolder && within(f.id, node.id)) && <P.Item disabled>No folders yet</P.Item>}
+        </P.SubContent>
+      </P.Sub>
       <P.Item onSelect={() => aiLock.mutate({ id: node.id, locked: !node.locked })}>
         {node.locked ? "Show to Arza" : isFolder ? "Hide folder from Arza" : "Hide from Arza"}
       </P.Item>
@@ -74,6 +110,14 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const [opened, setOpen] = useSectionOpen("notes")
   const open = panel || opened
   const params = useParams({ strict: false }) as { noteId?: string }
+  const { folder: reveal } = useSearch({ strict: false }) as { folder?: string }
+  useEffect(() => {
+    if (!reveal) return
+    const byId = new Map(items.map((i) => [i.id, i]))
+    for (let f = byId.get(reveal); f; f = f.parent_id ? byId.get(f.parent_id) : undefined) setExpanded(f.id, true)
+    const frame = requestAnimationFrame(() => document.querySelector(`[data-node="${reveal}"]`)?.scrollIntoView({ block: "nearest" }))
+    return () => cancelAnimationFrame(frame)
+  }, [reveal, items, setExpanded])
   const navigate = useNavigate()
   const create = useCreateEntity()
   const update = useUpdateEntity()
@@ -141,12 +185,13 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const renderNode = (node: Node, depth: number) => {
     const isFolder = node.type === "folder"
     const open = expanded.has(node.id)
-    const active = params.noteId === node.id
+    const active = params.noteId === node.id || reveal === node.id
     return (
       <div key={node.id}>
         <ContextMenu>
           <ContextMenuTrigger asChild>
             <div
+              data-node={node.id}
               draggable={renaming !== node.id}
               onDragStart={(e) => {
                 e.dataTransfer.setData(DRAG_TYPE, node.id)
