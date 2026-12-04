@@ -13,6 +13,8 @@ export const bare = (v?: string) => (v ?? "").trim().replace(/^v/, "")
 
 export const named = (v: string) => (/^\d/.test(v.trim()) ? `v${v.trim()}` : v.trim())
 
+let openWhenFound = false
+
 const restartingListeners = new Set<() => void>()
 let restartingFlag = false
 
@@ -62,10 +64,12 @@ export function useUpdateInfo() {
 
 export function UpdateButton({
   className,
+  as = "icon",
   align = "start",
   side = "top",
 }: {
   className?: string
+  as?: "icon" | "check" | "row"
   align?: "start" | "end"
   side?: "top" | "bottom" | "right"
 }) {
@@ -82,18 +86,17 @@ export function UpdateButton({
   const check = useMutation({
     mutationFn: () => unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } })),
     onSuccess: (res) => {
-      qc.setQueryData(updateKey, res)
       if (res.check_error) {
         toast.error(`Couldn't check for updates: ${res.check_error}`)
       } else if (res.update_available) {
-        setError("")
-        setOpen(true)
+        openWhenFound = true
       } else {
         setCurrent(true)
         toast.info("Arza is up to date.")
         window.clearTimeout(quiet.current)
         quiet.current = window.setTimeout(() => setCurrent(false), 3000)
       }
+      qc.setQueryData(updateKey, res)
     },
     onError: (err) => {
       toast.error(`Couldn't check for updates: ${err instanceof Error ? err.message : String(err)}`)
@@ -124,12 +127,22 @@ export function UpdateButton({
     meta: { quiet: true },
   })
 
-  if (!info?.managed) return null
+  const last = info?.last_status
+  const busy = restarting || trigger.isPending || last?.status === "updating"
+  const available = Boolean(info?.update_available && info.latest_version)
+  const news = busy || available
 
-  const busy = restarting || trigger.isPending || info.last_status?.status === "updating"
-  const available = info.update_available && Boolean(info.latest_version)
+  useEffect(() => {
+    if (!available || as === "check" || !openWhenFound) return
+    openWhenFound = false
+    setError("")
+    setOpen(true)
+  }, [available, as])
 
-  if (!available && !busy) {
+  if (!info) return null
+
+  if (!news) {
+    if (!info.managed || as === "row") return null
     const label = check.isPending ? "Checking for updates" : current ? "Up to date" : "Check for updates"
     return (
       <button
@@ -149,9 +162,18 @@ export function UpdateButton({
       </button>
     )
   }
+  if (as === "check") return null
 
   const target = info.latest_version ? named(info.latest_version) : "the latest version"
-  const label = busy ? `Updating to ${target}` : `Update available: ${target}`
+  const failed = !busy && last?.status === "error"
+  const label = busy
+    ? `Updating to ${target}…`
+    : failed
+      ? "The update didn't finish"
+      : info.managed
+        ? `Update to ${target}`
+        : `${target} is out`
+  const heading = busy ? "Updating" : failed ? "Update didn't finish" : "Update available"
 
   return (
     <Popover
@@ -162,15 +184,23 @@ export function UpdateButton({
       }}
     >
       <PopoverTrigger asChild>
-        <button type="button" title={label} aria-label={label} className={cn("relative", className)}>
-          <CircleArrowUp className={cn("size-4", busy && "animate-pulse")} strokeWidth={1.7} />
-          <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rubric ring-2 ring-background" />
-        </button>
+        {as === "row" ? (
+          <button type="button" className={cn(className, "text-foreground")}>
+            <span className="flex w-5 shrink-0 justify-center">
+              <CircleArrowUp className={cn("size-4", busy && "animate-pulse")} strokeWidth={1.7} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {!busy && <span className="size-1.5 shrink-0 rounded-full bg-rubric" />}
+          </button>
+        ) : (
+          <button type="button" title={label} aria-label={label} className={cn("relative", className)}>
+            <CircleArrowUp className={cn("size-4", busy && "animate-pulse")} strokeWidth={1.7} />
+            {!busy && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rubric ring-2 ring-background" />}
+          </button>
+        )}
       </PopoverTrigger>
       <PopoverContent align={align} side={side} className="w-80 p-4 max-md:w-[calc(100vw-1.5rem)]">
-        <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          {busy ? "Updating" : "Update available"}
-        </div>
+        <div className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{heading}</div>
         <div className="mt-1.5 flex items-baseline gap-2">
           <span className="font-serif text-[18px] leading-tight font-medium">{target}</span>
           {info.current_version && <span className="text-xs text-muted-foreground">from {named(info.current_version)}</span>}
@@ -188,21 +218,30 @@ export function UpdateButton({
         )}
         {busy ? (
           <p className="mt-3 text-[13px] text-foreground">Updating to {target}… Arza will reload when it's back.</p>
-        ) : (
+        ) : info.managed ? (
           <div className="mt-3 rounded-xl border border-ochre/40 bg-ochre-soft/40 p-3 text-[13px]">
+            {failed && <p className="mb-1.5 text-foreground">The last try didn't finish: {last?.error || "it failed"}.</p>}
             <p className="text-foreground">Update Arza to {target}? The server snapshots your database and restarts.</p>
             <div className="mt-2.5 flex gap-2">
               <Button size="sm" onClick={() => trigger.mutate()}>
-                Update now
+                {failed ? "Try again" : "Update now"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
             </div>
           </div>
+        ) : (
+          <p className="mt-3 text-[13px] text-foreground">{cantUpdate(info)}</p>
         )}
         {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       </PopoverContent>
     </Popover>
   )
+}
+
+export function cantUpdate(info: { launcher_old?: boolean }) {
+  return info.launcher_old
+    ? "This server's container image is too old to install it itself. Pull the current image, and updates work from here again."
+    : "This server can't update itself: update it where you installed Arza."
 }
