@@ -7,7 +7,7 @@ RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 RUN pnpm --filter web build
 
-FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS go-build
+FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS go-build
 ARG VERSION=dev
 ARG RELEASE_PUBKEY=""
 ARG TARGETOS
