@@ -1995,6 +1995,7 @@ export interface components {
             current_version: string;
             last_status?: components["schemas"]["UpdateStatusFile"];
             latest_version?: string;
+            launcher_old?: boolean;
             managed: boolean;
             release_url?: string;
             update_available: boolean;
