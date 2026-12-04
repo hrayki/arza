@@ -74,7 +74,12 @@ const appRoute = createRoute({
 })
 
 const notesRoute = createRoute({ getParentRoute: () => appRoute, path: "/notes", component: NotesLayout })
-const notesIndexRoute = createRoute({ getParentRoute: () => notesRoute, path: "/", component: NotesHome })
+const notesIndexRoute = createRoute({
+  getParentRoute: () => notesRoute,
+  path: "/",
+  component: NotesHome,
+  validateSearch: (s: Record<string, unknown>): { folder?: string } => (typeof s.folder === "string" ? { folder: s.folder } : {}),
+})
 
 const noteRoute = createRoute({
   getParentRoute: () => notesRoute,
@@ -84,7 +89,7 @@ const noteRoute = createRoute({
 })
 
 export type CalendarSearch = {
-  view?: "month" | "week"
+  view?: "month" | "week" | "day"
   date?: string
   event?: string
   create?: boolean
@@ -97,7 +102,7 @@ const calendarRoute = createRoute({
   path: "/calendar",
   component: lazyRouteComponent(() => import("@/features/calendar/calendar-page"), "CalendarPage"),
   validateSearch: (s: Record<string, unknown>): CalendarSearch => ({
-    view: s.view === "week" ? "week" : s.view === "month" ? "month" : undefined,
+    view: s.view === "week" || s.view === "day" || s.view === "month" ? s.view : undefined,
     date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
     event: typeof s.event === "string" ? s.event : undefined,
     create: s.create === true || s.create === "true" ? true : undefined,
@@ -152,6 +157,7 @@ const musicItemRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/music/$id",
   component: lazyRouteComponent(() => import("@/features/music/music-item-page"), "MusicItemPage"),
+  validateSearch: (s: Record<string, unknown>): { track?: string } => (typeof s.track === "string" ? { track: s.track } : {}),
 })
 
 const moviesRoute = createRoute({
@@ -193,6 +199,8 @@ const moneyRoute = createRoute({
   validateSearch: (s: Record<string, unknown>): MoneySearch => ({
     ...(typeof s.month === "string" && /^\d{4}-\d{2}$/.test(s.month) ? { month: s.month } : {}),
     ...(s.view === "transactions" || s.view === "reports" ? { view: "transactions" } : {}),
+    ...(str(s.tx) ? { tx: str(s.tx) } : {}),
+    ...(str(s.account) ? { account: str(s.account) } : {}),
   }),
 })
 
@@ -247,6 +255,12 @@ const articleReadRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/library/article-reader"), "ArticleReader"),
 })
 
+const openRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/open/$id",
+  component: lazyRouteComponent(() => import("@/components/open-page"), "OpenPage"),
+})
+
 const notFoundRoute = createRoute({ getParentRoute: () => appRoute, path: "$", component: NotFound })
 
 const routeTree = rootRoute.addChildren([
@@ -278,6 +292,7 @@ const routeTree = rootRoute.addChildren([
     articlesRoute,
     healthRoute,
     moneyRoute,
+    openRoute,
     notFoundRoute,
   ]),
 ])

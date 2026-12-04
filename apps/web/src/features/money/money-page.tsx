@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, getDaysInMonth, parseISO } from "date-fns"
 import { Banknote, Check, ChevronDown, CreditCard, Landmark, Paperclip, Pencil, PiggyBank, Plus, Wallet } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import type { components } from "@/api/schema"
@@ -27,7 +27,7 @@ import { LineChart } from "@/components/charts"
 import { cn } from "@/lib/utils"
 import { look } from "./categories"
 
-export type MoneySearch = { month?: string; view?: "transactions" }
+export type MoneySearch = { month?: string; view?: "transactions"; tx?: string; account?: string }
 type Raw = components["schemas"]["MoneySummary"]
 type Occurrence = components["schemas"]["ScheduleItem"]
 type Tx = {
@@ -262,6 +262,15 @@ export function MoneyPage() {
       : undefined
   const [logging, setLogging] = useState<Tx | "new" | null>(null)
   const [account, setAccount] = useState<Account | "new" | null>(null)
+  const loaded = !!data
+  useEffect(() => {
+    if (!data || (!search.tx && !search.account)) return
+    const tx = search.tx && data.transactions.find((t) => t.id === search.tx)
+    const acc = search.account && data.accounts.find((a) => a.id === search.account)
+    if (tx) setLogging(tx)
+    if (acc) setAccount(acc)
+    void navigate({ search: (s) => ({ ...s, tx: undefined, account: undefined }), replace: true })
+  }, [loaded, search.tx, search.account])
   const step = (n: number) => navigate({ search: (s) => ({ ...s, month: format(addMonths(parseISO(`${month}-01`), n), "yyyy-MM") }) })
   const show = (v: (typeof views)[number][0]) => navigate({ search: (s) => ({ ...s, view: v === "overview" ? undefined : v }) })
 
