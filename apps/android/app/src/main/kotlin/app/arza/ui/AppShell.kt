@@ -36,12 +36,17 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +54,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,12 +77,15 @@ import app.arza.health.HealthSync
 import app.arza.push.Push
 import app.arza.push.Shade
 import kotlinx.coroutines.launch
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 private enum class MainTab(val label: String) {
-    Schedule("Today"),
+    Schedule("Calendar"),
     Notes("Notes"),
-    Vault("Vault"),
-    Library("Library"),
+    Vault("Photos"),
+    Library("Media"),
     Music("Music"),
 }
 
@@ -85,9 +97,42 @@ private sealed interface DetailRoute {
     data class Note(val id: String) : DetailRoute
 
     data class Title(val id: String) : DetailRoute
+
+    companion object {
+        fun encode(r: DetailRoute): String =
+            when (r) {
+                Search -> "search"
+                Settings -> "settings"
+                is Note -> "note:${r.id}"
+                is Title -> "title:${r.id}"
+            }
+
+        fun decode(s: String): DetailRoute? =
+            when {
+                s == "search" -> Search
+                s == "settings" -> Settings
+                s.startsWith("note:") -> Note(s.removePrefix("note:"))
+                s.startsWith("title:") -> Title(s.removePrefix("title:"))
+                else -> null
+            }
+    }
 }
 
-private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
+@Serializable private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
+
+private val routesSaver =
+    listSaver<SnapshotStateList<DetailRoute>, String>(
+        save = { list -> list.map(DetailRoute::encode) },
+        restore = { saved -> mutableStateListOf(*saved.mapNotNull(DetailRoute::decode).toTypedArray()) },
+    )
+
+private fun <T> jsonSaver(serializer: KSerializer<T>, keep: (T) -> Boolean = { true }) =
+    Saver<MutableState<T?>, String>(
+        save = { state -> state.value?.takeIf(keep)?.let { Json.encodeToString(serializer, it) } ?: "" },
+        restore = { saved ->
+            mutableStateOf(if (saved.isBlank()) null else runCatching { Json.decodeFromString(serializer, saved) }.getOrNull())
+        },
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,16 +150,32 @@ fun AppShell(
     val colors = LocalArzaColors.current
     val playing by app.music.player.now.collectAsState()
 
-    var tab by remember { mutableStateOf(MainTab.Schedule) }
-    val backStack = remember { mutableStateListOf<DetailRoute>() }
+    var tab by rememberSaveable { mutableStateOf(MainTab.Schedule) }
+    val backStack = rememberSaveable(saver = routesSaver) { mutableStateListOf() }
     var refreshSignal by remember { mutableIntStateOf(0) }
     var notifications by remember { mutableStateOf<List<AppNotification>>(emptyList()) }
-    var showNotifications by remember { mutableStateOf(false) }
-    var showQuickCapture by remember { mutableStateOf(false) }
-    var showNowPlaying by remember { mutableStateOf(false) }
-    var viewerState by remember { mutableStateOf<ViewerState?>(null) }
-    var openFileSheetId by remember { mutableStateOf<String?>(null) }
-    var openSeriesSheet by remember { mutableStateOf<SeriesView?>(null) }
+    var showNotifications by rememberSaveable { mutableStateOf(false) }
+    var showQuickCapture by rememberSaveable { mutableStateOf(false) }
+    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var viewerState by rememberSaveable(saver = jsonSaver(ViewerState.serializer()) { it.photos.size <= 150 }) { mutableStateOf(null) }
+    var openFileSheetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openSeriesSheet by rememberSaveable(saver = jsonSaver(SeriesView.serializer())) { mutableStateOf(null) }
+    val snackbar = remember { SnackbarHostState() }
+
+    LaunchedEffect(Unit) {
+        app.notices.collect { n ->
+            launch {
+                val result =
+                    snackbar.showSnackbar(
+                        n.text,
+                        actionLabel = n.action,
+                        withDismissAction = n.action == null,
+                        duration = if (n.action != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                    )
+                if (result == SnackbarResult.ActionPerformed) n.onAction?.let { act -> app.scope.launch { act() } }
+            }
+        }
+    }
 
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -199,14 +260,21 @@ fun AppShell(
             }
         }
         HealthSync.syncIfDue(app)
+        app.flushDrafts { id, title ->
+            app.notify("“${title.ifBlank { "Untitled" }}” changed somewhere else before your edit on this phone was saved.", "Open") {
+                navigateToEntityId(id)
+            }
+        }
     }
 
-    BackHandler(enabled = viewerState != null || backStack.isNotEmpty()) {
+    BackHandler(enabled = viewerState != null || backStack.isNotEmpty() || tab != MainTab.Schedule) {
         if (viewerState != null) {
             viewerState = null
         } else if (backStack.isNotEmpty()) {
             backStack.removeAt(backStack.lastIndex)
             refreshSignal++
+        } else {
+            tab = MainTab.Schedule
         }
     }
 
@@ -216,6 +284,7 @@ fun AppShell(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 if (currentDetail == null) {
                     Column {
@@ -234,7 +303,10 @@ fun AppShell(
                                     }
                                 ) {
                                     Box {
-                                        Icon(Icons.Default.Notifications, contentDescription = "Notifications")
+                                        Icon(
+                                            Icons.Default.Notifications,
+                                            contentDescription = if (unreadCount > 0) "Reminders, $unreadCount new" else "Reminders",
+                                        )
                                         if (unreadCount > 0) {
                                             Box(
                                                 modifier =
@@ -287,37 +359,52 @@ fun AppShell(
                                 )
                             NavigationBarItem(
                                 selected = tab == MainTab.Schedule,
-                                onClick = { tab = MainTab.Schedule },
+                                onClick = {
+                                    if (tab == MainTab.Schedule) refreshSignal++
+                                    tab = MainTab.Schedule
+                                },
                                 icon = { Icon(Icons.Default.CalendarMonth, null) },
-                                label = { Text("Today") },
+                                label = { Text(MainTab.Schedule.label) },
                                 colors = itemColors,
                             )
                             NavigationBarItem(
                                 selected = tab == MainTab.Notes,
-                                onClick = { tab = MainTab.Notes },
+                                onClick = {
+                                    if (tab == MainTab.Notes) refreshSignal++
+                                    tab = MainTab.Notes
+                                },
                                 icon = { Icon(Icons.Default.Description, null) },
-                                label = { Text("Notes") },
+                                label = { Text(MainTab.Notes.label) },
                                 colors = itemColors,
                             )
                             NavigationBarItem(
                                 selected = tab == MainTab.Vault,
-                                onClick = { tab = MainTab.Vault },
+                                onClick = {
+                                    if (tab == MainTab.Vault) refreshSignal++
+                                    tab = MainTab.Vault
+                                },
                                 icon = { Icon(Icons.Default.PhotoLibrary, null) },
-                                label = { Text("Vault") },
+                                label = { Text(MainTab.Vault.label) },
                                 colors = itemColors,
                             )
                             NavigationBarItem(
                                 selected = tab == MainTab.Library,
-                                onClick = { tab = MainTab.Library },
+                                onClick = {
+                                    if (tab == MainTab.Library) refreshSignal++
+                                    tab = MainTab.Library
+                                },
                                 icon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null) },
-                                label = { Text("Library") },
+                                label = { Text(MainTab.Library.label) },
                                 colors = itemColors,
                             )
                             NavigationBarItem(
                                 selected = tab == MainTab.Music,
-                                onClick = { tab = MainTab.Music },
+                                onClick = {
+                                    if (tab == MainTab.Music) refreshSignal++
+                                    tab = MainTab.Music
+                                },
                                 icon = { Icon(Icons.Default.MusicNote, null) },
-                                label = { Text("Music") },
+                                label = { Text(MainTab.Music.label) },
                                 colors = itemColors,
                             )
                         }

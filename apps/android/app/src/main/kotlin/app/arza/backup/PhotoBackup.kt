@@ -20,13 +20,17 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.arza.ArzaApp
 import app.arza.arza
+import app.arza.data.ApiException
+import app.arza.data.userMessage
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 data class PhotoBackupStatus(
@@ -110,14 +114,18 @@ object PhotoBackup {
         wm.cancelUniqueWork(IMMEDIATE_WORK)
     }
 
-    suspend fun runOnce(app: ArzaApp): String =
+    private val running = Mutex()
+
+    suspend fun runOnce(app: ArzaApp, keepGoing: () -> Boolean = { true }): String =
         withContext(Dispatchers.IO) {
             if (!app.session.state.value.signedIn) return@withContext "Signed out"
             if (!hasPermission(app)) return@withContext "Photo library permission needed"
+            if (!running.tryLock()) return@withContext "Already backing up"
             _status.value = _status.value.copy(running = true)
+            val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val uploaded = prefs.getStringSet("uploaded", emptySet())!!.toMutableSet()
+            val skipped = prefs.getStringSet("skipped", emptySet())!!.toMutableSet()
             try {
-                val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                val uploaded = prefs.getStringSet("uploaded", emptySet())!!.toMutableSet()
                 val photosFolderId =
                     app.api.listEntities("file_folder").firstOrNull { it.builtin == "photos" }?.id
                         ?: app.api.photos(limit = 1).rootId.takeIf { it.isNotBlank() }
@@ -126,47 +134,84 @@ object PhotoBackup {
                     recordResult(app, uploaded.size, msg)
                     return@withContext msg
                 }
-
-                val candidates = queryCameraRoll(app)
-                val pending = PhotoBackupPlan.pickPending(candidates, uploaded, maxBatch = 40)
-                var added = 0
-                var skipped = 0
-                for (item in pending) {
-                    if (!app.session.state.value.signedIn) break
-                    val uri = mediaUri(item)
-                    val tmp = File.createTempFile("arza-cam-", ".bin", app.cacheDir)
-                    try {
-                        val copied =
-                            app.contentResolver.openInputStream(uri)?.use { input ->
-                                tmp.outputStream().use { output -> input.copyTo(output) }
-                                true
-                            } ?: false
-                        if (!copied || tmp.length() == 0L) continue
-                        val res = app.api.uploadFile(tmp, item.name, item.mime, folderId = photosFolderId)
-                        uploaded += item.mediaStoreId.toString()
-                        if (res.duplicate) skipped++ else added++
-                    } finally {
-                        tmp.delete()
-                    }
-                }
-                prefs.edit { putStringSet("uploaded", uploaded) }
-                val msg =
-                    when {
-                        added == 0 && skipped == 0 -> "Camera roll is up to date"
-                        added > 0 && skipped > 0 -> "Backed up $added new, $skipped already in library"
-                        added > 0 -> "Backed up $added ${if (added == 1) "item" else "items"}"
-                        else -> "Checked $skipped already in library"
-                    }
+                val result =
+                    drain(
+                        candidates = queryCameraRoll(app),
+                        done = (uploaded + skipped).toMutableSet(),
+                        keepGoing = { keepGoing() && app.session.state.value.signedIn },
+                        send = { item -> send(app, item, photosFolderId, uploaded, skipped) },
+                        remember = {
+                            prefs.edit {
+                                putStringSet("uploaded", uploaded.toSet())
+                                putStringSet("skipped", skipped.toSet())
+                            }
+                        },
+                    )
+                val msg = summary(result)
                 recordResult(app, uploaded.size, msg)
                 msg
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                val msg = "Backup paused: ${e.message ?: "network error"}"
-                recordResult(app, _status.value.uploadedCount, msg)
+                val msg = "Backup paused: ${e.userMessage()}"
+                recordResult(app, uploaded.size, msg)
                 throw e
             } finally {
                 _status.value = _status.value.copy(running = false)
+                running.unlock()
             }
         }
+
+    private suspend fun send(
+        app: ArzaApp,
+        item: BackupCandidate,
+        folderId: String,
+        uploaded: MutableSet<String>,
+        skipped: MutableSet<String>,
+    ): Sent {
+        val id = item.mediaStoreId.toString()
+        val tmp = File.createTempFile("arza-cam-", ".bin", app.cacheDir)
+        try {
+            val copied = runCatching {
+                app.contentResolver.openInputStream(mediaUri(item))?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                    true
+                } ?: false
+            }
+                .getOrDefault(false)
+            if (!copied || tmp.length() == 0L) {
+                skipped += id
+                return Sent.Rejected
+            }
+            return try {
+                val res = app.api.uploadFile(tmp, item.name, item.mime, folderId = folderId)
+                uploaded += id
+                if (res.duplicate) Sent.Duplicate else Sent.Added
+            } catch (e: ApiException) {
+                if (e.code !in rejectedCodes) throw e
+                skipped += id
+                Sent.Rejected
+            }
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private val rejectedCodes = setOf(400, 413, 415, 422)
+
+    private fun summary(r: Drained): String {
+        val parts = buildList {
+            if (r.added > 0) add("Backed up ${r.added} ${if (r.added == 1) "item" else "items"}")
+            if (r.duplicates > 0) add("${r.duplicates} already in your library")
+            if (r.rejected > 0) add("${r.rejected} couldn't be backed up")
+        }
+        return when {
+            parts.isEmpty() && r.finished -> "Camera roll is up to date"
+            parts.isEmpty() -> "Backup paused"
+            r.finished -> parts.joinToString(", ")
+            else -> parts.joinToString(", ") + ", more to go"
+        }
+    }
 
     private fun recordResult(context: Context, uploadedCount: Int, msg: String) {
         val now = Instant.now().toEpochMilli()
@@ -201,15 +246,15 @@ object PhotoBackup {
                 MediaStore.MediaColumns.RELATIVE_PATH,
             )
         val sort = "${MediaStore.MediaColumns.DATE_ADDED} DESC"
+        val inCamera = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE 'DCIM/%' OR ${MediaStore.MediaColumns.RELATIVE_PATH} IS NULL"
         runCatching {
-            context.contentResolver.query(uri, cols, null, null, sort)?.use { c ->
+            context.contentResolver.query(uri, cols, inCamera, null, sort)?.use { c ->
                 val idIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val nameIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
                 val mimeIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
                 val addedIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val relIdx = c.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
-                var count = 0
-                while (c.moveToNext() && count < 400) {
+                while (c.moveToNext()) {
                     val rel = c.getString(relIdx).orEmpty()
                     if (rel.isNotBlank() && !rel.startsWith("DCIM", ignoreCase = true)) continue
                     out +=
@@ -220,7 +265,6 @@ object PhotoBackup {
                             addedSeconds = c.getLong(addedIdx),
                             relativePath = rel,
                         )
-                    count++
                 }
             }
         }
@@ -231,7 +275,7 @@ class PhotoBackupWorker(context: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val app = applicationContext.arza
         if (!app.session.state.value.signedIn || !PhotoBackup.hasPermission(app)) return Result.success()
-        return runCatching { PhotoBackup.runOnce(app) }
+        return runCatching { PhotoBackup.runOnce(app, keepGoing = { !isStopped }) }
             .fold({ Result.success() }, { if (runAttemptCount >= 3) Result.success() else Result.retry() })
     }
 }

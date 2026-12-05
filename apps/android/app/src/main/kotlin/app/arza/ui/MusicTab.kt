@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.EntitySummary
 import app.arza.data.MusicStatsSummary
+import app.arza.data.userMessage
 import app.arza.music.MusicMedia
 import app.arza.music.Track
 import kotlinx.coroutines.launch
@@ -96,7 +98,7 @@ fun MusicTab(refreshSignal: Int) {
     val music by app.music.store.state.collectAsState()
     val now by app.music.player.now.collectAsState()
 
-    var section by remember { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
     var playlists by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
     var stats by remember { mutableStateOf<MusicStatsSummary?>(null) }
     var error by remember { mutableStateOf("") }
@@ -108,7 +110,7 @@ fun MusicTab(refreshSignal: Int) {
                 error = ""
                 app.music.store.downloadMissing()
             }
-            .onFailure { if (music.tracks.isEmpty()) error = "Couldn't reach your server" }
+            .onFailure { if (music.tracks.isEmpty()) error = it.userMessage() }
         runCatching { app.api.listAll("playlist") }.onSuccess { playlists = it }
         runCatching { app.api.musicStats(30) }.onSuccess { stats = it }
     }

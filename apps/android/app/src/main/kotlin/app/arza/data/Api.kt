@@ -24,7 +24,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 
-class ApiException(val code: Int, body: String) : IOException("HTTP $code: ${body.take(300)}")
+class ApiException(val code: Int, val body: String) : IOException(ApiErrors.message(code, body)) {
+    val isConflict: Boolean
+        get() = code == 409
+}
 
 class Api(private val session: SessionStore) {
     val json = Json {
@@ -183,15 +186,9 @@ class Api(private val session: SessionStore) {
         moveTo: String? = null,
         clearParent: Boolean = false,
         locked: Boolean? = null,
+        expectedVersion: Int? = null,
     ): EntityDetail {
-        val payload = buildJsonObject {
-            if (title != null) put("title", title)
-            if (body != null) put("body", body)
-            if (properties != null) put("properties", properties)
-            if (moveTo != null) put("move_to", moveTo)
-            if (clearParent) put("clear_parent", true)
-            if (locked != null) put("locked", locked)
-        }
+        val payload = entityPatch(title, body, properties, moveTo, clearParent, locked, expectedVersion)
         val req = Request.Builder().url(url("/api/v1/entities/$id")).patch(payload.toString().toRequestBody(jsonType)).build()
         return call(req)
     }
@@ -204,9 +201,9 @@ class Api(private val session: SessionStore) {
         return call(Request.Builder().url(b.build()).get().build())
     }
 
-    suspend fun completeTask(id: String, done: Boolean) {
+    suspend fun completeTask(id: String, done: Boolean): EntityDetail {
         val payload = buildJsonObject { put("done", done) }
-        send(Request.Builder().url(url("/api/v1/tasks/$id/complete")).post(payload.toString().toRequestBody(jsonType)).build())
+        return call(Request.Builder().url(url("/api/v1/tasks/$id/complete")).post(payload.toString().toRequestBody(jsonType)).build())
     }
 
     suspend fun toggleEpisode(id: String, done: Boolean) {
@@ -303,7 +300,17 @@ class Api(private val session: SessionStore) {
 
     suspend fun revokeSession(id: String) = send(Request.Builder().url(url("/api/v1/account/sessions/$id")).delete().build())
 
-    suspend fun activity(): List<ActivityEntry> = call(Request.Builder().url(url("/api/v1/activity")).get().build())
+    suspend fun activity(entityId: String? = null, limit: Int? = null): List<ActivityEntry> {
+        val b = url("/api/v1/activity").toHttpUrlOrNull()!!.newBuilder()
+        if (entityId != null) b.addQueryParameter("entity_id", entityId)
+        if (limit != null) b.addQueryParameter("limit", limit.toString())
+        return call(Request.Builder().url(b.build()).get().build())
+    }
+
+    suspend fun restoreDeleted(id: String) {
+        val deleted = activity(entityId = id, limit = 10).firstOrNull { it.action == "deleted" && it.undoneAt == null }
+        undoActivity(deleted?.id ?: throw IOException("Could not undo"))
+    }
 
     suspend fun undoActivity(id: String) =
         send(Request.Builder().url(url("/api/v1/activity/$id/undo")).post("{}".toRequestBody(jsonType)).build())
@@ -357,6 +364,24 @@ class Api(private val session: SessionStore) {
     }
 
     companion object {
+        fun entityPatch(
+            title: String? = null,
+            body: String? = null,
+            properties: JsonObject? = null,
+            moveTo: String? = null,
+            clearParent: Boolean = false,
+            locked: Boolean? = null,
+            expectedVersion: Int? = null,
+        ): JsonObject = buildJsonObject {
+            if (title != null) put("title", title)
+            if (body != null) put("body", body)
+            if (properties != null) put("properties", properties)
+            if (moveTo != null) put("move_to", moveTo)
+            if (clearParent) put("clear_parent", true)
+            if (locked != null) put("locked", locked)
+            if (expectedVersion != null) put("expected_version", expectedVersion)
+        }
+
         fun sameOrigin(url: HttpUrl, server: String): Boolean {
             val base = server.toHttpUrlOrNull() ?: return false
             return url.scheme == base.scheme && url.host == base.host && url.port == base.port

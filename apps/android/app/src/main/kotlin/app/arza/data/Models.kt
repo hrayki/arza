@@ -152,12 +152,31 @@ data class PhotosPage(
 @Serializable
 data class UpNextItem(
     val item: EntitySummary,
-    @SerialName("next_episode") val nextEpisode: EntitySummary,
+    @SerialName("next_episode") val nextEpisode: EntitySummary? = null,
     val watched: Int = 0,
     val total: Int = 0,
     val remaining: Int = 0,
     val aired: String = "",
+    val series: UpNextSeries? = null,
 )
+
+@Serializable
+data class UpNextSeries(
+    val id: String,
+    val title: String = "",
+    val position: Double = 0.0,
+    val label: String = "",
+    val done: Int = 0,
+    val total: Int = 0,
+) {
+    val number: String
+        get() =
+            when {
+                label.isBlank() -> "#" + if (position % 1.0 == 0.0) position.toLong().toString() else position.toString()
+                label.all { it.isDigit() } -> "#$label"
+                else -> label
+            }
+}
 
 @Serializable
 data class CatalogResult(

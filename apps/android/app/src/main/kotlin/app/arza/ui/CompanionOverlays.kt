@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TaskAlt
@@ -50,9 +49,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +74,7 @@ import app.arza.data.AppNotification
 import app.arza.data.EntitySummary
 import app.arza.data.SessionInfo
 import app.arza.data.SharedContent
+import app.arza.data.userMessage
 import app.arza.health.HealthSync
 import app.arza.push.Shade
 import java.time.LocalDate
@@ -79,10 +82,15 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+
+private val activityVerbs =
+    mapOf("created" to "added", "updated" to "changed", "deleted" to "deleted", "linked" to "linked", "unlinked" to "unlinked")
 
 @Composable
 fun SearchAndActivityScreen(
@@ -94,9 +102,12 @@ fun SearchAndActivityScreen(
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var query by remember { mutableStateOf("") }
-    var typeFilter by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var hits by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var searched by remember { mutableStateOf<String?>(null) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    var searches by remember { mutableIntStateOf(0) }
     var activity by remember { mutableStateOf<List<ActivityEntry>>(emptyList()) }
 
     fun reloadActivity() {
@@ -105,14 +116,22 @@ fun SearchAndActivityScreen(
 
     LaunchedEffect(Unit) { reloadActivity() }
 
-    LaunchedEffect(query, typeFilter) {
+    LaunchedEffect(query, typeFilter, searches) {
         val q = query.trim()
         if (q.length < 2) {
             hits = emptyList()
+            searched = null
+            searchError = null
             return@LaunchedEffect
         }
         delay(220)
-        runCatching { app.api.search(q, type = typeFilter) }.onSuccess { hits = it }
+        runCatching { app.api.search(q, type = typeFilter) }
+            .onSuccess {
+                hits = it
+                searched = "$q|$typeFilter"
+                searchError = null
+            }
+            .onFailure { searchError = it.userMessage() }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -153,7 +172,8 @@ fun SearchAndActivityScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (query.trim().length >= 2) {
-                    if (hits.isEmpty()) {
+                    searchError?.let { err -> item(key = "search-error") { InlineNotice(err) { searches++ } } }
+                    if (hits.isEmpty() && searched == "${query.trim()}|$typeFilter") {
                         item {
                             EmptyPlaceholder(
                                 icon = Icons.Default.Search,
@@ -187,7 +207,7 @@ fun SearchAndActivityScreen(
                                         }
                                     }
                                     Spacer(Modifier.width(8.dp))
-                                    StatusPill(h.type.replace('_', ' '), colors.slate)
+                                    StatusPill(typeName(h.type), colors.slate)
                                 }
                             }
                         }
@@ -195,50 +215,58 @@ fun SearchAndActivityScreen(
                 } else {
                     item { SectionLabel("Recent activity") }
                     items(activity, key = { it.id }) { a ->
-                        val title = a.changes["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val isAi = a.actorKind == "client" || a.actorKind == "token" || a.actorKind == "agent"
+                        val type = a.changes["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val title = a.changes["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Untitled"
+                        val who = if (a.actorKind == "user") "You" else a.actorLabel.ifBlank { "An app" }
+                        val gone = if (a.action == "deleted") a.undoneAt == null else a.action == "created" && a.undoneAt != null
+                        val computer = type == "computer"
+                        val setting = type == "settings"
+                        val undoable = a.entityId != null || setting
+                        val line =
+                            when {
+                                computer ->
+                                    "$who ${a.action} this on ${a.changes["computer"]?.jsonPrimitive?.contentOrNull ?: "a computer"}"
+                                setting -> "$who changed this setting"
+                                else -> "$who ${activityVerbs[a.action] ?: a.action} this ${typeName(type).lowercase()}"
+                            }
                         ArzaCard(
-                            onClick = a.entityId?.let { id -> { onOpenEntityId(id) } },
+                            onClick = a.entityId?.takeIf { !gone }?.let { id -> { onOpenEntityId(id) } },
                             padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     Text(
-                                        listOf(a.action.replaceFirstChar { it.uppercase() }, title)
-                                            .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        listOf(line, formatRelativeTime(a.createdAt)).filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                                        color = colors.mutedText,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        StatusPill(
-                                            a.actorLabel.ifBlank { if (isAi) "AI client" else "You" },
-                                            if (isAi) colors.azurite else colors.earth,
-                                        )
-                                        val stamp = formatRelativeTime(a.createdAt)
-                                        if (stamp.isNotBlank()) {
-                                            Text(stamp, style = MaterialTheme.typography.labelSmall, color = colors.subtleText)
-                                        }
-                                    }
                                 }
-                                if (a.undoneAt == null) {
-                                    OutlinedButton(
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        onClick = {
-                                            scope.launch {
-                                                runCatching { app.api.undoActivity(a.id) }
-                                                reloadActivity()
-                                            }
-                                        },
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.Undo, null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Undo", style = MaterialTheme.typography.labelMedium)
-                                    }
+                                when {
+                                    !undoable -> {}
+                                    a.undoneAt != null ->
+                                        Text("Undone", style = MaterialTheme.typography.labelMedium, color = colors.mutedText)
+                                    else ->
+                                        OutlinedButton(
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                            onClick = {
+                                                scope.launch {
+                                                    runCatching { app.api.undoActivity(a.id) }
+                                                        .onSuccess { app.notify(if (a.action == "deleted") "Restored" else "Undone") }
+                                                        .onFailure { app.notify(it.userMessage()) }
+                                                    reloadActivity()
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Filled.Undo, null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                if (a.action == "deleted") "Restore" else "Undo",
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
                                 }
                             }
                         }
@@ -266,16 +294,17 @@ fun NotificationsSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Notifications", style = MaterialTheme.typography.titleLarge)
+            Text("Reminders", style = MaterialTheme.typography.titleLarge)
             if (unreadCount > 0) {
                 TextButton(onClick = onMarkAllRead) { Text("Mark all read") }
             }
         }
         if (notifications.isEmpty()) {
-            EmptyPlaceholder(
-                icon = Icons.Default.NotificationsNone,
-                title = "All caught up",
-                subtitle = "Task reminders and library updates appear here.",
+            Text(
+                "Nothing yet. A task with a due time reminds you here when it comes due.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.mutedText,
+                modifier = Modifier.padding(vertical = 16.dp),
             )
         } else {
             LazyColumn(
@@ -297,7 +326,7 @@ fun NotificationsSheet(
                                         .background(if (unread) colors.rubric else Color.Transparent)
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(n.title.ifBlank { "Arza" }, style = MaterialTheme.typography.titleSmall)
+                                Text(n.title.ifBlank { "Untitled task" }, style = MaterialTheme.typography.titleSmall)
                                 if (n.body.isNotBlank()) {
                                     Text(n.body, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 3)
                                 }
@@ -324,9 +353,9 @@ fun QuickCaptureSheet(
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var mode by remember { mutableStateOf("menu") }
-    var text by remember { mutableStateOf("") }
-    var secondary by remember { mutableStateOf("") }
+    var mode by rememberSaveable { mutableStateOf("menu") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var secondary by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -336,8 +365,9 @@ fun QuickCaptureSheet(
             busy = true
             scope.launch {
                 val photosFolder = runCatching { app.api.photos(limit = 1).rootId }.getOrNull()?.takeIf { it.isNotBlank() }
-                for (u in uris) runCatching { app.api.uploadUri(context, u, photosFolder) }
+                val failed = uris.count { u -> runCatching { app.api.uploadUri(context, u, photosFolder) }.isFailure }
                 busy = false
+                if (failed > 0) app.notify("$failed of ${uris.size} couldn't be uploaded")
                 onDone()
             }
         }
@@ -410,7 +440,7 @@ fun QuickCaptureSheet(
                                 app.api.createEntity("note", text.trim().ifBlank { "Quick note" }, secondary)
                             }
                                 .onSuccess { onCreatedNote(it.id) }
-                                .onFailure { error = it.message ?: "Failed" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -421,40 +451,43 @@ fun QuickCaptureSheet(
 
             "task" -> {
                 Text("Quick task", style = MaterialTheme.typography.titleLarge)
+                val parsed = text.takeIf { it.isNotBlank() }?.let { parseQuickAdd(it) }
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
-                    label = { Text("What needs doing?") },
+                    placeholder = { Text("Add a task, like “Pay rent tomorrow”") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = secondary,
-                    onValueChange = { secondary = it },
-                    label = { Text("Reminder time today (optional, HH:MM)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                val p = parsed?.properties
+                if (p != null && p.str("due_date").isNotBlank()) {
+                    Text(
+                        listOf(dueLabel(p.str("due_date"), p.str("due_time")), repeatLabel(p))
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText,
+                    )
+                }
                 if (error.isNotBlank()) Text(error, color = colors.rubric, style = MaterialTheme.typography.bodySmall)
                 Button(
-                    enabled = !busy && text.isNotBlank(),
+                    enabled = !busy && parsed != null && parsed.title.isNotBlank(),
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
+                        val task = parsed ?: return@Button
                         busy = true
                         scope.launch {
-                            val props = buildJsonObject {
-                                put("due_date", LocalDate.now().toString())
-                                if (secondary.isNotBlank()) put("due_time", secondary.trim())
-                                put("time_zone", ZoneId.systemDefault().id)
-                            }
-                            runCatching { app.api.createEntity("task", text.trim(), properties = props) }
+                            val props =
+                                if (task.properties.str("due_time").isBlank()) task.properties
+                                else JsonObject(task.properties + ("time_zone" to JsonPrimitive(ZoneId.systemDefault().id)))
+                            runCatching { app.api.createEntity("task", task.title, properties = props) }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Failed" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
                 ) {
-                    Text(if (busy) "Saving..." else "Add task for today")
+                    Text(if (busy) "Saving…" else "Add task")
                 }
             }
 
@@ -476,7 +509,7 @@ fun QuickCaptureSheet(
                         scope.launch {
                             runCatching { app.api.addTitle("article", text.trim()) }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Couldn't save article" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -513,7 +546,7 @@ fun ShareIntakeSheet(
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var title by remember(shared) { mutableStateOf(shared.subject.ifBlank { "Shared item" }) }
+    var title by rememberSaveable(shared) { mutableStateOf(shared.subject.ifBlank { "Shared item" }) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
@@ -543,7 +576,7 @@ fun ShareIntakeSheet(
                                     for (u in shared.uris) app.api.uploadUri(context, u, photosId)
                                 }
                                     .onSuccess { onDone() }
-                                    .onFailure { error = it.message ?: "Upload failed" }
+                                    .onFailure { error = it.userMessage() }
                                 busy = false
                             }
                         },
@@ -561,7 +594,7 @@ fun ShareIntakeSheet(
                                 for (u in shared.uris) app.api.uploadUri(context, u, null)
                             }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Upload failed" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -599,7 +632,7 @@ fun ShareIntakeSheet(
                         scope.launch {
                             runCatching { app.api.addTitle("article", shared.url) }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Couldn't save article" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -617,7 +650,7 @@ fun ShareIntakeSheet(
                             val body = listOfNotNull(shared.url, shared.text.takeIf { it.isNotBlank() }).joinToString("\n\n")
                             runCatching { app.api.createEntity("note", title.trim().ifBlank { "Note" }, body) }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Failed" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -638,7 +671,7 @@ fun ShareIntakeSheet(
                                 app.api.createEntity("task", title.trim().ifBlank { "Task" }, shared.url, properties = props)
                             }
                                 .onSuccess { onDone() }
-                                .onFailure { error = it.message ?: "Failed" }
+                                .onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -685,7 +718,7 @@ fun SettingsScreen(onBack: () -> Unit) {
         HealthSync.turnOn(context)
         healthMsg = "Syncing..."
         scope.launch {
-            healthMsg = runCatching { HealthSync.sync(app) }.getOrElse { "Sync failed: ${it.message}" }
+            healthMsg = runCatching { HealthSync.sync(app) }.getOrElse { "Sync failed: ${it.userMessage()}" }
             loadMeta()
         }
     }
@@ -760,7 +793,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         Column {
                             Text("Auto-backup photos & videos", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Uploads new DCIM camera roll items into Photos",
+                                "Uploads every photo and video in your camera roll to Photos",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.mutedText,
                             )
@@ -806,8 +839,8 @@ fun SettingsScreen(onBack: () -> Unit) {
                             askPhotoPerms.launch(PhotoBackup.requiredPermissions())
                         } else {
                             backupMsg = "Checking camera roll..."
-                            scope.launch {
-                                backupMsg = runCatching { PhotoBackup.runOnce(app) }.getOrElse { "Backup failed: ${it.message}" }
+                            app.scope.launch {
+                                backupMsg = runCatching { PhotoBackup.runOnce(app) }.getOrElse { "Backup paused: ${it.userMessage()}" }
                             }
                         }
                     },
