@@ -5,11 +5,10 @@ import { Download, ExternalLink, Loader2, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { keys, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
-import { BackLink, BarButton, barButton, Page, Section, TopBar } from "@/components/page"
+import { BackLink, BarButton, barButton, Page, TopBar } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
-import { EntityNotes } from "@/features/editor/entity-notes"
 import { fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText } from "./api"
 import { KindIcon } from "./files-page"
 import { useDocumentTitle } from "@/lib/document-title"
@@ -128,11 +127,7 @@ export function FilePage() {
         )}
       </div>
 
-      <Section title="Your notes" className="mt-10">
-        <EntityNotes entity={f} placeholder="Notes about this file…" />
-      </Section>
-
-      <EntityLinksSection entityId={f.id} className="mt-8" />
+      <EntityLinksSection entityId={f.id} className="mt-10" />
     </Page>
   )
 }

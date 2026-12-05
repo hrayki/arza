@@ -7,12 +7,11 @@ import { api, ApiError, unwrap, type Entity } from "@/api/client"
 import { useEntity, useUpdateEntity } from "@/api/hooks"
 import { Clamp, Detail, Fact, Facts } from "@/components/detail"
 import { EntityLinksSection } from "@/components/entity-links"
-import { BackLink, barButton, Page, Section, Tag, TopBar } from "@/components/page"
+import { BackLink, barButton, Page, Tag, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { mediaDoors, useBelongsTo } from "@/components/places"
-import { EntityNotes } from "@/features/editor/entity-notes"
 import { cn } from "@/lib/utils"
 import { libraryKeys, mediaMeta, statusesFor, useBookEditions, useRefreshMedia, useSetBookEdition } from "./api"
 import { Attribution, Poster, StatusPicker } from "./bits"
@@ -224,11 +223,7 @@ function Title({ entity }: { entity: Entity }) {
         {isShow && <Episodes show={entity} />}
         {entity.type === "podcast" && <PodcastEpisodes podcast={entity} />}
 
-        <Section title="Your notes" className="mt-10">
-          <EntityNotes entity={entity} short placeholder={`Your thoughts on ${entity.title}…`} />
-        </Section>
-
-        <EntityLinksSection entityId={entity.id} className="mt-8" />
+        <EntityLinksSection entityId={entity.id} className="mt-10" />
 
         {entity.metadata_source && <Attribution className="mt-10" source={entity.metadata_source} kind={entity.type} />}
       </Detail>

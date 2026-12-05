@@ -14,11 +14,10 @@ type Props = EditorHooks & {
   autoFocus?: boolean
   placeholder?: string
   readOnly?: boolean
-  short?: boolean
   ref?: Ref<MarkdownEditorHandle>
 }
 
-export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus, placeholder, readOnly, short, ref }: Props) {
+export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus, placeholder, readOnly, ref }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const latest = useRef({ onChange, onOpenEntity })
@@ -61,5 +60,5 @@ export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus
     },
   }))
 
-  return <div ref={host} className={short ? "min-h-24 [&_.cm-content]:pb-6!" : "min-h-[50vh]"} />
+  return <div ref={host} className="min-h-[50vh]" />
 }

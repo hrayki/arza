@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { EntityNotes } from "@/features/editor/entity-notes"
 import { useDocumentTitle } from "@/lib/document-title"
 import { libraryKeys, mediaMeta, statusLabel, useLibrary } from "./api"
 import { Poster, Progress, StatusDot } from "./bits"
@@ -321,10 +320,6 @@ function SeriesDetailView({ detail }: { detail: NonNullable<ReturnType<typeof us
               })}
             </div>
           )}
-        </Section>
-
-        <Section title="Series notes">
-          <EntityNotes entity={detail.series} placeholder={`Your notes on ${detail.series.title}…`} />
         </Section>
       </div>
 

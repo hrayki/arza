@@ -30,7 +30,7 @@ async function saveBody(id: string, body: string, version: number, base: string)
   }
 }
 
-export function EntityNotes({ entity, placeholder, short }: { entity: Entity; placeholder?: string; short?: boolean }) {
+export function EntityNotes({ entity, placeholder }: { entity: Entity; placeholder?: string }) {
   const qc = useQueryClient()
   const openEntity = useOpenEntity()
   const editor = useRef<MarkdownEditorHandle>(null)
@@ -164,7 +164,6 @@ export function EntityNotes({ entity, placeholder, short }: { entity: Entity; pl
         ref={editor}
         initialValue={entity.body ?? ""}
         placeholder={placeholder}
-        short={short}
         onChange={(body) => {
           pending.current = body
           if (conflicted.current) return
