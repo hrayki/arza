@@ -75,7 +75,6 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	t.Setenv("ARZA_RELEASES_URL", releases.URL)
 	t.Setenv("ARZA_MANAGED", "1")
 	t.Setenv("ARZA_LAUNCHER_PUBKEY", "x")
-	t.Setenv("ARZA_LAUNCHER_SIGNATURES", "ed25519+ml-dsa-87")
 	old := httpapi.Version
 	httpapi.Version = "0.4.0"
 	t.Cleanup(func() { httpapi.Version = old })

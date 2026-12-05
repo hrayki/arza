@@ -30,21 +30,14 @@ type UpdateInfo struct {
 	ReleaseURL      string            `json:"release_url,omitempty"`
 	UpdateAvailable bool              `json:"update_available"`
 	Managed         bool              `json:"managed"`
-	LauncherOld     bool              `json:"launcher_old,omitempty"`
 	LastStatus      *UpdateStatusFile `json:"last_status,omitempty"`
 	CheckError      string            `json:"check_error,omitempty"`
 }
 
 const interruptedAfter = 10 * time.Minute
 
-func launcher() (managed, old bool) {
-	if os.Getenv("ARZA_MANAGED") != "1" || strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) == "" {
-		return false, false
-	}
-	if !strings.Contains(os.Getenv("ARZA_LAUNCHER_SIGNATURES"), "ml-dsa-87") {
-		return false, true
-	}
-	return true, false
+func managed() bool {
+	return os.Getenv("ARZA_MANAGED") == "1" && strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) != ""
 }
 
 func (s *Service) SetUpdateTrigger(fn func()) {
@@ -143,7 +136,7 @@ func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (
 }
 
 func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
-	managed, old := launcher()
+	managed := managed()
 
 	s.updateMu.Lock()
 	if !refresh && s.updateCache != nil && time.Since(s.updateCheckedAt) < 10*time.Minute {
@@ -151,7 +144,6 @@ func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refres
 		s.updateMu.Unlock()
 		cached.CurrentVersion = currentVersion
 		cached.Managed = managed
-		cached.LauncherOld = old
 		cached.LastStatus = s.readUpdateStatus()
 		return &cached, nil
 	}
@@ -160,7 +152,6 @@ func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refres
 	info := &UpdateInfo{
 		CurrentVersion: currentVersion,
 		Managed:        managed,
-		LauncherOld:    old,
 		LastStatus:     s.readUpdateStatus(),
 	}
 
@@ -247,11 +238,7 @@ func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*Upda
 }
 
 func (s *Service) updateBlocker() error {
-	managed, old := launcher()
-	if old {
-		return domain.Invalid("update", "this container image's launcher is too old to check a release's signatures; pull the current image to update")
-	}
-	if !managed {
+	if !managed() {
 		return domain.Invalid("update", "in-app updates require running inside the signed Arza launcher image")
 	}
 	s.updateMu.Lock()

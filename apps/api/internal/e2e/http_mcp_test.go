@@ -307,16 +307,6 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 	t.Setenv("ARZA_MANAGED", "1")
 	t.Setenv("ARZA_LAUNCHER_PUBKEY", "AAAA")
 	r = doJSON(http.MethodPost, "/api/v1/system/update", nil)
-	if r.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 under a launcher that checks only Ed25519, got %d", r.StatusCode)
-	}
-	r.Body.Close()
-	if triggered.Load() {
-		t.Fatalf("an update was handed to a launcher that checks only Ed25519")
-	}
-
-	t.Setenv("ARZA_LAUNCHER_SIGNATURES", "ed25519+ml-dsa-87")
-	r = doJSON(http.MethodPost, "/api/v1/system/update", nil)
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("trigger managed update: %d", r.StatusCode)
 	}
