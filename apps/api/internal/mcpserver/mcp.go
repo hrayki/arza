@@ -886,7 +886,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Description: "List what's next: the next episode of each active show and podcast, and the next title to start in each started series (in series order).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		res, err := svc.UpNext(ctx, true)
+		res, err := svc.UpNext(ctx)
 		if err != nil {
 			return nil, nil, err
 		}

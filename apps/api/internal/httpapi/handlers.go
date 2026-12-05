@@ -1156,10 +1156,8 @@ func (s *Server) registerRoutes() {
 		})
 
 	huma.Register(api, huma.Operation{OperationID: "mediaUpNext", Method: http.MethodGet, Path: "/api/v1/media/up-next"},
-		func(ctx context.Context, in *struct {
-			Titles bool `query:"titles" doc:"Also return the next title to start in each started series."`
-		}) (*struct{ Body []service.UpNextItem }, error) {
-			res, err := s.svc.UpNext(ctx, in.Titles)
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []service.UpNextItem }, error) {
+			res, err := s.svc.UpNext(ctx)
 			if err != nil {
 				return nil, mapErr(err)
 			}

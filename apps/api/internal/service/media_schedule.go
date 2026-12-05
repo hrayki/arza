@@ -420,7 +420,7 @@ func (s *Service) refreshAiringMedia(ctx context.Context) {
 
 type UpNextItem struct {
 	Item        domain.EntitySummary  `json:"item"`
-	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty" required:"true" doc:"Absent on title entries, which come only with titles=true."`
+	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty"`
 	Watched     int                   `json:"watched"`
 	Total       int                   `json:"total"`
 	Remaining   int                   `json:"remaining"`
@@ -452,7 +452,7 @@ type ShowProgressSummary struct {
 	Seasons     []SeasonProgress      `json:"seasons"`
 }
 
-func (s *Service) UpNext(ctx context.Context, titles bool) ([]UpNextItem, error) {
+func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return nil, err
@@ -512,14 +512,7 @@ func (s *Service) UpNext(ctx context.Context, titles bool) ([]UpNextItem, error)
 			Aired:       aired,
 		})
 	}
-	out, err := s.inSeriesOrder(ctx, p, episodes, watched)
-	if err != nil {
-		return nil, err
-	}
-	if !titles {
-		out = slices.DeleteFunc(out, func(u UpNextItem) bool { return u.NextEpisode == nil })
-	}
-	return out, nil
+	return s.inSeriesOrder(ctx, p, episodes, watched)
 }
 
 type upNextEntry struct {

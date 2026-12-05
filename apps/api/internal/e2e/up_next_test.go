@@ -1,8 +1,6 @@
 package e2e
 
 import (
-	"encoding/json"
-	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
@@ -11,7 +9,7 @@ import (
 )
 
 func TestUpNextFollowsSeriesOrder(t *testing.T) {
-	o, cookies := newOwnerServer(t)
+	o, _ := newOwnerServer(t)
 	svc, ctx, ai := o.svc, userCtx("dev"), aiCtx("Claude")
 	item := func(typ, title, status string, locked bool) uuid.UUID {
 		t.Helper()
@@ -76,7 +74,7 @@ func TestUpNextFollowsSeriesOrder(t *testing.T) {
 		return nil
 	}
 
-	all, err := svc.UpNext(ctx, true)
+	all, err := svc.UpNext(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,22 +96,7 @@ func TestUpNextFollowsSeriesOrder(t *testing.T) {
 		t.Fatalf("a show in no series changed: %+v", solo)
 	}
 
-	res := o.do(http.MethodGet, "/api/v1/media/up-next", nil, cookies, "")
-	var plain []map[string]any
-	if err := json.NewDecoder(res.Body).Decode(&plain); err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	if len(plain) != 2 {
-		t.Fatalf("the default response has %d entries, want the two with an episode", len(plain))
-	}
-	for _, u := range plain {
-		if u["next_episode"] == nil {
-			t.Fatalf("an entry without next_episode reached an old client: %+v", u)
-		}
-	}
-
-	seen, err := svc.UpNext(ai, true)
+	seen, err := svc.UpNext(ai)
 	if err != nil {
 		t.Fatal(err)
 	}

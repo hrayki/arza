@@ -1964,8 +1964,7 @@ export interface components {
         UpNextItem: {
             aired?: string;
             item: components["schemas"]["EntitySummary"];
-            /** @description Absent on title entries, which come only with titles=true. */
-            next_episode: components["schemas"]["EntitySummary"];
+            next_episode?: components["schemas"]["EntitySummary"];
             /** Format: int64 */
             remaining: number;
             series?: components["schemas"]["UpNextSeries"];
@@ -3277,10 +3276,7 @@ export interface operations {
     };
     mediaUpNext: {
         parameters: {
-            query?: {
-                /** @description Also return the next title to start in each started series. */
-                titles?: boolean;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;

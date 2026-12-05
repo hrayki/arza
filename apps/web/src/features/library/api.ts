@@ -148,8 +148,7 @@ export function useRefreshPodcast(id: string) {
 export function useUpNext() {
   return useQuery({
     queryKey: libraryKeys.upNext,
-    queryFn: async (): Promise<UpNextEntry[]> =>
-      (await unwrap(api.GET("/api/v1/media/up-next", { params: { query: { titles: true } } }))) ?? [],
+    queryFn: async (): Promise<UpNextEntry[]> => (await unwrap(api.GET("/api/v1/media/up-next"))) ?? [],
   })
 }
 
