@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -144,84 +143,9 @@ func (s *Service) GetSeries(ctx context.Context, id uuid.UUID) (*SeriesDetail, e
 }
 
 func (s *Service) SetSeriesItems(ctx context.Context, seriesID uuid.UUID, entries []SeriesEntryInput) (*SeriesDetail, error) {
-	p, err := writer(ctx)
-	if err != nil {
+	if _, err := s.ChangeSeries(ctx, seriesID, SeriesChange{Replace: entries, ReplaceAll: true}); err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &seriesID); err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		id := entry.ID
-		if err := s.checkLockedForAI(ctx, p, &id); err != nil {
-			return nil, err
-		}
-	}
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		ser, err := q.GetEntity(ctx, seriesID, false)
-		if err != nil || ser.Type != "series" {
-			return domain.ErrNotFound
-		}
-		sk, _ := ser.Properties["kind"].(string)
-		seen := make(map[uuid.UUID]bool, len(entries))
-		targets := make([]store.LabeledTarget, 0, len(entries))
-		for i, entry := range entries {
-			if seen[entry.ID] {
-				continue
-			}
-			item, err := q.GetEntity(ctx, entry.ID, false)
-			if errors.Is(err, domain.ErrNotFound) {
-				return domain.Invalid("items", "item %s not found", entry.ID)
-			} else if err != nil {
-				return err
-			}
-			if item.Type != sk {
-				return domain.Invalid("items", "%q is a %s, expected %s", item.Title, item.Type, sk)
-			}
-			pos := float64(i + 1)
-			if entry.Position != nil {
-				pos = *entry.Position
-			}
-			seen[entry.ID] = true
-			targets = append(targets, store.LabeledTarget{
-				TargetID: entry.ID,
-				Position: pos,
-				Label:    strings.TrimSpace(entry.Label),
-			})
-		}
-
-		rels, err := q.ListRelations(ctx, seriesID)
-		if err != nil {
-			return err
-		}
-		before := make([]map[string]any, 0)
-		for _, r := range rels {
-			if r.Type == domain.RelationInSeries && r.SourceID == seriesID {
-				pos := 0.0
-				if r.Position != nil {
-					pos = *r.Position
-				}
-				before = append(before, map[string]any{
-					"id":       r.TargetID.String(),
-					"position": pos,
-					"label":    r.Label,
-				})
-			}
-		}
-
-		if err := q.ReplaceLabeledRelations(ctx, seriesID, domain.RelationInSeries, targets); err != nil {
-			return err
-		}
-		return q.RecordActivity(ctx, domain.Activity{
-			EntityID: &seriesID, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
-			Action:  domain.ActionUpdated,
-			Changes: map[string]any{"type": ser.Type, "title": ser.Title, "series_before": before},
-		})
-	})
-	if err != nil {
-		return nil, err
-	}
-	s.publish("series", seriesID, nil, domain.ActionUpdated)
 	return s.GetSeries(ctx, seriesID)
 }
 

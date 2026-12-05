@@ -20,7 +20,22 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 4
+const CurrentSchemaVersion = 6
+
+const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
+	SELECT value FROM json_each(e.metadata, '$.authors')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.directors')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.cast')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.developers')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.publishers')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.publisher')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.network')
+	UNION ALL SELECT value FROM json_each(e.metadata, '$.series')
+	UNION ALL SELECT a.title FROM entities a
+		WHERE a.id IN (json_extract(e.properties, '$.artist'), json_extract(e.properties, '$.album')) AND a.deleted_at IS NULL AND a.locked = 0
+	UNION ALL SELECT s.title FROM relations r JOIN entities s ON s.id = r.source_id
+		WHERE r.target_id = e.id AND r.type = 'in_series' AND s.deleted_at IS NULL AND s.locked = 0
+) p WHERE typeof(p.value) = 'text' AND trim(p.value) != '')), '')`
 
 var migrations = map[int]string{
 	2: `
@@ -76,6 +91,34 @@ CREATE TABLE IF NOT EXISTS music_listens (
 CREATE INDEX IF NOT EXISTS idx_music_listens_track ON music_listens(track_id, played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_music_listens_time ON music_listens(played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_entities_file_dhash ON entities(json_extract(metadata, '$.dhash')) WHERE type = 'file' AND deleted_at IS NULL;
+`,
+	5: `
+DROP TABLE IF EXISTS entities_fts;
+DROP TABLE IF EXISTS entities_trgm;
+CREATE VIRTUAL TABLE entities_fts USING fts5(entity_id UNINDEXED, title, people, body, doc_text, tokenize='porter unicode61');
+CREATE VIRTUAL TABLE entities_trgm USING fts5(entity_id UNINDEXED, title, people, tokenize='trigram');
+INSERT INTO entities_fts (entity_id, title, people, body, doc_text)
+	SELECT e.id, e.title, ` + FTSPeople + `, COALESCE(e.body, ''), COALESCE(ft.text, '')
+	FROM entities e LEFT JOIN file_texts ft ON ft.entity_id = e.id WHERE e.deleted_at IS NULL;
+INSERT INTO entities_trgm (entity_id, title, people)
+	SELECT entity_id, title, people FROM entities_fts WHERE title != '' OR people != '';
+`,
+	6: `
+CREATE TABLE IF NOT EXISTS file_links (
+    token_hash  BLOB PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('download', 'upload')),
+    entity_id   TEXT,
+    name        TEXT NOT NULL DEFAULT '',
+    max_bytes   INTEGER NOT NULL DEFAULT 0,
+    actor_kind  TEXT NOT NULL,
+    actor_id    TEXT NOT NULL,
+    actor_label TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);
 `,
 }
 

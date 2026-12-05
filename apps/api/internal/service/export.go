@@ -140,7 +140,7 @@ func writeZipEntry(zw *zip.Writer, name string, r io.Reader) error {
 	return err
 }
 
-var importedFileKey = regexp.MustCompile(`^files/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(original|thumb|preview)(\.[^/\\\x00]{1,64})?$`)
+var importedFileKey = regexp.MustCompile(`^files/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(original|thumb|preview)(-[0-9a-f]{8})?(\.[^/\\\x00]{1,64})?$`)
 
 const maxImportedText = 16 << 20
 

@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 	"github.com/hrayki/arza/apps/api/internal/service"
@@ -25,8 +28,19 @@ type ownerServer struct {
 
 func newOwnerServer(t *testing.T) (*ownerServer, []*http.Cookie) {
 	t.Helper()
-	svc, _ := newTestService(t)
-	ts := httptest.NewServer(httpapi.New(svc))
+	return newOwnerServerWith(t, nil)
+}
+
+func newOwnerServerWith(t *testing.T, configure func(cfg *config.Config, url string)) (*ownerServer, []*http.Cookie) {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	svc, _ := newTestServiceWith(t, func(cfg *config.Config) {
+		if configure != nil {
+			configure(cfg, "http://"+ts.Listener.Addr().String())
+		}
+	})
+	ts.Config.Handler = httpapi.New(svc)
+	ts.Start()
 	t.Cleanup(ts.Close)
 	inv, err := svc.CreateSetupInvite(context.Background())
 	if err != nil {
@@ -257,5 +271,100 @@ func TestAICannotUndoItsWayToComputerAccess(t *testing.T) {
 	}
 	if on := svc.GetSettingString(uctx, "allow_computers", ""); on == "true" {
 		t.Fatalf("computer access is back on")
+	}
+}
+
+func TestMCPTakesOnlyTokensMadeForAIClients(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	var session string
+	for _, c := range cookies {
+		if c.Name == "arza_session" {
+			session = c.Value
+		}
+	}
+	if session == "" {
+		t.Fatal("no session cookie after sign-up")
+	}
+	tok, _, err := o.svc.CreateAPIToken(userCtx("dev"), "assistant", "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	initialize := map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
+		"protocolVersion": "2025-03-26", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "t", "version": "1"},
+	}}
+	call := func(cookies []*http.Cookie, bearer string) int {
+		b, _ := json.Marshal(initialize)
+		req, _ := http.NewRequest(http.MethodPost, o.ts.URL+"/mcp", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode
+	}
+	if code := call(nil, session); code != http.StatusUnauthorized {
+		t.Fatalf("a session token as a bearer reached /mcp: %d", code)
+	}
+	if code := call(cookies, ""); code != http.StatusUnauthorized {
+		t.Fatalf("a session cookie reached /mcp: %d", code)
+	}
+	if code := call(nil, tok); code != http.StatusOK {
+		t.Fatalf("an API token was refused on /mcp: %d", code)
+	}
+}
+
+func TestAIRelationsLeaveOutLockedAndTrashedItems(t *testing.T) {
+	svc, _ := newTestService(t)
+	uctx, actx := userCtx("owner"), aiCtx("Claude")
+	note, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "Hub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	locked, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "Diary", Locked: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trashed, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "Old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible, err := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "note", Title: "Plain"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range []uuid.UUID{locked.ID, trashed.ID, visible.ID} {
+		if err := svc.LinkEntities(uctx, note.ID, other, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.DeleteEntity(uctx, trashed.ID); err != nil {
+		t.Fatal(err)
+	}
+	rels, err := svc.ListRelations(actx, note.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rels) != 1 || rels[0].TargetID != visible.ID {
+		t.Fatalf("an AI sees relations to hidden items: %+v", rels)
+	}
+	acts, err := svc.ListActivity(actx, nil, "", 50, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range acts {
+		if raw, _ := json.Marshal(a); strings.Contains(string(raw), locked.ID.String()) {
+			t.Fatalf("recent activity tells an AI about the locked item: %s", raw)
+		}
+	}
+	if all, err := svc.ListRelations(uctx, note.ID); err != nil || len(all) != 3 {
+		t.Fatalf("the owner should still see every relation: %d %v", len(all), err)
 	}
 }

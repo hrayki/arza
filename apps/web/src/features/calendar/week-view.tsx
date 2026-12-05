@@ -1,5 +1,5 @@
 import { Repeat } from "lucide-react"
-import { addDays, addMinutes, format, isToday, startOfDay } from "date-fns"
+import { addMinutes, format, isToday, startOfDay } from "date-fns"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
@@ -9,17 +9,17 @@ import { layoutDay, onDay, sortEvents, timeLabel, type CalEvent } from "./events
 const HOUR = 48
 
 type Props = {
-  weekStart: Date
+  days: Date[]
   events: CalEvent[]
   onCreate: (day: Date, start?: Date) => void
   onOpen: (id: string) => void
 }
 
-export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
+export function WeekView({ days, events, onCreate, onOpen }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const now = useNow()
-  const lanes = useLanes(scroller)
+  const lanes = useLanes(scroller, days.length)
+  const columns = { gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: HOUR * 7.5 })
@@ -30,7 +30,7 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] overflow-y-hidden border-b [scrollbar-gutter:stable]">
+      <div className="grid overflow-y-hidden border-b [scrollbar-gutter:stable]" style={columns}>
         <div />
         {days.map((d) => (
           <div key={d.toISOString()} className="flex items-baseline gap-1.5 border-l px-2 py-1.5">
@@ -70,7 +70,7 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
       </div>
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-        <div className="relative grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: HOUR * 24 }}>
+        <div className="relative grid" style={{ ...columns, height: HOUR * 24 }}>
           <div className="relative">
             {Array.from({ length: 23 }, (_, h) => (
               <div
@@ -115,17 +115,17 @@ export function WeekView({ weekStart, events, onCreate, onOpen }: Props) {
 const MORE_WIDTH = 30
 const LANE_WIDTH = 64
 
-function useLanes(scroller: RefObject<HTMLDivElement | null>) {
+function useLanes(scroller: RefObject<HTMLDivElement | null>, count: number) {
   const [lanes, setLanes] = useState(2)
   useEffect(() => {
     const el = scroller.current
     if (!el) return
-    const measure = () => setLanes(Math.max(1, Math.floor(((el.clientWidth - 56) / 7 - MORE_WIDTH) / LANE_WIDTH)))
+    const measure = () => setLanes(Math.max(1, Math.floor(((el.clientWidth - 56) / count - MORE_WIDTH) / LANE_WIDTH)))
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     measure()
     return () => observer.disconnect()
-  }, [scroller])
+  }, [scroller, count])
   return lanes
 }
 

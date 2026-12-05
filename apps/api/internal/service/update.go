@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
@@ -31,6 +34,12 @@ type UpdateInfo struct {
 	CheckError      string            `json:"check_error,omitempty"`
 }
 
+const interruptedAfter = 10 * time.Minute
+
+func managed() bool {
+	return os.Getenv("ARZA_MANAGED") == "1" && strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) != ""
+}
+
 func (s *Service) SetUpdateTrigger(fn func()) {
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
@@ -45,6 +54,10 @@ func (s *Service) readUpdateStatus() *UpdateStatusFile {
 	var st UpdateStatusFile
 	if err := json.Unmarshal(b, &st); err != nil {
 		return nil
+	}
+	if st.Status == "updating" && time.Since(st.At) > interruptedAfter {
+		st.Status = "error"
+		st.Error = "it was interrupted"
 	}
 	return &st
 }
@@ -93,7 +106,37 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
-	managed := os.Getenv("ARZA_MANAGED") == "1" && strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) != ""
+	return s.checkUpdate(ctx, currentVersion, refresh)
+}
+
+type UpdateCheck struct {
+	*UpdateInfo
+	CanUpdate    bool   `json:"can_update"`
+	WhyNot       string `json:"why_not,omitempty"`
+	ApplyAllowed bool   `json:"apply_allowed"`
+}
+
+func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (*UpdateCheck, error) {
+	if _, err := principal(ctx); err != nil {
+		return nil, err
+	}
+	info, err := s.checkUpdate(ctx, currentVersion, false)
+	if err != nil {
+		return nil, err
+	}
+	out := &UpdateCheck{UpdateInfo: info, CanUpdate: true, ApplyAllowed: s.GetSettingBool(ctx, "allow_ai_updates")}
+	if err := s.updateBlocker(); err != nil {
+		out.CanUpdate, out.WhyNot = false, err.Error()
+		var ve *domain.ValidationError
+		if errors.As(err, &ve) {
+			out.WhyNot = ve.Message
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
+	managed := managed()
 
 	s.updateMu.Lock()
 	if !refresh && s.updateCache != nil && time.Since(s.updateCheckedAt) < 10*time.Minute {
@@ -152,18 +195,85 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 }
 
 func (s *Service) TriggerUpdate(ctx context.Context) error {
-	if _, err := owner(ctx); err != nil {
+	p, err := owner(ctx)
+	if err != nil {
 		return err
 	}
-	if os.Getenv("ARZA_MANAGED") != "1" || strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) == "" {
+	to := ""
+	s.updateMu.Lock()
+	if s.updateCache != nil {
+		to = s.updateCache.LatestVersion
+	}
+	s.updateMu.Unlock()
+	return s.startUpdate(ctx, p, "", to)
+}
+
+var ErrAIUpdatesOff = errors.New(`installing updates from an AI client is off; the owner can turn on "AI clients can install updates" in Settings → Updates`)
+
+func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.IsAI() && !s.GetSettingBool(ctx, "allow_ai_updates") {
+		return nil, ErrAIUpdatesOff
+	}
+	if err := s.updateBlocker(); err != nil {
+		return nil, err
+	}
+	info, err := s.checkUpdate(ctx, currentVersion, true)
+	if err != nil {
+		return nil, err
+	}
+	if !info.UpdateAvailable {
+		if info.CheckError != "" {
+			return nil, domain.Invalid("update", "couldn't check for a newer release: %s", info.CheckError)
+		}
+		return nil, domain.Invalid("update", "no newer release than %s is available", currentVersion)
+	}
+	if err := s.startUpdate(ctx, p, currentVersion, info.LatestVersion); err != nil {
+		return nil, err
+	}
+	return info, nil
+}
+
+func (s *Service) updateBlocker() error {
+	if !managed() {
 		return domain.Invalid("update", "in-app updates require running inside the signed Arza launcher image")
+	}
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if s.updateTrigger == nil {
+		return domain.Invalid("update", "update trigger is not available")
+	}
+	return nil
+}
+
+func (s *Service) startUpdate(ctx context.Context, p domain.Principal, from, to string) error {
+	if err := s.updateBlocker(); err != nil {
+		return err
 	}
 	s.updateMu.Lock()
 	trigger := s.updateTrigger
 	s.updateMu.Unlock()
-	if trigger == nil {
-		return domain.Invalid("update", "update trigger is not available")
+	title := "Update"
+	if to != "" {
+		title = "Update to " + to
 	}
+	changes := map[string]any{"type": "update", "title": title}
+	if from != "" {
+		changes["from"] = from
+	}
+	if to != "" {
+		changes["to"] = to
+	}
+	if err := s.store.Q().RecordActivity(ctx, domain.Activity{
+		ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+		Action: "started", Changes: changes,
+	}); err != nil {
+		return err
+	}
+	s.publish("activity", uuid.Nil, nil, "started")
 	s.writeUpdateStatus(UpdateStatusFile{Status: "updating"})
 	go func() {
 		time.Sleep(250 * time.Millisecond)

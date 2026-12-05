@@ -1707,6 +1707,7 @@ export interface components {
             kind: string;
             overview?: string;
             provider: string;
+            series?: components["schemas"]["Series"];
             subtitle?: string;
             title: string;
             year?: string;
@@ -1746,6 +1747,11 @@ export interface components {
             total: number;
             /** Format: int64 */
             watched: number;
+        };
+        Series: {
+            id?: string;
+            name: string;
+            position?: string;
         };
         SeriesDetail: {
             /**
@@ -1958,13 +1964,25 @@ export interface components {
         UpNextItem: {
             aired?: string;
             item: components["schemas"]["EntitySummary"];
-            next_episode: components["schemas"]["EntitySummary"];
+            next_episode?: components["schemas"]["EntitySummary"];
             /** Format: int64 */
             remaining: number;
+            series?: components["schemas"]["UpNextSeries"];
             /** Format: int64 */
             total: number;
             /** Format: int64 */
             watched: number;
+        };
+        UpNextSeries: {
+            /** Format: int64 */
+            done: number;
+            id: string;
+            label?: string;
+            /** Format: double */
+            position: number;
+            title: string;
+            /** Format: int64 */
+            total: number;
         };
         UpdateEntityInput: {
             /**

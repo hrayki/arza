@@ -3,6 +3,8 @@ package catalog
 import (
 	"context"
 	"errors"
+	"regexp"
+	"strconv"
 
 	"github.com/hrayki/arza/apps/api/internal/readable"
 )
@@ -20,19 +22,53 @@ const (
 
 var Kinds = []Kind{KindMovie, KindShow, KindBook, KindGame, KindPodcast, KindArticle}
 
+var leadingNumber = regexp.MustCompile(`^\d+(\.\d+)?`)
+
 var ErrNotConfigured = errors.New("the title catalog is not configured")
 
 type Result struct {
-	Provider string `json:"provider"`
-	ID       string `json:"id"`
-	Kind     Kind   `json:"kind"`
-	Title    string `json:"title"`
-	Year     string `json:"year,omitempty"`
-	Overview string `json:"overview,omitempty"`
-	Image    string `json:"image,omitempty"`
-	Byline   string `json:"byline,omitempty"`
-	Subtitle string `json:"subtitle,omitempty"`
-	Editions int    `json:"editions,omitempty"`
+	Provider string  `json:"provider"`
+	ID       string  `json:"id"`
+	Kind     Kind    `json:"kind"`
+	Title    string  `json:"title"`
+	Year     string  `json:"year,omitempty"`
+	Overview string  `json:"overview,omitempty"`
+	Image    string  `json:"image,omitempty"`
+	Byline   string  `json:"byline,omitempty"`
+	Subtitle string  `json:"subtitle,omitempty"`
+	Editions int     `json:"editions,omitempty"`
+	Series   *Series `json:"series,omitempty"`
+}
+
+type Series struct {
+	Name     string `json:"name"`
+	Position string `json:"position,omitempty"`
+	ID       string `json:"id,omitempty"`
+}
+
+func (s *Series) Order() (float64, bool) {
+	if s == nil {
+		return 0, false
+	}
+	m := leadingNumber.FindString(s.Position)
+	if m == "" {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(m, 64)
+	return n, err == nil
+}
+
+func (s *Series) addTo(extra map[string]any) {
+	if s == nil {
+		return
+	}
+	extra["series"] = s.Name
+	if s.ID != "" {
+		extra["series_id"] = s.ID
+	}
+	if s.Position != "" {
+		extra["series_position"] = s.Position
+	}
 }
 
 type Title struct {
@@ -54,6 +90,7 @@ type Title struct {
 	ISBN        string
 	Episodes    []Episode
 	Attribution string
+	Series      *Series
 	Extra       map[string]any
 	Copy        *readable.Copy
 }

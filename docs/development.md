@@ -1,6 +1,6 @@
 # Development
 
-Requirements: Go 1.26+, Node 24+ with pnpm 12+, and `ffmpeg` (optional `poppler-utils` and `libheif` for PDF/HEIC
+Requirements: Go 1.27+, Node 24+ with pnpm 12+, and `ffmpeg` (optional `poppler-utils` and `libheif` for PDF/HEIC
 helpers). For Android, JDK 17+ and the Android SDK.
 
 `pnpm dev` starts the Go server on `:7700` and the Vite web dev server on `http://localhost:5173`, storing data in
@@ -43,3 +43,13 @@ helpers). For Android, JDK 17+ and the Android SDK.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
   needs `apps/android/app/google-services.json`; without it the app builds and runs without push.
+
+## Releases
+
+Pushing a tag `vX.Y.Z` that matches `VERSION` runs the release workflow. It signs the server binaries with two keys,
+Ed25519 and ML-DSA-87, and builds the container image whose launcher runs only binaries carrying both signatures.
+`arza-launcher keygen ed25519 FILE` and `arza-launcher keygen ml-dsa-87 FILE` each write a new private key to FILE
+and print its public half. The private keys are the `release` environment's secrets `RELEASE_SIGNING_KEY` and
+`RELEASE_MLDSA_SIGNING_KEY`; the public halves are the repository variables `RELEASE_PUBKEY` and
+`RELEASE_MLDSA_PUBKEY`. The workflow stops before publishing anything when a key is missing or a signature doesn't
+match its public half.

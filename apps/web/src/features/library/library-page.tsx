@@ -1,7 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router"
-import { Check, Layers, Library, Plus } from "lucide-react"
+import { Layers, Library, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
-import { toast } from "sonner"
 import { FilterChips, Page, PageHeader, PageTools } from "@/components/page"
 import { mediaDoors } from "@/components/places"
 import { Teach } from "@/components/teach"
@@ -9,14 +8,14 @@ import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { AddTitleDialog } from "./add-title-dialog"
-import { mediaMeta, statusesFor, useLibraries, useLogViewings, useUpNext, type LibraryItem, type MediaKind } from "./api"
-import { Attribution, Poster, Progress } from "./bits"
+import { statusesFor, useLibraries, type MediaKind } from "./api"
+import { Attribution } from "./bits"
 import { CollectionSkeleton, CollectionView } from "./collection-view"
 import { kindInfo } from "./kinds"
 import { useSeriesList, type SeriesKind } from "./series-api"
 import { CreateSeriesDialog } from "./series-page"
-
-type Sort = "added" | "title" | "year"
+import { buildShelf, seriesOnShelf, type Sort } from "./shelf"
+import { UpNext } from "./up-next"
 
 const sorts: { id: Sort; label: string }[] = [
   { id: "added", label: "Recently added" },
@@ -38,21 +37,6 @@ function remember(key: string, value: string) {
     localStorage.setItem(key, value)
   } catch {
     /* storage unavailable */
-  }
-}
-
-const num = (v: unknown) => (typeof v === "number" ? v : -1)
-
-function sortItems(items: LibraryItem[], sort: Sort) {
-  const out = [...items]
-  const m = (it: LibraryItem, k: string) => ((it.metadata ?? {}) as Record<string, unknown>)[k]
-  switch (sort) {
-    case "title":
-      return out.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
-    case "year":
-      return out.sort((a, b) => num(m(b, "year")) - num(m(a, "year")))
-    default:
-      return out
   }
 }
 
@@ -98,28 +82,14 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   const [creatingSeries, setCreatingSeries] = useState(false)
   const info = kindInfo(kind)
   const media = kind !== "article"
-  const { data: seriesList = [] } = useSeriesList(mixed || !media ? undefined : (kind as SeriesKind), media)
-
-  const collapsedSeries = useMemo(
-    () => (media && status === "all" ? seriesList.filter((s) => s.collapse && s.items.length > 0) : []),
-    [media, seriesList, status],
-  )
-  const collapsedIds = useMemo(() => {
-    const ids = new Set<string>()
-    for (const s of collapsedSeries) {
-      for (const entry of s.items) ids.add(entry.item.id)
-    }
-    return ids
-  }, [collapsedSeries])
-  const stripSeries = useMemo(() => (media ? seriesList.filter((s) => !s.collapse || s.items.length === 0) : []), [media, seriesList])
-
-  const shown = useMemo(() => {
-    const filtered =
-      status === "all"
-        ? items.filter((it) => !collapsedIds.has(it.id))
-        : items.filter((it) => (it.properties as Record<string, unknown>).status === status)
-    return sortItems(filtered, sort)
-  }, [items, status, sort, collapsedIds])
+  const { data: seriesList = [], isLoading: seriesLoading } = useSeriesList(mixed || !media ? undefined : (kind as SeriesKind), media)
+  const loading = isLoading || seriesLoading
+  const series = useMemo(() => (media ? seriesList : []), [media, seriesList])
+  const shelf = useMemo(() => buildShelf(items, series, status, sort), [items, series, status, sort])
+  const stripSeries = useMemo(() => {
+    const carded = seriesOnShelf(series, items)
+    return series.filter((s) => !carded.has(s.series.id))
+  }, [series, items])
 
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
@@ -203,9 +173,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         />
       </PageTools>
 
-      {(mixed || kind === "show" || kind === "podcast") && (
-        <UpNext kind={mixed ? undefined : kind === "show" || kind === "podcast" ? kind : undefined} />
-      )}
+      {media && !loading && <UpNext kind={mixed ? undefined : kind} />}
 
       {stripSeries.length > 0 && (
         <section className="mt-6">
@@ -230,9 +198,9 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
       )}
 
       <div className="mt-6">
-        {isLoading ? (
+        {loading ? (
           <CollectionSkeleton kind={kind} />
-        ) : items.length === 0 && collapsedSeries.length === 0 ? (
+        ) : items.length === 0 ? (
           mixed ? (
             <Teach
               icon={Library}
@@ -258,10 +226,10 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
               {teach[kind].body}
             </Teach>
           )
-        ) : shown.length === 0 && collapsedSeries.length === 0 ? (
+        ) : shelf.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing with this status.</p>
         ) : (
-          <CollectionView items={shown} collapsedSeries={collapsedSeries} />
+          <CollectionView entries={shelf} filtered={status !== "all"} />
         )}
       </div>
 
@@ -278,54 +246,6 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         />
       )}
     </Page>
-  )
-}
-
-function UpNext({ kind }: { kind?: "show" | "podcast" }) {
-  const { data = [] } = useUpNext()
-  const log = useLogViewings()
-  const rows = kind ? data.filter((u) => u.item.type === kind) : data
-  if (!rows.length) return null
-  return (
-    <section className="mt-6">
-      <h2 className="mb-2 text-sm font-semibold">Up next</h2>
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {rows.map((u) => {
-          const ep = u.next_episode
-          const season = Number((ep.properties as Record<string, unknown>)?.season ?? 0)
-          const num = Number((ep.properties as Record<string, unknown>)?.number ?? 0)
-          const epLabel = u.item.type === "show" && season > 0 ? `S${season}E${num} · ${ep.title}` : ep.title
-          return (
-            <div key={u.item.id} className="flex w-72 shrink-0 gap-3 rounded-xl border p-2.5">
-              <Link to="/library/$id" params={{ id: u.item.id }} className="w-14 shrink-0">
-                <Poster src={mediaMeta(u.item, "thumb")} title={u.item.title} kind={u.item.type} />
-              </Link>
-              <div className="flex min-w-0 flex-1 flex-col">
-                <Link to="/library/$id" params={{ id: u.item.id }} className="truncate text-sm font-medium hover:underline">
-                  {u.item.title}
-                </Link>
-                <div className="truncate text-xs text-muted-foreground">{epLabel}</div>
-                <Progress done={u.watched} total={u.total} className="mt-auto" />
-              </div>
-              <button
-                title={u.item.type === "podcast" ? "Mark listened" : "Mark watched today"}
-                aria-label={`Mark ${ep.title} done`}
-                disabled={log.isPending}
-                onClick={() =>
-                  log.mutate(
-                    { ids: [ep.id] },
-                    { onSuccess: () => toast.success(u.item.type === "podcast" ? `Listened: ${ep.title}` : `Watched S${season}E${num}`) },
-                  )
-                }
-                className="flex size-8 shrink-0 items-center justify-center self-center rounded-full border hover:bg-accent"
-              >
-                <Check className="size-4" />
-              </button>
-            </div>
-          )
-        })}
-      </div>
-    </section>
   )
 }
 

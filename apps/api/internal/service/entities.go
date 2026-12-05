@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -436,7 +437,33 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 	if err := s.checkLockedForAI(ctx, p, &entityID); err != nil {
 		return nil, err
 	}
-	return s.store.Q().ListRelations(ctx, entityID)
+	rels, err := s.store.Q().ListRelations(ctx, entityID)
+	if err != nil || !p.IsAI() {
+		return rels, err
+	}
+	out := make([]domain.Relation, 0, len(rels))
+	for _, r := range rels {
+		other := r.TargetID
+		if other == entityID {
+			other = r.SourceID
+		}
+		if hidden, err := s.hiddenFromAI(ctx, p, other); err != nil {
+			return nil, err
+		} else if !hidden {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) hiddenFromAI(ctx context.Context, p domain.Principal, id uuid.UUID) (bool, error) {
+	if !p.IsAI() {
+		return false, nil
+	}
+	if gone, err := s.store.Q().IsDeleted(ctx, id); err != nil || gone {
+		return gone, err
+	}
+	return s.store.Q().IsLockedOrInLockedFolder(ctx, id)
 }
 
 type LinkedItem struct {
@@ -523,42 +550,13 @@ func (s *Service) EditEntityBody(ctx context.Context, id uuid.UUID, oldText, new
 	if cur.Body != nil {
 		body = *cur.Body
 	}
-	var next string
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "append":
-		if body == "" {
-			next = newText
-		} else if strings.HasSuffix(body, "\n") {
-			next = body + newText
-		} else {
-			next = body + "\n" + newText
-		}
-	case "prepend":
-		if body == "" {
-			next = newText
-		} else if strings.HasSuffix(newText, "\n") {
-			next = newText + body
-		} else {
-			next = newText + "\n" + body
-		}
-	case "", "replace":
-		if oldText == "" {
-			return nil, domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
-		}
-		count := strings.Count(body, oldText)
-		if count == 0 {
-			return nil, domain.Invalid("old_text", "text not found in body")
-		}
-		if count > 1 && !replaceAll {
-			return nil, domain.Invalid("old_text", "text appears %d times in body; provide more context or set replace_all=true", count)
-		}
-		if replaceAll {
-			next = strings.ReplaceAll(body, oldText, newText)
-		} else {
-			next = strings.Replace(body, oldText, newText, 1)
-		}
-	default:
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "overwrite" {
 		return nil, domain.Invalid("mode", "mode must be replace, append, or prepend")
+	}
+	next, err := applyTextEdit(body, oldText, newText, replaceAll, m, "body")
+	if err != nil {
+		return nil, err
 	}
 	return s.UpdateEntity(ctx, id, UpdateEntityInput{Body: &next})
 }
@@ -588,6 +586,15 @@ func (s *Service) RestoreEntity(ctx context.Context, id uuid.UUID) (*domain.Enti
 		typ = cur.Type
 		if err := q.RestoreEntity(ctx, id); err != nil {
 			return err
+		}
+		if acts, err := q.ListActivity(ctx, &id, domain.ActionDeleted, 1, 0); err != nil {
+			return err
+		} else if len(acts) == 1 && acts[0].UndoneAt == nil {
+			for _, c := range cascadeIDs(acts[0].Changes) {
+				if err := q.RestoreEntity(ctx, c); err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
+			}
 		}
 		if cur.ParentID != nil {
 			if gone, err := q.IsDeleted(ctx, *cur.ParentID); err != nil {
@@ -641,6 +648,7 @@ func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action 
 	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, 200)
 	out := []domain.Activity{}
 	hidden := map[uuid.UUID]bool{}
 	skipped := 0
@@ -659,6 +667,9 @@ func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action 
 				continue
 			}
 			if len(out) < limit {
+				if err := s.redactForAI(ctx, &a, hidden); err != nil {
+					return nil, err
+				}
 				out = append(out, a)
 			}
 		}
@@ -674,18 +685,61 @@ func (s *Service) activityHiddenFromAI(ctx context.Context, a domain.Activity, c
 	if snapshotLocked(a.Changes["before"]) || snapshotLocked(a.Changes["after"]) {
 		return true, nil
 	}
+	if target, ok := a.Changes["target"].(string); ok {
+		if id, err := uuid.Parse(target); err == nil {
+			if h, err := s.lockedCached(ctx, id, cache); err != nil || h {
+				return h, err
+			}
+		}
+	}
 	if a.EntityID == nil {
 		return false, nil
 	}
-	if h, ok := cache[*a.EntityID]; ok {
+	return s.lockedCached(ctx, *a.EntityID, cache)
+}
+
+func (s *Service) lockedCached(ctx context.Context, id uuid.UUID, cache map[uuid.UUID]bool) (bool, error) {
+	if h, ok := cache[id]; ok {
 		return h, nil
 	}
-	h, err := s.store.Q().IsLockedOrInLockedFolder(ctx, *a.EntityID)
+	h, err := s.store.Q().IsLockedOrInLockedFolder(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	cache[*a.EntityID] = h
+	cache[id] = h
 	return h, nil
+}
+
+func (s *Service) redactForAI(ctx context.Context, a *domain.Activity, cache map[uuid.UUID]bool) error {
+	for _, key := range []string{"series_before", "tracks_before", "cascade"} {
+		raw, ok := a.Changes[key].([]any)
+		if !ok {
+			continue
+		}
+		kept := make([]any, 0, len(raw))
+		for _, v := range raw {
+			idStr, _ := v.(string)
+			if m, ok := v.(map[string]any); ok {
+				idStr, _ = m["id"].(string)
+			}
+			id, err := uuid.Parse(idStr)
+			if err != nil {
+				continue
+			}
+			if h, err := s.lockedCached(ctx, id, cache); err != nil {
+				return err
+			} else if !h {
+				kept = append(kept, v)
+			}
+		}
+		changes := make(map[string]any, len(a.Changes))
+		for k, v := range a.Changes {
+			changes[k] = v
+		}
+		changes[key] = kept
+		a.Changes = changes
+	}
+	return nil
 }
 
 func snapshotLocked(v any) bool {
@@ -702,6 +756,10 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if err != nil {
 		return err
 	}
+	if act, err := s.store.Q().GetActivity(ctx, activityID); err == nil && act.Changes["content_before"] != nil {
+		s.indexMu.Lock()
+		defer s.indexMu.Unlock()
+	}
 	var typ string
 	var eid uuid.UUID
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
@@ -713,7 +771,7 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		if key, ok := act.Changes["setting"].(string); ok && act.EntityID == nil {
-			if p.IsAI() && key == "allow_computers" {
+			if p.IsAI() && ownerOnlySettings[key] {
 				return domain.ErrForbidden
 			}
 			typ = "settings"
@@ -734,6 +792,13 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 				return err
 			} else if locked {
 				return domain.ErrForbidden
+			}
+			if target, err := uuid.Parse(fmt.Sprint(act.Changes["target"])); err == nil {
+				if locked, err := q.IsLockedOrInLockedFolder(ctx, target); err != nil {
+					return err
+				} else if locked {
+					return domain.ErrForbidden
+				}
 			}
 		}
 		switch act.Action {
@@ -789,6 +854,13 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 					}
 				}
 				if err := q.ReplaceRelations(ctx, eid, domain.RelationInPlaylist, ids); err != nil {
+					return err
+				}
+				break
+			}
+			if before, ok := act.Changes["content_before"].(map[string]any); ok {
+				typ = "file"
+				if err := s.undoFileContent(ctx, q, eid, before); err != nil {
 					return err
 				}
 				break
@@ -863,8 +935,44 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if err != nil {
 		return err
 	}
+	if typ == "file" {
+		s.nudgeFiles()
+	}
 	s.publish(typ, eid, nil, "undone")
 	return nil
+}
+
+func applyTextEdit(body, oldText, newText string, replaceAll bool, mode, where string) (string, error) {
+	switch mode {
+	case "append":
+		if body == "" || strings.HasSuffix(body, "\n") {
+			return body + newText, nil
+		}
+		return body + "\n" + newText, nil
+	case "prepend":
+		if body == "" || strings.HasSuffix(newText, "\n") {
+			return newText + body, nil
+		}
+		return newText + "\n" + body, nil
+	case "overwrite":
+		return newText, nil
+	case "", "replace":
+		if oldText == "" {
+			return "", domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
+		}
+		count := strings.Count(body, oldText)
+		if count == 0 {
+			return "", domain.Invalid("old_text", "text not found in %s", where)
+		}
+		if count > 1 && !replaceAll {
+			return "", domain.Invalid("old_text", "text appears %d times in %s; provide more context or set replace_all=true", count, where)
+		}
+		if replaceAll {
+			return strings.ReplaceAll(body, oldText, newText), nil
+		}
+		return strings.Replace(body, oldText, newText, 1), nil
+	}
+	return "", domain.Invalid("mode", "mode must be replace, append, or prepend")
 }
 
 func undoLink(ctx context.Context, q *store.Queries, source uuid.UUID, act *domain.Activity) error {

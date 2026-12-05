@@ -1,12 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import {
   backAfterRestart,
   bare,
+  cantUpdate,
   named,
   setUpdateRestarting,
   updateKey,
@@ -14,6 +16,8 @@ import {
   useUpdateRestarting,
 } from "@/components/update-button"
 import { Line, Section } from "./account-settings"
+
+const settingsKey = ["settings"] as const
 
 export function UpdateSettings() {
   const qc = useQueryClient()
@@ -40,6 +44,12 @@ export function UpdateSettings() {
       toast.error("Arza hasn't come back yet. Reload the page in a minute.")
     },
   })
+  const { data: settings } = useQuery({ queryKey: settingsKey, queryFn: () => unwrap(api.GET("/api/v1/settings")) })
+  const allowAI = useMutation({
+    mutationFn: (on: boolean) => unwrap(api.PATCH("/api/v1/settings", { body: { key: "allow_ai_updates", value: on } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: settingsKey }),
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't change that"),
+  })
   if (!info) return null
 
   const last = info.last_status
@@ -59,7 +69,7 @@ export function UpdateSettings() {
       : info.update_available
         ? info.managed
           ? `${info.latest_version} is out.`
-          : `${info.latest_version} is out. This server can't update itself: update it where you installed Arza.`
+          : `${info.latest_version} is out. ${cantUpdate}`
         : info.latest_version && bare(info.latest_version) === bare(info.current_version)
           ? `Up to date. ${latest}`
           : latest
@@ -107,6 +117,20 @@ export function UpdateSettings() {
             )
           }
         />
+        {info.managed && (
+          <Line
+            label="AI clients can install updates"
+            detail="Let an AI client connected to Arza install a new release and restart the server. Only you can change this."
+            action={
+              <Switch
+                aria-label="AI clients can install updates"
+                checked={settings?.allow_ai_updates === true}
+                disabled={!settings || allowAI.isPending}
+                onCheckedChange={(on) => allowAI.mutate(on)}
+              />
+            }
+          />
+        )}
       </Section>
     </div>
   )

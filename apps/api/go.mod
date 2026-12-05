@@ -1,6 +1,6 @@
 module github.com/hrayki/arza/apps/api
 
-go 1.26.5
+go 1.27.4
 
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.3

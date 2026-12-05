@@ -7,6 +7,7 @@ const kept = new Set([
   "tree",
   "entity",
   "library",
+  "series",
   "money",
   "training",
   "body",

@@ -214,10 +214,11 @@ function Foot() {
   )
   return (
     <div className="shrink-0 border-t px-2.5 pt-2 pb-2.5">
+      <UpdateButton as="row" className={cn(listRow, "mb-1.5")} />
       <div className="flex items-center pl-1">
         <YouMenu />
         <span className="ml-2 min-w-0 flex-1 truncate text-[14px] font-medium">{account?.username}</span>
-        <UpdateButton className={cn(row, "size-7.5 shrink-0 justify-center")} />
+        <UpdateButton as="check" className={cn(row, "size-7.5 shrink-0 justify-center")} />
         {tool("/activity", History, "Recent activity")}
         <Reminders className={cn(row, "size-7.5 shrink-0 justify-center")} />
         {tool("/settings", Settings, "Settings")}

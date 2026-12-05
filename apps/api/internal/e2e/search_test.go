@@ -1,9 +1,14 @@
 package e2e
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -38,5 +43,89 @@ func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
 		if h.ID == doc.ID && !strings.Contains(h.Snippet, "[Alfama]") {
 			t.Fatalf("the document's hit has no quote from it: %q", h.Snippet)
 		}
+	}
+}
+
+func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx, actx := userCtx("owner"), aiCtx("Claude")
+	q := svc.Store().Q()
+	insert := func(typ, title string, md map[string]any, locked bool) *domain.Entity {
+		t.Helper()
+		body := ""
+		e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Body: &body, Properties: map[string]any{}, Metadata: md, Locked: locked}
+		if err := q.InsertEntity(context.Background(), e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	mort := insert("book", "Mort", map[string]any{"authors": []any{"Terry Pratchett"}, "year": 1987.0}, false)
+	hades := insert("game", "Hades", map[string]any{"developers": []any{"Supergiant Games"}, "authors": []any{"Supergiant Games"}}, false)
+	secret := insert("book", "Guards! Guards!", map[string]any{"authors": []any{"Terry Pratchett"}}, true)
+	review := "Pratchett at his best."
+	note, err := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "note", Title: "Reading log", Body: &review})
+	if err != nil {
+		t.Fatal(err)
+	}
+	titled, err := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "note", Title: "Pratchett"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := func(ctx context.Context, query string) []uuid.UUID {
+		t.Helper()
+		hits, err := svc.Search(ctx, query, nil, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []uuid.UUID
+		for _, h := range hits {
+			out = append(out, h.ID)
+		}
+		return out
+	}
+	got := ids(ctx, "pratchett")
+	want := []uuid.UUID{titled.ID, mort.ID, secret.ID, note.ID}
+	if len(got) != 4 || got[0] != want[0] || got[3] != want[3] {
+		t.Fatalf("want the title, then the books by him, then the note: %v", got)
+	}
+	if got := ids(actx, "pratchett"); slices.Contains(got, secret.ID) {
+		t.Fatal("a locked book reached an AI through its author")
+	}
+	if got := ids(ctx, "supergiant"); len(got) != 1 || got[0] != hades.ID {
+		t.Fatalf("a game isn't found by its developer: %v", got)
+	}
+	for _, typo := range []string{"Prachett", "Pratchet", "Supergaint", "Hdaes"} {
+		if got := ids(actx, typo); len(got) == 0 {
+			t.Fatalf("%q finds nothing", typo)
+		}
+	}
+	if got := ids(actx, "Guadrs"); len(got) != 0 {
+		t.Fatalf("a typo found a locked book for an AI: %v", got)
+	}
+
+	ser, err := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "series", Title: "Discworld", Properties: map[string]any{"kind": "book"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ChangeSeries(ctx, ser.ID, service.SeriesChange{Add: []service.SeriesEntryInput{{ID: mort.ID}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(ctx, "discworld"); len(got) != 2 || got[0] != ser.ID || got[1] != mort.ID {
+		t.Fatalf("want the series, then its book: %v", got)
+	}
+	renamed := "Disc World"
+	if _, err := svc.UpdateEntity(ctx, ser.ID, service.UpdateEntityInput{Title: &renamed}); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(ctx, "discworld"); len(got) != 0 {
+		t.Fatalf("the old series name still finds: %v", got)
+	}
+
+	if err := q.SetMetadata(context.Background(), mort.ID, map[string]any{"authors": []any{"Neil Gaiman"}}, "openlibrary"); err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(ctx, "gaiman"); len(got) != 1 || got[0] != mort.ID {
+		t.Fatalf("new metadata isn't searchable: %v", got)
 	}
 }

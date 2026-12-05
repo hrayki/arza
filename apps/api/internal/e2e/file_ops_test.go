@@ -315,9 +315,12 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 			"duration": 1.0,
 			"name":     "tone-clip.mp3",
 		})
-		var mp3File domain.Entity
+		var mp3File struct {
+			Title string `json:"title"`
+			Mime  string `json:"mime"`
+		}
 		_ = json.Unmarshal([]byte(callText(mediaRes)), &mp3File)
-		if mp3File.Title != "tone-clip.mp3" || mp3File.Metadata["mime"] != "audio/mpeg" {
+		if mp3File.Title != "tone-clip.mp3" || mp3File.Mime != "audio/mpeg" {
 			t.Fatalf("unexpected transformed audio: %+v", mp3File)
 		}
 	}

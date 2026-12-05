@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
@@ -60,6 +62,22 @@ func (q *Queries) queryEntities(ctx context.Context, eq entityQuery) ([]domain.E
 
 func (q *Queries) AllOfTypes(ctx context.Context, excludeLocked bool, types ...string) ([]domain.EntitySummary, error) {
 	return q.queryEntities(ctx, entityQuery{types: types, excludeLocked: excludeLocked})
+}
+
+func (q *Queries) SummariesOf(ctx context.Context, ids []uuid.UUID, excludeLocked bool) (map[uuid.UUID]domain.EntitySummary, error) {
+	out := map[uuid.UUID]domain.EntitySummary{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	ph, args := idArgs(ids)
+	list, err := q.queryEntities(ctx, entityQuery{excludeLocked: excludeLocked, cond: `e.id IN (` + ph + `)`, args: args})
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range list {
+		out[it.ID] = it
+	}
+	return out, nil
 }
 
 func (q *Queries) Subscriptions(ctx context.Context, excludeLocked bool) ([]domain.EntitySummary, error) {

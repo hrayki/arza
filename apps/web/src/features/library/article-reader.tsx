@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, useParams } from "@tanstack/react-router"
+import { useParams } from "@tanstack/react-router"
 import { ExternalLink, Highlighter, Loader2, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -240,7 +240,7 @@ function Copy({ entity, html }: { entity: Entity; html: string }) {
       .map((l) => `> ${l.trim()}`)
       .join("\n>\n")
     save.mutate((b) => (b.trim() ? `${b.trimEnd()}\n\n${quote}\n` : `${quote}\n`), {
-      onSuccess: () => toast.success("Highlighted, and added to your notes"),
+      onSuccess: () => toast.success("Highlighted"),
     })
     window.getSelection()?.removeAllRanges()
     setPick(null)
@@ -283,11 +283,7 @@ function Copy({ entity, html }: { entity: Entity; html: string }) {
         </button>
       )}
       <p className="mt-12 border-t pt-4 text-xs text-muted-foreground">
-        A copy Arza kept of the article. Select a passage to highlight it; highlights go to{" "}
-        <Link to="/library/$id" params={{ id: entity.id }} className="underline underline-offset-2">
-          your notes
-        </Link>{" "}
-        on the article.
+        A copy Arza kept of the article. Select a passage to highlight it.
       </p>
     </div>
   )

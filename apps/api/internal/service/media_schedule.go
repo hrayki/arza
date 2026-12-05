@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,25 +39,57 @@ func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query st
 	return p.Search(ctx, strings.TrimSpace(query), kind)
 }
 
+const (
+	TitleAdded    = "added"
+	TitleExisting = "already in library"
+	TitleRestored = "restored from trash"
+)
+
 func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, bool, error) {
+	e, outcome, err := s.AddCatalogTitle(ctx, kind, providerID, status)
+	if err == nil && outcome == TitleAdded {
+		if _, err := s.fileUnderCatalogSeries(ctx, e); err != nil {
+			s.log.Warn("file a title under its series", "id", e.ID, "err", err)
+		}
+	}
+	return e, outcome == TitleExisting, err
+}
+
+func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, string, error) {
 	p, err := writer(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	prov := s.providerFor(kind)
 	if prov == nil {
-		return nil, false, domain.Invalid("kind", "unsupported catalog kind %q", kind)
+		return nil, "", domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
-	if existingID, ok, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID); err == nil && ok {
+	existingID, found, trashed, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID)
+	if err != nil {
+		return nil, "", err
+	}
+	if found {
 		if err := s.checkLockedForAI(ctx, p, &existingID); err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
-		e, err := s.store.Q().GetEntity(ctx, existingID, false)
-		return e, true, err
+		if !trashed {
+			e, err := s.store.Q().GetEntity(ctx, existingID, false)
+			return e, TitleExisting, err
+		}
+		e, err := s.RestoreEntity(ctx, existingID)
+		if err != nil {
+			return nil, "", err
+		}
+		if cur, _ := e.Properties["status"].(string); status != "" && status != cur {
+			if e, err = s.UpdateEntity(ctx, existingID, UpdateEntityInput{Properties: map[string]any{"status": status}}); err != nil {
+				return nil, "", err
+			}
+		}
+		return e, TitleRestored, nil
 	}
 	t, err := prov.Fetch(ctx, kind, providerID)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	md := map[string]any{
 		"provider":    t.Provider,
@@ -87,11 +121,11 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 	}
 	entityType, err := domain.LookupType(string(kind))
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	props, err := entityType.ApplyProperties(map[string]any{}, map[string]any{"status": status})
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	empty := ""
 	src := prov.Name()
@@ -134,11 +168,11 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 		})
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	s.publish(e.Type, e.ID, nil, domain.ActionCreated)
 	out, err := s.store.Q().GetEntity(ctx, e.ID, false)
-	return out, false, err
+	return out, TitleAdded, err
 }
 
 func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.Entity {
@@ -385,12 +419,22 @@ func (s *Service) refreshAiringMedia(ctx context.Context) {
 }
 
 type UpNextItem struct {
-	Item        domain.EntitySummary `json:"item"`
-	NextEpisode domain.EntitySummary `json:"next_episode"`
-	Watched     int                  `json:"watched"`
-	Total       int                  `json:"total"`
-	Remaining   int                  `json:"remaining"`
-	Aired       string               `json:"aired,omitempty"`
+	Item        domain.EntitySummary  `json:"item"`
+	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty"`
+	Watched     int                   `json:"watched"`
+	Total       int                   `json:"total"`
+	Remaining   int                   `json:"remaining"`
+	Aired       string                `json:"aired,omitempty"`
+	Series      *UpNextSeries         `json:"series,omitempty"`
+}
+
+type UpNextSeries struct {
+	ID       uuid.UUID `json:"id"`
+	Title    string    `json:"title"`
+	Position float64   `json:"position"`
+	Label    string    `json:"label,omitempty"`
+	Done     int       `json:"done"`
+	Total    int       `json:"total"`
 }
 
 type SeasonProgress struct {
@@ -418,21 +462,25 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 		return nil, err
 	}
 	today := time.Now().UTC().Format("2006-01-02")
-	out := []UpNextItem{}
+	episodes := []UpNextItem{}
+	watched := map[uuid.UUID]int{}
 	for _, it := range items {
 		st, _ := it.Properties["status"].(string)
 		if st == "dropped" || st == "done" {
 			continue
 		}
 		eps, err := s.store.Q().ChildEpisodes(ctx, it.ID)
+		if p.IsAI() {
+			eps = visibleEpisodes(eps)
+		}
 		if err != nil || len(eps) == 0 {
 			continue
 		}
-		watched := 0
+		seen := 0
 		var nextAired, nextAny *domain.EntitySummary
 		for i := range eps {
 			if done, _ := eps[i].Properties["done"].(bool); done {
-				watched++
+				seen++
 				continue
 			}
 			if nextAny == nil {
@@ -443,7 +491,8 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 				nextAired = &eps[i]
 			}
 		}
-		if st != "in_progress" && watched == 0 {
+		watched[it.ID] = seen
+		if st != "in_progress" && seen == 0 {
 			continue
 		}
 		pick := nextAired
@@ -454,19 +503,154 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 			continue
 		}
 		aired, _ := pick.Metadata["aired"].(string)
-		out = append(out, UpNextItem{
+		episodes = append(episodes, UpNextItem{
 			Item:        it,
-			NextEpisode: *pick,
-			Watched:     watched,
+			NextEpisode: pick,
+			Watched:     seen,
 			Total:       len(eps),
-			Remaining:   len(eps) - watched,
+			Remaining:   len(eps) - seen,
 			Aired:       aired,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Item.UpdatedAt.After(out[j].Item.UpdatedAt)
-	})
-	return out, nil
+	return s.inSeriesOrder(ctx, p, episodes, watched)
+}
+
+type upNextEntry struct {
+	UpNextItem
+	at time.Time
+}
+
+func (s *Service) inSeriesOrder(ctx context.Context, p domain.Principal, episodes []UpNextItem, watched map[uuid.UUID]int) ([]UpNextItem, error) {
+	allSeries, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "series")
+	if err != nil {
+		return nil, err
+	}
+	rels, err := s.store.Q().ListRelationsByType(ctx, domain.RelationInSeries)
+	if err != nil {
+		return nil, err
+	}
+	bySeries := map[uuid.UUID][]domain.Relation{}
+	var memberIDs []uuid.UUID
+	for _, r := range rels {
+		bySeries[r.SourceID] = append(bySeries[r.SourceID], r)
+		memberIDs = append(memberIDs, r.TargetID)
+	}
+	visible, err := s.store.Q().SummariesOf(ctx, memberIDs, p.IsAI())
+	if err != nil {
+		return nil, err
+	}
+	entryOf := map[uuid.UUID]int{}
+	for i, u := range episodes {
+		entryOf[u.Item.ID] = i
+	}
+	finished := func(it domain.EntitySummary) bool {
+		st, _ := it.Properties["status"].(string)
+		return st == "done" || st == "dropped"
+	}
+	watchedOf := func(it domain.EntitySummary) int {
+		if n, ok := watched[it.ID]; ok || (it.Type != "show" && it.Type != "podcast") {
+			return n
+		}
+		eps, err := s.store.Q().ChildEpisodes(ctx, it.ID)
+		if err != nil {
+			return 0
+		}
+		if p.IsAI() {
+			eps = visibleEpisodes(eps)
+		}
+		n := 0
+		for _, ep := range eps {
+			if done, _ := ep.Properties["done"].(bool); done {
+				n++
+			}
+		}
+		watched[it.ID] = n
+		return n
+	}
+	active := func(it domain.EntitySummary) bool {
+		if _, ok := entryOf[it.ID]; ok {
+			return true
+		}
+		st, _ := it.Properties["status"].(string)
+		return st == "in_progress" || (!finished(it) && watchedOf(it) > 0)
+	}
+	type member struct {
+		item     domain.EntitySummary
+		position float64
+		label    string
+	}
+	current, behind := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+	var out []upNextEntry
+	for _, ser := range allSeries {
+		var members []member
+		for i, r := range bySeries[ser.ID] {
+			it, ok := visible[r.TargetID]
+			if !ok {
+				continue
+			}
+			pos := float64(i + 1)
+			if r.Position != nil {
+				pos = *r.Position
+			}
+			members = append(members, member{item: it, position: pos, label: strings.TrimSpace(r.Label)})
+		}
+		started, done := false, 0
+		for _, m := range members {
+			if st, _ := m.item.Properties["status"].(string); st == "done" {
+				done++
+				started = true
+			} else if active(m.item) {
+				started = true
+			}
+		}
+		if len(members) < 2 || !started {
+			continue
+		}
+		cur := slices.IndexFunc(members, func(m member) bool { return active(m.item) })
+		if cur < 0 {
+			cur = slices.IndexFunc(members, func(m member) bool { return !finished(m.item) })
+		}
+		for i, m := range members {
+			if i == cur {
+				current[m.item.ID] = true
+			} else {
+				behind[m.item.ID] = true
+			}
+		}
+		if cur < 0 {
+			continue
+		}
+		m := members[cur]
+		info := &UpNextSeries{ID: ser.ID, Title: ser.Title, Position: m.position, Done: done, Total: len(members)}
+		if m.label != formatPosition(m.position) {
+			info.Label = m.label
+		}
+		if i, ok := entryOf[m.item.ID]; ok {
+			if episodes[i].Series == nil {
+				episodes[i].Series = info
+			}
+			continue
+		}
+		at := m.item.UpdatedAt
+		for _, o := range members {
+			if o.item.UpdatedAt.After(at) {
+				at = o.item.UpdatedAt
+			}
+		}
+		out = append(out, upNextEntry{UpNextItem: UpNextItem{Item: m.item, Series: info}, at: at})
+	}
+	for _, u := range episodes {
+		if behind[u.Item.ID] && !current[u.Item.ID] {
+			continue
+		}
+		out = append(out, upNextEntry{UpNextItem: u, at: u.Item.UpdatedAt})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
+	res := make([]UpNextItem, 0, len(out))
+	for _, e := range out {
+		res = append(res, e.UpNextItem)
+	}
+	return res, nil
 }
 
 func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgressSummary, error) {
@@ -487,6 +671,9 @@ func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgress
 	eps, err := s.store.Q().ChildEpisodes(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if p.IsAI() {
+		eps = visibleEpisodes(eps)
 	}
 	bySeason := map[int]*SeasonProgress{}
 	watched := 0
@@ -523,6 +710,16 @@ func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgress
 		NextEpisode: next,
 		Seasons:     seasons,
 	}, nil
+}
+
+func visibleEpisodes(eps []domain.EntitySummary) []domain.EntitySummary {
+	out := eps[:0:0]
+	for _, ep := range eps {
+		if !ep.Locked {
+			out = append(out, ep)
+		}
+	}
+	return out
 }
 
 func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]catalog.Edition, error) {
@@ -589,6 +786,9 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	}
 	if ed.Published != "" {
 		md["published"] = ed.Published
+		if y := editionYear.FindString(ed.Published); y != "" {
+			md["year"], _ = strconv.Atoi(y)
+		}
 	}
 	if ed.Format != "" {
 		md["edition_format"] = ed.Format
@@ -607,10 +807,14 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	if err := s.store.Q().SetMetadata(ctx, bookID, md, ol.Name()); err != nil {
 		return nil, err
 	}
-	return s.UpdateEntity(ctx, bookID, UpdateEntityInput{
-		Properties: map[string]any{"edition_id": ed.ID},
-	})
+	in := UpdateEntityInput{Properties: map[string]any{"edition_id": ed.ID}}
+	if title := strings.TrimSpace(ed.Title); title != "" {
+		in.Title = &title
+	}
+	return s.UpdateEntity(ctx, bookID, in)
 }
+
+var editionYear = regexp.MustCompile(`\b[12]\d{3}\b`)
 
 func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {
 	p, err := principal(ctx)
@@ -971,4 +1175,91 @@ func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) 
 			s.wakePhones(push.New)
 		}
 	}
+}
+
+type TitleRequest struct {
+	Kind       catalog.Kind
+	ProviderID string
+	Status     string
+	Title      string
+	SeriesID   *uuid.UUID
+	Position   *float64
+	Label      string
+}
+
+type TitleResult struct {
+	ProviderID string     `json:"provider_id"`
+	ID         *uuid.UUID `json:"id,omitempty"`
+	Title      string     `json:"title,omitempty"`
+	Result     string     `json:"result,omitempty"`
+	Status     string     `json:"status,omitempty"`
+	Note       string     `json:"note,omitempty"`
+	Series     string     `json:"series,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+func (s *Service) AddTitles(ctx context.Context, reqs []TitleRequest) []TitleResult {
+	out := make([]TitleResult, 0, len(reqs))
+	for _, r := range reqs {
+		out = append(out, s.addTitleRequest(ctx, r))
+	}
+	return out
+}
+
+func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResult {
+	res := TitleResult{ProviderID: r.ProviderID}
+	e, outcome, err := s.AddCatalogTitle(ctx, r.Kind, strings.TrimSpace(r.ProviderID), r.Status)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	res.ID, res.Title, res.Result = &e.ID, e.Title, outcome
+	var notes []string
+	if title := strings.TrimSpace(r.Title); title != "" && title != e.Title {
+		if outcome == TitleExisting {
+			notes = append(notes, "title not changed")
+		} else if e, err = s.UpdateEntity(ctx, e.ID, UpdateEntityInput{Title: &title}); err != nil {
+			res.Error = err.Error()
+			return res
+		} else {
+			res.Title = e.Title
+		}
+	}
+	if outcome == TitleExisting {
+		res.Status, _ = e.Properties["status"].(string)
+		if r.Status != "" && r.Status != res.Status {
+			notes = append(notes, "status not changed")
+		}
+	}
+	res.Note = strings.Join(notes, "; ")
+	var ch *SeriesChangeResult
+	switch {
+	case r.SeriesID != nil:
+		ch, err = s.ChangeSeries(ctx, *r.SeriesID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: r.Position, Label: r.Label}}})
+	case outcome == TitleAdded:
+		ch, err = s.fileUnderCatalogSeries(ctx, e)
+	}
+	if err != nil {
+		res.Series = "not added to the series: " + err.Error()
+		return res
+	}
+	if ch == nil {
+		return res
+	}
+	switch {
+	case len(ch.Notes) > 0:
+		res.Series = ch.Notes[0]
+	case len(ch.Changes) > 0:
+		c := ch.Changes[0]
+		for _, other := range ch.Changes {
+			if other.ID == e.ID {
+				c = other
+			}
+		}
+		res.Series = fmt.Sprintf("added to %q at position %s", ch.Title, formatPosition(*c.Position))
+		if c.Note != "" {
+			res.Series += "; " + c.Note
+		}
+	}
+	return res
 }

@@ -179,12 +179,15 @@ func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action 
 }
 
 var allowedSettings = map[string]bool{
-	"currency":        true,
-	"time_zone":       true,
-	"weight_unit":     true,
-	"allow_computers": true,
-	"theme":           true,
+	"currency":         true,
+	"time_zone":        true,
+	"weight_unit":      true,
+	"allow_computers":  true,
+	"allow_ai_updates": true,
+	"theme":            true,
 }
+
+var ownerOnlySettings = map[string]bool{"allow_computers": true, "allow_ai_updates": true}
 
 func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	if _, err := principal(ctx); err != nil {
@@ -195,9 +198,10 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	out := map[string]any{
-		"currency":        "USD",
-		"allow_computers": false,
-		"storage_mode":    "local",
+		"currency":         "USD",
+		"allow_computers":  false,
+		"allow_ai_updates": false,
+		"storage_mode":     "local",
 	}
 	if s.storage.Remote() {
 		out["storage_mode"] = "s3"
@@ -238,7 +242,7 @@ func (s *Service) UpdateSetting(ctx context.Context, key string, value any) erro
 	if !allowedSettings[key] {
 		return domain.Invalid("key", "unknown setting %q", key)
 	}
-	if p.IsAI() && key == "allow_computers" {
+	if p.IsAI() && ownerOnlySettings[key] {
 		return domain.ErrForbidden
 	}
 	value, err = validSetting(key, value)
@@ -267,11 +271,12 @@ func (s *Service) UpdateSetting(ctx context.Context, key string, value any) erro
 }
 
 var settingLabels = map[string]string{
-	"currency":        "Currency",
-	"time_zone":       "Time zone",
-	"weight_unit":     "Weight unit",
-	"allow_computers": "Can use my computers",
-	"theme":           "Theme",
+	"currency":         "Currency",
+	"time_zone":        "Time zone",
+	"weight_unit":      "Weight unit",
+	"allow_computers":  "Can use my computers",
+	"allow_ai_updates": "AI clients can install updates",
+	"theme":            "Theme",
 }
 
 var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
@@ -280,9 +285,9 @@ func validSetting(key string, value any) (any, error) {
 	if value == nil {
 		return nil, nil
 	}
-	if key == "allow_computers" {
+	if ownerOnlySettings[key] {
 		if _, ok := value.(bool); !ok {
-			return nil, domain.Invalid("value", "allow_computers is true or false")
+			return nil, domain.Invalid("value", "%s is true or false", key)
 		}
 		return value, nil
 	}

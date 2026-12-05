@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, useNavigate, useParams } from "@tanstack/react-router"
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, ListPlus, Play, Shuffle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -105,6 +105,7 @@ async function musicItem(id: string, qc: ReturnType<typeof useQueryClient>): Pro
 /** An album, artist or playlist of the user's own music, with its tracks. */
 export function MusicItemPage() {
   const { id } = useParams({ strict: false }) as { id: string }
+  const { track } = useSearch({ strict: false }) as { track?: string }
   const qc = useQueryClient()
   const { data } = useQuery({
     queryKey: itemKey(id),
@@ -251,6 +252,7 @@ export function MusicItemPage() {
           tracks={tracks}
           numbered={data.type === "album"}
           covers={data.type !== "album"}
+          highlight={track}
           actions={(t, i) =>
             playlist ? (
               <span className="flex shrink-0 opacity-0 group-hover:opacity-100 max-md:opacity-100">

@@ -311,9 +311,10 @@ func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID, exclude
 }
 
 func (q *Queries) ListTrash(ctx context.Context, types []string, excludeLocked bool, limit, offset int) ([]domain.EntitySummary, error) {
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, 200)
 	query := ""
 	if excludeLocked {
 		query = `WITH RECURSIVE locked_tree(id) AS (

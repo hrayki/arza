@@ -8,13 +8,15 @@ export type { MediaKind }
 
 export type LibraryItem = EntitySummary & { created_at: string; episodes_aired: number; episodes_watched: number }
 export type EpisodeItem = EntitySummary & { season: number; number: number }
-type UpNextEntry = {
+export type UpNextSeries = { id: string; title: string; position: number; label?: string; done: number; total: number }
+export type UpNextEntry = {
   item: EntitySummary
-  next_episode: EntitySummary
+  next_episode?: EntitySummary
   watched: number
   total: number
   remaining: number
   aired?: string
+  series?: UpNextSeries
 }
 
 export const STATUSES = KINDS.movie.statuses
@@ -110,15 +112,14 @@ export function useLibrary(kind: MediaKind) {
   return useQuery(libraryList(qc, kind))
 }
 
+const combineLibraries = (results: { data?: LibraryItem[]; isLoading: boolean }[]) => ({
+  data: results.flatMap((r) => r.data ?? []).sort((a, b) => b.created_at.localeCompare(a.created_at)),
+  isLoading: results.some((r) => r.isLoading),
+})
+
 export function useLibraries(kinds: readonly MediaKind[]) {
   const qc = useQueryClient()
-  return useQueries({
-    queries: kinds.map((k) => libraryList(qc, k)),
-    combine: (results) => ({
-      data: results.flatMap((r) => r.data ?? []).sort((a, b) => b.created_at.localeCompare(a.created_at)),
-      isLoading: results.some((r) => r.isLoading),
-    }),
-  })
+  return useQueries({ queries: kinds.map((k) => libraryList(qc, k)), combine: combineLibraries })
 }
 
 export function useShowEpisodes(id: string, enabled = true) {

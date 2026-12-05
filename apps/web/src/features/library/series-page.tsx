@@ -11,47 +11,13 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { EntityNotes } from "@/features/editor/entity-notes"
 import { useDocumentTitle } from "@/lib/document-title"
 import { libraryKeys, mediaMeta, statusLabel, useLibrary } from "./api"
 import { Poster, Progress, StatusDot } from "./bits"
 import { kindInfo } from "./kinds"
-import { seriesKeys, useCreateSeries, useSeriesDetail, useSetSeriesItems, type SeriesKind, type SeriesView } from "./series-api"
+import { seriesKeys, useCreateSeries, useSeriesDetail, useSetSeriesItems, type SeriesKind } from "./series-api"
 
 const md = mediaMeta
-
-export function SeriesCard({ entry }: { entry: SeriesView }) {
-  const first = entry.items[0]?.item
-  const nextUp = entry.items.find((x) => (x.item.properties as Record<string, unknown>).status !== "done")?.item ?? first
-  const coverItem = nextUp ?? first
-  return (
-    <Link to="/library/series/$id" params={{ id: entry.series.id }} className="group flex flex-col gap-2">
-      <div className="relative pt-2 pr-2">
-        <div className="pointer-events-none absolute top-0 right-0 bottom-2 left-2 rounded-md border bg-muted/80" />
-        <div className="pointer-events-none absolute top-1 right-1 bottom-1 left-1 rounded-md border bg-card" />
-        <div className="relative">
-          <Poster
-            src={coverItem ? md(coverItem, "thumb") : undefined}
-            title={entry.series.title}
-            kind={entry.kind}
-            className="shadow-sm transition-transform group-hover:-translate-y-0.5 group-hover:shadow-md"
-          />
-          <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-md bg-background/90 px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm backdrop-blur-xs">
-            <Layers className="size-3" />
-            {entry.done}/{entry.total}
-          </span>
-        </div>
-      </div>
-      {entry.total > 0 && <Progress done={entry.done} total={entry.total} />}
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium">{entry.series.title}</div>
-        <div className="truncate text-xs text-muted-foreground">
-          {kindInfo(entry.kind).plural} series · {entry.total} {entry.total === 1 ? "entry" : "entries"}
-        </div>
-      </div>
-    </Link>
-  )
-}
 
 export function CreateSeriesDialog({
   open,
@@ -354,10 +320,6 @@ function SeriesDetailView({ detail }: { detail: NonNullable<ReturnType<typeof us
               })}
             </div>
           )}
-        </Section>
-
-        <Section title="Series notes">
-          <EntityNotes entity={detail.series} placeholder={`Your notes on ${detail.series.title}…`} />
         </Section>
       </div>
 

@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { CalendarPlus, CircleCheckBig, FolderPlus, History, KeyRound, Moon, Plus, Settings, type LucideIcon } from "lucide-react"
 import { useEffect, useState } from "react"
+import { api, unwrap } from "@/api/client"
 import { useCreateEntity, useSearch } from "@/api/hooks"
 import { mediaDoors, usePlaces } from "@/components/places"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
@@ -10,6 +12,8 @@ import { parseQuickAdd } from "@/features/tasks/api"
 import { useOpenEntity } from "@/lib/open-entity"
 import { toggleTheme } from "@/lib/theme"
 import { typeColor, typeIcon, typeName } from "@/lib/type-icon"
+
+const latelyTypes = "note,task,event,file,movie,show,book,game,podcast,article,series,album,playlist,workout,routine,transaction"
 
 type Action = { key: string; label: string; icon: LucideIcon; hint?: string; run: () => void }
 
@@ -21,7 +25,14 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const openEntity = useOpenEntity()
   const create = useCreateEntity()
   const places = usePlaces()
-  const { data: results = [] } = useSearch(debounced, [], open)
+  const trimmed = query.trim()
+  const { data: found = [] } = useSearch(debounced, [], open && !!debounced.trim())
+  const { data: lately = [] } = useQuery({
+    queryKey: ["lately"],
+    queryFn: async () => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: latelyTypes, limit: 8 } } }))) ?? [],
+    enabled: open && !trimmed,
+  })
+  const results = trimmed ? found : lately
   const [addOpen, setAddOpen] = useState(false)
 
   useEffect(() => {
@@ -45,7 +56,6 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     navigate({ to: "/notes/$noteId", params: { noteId: e.id } })
   }
 
-  const trimmed = query.trim()
   const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean)
   const named = (label: string) => words.every((w) => label.toLowerCase().includes(w))
 

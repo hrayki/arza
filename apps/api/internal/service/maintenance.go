@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/hrayki/arza/apps/api/internal/media"
@@ -56,6 +57,12 @@ func (s *Service) purgeTrash(ctx context.Context, cutoff time.Time) error {
 				}
 				for _, field := range []string{"key", "thumb", "preview"} {
 					if k, ok := e.Metadata[field].(string); ok && importedFileKey.MatchString(k) {
+						keys = append(keys, k)
+					}
+				}
+				versions, _ := keepVersions(e.Metadata["versions"])
+				for _, k := range versions {
+					if importedFileKey.MatchString(k) && strings.HasPrefix(k, "files/"+e.ID.String()+"/") {
 						keys = append(keys, k)
 					}
 				}

@@ -106,7 +106,7 @@ func TestMCPInstructionsContextAndNewTools(t *testing.T) {
 		t.Fatalf("describe_types missing expected fields: %s", string(rawTypes))
 	}
 
-	editRes := rpc(4, "tools/call", map[string]any{
+	_ = rpc(4, "tools/call", map[string]any{
 		"name": "edit_body",
 		"arguments": map[string]any{
 			"id":       pinned.ID.String(),
@@ -114,7 +114,10 @@ func TestMCPInstructionsContextAndNewTools(t *testing.T) {
 			"new_text": "Lisbon time and EUR",
 		},
 	})
-	rawEdit, _ := json.Marshal(editRes)
+	rawEdit, _ := json.Marshal(rpc(8, "tools/call", map[string]any{
+		"name":      "get_item",
+		"arguments": map[string]any{"id": pinned.ID.String()},
+	}))
 	if !strings.Contains(string(rawEdit), "Lisbon time and EUR") {
 		t.Fatalf("edit_body failed: %s", string(rawEdit))
 	}

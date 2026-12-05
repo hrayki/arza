@@ -1,0 +1,136 @@
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.tools .label {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.titles.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+  padding: 10px;
+}
+.titles.list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+.titles [role="listitem"] {
+  display: flex;
+}
+.card {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  text-align: left;
+}
+.grid .card {
+  flex-direction: column;
+}
+.list .card {
+  align-items: center;
+  border-radius: 6px;
+}
+button.card:hover:not(:disabled) {
+  background: var(--accent);
+}
+.card.chosen {
+  border-color: var(--foreground);
+  background: var(--card);
+}
+.art {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.list .art {
+  width: 40px;
+}
+.check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--card);
+}
+.list .check {
+  top: auto;
+  right: -6px;
+  bottom: -4px;
+  width: 18px;
+  height: 18px;
+  font-size: 11px;
+}
+.info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.info .title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.info .meta,
+.info .series {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.info .series {
+  color: var(--indigo);
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  margin-top: 3px;
+  padding: 1px 7px 1px 5px;
+  border-radius: 999px;
+  background: var(--earth-soft);
+  color: var(--earth);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.info .kept {
+  color: var(--earth);
+  font-size: 12px;
+  font-weight: 600;
+}
+.problem {
+  margin-top: 2px;
+  color: var(--destructive);
+  font-size: 12px;
+}
+.card.kept .art {
+  opacity: 0.85;
+}

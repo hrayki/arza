@@ -105,8 +105,16 @@ export function AddTitleDialog({
                     <span className="truncate font-medium">{r.title}</span>
                     {r.year && <span className="shrink-0 text-xs text-muted-foreground">{r.year}</span>}
                   </div>
-                  {(r.byline || r.subtitle) && (
-                    <p className="truncate text-xs text-muted-foreground">{[r.byline, r.subtitle].filter(Boolean).join(" · ")}</p>
+                  {(r.byline || r.subtitle || r.series) && (
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[
+                        r.byline,
+                        r.subtitle,
+                        r.series && [r.series.name, r.series.position && `#${r.series.position}`].filter(Boolean).join(" "),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   )}
                   {r.overview && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{r.overview}</p>}
                 </div>
