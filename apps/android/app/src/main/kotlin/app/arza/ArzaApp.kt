@@ -4,7 +4,12 @@ import android.app.Application
 import android.content.Context
 import app.arza.backup.PhotoBackup
 import app.arza.data.Api
+import app.arza.data.ApiException
+import app.arza.data.Edit
+import app.arza.data.EntitySync
+import app.arza.data.PrefsDraftStore
 import app.arza.data.SessionStore
+import app.arza.data.SyncState
 import app.arza.health.HealthSync
 import app.arza.music.Music
 import app.arza.push.Push
@@ -17,12 +22,76 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class Notice(val text: String, val action: String? = null, val onAction: (suspend () -> Unit)? = null)
+
 class ArzaApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _notices = MutableSharedFlow<Notice>(extraBufferCapacity = 8)
+    val notices: SharedFlow<Notice> = _notices.asSharedFlow()
+
+    fun notify(text: String, action: String? = null, onAction: (suspend () -> Unit)? = null) {
+        _notices.tryEmit(Notice(text, action, onAction))
+    }
+
+    val drafts: PrefsDraftStore by lazy { PrefsDraftStore(this) }
+    private val syncs = mutableMapOf<String, EntitySync>()
+
+    fun sync(id: String): EntitySync =
+        syncs.getOrPut(id) {
+            EntitySync(
+                id,
+                drafts,
+                send = { e, v ->
+                    api.updateEntity(
+                        id,
+                        title = e.title,
+                        body = e.body,
+                        properties = e.properties,
+                        moveTo = e.moveTo,
+                        clearParent = e.clearParent,
+                        locked = e.locked,
+                        expectedVersion = v,
+                    )
+                },
+                fetch = { api.getEntity(id) },
+            )
+        }
+
+    suspend fun flushDrafts(onConflict: (id: String, title: String) -> Unit) {
+        for (id in drafts.ids()) {
+            val s = sync(id)
+            if (s.state.value == SyncState.Saving) continue
+            val server = runCatching { api.getEntity(id) }
+            server.exceptionOrNull()?.let { if (it is ApiException && it.code == 404) drafts.clear(id) }
+            s.open(server.getOrNull() ?: continue)
+            when (s.state.value) {
+                SyncState.Pending -> s.flush()
+                is SyncState.Conflict -> onConflict(id, s.pending?.title ?: s.entity.value?.title.orEmpty())
+                else -> {}
+            }
+        }
+    }
+
+    suspend fun change(id: String, edit: Edit): Boolean {
+        val s = sync(id)
+        if (!s.unsaved) runCatching { s.open(api.getEntity(id)) }
+        s.edit(edit)
+        if (s.flush()) return true
+        when (val st = s.state.value) {
+            is SyncState.Conflict -> notify("That changed somewhere else. Open it to choose which version to keep.")
+            is SyncState.Failed -> notify(st.message)
+            else -> {}
+        }
+        return false
+    }
 
     lateinit var session: SessionStore
         private set
@@ -82,6 +151,8 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         if (signedOut) {
             HealthSync.turnOff(this)
             PhotoBackup.turnOff(this)
+            syncs.clear()
+            drafts.clearAll()
         }
         val images = SingletonImageLoader.get(this)
         images.memoryCache?.clear()
