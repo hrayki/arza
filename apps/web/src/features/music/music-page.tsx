@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { BarChart3, Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { FilterChips, Page, PageHeader, PageTools, Section } from "@/components/page"
 import { Teach } from "@/components/teach"
@@ -549,21 +549,35 @@ export function TrackList({
   numbered,
   covers,
   actions,
+  highlight,
 }: {
   tracks: Track[]
   numbered?: boolean
   covers?: boolean
   actions?: (t: Track, i: number) => ReactNode
+  highlight?: string
 }) {
   const { track: now, playing } = usePlayer()
   const { data: stats } = useMusicStats(0)
   const plays = stats?.track_counts ?? {}
+  const list = useRef<HTMLDivElement>(null)
+  const shown = tracks.some((t) => t.id === highlight)
+  useEffect(() => {
+    if (shown) list.current?.querySelector(`[data-track="${highlight}"]`)?.scrollIntoView({ block: "center" })
+  }, [highlight, shown])
   return (
-    <div className="-mx-2">
+    <div ref={list} className="-mx-2">
       {tracks.map((t, i) => {
         const on = now?.id === t.id
         return (
-          <div key={t.id} className="group flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/60">
+          <div
+            key={t.id}
+            data-track={t.id}
+            className={cn(
+              "group flex items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-accent/60",
+              t.id === highlight && "bg-accent",
+            )}
+          >
             <button
               onClick={() => playList(tracks, { start: t.id })}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"

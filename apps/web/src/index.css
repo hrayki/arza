@@ -573,7 +573,8 @@
 
 @media (hover: none) {
   .group-hover\:opacity-100,
-  .group-hover\/code\:opacity-100 {
+  .group-hover\/code\:opacity-100,
+  .group-hover\/file\:opacity-100 {
     opacity: 1;
   }
 }

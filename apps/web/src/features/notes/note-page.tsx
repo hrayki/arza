@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Check, ChevronRight, FolderInput, Lock, MoreHorizontal, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type Entity, type EntitySummary } from "@/api/client"
+import { api, ApiError, unwrap, type Entity } from "@/api/client"
 import { keys, useAILock, useDeleteEntity, useEntity, useTree, useUpdateEntity } from "@/api/hooks"
 import { Button } from "@/components/ui/button"
 import {
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 import { BackLink, barButton } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { typedInto } from "./new-note"
-import { restore } from "./note-tree"
+import { folderPaths, restore } from "./note-tree"
 import { useDocumentTitle } from "@/lib/document-title"
 
 export function NotePage() {
@@ -285,23 +285,6 @@ function NoteActions({ note }: { note: Entity }) {
       </DropdownMenu>
     </>
   )
-}
-
-function folderPaths(items: EntitySummary[]) {
-  const byId = new Map(items.map((i) => [i.id, i]))
-  const pathOf = (i: EntitySummary) => {
-    const out: string[] = []
-    let cur: EntitySummary | undefined = i
-    while (cur && out.length < 10) {
-      out.unshift(cur.title || "Untitled")
-      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
-    }
-    return out.join(" / ")
-  }
-  return items
-    .filter((i) => i.type === "folder")
-    .map((f) => ({ id: f.id, path: pathOf(f) }))
-    .sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }))
 }
 
 function Breadcrumb({ parentId }: { parentId?: string }) {

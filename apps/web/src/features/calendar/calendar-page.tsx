@@ -1,7 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { addDays, addMinutes, addMonths, addWeeks, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from "date-fns"
+import { addDays, addMinutes, addMonths, addWeeks, endOfWeek, format, parseISO, startOfDay, startOfMonth, startOfWeek } from "date-fns"
 import { Plus } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useCalendar } from "@/api/hooks"
 import { useTasks } from "@/features/tasks/api"
 import { TaskDetail, TasksPanel } from "@/features/tasks/tasks-page"
@@ -17,9 +17,12 @@ import { WeekView } from "./week-view"
 
 const VIEW_KEY = "arza.calendar.view"
 
-function storedView(): "month" | "week" {
+type View = "month" | "week" | "day"
+
+function storedView(): View {
   try {
-    return localStorage.getItem(VIEW_KEY) === "week" ? "week" : "month"
+    const v = localStorage.getItem(VIEW_KEY)
+    return v === "week" || v === "day" ? v : "month"
   } catch {
     return "month"
   }
@@ -31,7 +34,8 @@ export function CalendarPage() {
   const mobile = useIsMobile()
   const wide = useMedia("(min-width: 1280px)")
   const [pane, setPane] = useState<"calendar" | "tasks">(search.tasks ? "tasks" : "calendar")
-  const view = mobile ? "month" : (search.view ?? storedView())
+  const asked = search.view ?? storedView()
+  const view: View = asked === "month" ? "month" : mobile ? "day" : "week"
   const anchor = search.date ? parseISO(search.date) : new Date()
   const [target, setTarget] = useState<EventTarget | null>(null)
 
@@ -41,6 +45,10 @@ export function CalendarPage() {
   }, [search.event, search.create])
 
   const range = useMemo(() => {
+    if (view === "day") {
+      const start = startOfDay(anchor)
+      return { start, end: addDays(start, 1) }
+    }
     if (view === "week") {
       const start = startOfWeek(anchor, { weekStartsOn: WEEK_STARTS_ON })
       return { start, end: addDays(start, 7) }
@@ -85,7 +93,7 @@ export function CalendarPage() {
     else setTarget({ kind: "edit", id })
   }
 
-  const go = (next: Partial<{ view: "month" | "week"; date: Date }>) => {
+  const go = (next: Partial<{ view: View; date: Date }>) => {
     if (next.view) {
       try {
         localStorage.setItem(VIEW_KEY, next.view)
@@ -101,7 +109,8 @@ export function CalendarPage() {
       }),
     })
   }
-  const step = (dir: 1 | -1) => go({ date: view === "week" ? addWeeks(anchor, dir) : addMonths(anchor, dir) })
+  const step = (dir: 1 | -1) =>
+    go({ date: view === "day" ? addDays(anchor, dir) : view === "week" ? addWeeks(anchor, dir) : addMonths(anchor, dir) })
 
   const closeDialog = () => {
     setTarget(null)
@@ -109,9 +118,12 @@ export function CalendarPage() {
   }
 
   const title =
-    view === "week" && !mobile
+    view === "week"
       ? weekTitle(range.start, endOfWeek(range.start, { weekStartsOn: WEEK_STARTS_ON }))
-      : format(anchor, mobile ? "MMM yyyy" : "MMMM yyyy")
+      : view === "day"
+        ? format(anchor, "EEE d MMM")
+        : format(anchor, mobile ? "MMM yyyy" : "MMMM yyyy")
+  const swipe = useRef<{ x: number; y: number } | null>(null)
 
   return (
     <div className="flex h-full">
@@ -154,15 +166,14 @@ export function CalendarPage() {
             <PageTools
               className="mb-3 max-md:mb-2"
               right={
-                !wide &&
-                !mobile && (
+                !wide && (
                   <SegmentedControl
                     size="sm"
                     value={view}
                     onChange={(v) => go({ view: v })}
                     options={[
                       { value: "month", label: "Month" },
-                      { value: "week", label: "Week" },
+                      mobile ? { value: "day", label: "Day" } : { value: "week", label: "Week" },
                     ]}
                   />
                 )
@@ -188,6 +199,29 @@ export function CalendarPage() {
               onOpenEvent={(id) => setTarget({ kind: "edit", id })}
             />
           </div>
+        ) : mobile && view === "day" ? (
+          <div
+            className="flex min-h-0 flex-1 flex-col px-4 pb-3"
+            data-own-swipe
+            onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+            onTouchEnd={(e) => {
+              const t = swipe.current
+              swipe.current = null
+              if (!t) return
+              const dx = e.changedTouches[0].clientX - t.x
+              const dy = e.changedTouches[0].clientY - t.y
+              if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1)
+            }}
+          >
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border">
+              <WeekView
+                days={[range.start]}
+                events={events}
+                onCreate={(day, start) => setTarget({ kind: "new", day, start })}
+                onOpen={openItem}
+              />
+            </div>
+          </div>
         ) : mobile ? (
           <PhoneMonth
             gridStart={range.start}
@@ -212,7 +246,7 @@ export function CalendarPage() {
                 />
               ) : (
                 <WeekView
-                  weekStart={range.start}
+                  days={Array.from({ length: 7 }, (_, i) => addDays(range.start, i))}
                   events={events}
                   onCreate={(day, start) => setTarget({ kind: "new", day, start })}
                   onOpen={openItem}
