@@ -28,6 +28,10 @@ indexing and page tools, and HEIC photo thumbnails.
 Phone access away from home and external MCP clients need HTTPS. Put Arza behind a reverse proxy such as Caddy:
 
 ```
+{
+	key_type p384
+}
+
 arza.example.com {
 	reverse_proxy localhost:8080
 }
@@ -42,6 +46,9 @@ ARZA_CLIENT_IP_HEADER=X-Forwarded-For
 
 Only set `ARZA_CLIENT_IP_HEADER` when the container port is bound to `127.0.0.1` so clients cannot spoof their IP.
 
+`key_type p384` gives your certificate a P-384 key instead of Caddy's default P-256, as Let's Encrypt now recommends; a
+certificate already issued changes at its next renewal.
+
 ## Updating
 
 The container image ships a small launcher around the `arza` binary. When a newer release is out, **Settings → Updates**
@@ -52,6 +59,13 @@ snapshot and falls back to the previous binary automatically.
 
 Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
 newer, the image's binary or one installed from Settings.
+
+## What security rests on
+
+Passwords (Argon2id), two-factor codes, tokens and encrypted snapshots use only hashing and symmetric encryption.
+Public-key cryptography appears in two places: HTTPS, which your reverse proxy provides, and updates, which install only
+with both an Ed25519 and an ML-DSA-87 signature. Arza's own outgoing connections use post-quantum hybrid key exchange
+wherever the other side offers it.
 
 ## Account CLI
 

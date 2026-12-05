@@ -23,8 +23,8 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
   history stats.
 - **Media:** Books, movies, TV shows, games, podcasts and articles, filled in automatically from open catalogs (Open
   Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Airing shows and podcasts refresh
-  automatically with an Up Next shelf, books support picking an Open Library edition, same-type titles can be grouped
-  into ordered series (optionally collapsed on the shelf).
+  automatically with an Up Next shelf, books support picking an Open Library edition, and same-type titles can be
+  grouped into ordered series (optionally collapsed on the shelf).
 - **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates) and training and body
   (workouts and Android Health Connect).
 
