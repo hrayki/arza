@@ -358,6 +358,7 @@ fun ScheduleTab(refreshSignal: Int) {
             reloads++
         }
         ModalBottomSheet(onDismissRequest = close, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.background) {
+            BackHandler(enabled = dirty) { askDiscard = true }
             when {
                 target.startsWith("task:") -> TaskSheet(id = target.removePrefix("task:"), onClose = close)
                 target.startsWith("event:") ->
