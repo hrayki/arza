@@ -3,15 +3,14 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 const (
@@ -29,48 +28,19 @@ func (t *TVmaze) Name() string { return "tvmaze" }
 
 func (t *TVmaze) Supports(kind Kind) bool { return kind == KindShow }
 
-func (t *TVmaze) http() *http.Client {
-	if t.Client != nil {
-		return t.Client
-	}
-	return &http.Client{Timeout: 20 * time.Second}
-}
-
 func (t *TVmaze) get(ctx context.Context, path string, query url.Values, out any) error {
 	u := tvmazeBase + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Accept", "application/json")
-		if t.AppName != "" {
-			req.Header.Set("User-Agent", t.AppName)
-		}
-		res, err := t.http().Do(req)
-		if err != nil {
-			return fmt.Errorf("tvmaze %s: %w", path, err)
-		}
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
-		res.Body.Close()
-		switch {
-		case res.StatusCode == http.StatusTooManyRequests && attempt < 3:
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt+1) * 2 * time.Second):
-			}
-			continue
-		case res.StatusCode == http.StatusNotFound:
-			return fmt.Errorf("tvmaze %s: not found", path)
-		case res.StatusCode != http.StatusOK:
-			return fmt.Errorf("tvmaze %s: status %d", path, res.StatusCode)
-		}
-		return json.Unmarshal(raw, out)
+	raw, err := fetchBody(ctx, t.Client, u, http.Header{"Accept": {"application/json"}, "User-Agent": {t.AppName}}, 32<<20)
+	switch {
+	case errors.Is(err, statusError(http.StatusNotFound)):
+		return fmt.Errorf("tvmaze %s: not found", path)
+	case err != nil:
+		return fmt.Errorf("tvmaze %s: %w", path, err)
 	}
+	return json.Unmarshal(raw, out)
 }
 
 type tvmazeShow struct {

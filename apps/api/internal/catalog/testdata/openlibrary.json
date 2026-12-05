@@ -1,0 +1,247 @@
+{
+ "openlibrary.org/search.json|The Last Wish": {
+  "docs": [
+   {
+    "author_key": [
+     "OL368638A"
+    ],
+    "author_name": [
+     "Andrzej Sapkowski"
+    ],
+    "cover_i": 7360819,
+    "edition_count": 35,
+    "first_publish_year": 1993,
+    "key": "/works/OL2577482W",
+    "publish_year": [
+     1993,
+     1995,
+     2001,
+     2003,
+     2007,
+     2008
+    ],
+    "series_key": [
+     "OL329475L"
+    ],
+    "series_name": [
+     "The Witcher"
+    ],
+    "series_position": [
+     "0.5"
+    ],
+    "title": "Ostatnie Życzenie",
+    "editions": {
+     "numFound": 35,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL10426195M",
+       "title": "The Last Wish",
+       "cover_i": 12848705,
+       "language": [
+        "eng"
+       ],
+       "isbn": [
+        "9780316029186",
+        "0316029181"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "author_key": [
+     "OL5173654A"
+    ],
+    "author_name": [
+     "Peggy Oppong"
+    ],
+    "cover_i": 8126845,
+    "edition_count": 1,
+    "first_publish_year": 2011,
+    "key": "/works/OL16564994W",
+    "publish_year": [
+     2011
+    ],
+    "title": "The last wish",
+    "editions": {
+     "numFound": 1,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL25253408M",
+       "title": "The last wish",
+       "language": [
+        "eng"
+       ],
+       "isbn": [
+        "9789988850623",
+        "998885062X"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "author_key": [
+     "OL106141A"
+    ],
+    "author_name": [
+     "Jayatilaka Kammăllavīra"
+    ],
+    "cover_i": 4295254,
+    "edition_count": 1,
+    "first_publish_year": 2001,
+    "key": "/works/OL1057593W",
+    "publish_year": [
+     2001
+    ],
+    "title": "The last wish",
+    "editions": {
+     "numFound": 1,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL3586249M",
+       "title": "The last wish",
+       "subtitle": "short stories",
+       "cover_i": 4295254,
+       "language": [
+        "eng"
+       ],
+       "isbn": [
+        "9552052955",
+        "9789552052958"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "author_key": [
+     "OL368638A"
+    ],
+    "author_name": [
+     "Andrzej Sapkowski"
+    ],
+    "cover_i": 13814994,
+    "edition_count": 1,
+    "first_publish_year": 2020,
+    "key": "/works/OL21909292W",
+    "publish_year": [
+     2020
+    ],
+    "title": "Witcher Stories Boxed Set",
+    "editions": {
+     "numFound": 1,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL29882487M",
+       "title": "Witcher Stories Boxed Set",
+       "subtitle": "the Last Wish, Sword of Destiny",
+       "cover_i": 13814994,
+       "language": [
+        "eng"
+       ],
+       "isbn": [
+        "9780316703291",
+        "031670329X"
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "openlibrary.org/search.json|Within a Budding Grove": {
+  "docs": [
+   {
+    "author_key": [
+     "OL120205A"
+    ],
+    "author_name": [
+     "Marcel Proust"
+    ],
+    "cover_i": 967786,
+    "edition_count": 251,
+    "first_publish_year": 1657,
+    "key": "/works/OL29549062W",
+    "publish_year": [
+     1657,
+     1913,
+     1918,
+     1919,
+     1920,
+     1924
+    ],
+    "subtitle": "À la recherche du temps perdu, Tome 2",
+    "title": "À l'ombre des jeunes filles en fleurs",
+    "editions": {
+     "numFound": 251,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL58698379M",
+       "title": "Within a Budding Grove",
+       "language": [
+        "eng"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "author_key": [
+     "OL120205A"
+    ],
+    "author_name": [
+     "Marcel Proust"
+    ],
+    "cover_i": 12332709,
+    "edition_count": 81,
+    "first_publish_year": 1919,
+    "key": "/works/OL1190289W",
+    "publish_year": [
+     1919,
+     1920,
+     1923,
+     1924,
+     1925,
+     1927
+    ],
+    "title": "À la recherche du temps perdu",
+    "editions": {
+     "numFound": 81,
+     "start": 0,
+     "numFoundExact": true,
+     "docs": [
+      {
+       "key": "/books/OL185046M",
+       "title": "Remembrance of things past",
+       "language": [
+        "eng"
+       ]
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "openlibrary.org/search/authors.json|key:(/authors/OL120205A)": {
+  "numFound": 1,
+  "start": 0,
+  "numFoundExact": true,
+  "docs": [
+   {
+    "birth_date": "10 July 1871",
+    "key": "OL120205A"
+   }
+  ]
+ }
+}
