@@ -20,7 +20,7 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 5
+const CurrentSchemaVersion = 6
 
 const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
 	SELECT value FROM json_each(e.metadata, '$.authors')
@@ -102,6 +102,23 @@ INSERT INTO entities_fts (entity_id, title, people, body, doc_text)
 	FROM entities e LEFT JOIN file_texts ft ON ft.entity_id = e.id WHERE e.deleted_at IS NULL;
 INSERT INTO entities_trgm (entity_id, title, people)
 	SELECT entity_id, title, people FROM entities_fts WHERE title != '' OR people != '';
+`,
+	6: `
+CREATE TABLE IF NOT EXISTS file_links (
+    token_hash  BLOB PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('download', 'upload')),
+    entity_id   TEXT,
+    name        TEXT NOT NULL DEFAULT '',
+    max_bytes   INTEGER NOT NULL DEFAULT 0,
+    actor_kind  TEXT NOT NULL,
+    actor_id    TEXT NOT NULL,
+    actor_label TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);
 `,
 }
 

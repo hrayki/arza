@@ -28,6 +28,9 @@ type CreateFileInput struct {
 	FolderID *uuid.UUID
 	LinkTo   *uuid.UUID
 	Label    string
+	CopyOf   *uuid.UUID
+	ZipOf    []uuid.UUID
+	URL      string
 }
 
 type FileInspection struct {
@@ -66,6 +69,41 @@ func (s *Service) CreateFileFromContent(ctx context.Context, in CreateFileInput)
 	if _, err := writer(ctx); err != nil {
 		return nil, false, err
 	}
+	in.URL = strings.TrimSpace(in.URL)
+	sources := 0
+	for _, given := range []bool{in.Content != "", in.CopyOf != nil, len(in.ZipOf) > 0, in.URL != ""} {
+		if given {
+			sources++
+		}
+	}
+	if sources > 1 {
+		return nil, false, domain.Invalid("content", "give only one of content, copy_of, zip_of and url")
+	}
+	var e *domain.Entity
+	var dup bool
+	var err error
+	switch {
+	case in.CopyOf != nil:
+		e, err = s.CopyFile(ctx, *in.CopyOf, in.Name, in.FolderID)
+	case len(in.ZipOf) > 0:
+		e, err = s.CreateArchive(ctx, in.ZipOf, in.Name, in.FolderID)
+	case in.URL != "":
+		e, dup, err = s.SaveFromURL(ctx, in.URL, in.Name, in.FolderID)
+	default:
+		e, dup, err = s.createFromContent(ctx, in)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if in.LinkTo != nil {
+		if err := s.LinkEntities(ctx, e.ID, *in.LinkTo, domain.RelationAttachedTo, in.Label); err != nil {
+			return e, dup, err
+		}
+	}
+	return e, dup, nil
+}
+
+func (s *Service) createFromContent(ctx context.Context, in CreateFileInput) (*domain.Entity, bool, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
 		return nil, false, domain.Invalid("name", "filename is required")
@@ -89,16 +127,7 @@ func (s *Service) CreateFileFromContent(ctx context.Context, in CreateFileInput)
 	if len(raw) > MaxInlineCreateFile {
 		return nil, false, domain.Invalid("content", "inline file exceeds %d MB limit", MaxInlineCreateFile>>20)
 	}
-	e, dup, err := s.uploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.FolderID, true)
-	if err != nil {
-		return nil, false, err
-	}
-	if in.LinkTo != nil {
-		if err := s.LinkEntities(ctx, e.ID, *in.LinkTo, domain.RelationAttachedTo, in.Label); err != nil {
-			return e, dup, err
-		}
-	}
-	return e, dup, nil
+	return s.uploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.FolderID, dedupeInFolder)
 }
 
 func (s *Service) materializeFile(ctx context.Context, id uuid.UUID, maxBytes int64) (*domain.Entity, string, func(), error) {
@@ -289,7 +318,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 	} else if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), folderID, true)
+	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), folderID, dedupeInFolder)
 	return created, err
 }
 
@@ -336,7 +365,7 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 	if err != nil {
 		return nil, err
 	}
-	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID, true)
+	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID, dedupeInFolder)
 	return created, err
 }
 
@@ -370,7 +399,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.uploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), folderID, true)
+	created, _, err := s.uploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), folderID, dedupeInFolder)
 	return created, err
 }
 
@@ -469,7 +498,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 			return nil, err
 		}
 		baseName := path.Base(rel)
-		f, _, err := s.uploadFile(ctx, baseName, "", bytes.NewReader(data), int64(len(data)), &dirID, true)
+		f, _, err := s.uploadFile(ctx, baseName, "", bytes.NewReader(data), int64(len(data)), &dirID, dedupeInFolder)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +549,7 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.uploadFile(ctx, name, outMime, f, info.Size(), folderID, true)
+	created, _, err := s.uploadFile(ctx, name, outMime, f, info.Size(), folderID, dedupeInFolder)
 	return created, err
 }
 

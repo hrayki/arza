@@ -139,6 +139,7 @@ func (q *Queries) PurgeExpiredAccess(ctx context.Context, now time.Time) error {
 		`DELETE FROM login_challenges WHERE expires_at < ?`,
 		`DELETE FROM account_links WHERE expires_at < ?`,
 		`DELETE FROM oauth_grants WHERE refresh_hash IS NULL AND (code_expires IS NULL OR code_expires < ?)`,
+		`DELETE FROM file_links WHERE expires_at < ?`,
 	} {
 		if _, err := q.db.ExecContext(ctx, stmt, ts); err != nil {
 			return err

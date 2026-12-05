@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 	"github.com/hrayki/arza/apps/api/internal/service"
@@ -27,8 +28,19 @@ type ownerServer struct {
 
 func newOwnerServer(t *testing.T) (*ownerServer, []*http.Cookie) {
 	t.Helper()
-	svc, _ := newTestService(t)
-	ts := httptest.NewServer(httpapi.New(svc))
+	return newOwnerServerWith(t, nil)
+}
+
+func newOwnerServerWith(t *testing.T, configure func(cfg *config.Config, url string)) (*ownerServer, []*http.Cookie) {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	svc, _ := newTestServiceWith(t, func(cfg *config.Config) {
+		if configure != nil {
+			configure(cfg, "http://"+ts.Listener.Addr().String())
+		}
+	})
+	ts.Config.Handler = httpapi.New(svc)
+	ts.Start()
 	t.Cleanup(ts.Close)
 	inv, err := svc.CreateSetupInvite(context.Background())
 	if err != nil {

@@ -301,14 +301,14 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ep2: %v", err)
 	}
-	up, err := svc.UpNext(ctx)
+	up, err := svc.UpNext(ctx, false)
 	if err != nil || len(up) != 1 || up[0].NextEpisode.ID != ep1.ID {
 		t.Fatalf("unexpected up next before watch: err=%v up=%+v", err, up)
 	}
 	if _, err := svc.SetEpisodeDone(ctx, ep1.ID, true); err != nil {
 		t.Fatalf("mark ep1 done: %v", err)
 	}
-	up, err = svc.UpNext(ctx)
+	up, err = svc.UpNext(ctx, false)
 	if err != nil || len(up) != 1 || up[0].NextEpisode.ID != ep2.ID || up[0].Watched != 1 {
 		t.Fatalf("unexpected up next after watch: err=%v up=%+v", err, up)
 	}

@@ -43,10 +43,18 @@ func fileKey(id uuid.UUID, variant, ext string) string {
 }
 
 func (s *Service) UploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID) (*domain.Entity, bool, error) {
-	return s.uploadFile(ctx, name, contentType, r, size, folderID, false)
+	return s.uploadFile(ctx, name, contentType, r, size, folderID, dedupeAnywhere)
 }
 
-func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID, sameFolder bool) (*domain.Entity, bool, error) {
+type dedupe int
+
+const (
+	dedupeAnywhere dedupe = iota
+	dedupeInFolder
+	dedupeNever
+)
+
+func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
 	p, err := writer(ctx)
 	if err != nil {
 		return nil, false, err
@@ -77,11 +85,11 @@ func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io
 		drop()
 		return nil, false, domain.Invalid("file", "invalid file size")
 	}
-	e, dup, err := s.recordFile(ctx, p, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, sameFolder)
-	if err != nil || dup {
+	e, isDup, err := s.recordFile(ctx, p, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, dup)
+	if err != nil || isDup {
 		drop()
 	}
-	return e, dup, err
+	return e, isDup, err
 }
 
 func (s *Service) StartUpload(ctx context.Context, name, contentType string, size int64, folderID *uuid.UUID) (*store.Upload, error) {
@@ -167,7 +175,7 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 		return nil, false, domain.Invalid("size", "the file arrived incomplete: %d of %d bytes", actualSize, u.Size)
 	}
-	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, false)
+	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, dedupeAnywhere)
 	if err != nil || dup {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 	}
@@ -186,12 +194,15 @@ func (s *Service) AbortUpload(ctx context.Context, uploadID uuid.UUID) error {
 	return s.store.Q().DeleteUpload(ctx, u.ID)
 }
 
-func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, sameFolder bool) (*domain.Entity, bool, error) {
+func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
 	findDup := s.store.Q().FileByHash
-	if sameFolder {
+	switch dup {
+	case dedupeInFolder:
 		findDup = func(ctx context.Context, hash string) (uuid.UUID, bool, error) {
 			return s.store.Q().FileByHashIn(ctx, hash, folderID)
 		}
+	case dedupeNever:
+		findDup = func(context.Context, string) (uuid.UUID, bool, error) { return uuid.Nil, false, nil }
 	}
 	if old, ok, err := findDup(ctx, hash); err != nil {
 		return nil, false, err
@@ -290,6 +301,7 @@ type FileTextPage struct {
 	Offset     int    `json:"offset"`
 	NextOffset int    `json:"next_offset,omitempty"`
 	Total      int    `json:"total"`
+	Version    int    `json:"version"`
 }
 
 func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit int) (*FileTextPage, error) {
@@ -307,6 +319,12 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	if e.Type != "file" {
 		return nil, domain.Invalid("id", "not a file")
 	}
+	raw, isText := "", false
+	if kind := metaString(e.Metadata, "kind"); kind == "text" || kind == "other" || strings.EqualFold(filepath.Ext(e.Title), ".svg") {
+		if raw, isText, err = s.fileText(ctx, e); err != nil {
+			return nil, err
+		}
+	}
 	text, err := s.store.Q().GetFileText(ctx, id)
 	if err != nil {
 		return nil, err
@@ -314,6 +332,9 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	if indexed, _ := e.Metadata["indexed"].(bool); text == "" && !indexed {
 		s.indexOneFile(ctx, id)
 		text, _ = s.store.Q().GetFileText(ctx, id)
+	}
+	if isText {
+		text = raw
 	}
 	if limit <= 0 {
 		limit = 20000
@@ -327,7 +348,7 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	for end < len(text) && !utf8.RuneStart(text[end]) {
 		end--
 	}
-	page := &FileTextPage{Text: text[offset:end], Offset: offset, Total: len(text)}
+	page := &FileTextPage{Text: text[offset:end], Offset: offset, Total: len(text), Version: e.Version}
 	if end < len(text) {
 		page.NextOffset = end
 	}

@@ -18,6 +18,11 @@ import (
 
 func newTestService(t *testing.T) (*service.Service, string) {
 	t.Helper()
+	return newTestServiceWith(t, nil)
+}
+
+func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.Service, string) {
+	t.Helper()
 	dir := t.TempDir()
 	mainDB, err := db.Open(filepath.Join(dir, "arza.db"))
 	if err != nil {
@@ -34,6 +39,9 @@ func newTestService(t *testing.T) (*service.Service, string) {
 		t.Fatalf("storage new: %v", err)
 	}
 	cfg := config.Config{DataDir: dir, AllowPrivateNetwork: true}
+	if configure != nil {
+		configure(&cfg)
+	}
 	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
 	return svc, dir
 }

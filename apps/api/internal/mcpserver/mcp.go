@@ -280,23 +280,31 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	type editBodyIn struct {
 		ID         string `json:"id" jsonschema:"Item UUID"`
-		Mode       string `json:"mode,omitempty" jsonschema:"Edit mode: replace (default), append, or prepend"`
+		Mode       string `json:"mode,omitempty" jsonschema:"Edit mode: replace (default), append, prepend, or (text files only) overwrite"`
 		OldText    string `json:"old_text,omitempty" jsonschema:"Exact substring to replace (required for replace mode)"`
 		NewText    string `json:"new_text" jsonschema:"Replacement text, or text to append/prepend"`
 		ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"In replace mode, replace every occurrence instead of requiring a single unique match"`
+		Version    *int   `json:"version,omitempty" jsonschema:"Version from get_item or read_file; refuses the edit if it changed since (required to overwrite)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "edit_body",
-		Description: "Make a targeted replace, append, or prepend edit to an item's Markdown body without rewriting the whole note.",
+		Description: "Make a targeted replace, append, or prepend edit to an item's Markdown body, or to a text file's content, without rewriting all of it.",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in editBodyIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		e, err := svc.EditEntityBody(ctx, id, in.OldText, in.NewText, in.ReplaceAll, in.Mode)
+		e, err := svc.EditText(ctx, id, service.FileEditInput{
+			Mode: in.Mode, OldText: in.OldText, NewText: in.NewText, ReplaceAll: in.ReplaceAll, Version: in.Version,
+		})
 		if err != nil {
 			return nil, nil, err
+		}
+		if e.Type == "file" {
+			out := fileBrief(e)
+			out.Version = e.Version
+			return jsonResult(out), nil, nil
 		}
 		out := brief(e)
 		if e.Body != nil {
@@ -407,15 +415,23 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		ID     string `json:"id" jsonschema:"File UUID"`
 		Offset int    `json:"offset,omitempty" jsonschema:"Byte offset (default 0)"`
 		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes to return (default 20000, max 30000)"`
+		Rows   string `json:"rows,omitempty" jsonschema:"For a CSV or TSV file: data rows to return as a table, e.g. '1-100' (at most 500)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "read_file",
-		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks.",
+		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks, or rows of a CSV or TSV file.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readFileIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, nil, err
+		}
+		if in.Rows != "" {
+			table, err := svc.ReadFileTable(ctx, id, in.Rows)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(table), nil, nil
 		}
 		page, err := svc.ReadFileText(ctx, id, in.Offset, in.Limit)
 		if err != nil {
@@ -425,18 +441,21 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type createFileIn struct {
-		Name     string `json:"name" jsonschema:"Filename including extension (e.g. report.md, table.csv, chart.svg)"`
-		Content  string `json:"content" jsonschema:"File contents as UTF-8 text or base64 (max 10 MB decoded)"`
-		Encoding string `json:"encoding,omitempty" jsonschema:"Content encoding: utf8 (default) or base64"`
-		Mime     string `json:"mime,omitempty" jsonschema:"Optional MIME type (detected from filename/content if omitted)"`
-		FolderID string `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
-		LinkTo   string `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
-		Label    string `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
+		Name     string   `json:"name,omitempty" jsonschema:"Filename including extension (e.g. report.md, table.csv, chart.svg)"`
+		Content  string   `json:"content,omitempty" jsonschema:"File contents as UTF-8 text or base64 (max 10 MB decoded)"`
+		Encoding string   `json:"encoding,omitempty" jsonschema:"Content encoding: utf8 (default) or base64"`
+		Mime     string   `json:"mime,omitempty" jsonschema:"Optional MIME type (detected from filename/content if omitted)"`
+		CopyOf   string   `json:"copy_of,omitempty" jsonschema:"Instead of content: file UUID to copy"`
+		ZipOf    []string `json:"zip_of,omitempty" jsonschema:"Instead of content: file and folder UUIDs to zip (up to 500 files / 250 MB)"`
+		URL      string   `json:"url,omitempty" jsonschema:"Instead of content: an http(s) URL to download (up to 100 MB)"`
+		FolderID string   `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
+		LinkTo   string   `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
+		Label    string   `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_file",
-		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), optionally placing it in a folder and linking it to an item.",
-		Annotations: writeSafe,
+		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), a copy of a file, a zip of files and folders, or a URL, optionally placing it in a folder and linking it to an item.",
+		Annotations: writeWorld,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createFileIn) (*mcp.CallToolResult, any, error) {
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
@@ -446,6 +465,18 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
+		copyOf, err := domain.ParseOptionalID("copy_of", in.CopyOf)
+		if err != nil {
+			return nil, nil, err
+		}
+		zipOf := make([]uuid.UUID, 0, len(in.ZipOf))
+		for _, raw := range in.ZipOf {
+			id, err := domain.ParseID("zip_of", raw)
+			if err != nil {
+				return nil, nil, err
+			}
+			zipOf = append(zipOf, id)
+		}
 		e, dup, err := svc.CreateFileFromContent(ctx, service.CreateFileInput{
 			Name:     in.Name,
 			Content:  in.Content,
@@ -454,11 +485,47 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			FolderID: folderID,
 			LinkTo:   linkTo,
 			Label:    in.Label,
+			CopyOf:   copyOf,
+			ZipOf:    zipOf,
+			URL:      in.URL,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
 		return jsonResult(map[string]any{"file": fileBrief(e), "duplicate": dup}), nil, nil
+	})
+
+	type fileLinkIn struct {
+		ID       string `json:"id,omitempty" jsonschema:"File UUID to download"`
+		FolderID string `json:"folder_id,omitempty" jsonschema:"Instead of id: folder UUID to upload into (omit both for the top level)"`
+		Name     string `json:"name,omitempty" jsonschema:"Filename for the upload"`
+	}
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "file_link",
+		Description: "Get a one-time URL, valid 10 minutes without other credentials, that downloads a file or uploads one (PUT the bytes or POST form field 'file'), to work on files in your own sandbox.",
+		Annotations: writeSafe,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fileLinkIn) (*mcp.CallToolResult, any, error) {
+		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
+		if err != nil {
+			return nil, nil, err
+		}
+		var link *service.FileLinkInfo
+		if in.ID != "" {
+			if folderID != nil || in.Name != "" {
+				return nil, nil, domain.Invalid("id", "give either id, or folder_id and name, not both")
+			}
+			id, err := domain.ParseID("id", in.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			link, err = svc.FileDownloadLink(ctx, id)
+			if err != nil {
+				return nil, nil, err
+			}
+		} else if link, err = svc.FileUploadLink(ctx, folderID, in.Name); err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(link), nil, nil
 	})
 
 	type inspectFileIn struct {
@@ -796,21 +863,44 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(changed(e, nil, map[string]any{"done": nil})), nil, nil
 	})
 
+	type upNextRow struct {
+		ID      uuid.UUID             `json:"id"`
+		Type    string                `json:"type"`
+		Title   string                `json:"title"`
+		Status  string                `json:"status,omitempty"`
+		By      string                `json:"by,omitempty"`
+		Year    int                   `json:"year,omitempty"`
+		Next    map[string]any        `json:"next,omitempty"`
+		Watched *int                  `json:"watched,omitempty"`
+		Total   *int                  `json:"total,omitempty"`
+		Series  *service.UpNextSeries `json:"series,omitempty"`
+	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "up_next",
-		Description: "List active TV shows and podcasts with the next unwatched or unlistened episode for each.",
+		Description: "List what's next: the next episode of each active show and podcast, and the next title to start in each started series (in series order).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		res, err := svc.UpNext(ctx)
+		res, err := svc.UpNext(ctx, true)
 		if err != nil {
 			return nil, nil, err
 		}
-		out := make([]map[string]any, 0, len(res))
+		items := make([]domain.EntitySummary, 0, len(res))
 		for _, u := range res {
-			m := summaryBrief(u.Item)
-			m["next"] = episodeBrief(u.NextEpisode)
-			m["watched"], m["total"] = u.Watched, u.Total
-			out = append(out, m)
+			items = append(items, u.Item)
+		}
+		rows, err := svc.Rows(ctx, items)
+		if err != nil {
+			return nil, nil, err
+		}
+		out := make([]upNextRow, 0, len(res))
+		for i, u := range res {
+			row := rows[i]
+			r := upNextRow{ID: row.ID, Type: row.Type, Title: row.Title, Status: row.Status, By: row.By, Year: row.Year, Series: u.Series}
+			if u.NextEpisode != nil {
+				r.Next = episodeBrief(*u.NextEpisode)
+				r.Watched, r.Total = &u.Watched, &u.Total
+			}
+			out = append(out, r)
 		}
 		return jsonResult(out), nil, nil
 	})
@@ -1086,6 +1176,45 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "check_update",
+		Description: "Check for a newer Arza release, whether this server can install it (or why not), whether apply_update is allowed, and how the last update went.",
+		Annotations: roWorld,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		res, err := svc.CheckUpdateForAI(ctx, version)
+		if err != nil {
+			return nil, nil, err
+		}
+		out := map[string]any{
+			"current_version": res.CurrentVersion, "update_available": res.UpdateAvailable,
+			"can_update": res.CanUpdate, "apply_allowed": res.ApplyAllowed,
+		}
+		for k, v := range map[string]string{"latest_version": res.LatestVersion, "release_url": res.ReleaseURL, "why_not": res.WhyNot, "check_error": res.CheckError} {
+			if v != "" {
+				out[k] = v
+			}
+		}
+		if res.LastStatus != nil {
+			out["last_update"] = res.LastStatus
+		}
+		return jsonResult(out), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
+		Name:        "apply_update",
+		Description: "Install the newer release check_update found and restart the server, if the owner allows it (apply_allowed).",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(true)},
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		info, err := svc.ApplyUpdate(ctx, version)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(map[string]any{
+			"started": true, "from": version, "to": info.LatestVersion,
+			"note": "The server is restarting into the new version, so this connection will drop. Call check_update in a minute or two to see how it went.",
+		}), nil, nil
+	})
+
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_computers",
 		Description: "List desktop computers paired via the Arza tray service and whether each is online.",
 		Annotations: ro,
@@ -1205,6 +1334,7 @@ type confirmation struct {
 	Size      any            `json:"size,omitempty"`
 	Year      any            `json:"year,omitempty"`
 	Pages     any            `json:"pages,omitempty"`
+	Version   int            `json:"version,omitempty"`
 }
 
 func brief(e *domain.Entity) *confirmation {

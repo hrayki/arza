@@ -277,7 +277,7 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 		return nil, domain.Invalid("degrees", "%s", err.Error())
 	}
 
-	tag := domain.NewID().String()[:8]
+	tag := versionTag()
 	newKey := fileKey(id, "original-"+tag, rot.Ext)
 	if err := s.storage.Files().Put(ctx, newKey, rot.Data, rot.Mime); err != nil {
 		return nil, fmt.Errorf("store rotated photo: %w", err)

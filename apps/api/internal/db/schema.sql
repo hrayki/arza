@@ -222,3 +222,19 @@ CREATE TABLE IF NOT EXISTS music_listens (
 
 CREATE INDEX IF NOT EXISTS idx_music_listens_track ON music_listens(track_id, played_at DESC);
 CREATE INDEX IF NOT EXISTS idx_music_listens_time ON music_listens(played_at DESC);
+
+CREATE TABLE IF NOT EXISTS file_links (
+    token_hash  BLOB PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('download', 'upload')),
+    entity_id   TEXT,
+    name        TEXT NOT NULL DEFAULT '',
+    max_bytes   INTEGER NOT NULL DEFAULT 0,
+    actor_kind  TEXT NOT NULL,
+    actor_id    TEXT NOT NULL,
+    actor_label TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);

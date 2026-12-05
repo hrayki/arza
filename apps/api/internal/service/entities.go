@@ -550,42 +550,13 @@ func (s *Service) EditEntityBody(ctx context.Context, id uuid.UUID, oldText, new
 	if cur.Body != nil {
 		body = *cur.Body
 	}
-	var next string
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "append":
-		if body == "" {
-			next = newText
-		} else if strings.HasSuffix(body, "\n") {
-			next = body + newText
-		} else {
-			next = body + "\n" + newText
-		}
-	case "prepend":
-		if body == "" {
-			next = newText
-		} else if strings.HasSuffix(newText, "\n") {
-			next = newText + body
-		} else {
-			next = newText + "\n" + body
-		}
-	case "", "replace":
-		if oldText == "" {
-			return nil, domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
-		}
-		count := strings.Count(body, oldText)
-		if count == 0 {
-			return nil, domain.Invalid("old_text", "text not found in body")
-		}
-		if count > 1 && !replaceAll {
-			return nil, domain.Invalid("old_text", "text appears %d times in body; provide more context or set replace_all=true", count)
-		}
-		if replaceAll {
-			next = strings.ReplaceAll(body, oldText, newText)
-		} else {
-			next = strings.Replace(body, oldText, newText, 1)
-		}
-	default:
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "overwrite" {
 		return nil, domain.Invalid("mode", "mode must be replace, append, or prepend")
+	}
+	next, err := applyTextEdit(body, oldText, newText, replaceAll, m, "body")
+	if err != nil {
+		return nil, err
 	}
 	return s.UpdateEntity(ctx, id, UpdateEntityInput{Body: &next})
 }
@@ -785,6 +756,10 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if err != nil {
 		return err
 	}
+	if act, err := s.store.Q().GetActivity(ctx, activityID); err == nil && act.Changes["content_before"] != nil {
+		s.indexMu.Lock()
+		defer s.indexMu.Unlock()
+	}
 	var typ string
 	var eid uuid.UUID
 	err = s.store.InTx(ctx, func(q *store.Queries) error {
@@ -796,7 +771,7 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		if key, ok := act.Changes["setting"].(string); ok && act.EntityID == nil {
-			if p.IsAI() && key == "allow_computers" {
+			if p.IsAI() && ownerOnlySettings[key] {
 				return domain.ErrForbidden
 			}
 			typ = "settings"
@@ -883,6 +858,13 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 				}
 				break
 			}
+			if before, ok := act.Changes["content_before"].(map[string]any); ok {
+				typ = "file"
+				if err := s.undoFileContent(ctx, q, eid, before); err != nil {
+					return err
+				}
+				break
+			}
 			if raw, ok := act.Changes["series_before"].([]any); ok {
 				typ = "series"
 				entries := make([]store.LabeledTarget, 0, len(raw))
@@ -953,8 +935,44 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if err != nil {
 		return err
 	}
+	if typ == "file" {
+		s.nudgeFiles()
+	}
 	s.publish(typ, eid, nil, "undone")
 	return nil
+}
+
+func applyTextEdit(body, oldText, newText string, replaceAll bool, mode, where string) (string, error) {
+	switch mode {
+	case "append":
+		if body == "" || strings.HasSuffix(body, "\n") {
+			return body + newText, nil
+		}
+		return body + "\n" + newText, nil
+	case "prepend":
+		if body == "" || strings.HasSuffix(newText, "\n") {
+			return newText + body, nil
+		}
+		return newText + "\n" + body, nil
+	case "overwrite":
+		return newText, nil
+	case "", "replace":
+		if oldText == "" {
+			return "", domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
+		}
+		count := strings.Count(body, oldText)
+		if count == 0 {
+			return "", domain.Invalid("old_text", "text not found in %s", where)
+		}
+		if count > 1 && !replaceAll {
+			return "", domain.Invalid("old_text", "text appears %d times in %s; provide more context or set replace_all=true", count, where)
+		}
+		if replaceAll {
+			return strings.ReplaceAll(body, oldText, newText), nil
+		}
+		return strings.Replace(body, oldText, newText, 1), nil
+	}
+	return "", domain.Invalid("mode", "mode must be replace, append, or prepend")
 }
 
 func undoLink(ctx context.Context, q *store.Queries, source uuid.UUID, act *domain.Activity) error {

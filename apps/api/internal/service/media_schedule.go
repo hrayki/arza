@@ -414,12 +414,22 @@ func (s *Service) refreshAiringMedia(ctx context.Context) {
 }
 
 type UpNextItem struct {
-	Item        domain.EntitySummary `json:"item"`
-	NextEpisode domain.EntitySummary `json:"next_episode"`
-	Watched     int                  `json:"watched"`
-	Total       int                  `json:"total"`
-	Remaining   int                  `json:"remaining"`
-	Aired       string               `json:"aired,omitempty"`
+	Item        domain.EntitySummary  `json:"item"`
+	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty" required:"true" doc:"Absent on title entries, which come only with titles=true."`
+	Watched     int                   `json:"watched"`
+	Total       int                   `json:"total"`
+	Remaining   int                   `json:"remaining"`
+	Aired       string                `json:"aired,omitempty"`
+	Series      *UpNextSeries         `json:"series,omitempty"`
+}
+
+type UpNextSeries struct {
+	ID       uuid.UUID `json:"id"`
+	Title    string    `json:"title"`
+	Position float64   `json:"position"`
+	Label    string    `json:"label,omitempty"`
+	Done     int       `json:"done"`
+	Total    int       `json:"total"`
 }
 
 type SeasonProgress struct {
@@ -437,7 +447,7 @@ type ShowProgressSummary struct {
 	Seasons     []SeasonProgress      `json:"seasons"`
 }
 
-func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
+func (s *Service) UpNext(ctx context.Context, titles bool) ([]UpNextItem, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return nil, err
@@ -447,7 +457,8 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 		return nil, err
 	}
 	today := time.Now().UTC().Format("2006-01-02")
-	out := []UpNextItem{}
+	episodes := []UpNextItem{}
+	watched := map[uuid.UUID]int{}
 	for _, it := range items {
 		st, _ := it.Properties["status"].(string)
 		if st == "dropped" || st == "done" {
@@ -460,11 +471,11 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 		if err != nil || len(eps) == 0 {
 			continue
 		}
-		watched := 0
+		seen := 0
 		var nextAired, nextAny *domain.EntitySummary
 		for i := range eps {
 			if done, _ := eps[i].Properties["done"].(bool); done {
-				watched++
+				seen++
 				continue
 			}
 			if nextAny == nil {
@@ -475,7 +486,8 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 				nextAired = &eps[i]
 			}
 		}
-		if st != "in_progress" && watched == 0 {
+		watched[it.ID] = seen
+		if st != "in_progress" && seen == 0 {
 			continue
 		}
 		pick := nextAired
@@ -486,19 +498,161 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 			continue
 		}
 		aired, _ := pick.Metadata["aired"].(string)
-		out = append(out, UpNextItem{
+		episodes = append(episodes, UpNextItem{
 			Item:        it,
-			NextEpisode: *pick,
-			Watched:     watched,
+			NextEpisode: pick,
+			Watched:     seen,
 			Total:       len(eps),
-			Remaining:   len(eps) - watched,
+			Remaining:   len(eps) - seen,
 			Aired:       aired,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		return out[i].Item.UpdatedAt.After(out[j].Item.UpdatedAt)
-	})
+	out, err := s.inSeriesOrder(ctx, p, episodes, watched)
+	if err != nil {
+		return nil, err
+	}
+	if !titles {
+		out = slices.DeleteFunc(out, func(u UpNextItem) bool { return u.NextEpisode == nil })
+	}
 	return out, nil
+}
+
+type upNextEntry struct {
+	UpNextItem
+	at time.Time
+}
+
+func (s *Service) inSeriesOrder(ctx context.Context, p domain.Principal, episodes []UpNextItem, watched map[uuid.UUID]int) ([]UpNextItem, error) {
+	allSeries, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "series")
+	if err != nil {
+		return nil, err
+	}
+	rels, err := s.store.Q().ListRelationsByType(ctx, domain.RelationInSeries)
+	if err != nil {
+		return nil, err
+	}
+	bySeries := map[uuid.UUID][]domain.Relation{}
+	var memberIDs []uuid.UUID
+	for _, r := range rels {
+		bySeries[r.SourceID] = append(bySeries[r.SourceID], r)
+		memberIDs = append(memberIDs, r.TargetID)
+	}
+	visible, err := s.store.Q().SummariesOf(ctx, memberIDs, p.IsAI())
+	if err != nil {
+		return nil, err
+	}
+	entryOf := map[uuid.UUID]int{}
+	for i, u := range episodes {
+		entryOf[u.Item.ID] = i
+	}
+	finished := func(it domain.EntitySummary) bool {
+		st, _ := it.Properties["status"].(string)
+		return st == "done" || st == "dropped"
+	}
+	watchedOf := func(it domain.EntitySummary) int {
+		if n, ok := watched[it.ID]; ok || (it.Type != "show" && it.Type != "podcast") {
+			return n
+		}
+		eps, err := s.store.Q().ChildEpisodes(ctx, it.ID)
+		if err != nil {
+			return 0
+		}
+		if p.IsAI() {
+			eps = visibleEpisodes(eps)
+		}
+		n := 0
+		for _, ep := range eps {
+			if done, _ := ep.Properties["done"].(bool); done {
+				n++
+			}
+		}
+		watched[it.ID] = n
+		return n
+	}
+	active := func(it domain.EntitySummary) bool {
+		if _, ok := entryOf[it.ID]; ok {
+			return true
+		}
+		st, _ := it.Properties["status"].(string)
+		return st == "in_progress" || (!finished(it) && watchedOf(it) > 0)
+	}
+	type member struct {
+		item     domain.EntitySummary
+		position float64
+		label    string
+	}
+	current, behind := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+	var out []upNextEntry
+	for _, ser := range allSeries {
+		var members []member
+		for i, r := range bySeries[ser.ID] {
+			it, ok := visible[r.TargetID]
+			if !ok {
+				continue
+			}
+			pos := float64(i + 1)
+			if r.Position != nil {
+				pos = *r.Position
+			}
+			members = append(members, member{item: it, position: pos, label: strings.TrimSpace(r.Label)})
+		}
+		started, done := false, 0
+		for _, m := range members {
+			if st, _ := m.item.Properties["status"].(string); st == "done" {
+				done++
+				started = true
+			} else if active(m.item) {
+				started = true
+			}
+		}
+		if len(members) < 2 || !started {
+			continue
+		}
+		cur := slices.IndexFunc(members, func(m member) bool { return active(m.item) })
+		if cur < 0 {
+			cur = slices.IndexFunc(members, func(m member) bool { return !finished(m.item) })
+		}
+		for i, m := range members {
+			if i == cur {
+				current[m.item.ID] = true
+			} else {
+				behind[m.item.ID] = true
+			}
+		}
+		if cur < 0 {
+			continue
+		}
+		m := members[cur]
+		info := &UpNextSeries{ID: ser.ID, Title: ser.Title, Position: m.position, Done: done, Total: len(members)}
+		if m.label != formatPosition(m.position) {
+			info.Label = m.label
+		}
+		if i, ok := entryOf[m.item.ID]; ok {
+			if episodes[i].Series == nil {
+				episodes[i].Series = info
+			}
+			continue
+		}
+		at := m.item.UpdatedAt
+		for _, o := range members {
+			if o.item.UpdatedAt.After(at) {
+				at = o.item.UpdatedAt
+			}
+		}
+		out = append(out, upNextEntry{UpNextItem: UpNextItem{Item: m.item, Series: info}, at: at})
+	}
+	for _, u := range episodes {
+		if behind[u.Item.ID] && !current[u.Item.ID] {
+			continue
+		}
+		out = append(out, upNextEntry{UpNextItem: u, at: u.Item.UpdatedAt})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
+	res := make([]UpNextItem, 0, len(out))
+	for _, e := range out {
+		res = append(res, e.UpNextItem)
+	}
+	return res, nil
 }
 
 func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgressSummary, error) {

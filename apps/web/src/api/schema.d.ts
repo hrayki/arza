@@ -1958,13 +1958,26 @@ export interface components {
         UpNextItem: {
             aired?: string;
             item: components["schemas"]["EntitySummary"];
+            /** @description Absent on title entries, which come only with titles=true. */
             next_episode: components["schemas"]["EntitySummary"];
             /** Format: int64 */
             remaining: number;
+            series?: components["schemas"]["UpNextSeries"];
             /** Format: int64 */
             total: number;
             /** Format: int64 */
             watched: number;
+        };
+        UpNextSeries: {
+            /** Format: int64 */
+            done: number;
+            id: string;
+            label?: string;
+            /** Format: double */
+            position: number;
+            title: string;
+            /** Format: int64 */
+            total: number;
         };
         UpdateEntityInput: {
             /**
@@ -3259,7 +3272,10 @@ export interface operations {
     };
     mediaUpNext: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Also return the next title to start in each started series. */
+                titles?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;

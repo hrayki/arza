@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
@@ -110,6 +113,36 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 	if _, err := owner(ctx); err != nil {
 		return nil, err
 	}
+	return s.checkUpdate(ctx, currentVersion, refresh)
+}
+
+type UpdateCheck struct {
+	*UpdateInfo
+	CanUpdate    bool   `json:"can_update"`
+	WhyNot       string `json:"why_not,omitempty"`
+	ApplyAllowed bool   `json:"apply_allowed"`
+}
+
+func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (*UpdateCheck, error) {
+	if _, err := principal(ctx); err != nil {
+		return nil, err
+	}
+	info, err := s.checkUpdate(ctx, currentVersion, false)
+	if err != nil {
+		return nil, err
+	}
+	out := &UpdateCheck{UpdateInfo: info, CanUpdate: true, ApplyAllowed: s.GetSettingBool(ctx, "allow_ai_updates")}
+	if err := s.updateBlocker(); err != nil {
+		out.CanUpdate, out.WhyNot = false, err.Error()
+		var ve *domain.ValidationError
+		if errors.As(err, &ve) {
+			out.WhyNot = ve.Message
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
 	managed, old := launcher()
 
 	s.updateMu.Lock()
@@ -171,9 +204,49 @@ func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refres
 }
 
 func (s *Service) TriggerUpdate(ctx context.Context) error {
-	if _, err := owner(ctx); err != nil {
+	p, err := owner(ctx)
+	if err != nil {
 		return err
 	}
+	to := ""
+	s.updateMu.Lock()
+	if s.updateCache != nil {
+		to = s.updateCache.LatestVersion
+	}
+	s.updateMu.Unlock()
+	return s.startUpdate(ctx, p, "", to)
+}
+
+var ErrAIUpdatesOff = errors.New(`installing updates from an AI client is off; the owner can turn on "AI clients can install updates" in Settings → Updates`)
+
+func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
+	p, err := writer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if p.IsAI() && !s.GetSettingBool(ctx, "allow_ai_updates") {
+		return nil, ErrAIUpdatesOff
+	}
+	if err := s.updateBlocker(); err != nil {
+		return nil, err
+	}
+	info, err := s.checkUpdate(ctx, currentVersion, true)
+	if err != nil {
+		return nil, err
+	}
+	if !info.UpdateAvailable {
+		if info.CheckError != "" {
+			return nil, domain.Invalid("update", "couldn't check for a newer release: %s", info.CheckError)
+		}
+		return nil, domain.Invalid("update", "no newer release than %s is available", currentVersion)
+	}
+	if err := s.startUpdate(ctx, p, currentVersion, info.LatestVersion); err != nil {
+		return nil, err
+	}
+	return info, nil
+}
+
+func (s *Service) updateBlocker() error {
 	managed, old := launcher()
 	if old {
 		return domain.Invalid("update", "this container image's launcher is too old to check a release's signatures; pull the current image to update")
@@ -182,11 +255,38 @@ func (s *Service) TriggerUpdate(ctx context.Context) error {
 		return domain.Invalid("update", "in-app updates require running inside the signed Arza launcher image")
 	}
 	s.updateMu.Lock()
-	trigger := s.updateTrigger
-	s.updateMu.Unlock()
-	if trigger == nil {
+	defer s.updateMu.Unlock()
+	if s.updateTrigger == nil {
 		return domain.Invalid("update", "update trigger is not available")
 	}
+	return nil
+}
+
+func (s *Service) startUpdate(ctx context.Context, p domain.Principal, from, to string) error {
+	if err := s.updateBlocker(); err != nil {
+		return err
+	}
+	s.updateMu.Lock()
+	trigger := s.updateTrigger
+	s.updateMu.Unlock()
+	title := "Update"
+	if to != "" {
+		title = "Update to " + to
+	}
+	changes := map[string]any{"type": "update", "title": title}
+	if from != "" {
+		changes["from"] = from
+	}
+	if to != "" {
+		changes["to"] = to
+	}
+	if err := s.store.Q().RecordActivity(ctx, domain.Activity{
+		ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
+		Action: "started", Changes: changes,
+	}); err != nil {
+		return err
+	}
+	s.publish("activity", uuid.Nil, nil, "started")
 	s.writeUpdateStatus(UpdateStatusFile{Status: "updating"})
 	go func() {
 		time.Sleep(250 * time.Millisecond)

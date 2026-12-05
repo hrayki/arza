@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"os"
@@ -184,6 +186,9 @@ func (s *Server) registerRawRoutes() {
 	s.mux.HandleFunc("GET /api/v1/files/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
 		s.handleFileDownload(w, r, "preview")
 	})
+	s.mux.HandleFunc("GET /api/v1/file-links/{token}", s.handleFileLinkDownload)
+	s.mux.HandleFunc("PUT /api/v1/file-links/{token}", s.handleFileLinkUpload)
+	s.mux.HandleFunc("POST /api/v1/file-links/{token}", s.handleFileLinkUpload)
 	s.mux.HandleFunc("GET /api/v1/export", s.handleExportZip)
 	s.mux.HandleFunc("POST /api/v1/import", s.handleImportZip)
 
@@ -361,19 +366,70 @@ func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, vari
 		return
 	}
 	defer blob.Body.Close()
+	if service.EditableFile(blob.Mime, blob.Name) {
+		w.Header().Set("Cache-Control", "private, no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	w.Header().Set("ETag", `"`+blob.Key+`"`)
+	serveBlob(w, r, blob, r.URL.Query().Get("download") == "1")
+}
 
+func serveBlob(w http.ResponseWriter, r *http.Request, blob *service.FileBlob, download bool) {
 	w.Header().Set("Content-Type", blob.Mime)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	inline := servesInline(blob.Mime)
 	if !isPDF(blob.Mime) {
 		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
 	}
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	w.Header().Set("ETag", `"`+blob.Key+`"`)
-	if r.URL.Query().Get("download") == "1" || !inline {
+	if download || !servesInline(blob.Mime) {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
 	}
 	http.ServeContent(w, r, blob.Name, blob.Body.ModTime(), blob.Body)
+}
+
+func (s *Server) handleFileLinkDownload(w http.ResponseWriter, r *http.Request) {
+	blob, err := s.svc.OpenFileLink(r.Context(), r.PathValue("token"), r.Method == http.MethodGet)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	defer blob.Body.Close()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	serveBlob(w, r, blob, true)
+}
+
+func (s *Server) handleFileLinkUpload(w http.ResponseWriter, r *http.Request) {
+	if r.ContentLength > service.MaxLinkUpload {
+		writeErrStatus(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d MB", service.MaxLinkUpload>>20))
+		return
+	}
+	var body io.Reader = http.MaxBytesReader(w, r.Body, service.MaxLinkUpload)
+	size := r.ContentLength
+	if mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil && mt == "multipart/form-data" {
+		mr := multipart.NewReader(body, params["boundary"])
+		part, err := mr.NextPart()
+		for err == nil && part.FormName() != "file" {
+			part, err = mr.NextPart()
+		}
+		if err != nil {
+			writeErrStatus(w, http.StatusBadRequest, "send the file as the request body, or as the form field \"file\"")
+			return
+		}
+		body, size = part, -1
+	}
+	e, err := s.svc.UseUploadLink(r.Context(), r.PathValue("token"), body, size)
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		writeErrStatus(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d MB", service.MaxLinkUpload>>20))
+		return
+	}
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": e.ID, "title": e.Title, "size": e.Metadata["size"]})
 }
 
 func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
@@ -465,7 +521,7 @@ func writeErr(w http.ResponseWriter, err error) {
 		status = http.StatusForbidden
 	case errors.Is(err, domain.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired):
+	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired), errors.Is(err, service.ErrFileLinkGone):
 		status = http.StatusGone
 	default:
 		var ve *domain.ValidationError
