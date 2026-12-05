@@ -1,6 +1,7 @@
 package app.arza.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,6 +66,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +84,7 @@ import app.arza.data.EntityLinks
 import app.arza.data.EntitySummary
 import app.arza.data.PhotoAlbum
 import app.arza.data.PhotoItem
+import app.arza.data.userMessage
 import coil3.compose.AsyncImage
 import java.time.ZoneId
 import kotlinx.coroutines.launch
@@ -100,22 +103,26 @@ fun VaultTab(
     val colors = LocalArzaColors.current
     val backupStatus by PhotoBackup.status.collectAsState()
 
-    var section by remember { mutableIntStateOf(0) }
+    var section by rememberSaveable { mutableIntStateOf(0) }
     var photosRootId by remember { mutableStateOf("") }
     var photos by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
     var albums by remember { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
     var years by remember { mutableStateOf<List<Int>>(emptyList()) }
     var onThisDay by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
     var nextCursor by remember { mutableStateOf("") }
-    var favouritesOnly by remember { mutableStateOf(false) }
-    var selectedYear by remember { mutableStateOf<Int?>(null) }
+    var favouritesOnly by rememberSaveable { mutableStateOf(false) }
+    var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
     var openAlbum by remember { mutableStateOf<PhotoAlbum?>(null) }
     var loadingPhotos by remember { mutableStateOf(true) }
     var uploading by remember { mutableStateOf(false) }
 
     var fileFolders by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
     var files by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
-    var currentFolderId by remember { mutableStateOf<String?>(null) }
+    var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var photosError by remember { mutableStateOf<String?>(null) }
+    var filesError by remember { mutableStateOf<String?>(null) }
+    var photoReloads by remember { mutableIntStateOf(0) }
+    var fileReloads by remember { mutableIntStateOf(0) }
     var selectedFileId by remember { mutableStateOf<String?>(null) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var newFolderTitle by remember { mutableStateOf("") }
@@ -140,7 +147,9 @@ fun VaultTab(
                         years = page.years
                     }
                     nextCursor = page.nextCursor
+                    photosError = null
                 }
+                .onFailure { photosError = it.userMessage() }
             if (reset && openAlbum == null && !favouritesOnly && selectedYear == null) {
                 runCatching { app.api.photosOnThisDay(ZoneId.systemDefault().id) }.onSuccess { onThisDay = it }
             }
@@ -150,25 +159,34 @@ fun VaultTab(
 
     fun loadFiles() {
         scope.launch {
-            runCatching { app.api.listAll("file_folder") }.onSuccess { fileFolders = it }
             runCatching {
-                app.api.listEntities("file", parentId = currentFolderId, rootOnly = currentFolderId == null, limit = 250)
+                val folders = app.api.listAll("file_folder")
+                folders to app.api.listEntities("file", parentId = currentFolderId, rootOnly = currentFolderId == null, limit = 250)
             }
-                .onSuccess { files = it }
+                .onSuccess { (f, list) ->
+                    fileFolders = f
+                    files = list
+                    filesError = null
+                }
+                .onFailure { filesError = it.userMessage() }
         }
     }
 
-    LaunchedEffect(refreshSignal, favouritesOnly, selectedYear, openAlbum) { loadPhotos(reset = true) }
-    LaunchedEffect(refreshSignal, currentFolderId, section) { if (section == 2) loadFiles() }
+    LaunchedEffect(refreshSignal, favouritesOnly, selectedYear, openAlbum, photoReloads) { loadPhotos(reset = true) }
+    LaunchedEffect(refreshSignal, currentFolderId, section, fileReloads) { if (section == 2) loadFiles() }
+
+    BackHandler(enabled = (section == 1 && openAlbum != null) || (section == 2 && currentFolderId != null)) {
+        if (section == 1) openAlbum = null else currentFolderId = fileFolders.firstOrNull { it.id == currentFolderId }?.parentId
+    }
 
     fun uploadUris(uris: List<Uri>, folderId: String?) {
         if (uris.isEmpty()) return
         scope.launch {
             uploading = true
-            for (u in uris) {
-                runCatching { app.api.uploadUri(context, u, folderId) }
-            }
+            val errors = uris.mapNotNull { u -> runCatching { app.api.uploadUri(context, u, folderId) }.exceptionOrNull() }
             uploading = false
+            if (errors.size == 1 && uris.size == 1) app.notify(errors.single().userMessage())
+            else if (errors.isNotEmpty()) app.notify("${errors.size} of ${uris.size} couldn't be uploaded")
             if (section == 2) loadFiles() else loadPhotos(reset = true)
         }
     }
@@ -361,7 +379,13 @@ fun VaultTab(
                         }
                     }
 
-                    if (!loadingPhotos && photos.isEmpty()) {
+                    if (photosError != null) {
+                        item(span = { GridItemSpan(3) }, key = "photos-error") {
+                            if (photos.isEmpty()) ErrorState(photosError!!, onRetry = { photoReloads++ })
+                            else InlineNotice(photosError!!) { photoReloads++ }
+                        }
+                    }
+                    if (!loadingPhotos && photos.isEmpty() && photosError == null) {
                         item(span = { GridItemSpan(3) }, key = "empty-photos") {
                             EmptyPlaceholder(
                                 icon = Icons.Default.PhotoLibrary,
@@ -638,7 +662,13 @@ fun VaultTab(
                         }
                     }
 
-                    if (childFolders.isEmpty() && files.isEmpty()) {
+                    if (filesError != null) {
+                        item(key = "files-error") {
+                            if (files.isEmpty() && childFolders.isEmpty()) ErrorState(filesError!!, onRetry = { fileReloads++ })
+                            else InlineNotice(filesError!!) { fileReloads++ }
+                        }
+                    }
+                    if (childFolders.isEmpty() && files.isEmpty() && filesError == null) {
                         item(key = "empty-files") {
                             EmptyPlaceholder(
                                 icon = Icons.Default.Folder,
@@ -677,6 +707,7 @@ fun VaultTab(
                             val parent = if (isAlbum) photosRootId.ifBlank { null } else currentFolderId
                             runCatching { app.api.createEntity("file_folder", name, parentId = parent) }
                                 .onSuccess { if (isAlbum) loadPhotos(reset = true) else loadFiles() }
+                                .onFailure { app.notify(it.userMessage()) }
                         }
                     },
                 ) {
@@ -774,7 +805,7 @@ fun FileDetailSheet(
                         runCatching {
                             downloadAndShareFile(context, app, f.id, f.title, mime, f.version.toString(), viewOnly = true)
                         }
-                            .onFailure { error = it.message ?: "Couldn't open file" }
+                            .onFailure { error = it.userMessage() }
                         busy = false
                     }
                 },
@@ -793,7 +824,7 @@ fun FileDetailSheet(
                         runCatching {
                             downloadAndShareFile(context, app, f.id, f.title, mime, f.version.toString(), viewOnly = false)
                         }
-                            .onFailure { error = it.message ?: "Couldn't share file" }
+                            .onFailure { error = it.userMessage() }
                         busy = false
                     }
                 },
@@ -807,7 +838,7 @@ fun FileDetailSheet(
                 onClick = {
                     busy = true
                     scope.launch {
-                        runCatching { app.api.deleteEntity(f.id) }.onSuccess { onChanged() }
+                        if (deleteWithUndo(app, f.id, f.title)) onChanged()
                         busy = false
                     }
                 },

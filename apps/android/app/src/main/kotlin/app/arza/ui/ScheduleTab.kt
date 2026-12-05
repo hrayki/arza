@@ -1,5 +1,6 @@
 package app.arza.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,731 +13,1103 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.arza.ArzaApp
 import app.arza.arza
+import app.arza.data.ApiException
+import app.arza.data.Edit
+import app.arza.data.EntityDetail
 import app.arza.data.EntitySummary
-import app.arza.data.ScheduleItem
+import app.arza.data.SyncState
+import app.arza.data.userMessage
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle as DayTextStyle
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private val en = Locale.ENGLISH
+
+suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean): EntityDetail? = runCatching {
+    app.api.completeTask(id, done)
+}
+    .onSuccess { e ->
+        val next = e.properties.str("due_date")
+        if (done && !e.properties.bool("done") && next.isNotBlank()) app.notify("Done. Next: ${dueLabel(next)}")
+    }
+    .onFailure { app.notify(it.userMessage()) }
+    .getOrNull()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScheduleTab(
-    refreshSignal: Int,
-    onOpenTaskEditor: () -> Unit = {},
-) {
+fun ScheduleTab(refreshSignal: Int) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    val locale = LocalLocale.current.platformLocale
-    val today = remember { LocalDate.now() }
-    val tz = remember { ZoneId.systemDefault().id }
+    val today = remember(refreshSignal) { LocalDate.now() }
     val weekDays = remember(today) { List(7) { today.plusDays(it.toLong()) } }
 
-    var items by remember { mutableStateOf<List<ScheduleItem>>(emptyList()) }
-    var somedayTasks by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
-    var todayHealth by remember { mutableStateOf<EntitySummary?>(null) }
-    var selectedDate by remember { mutableStateOf<LocalDate?>(null) }
-    var showCompleted by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(true) }
-    var editingItem by remember { mutableStateOf<ScheduleItem?>(null) }
-    var creatingKind by remember { mutableStateOf<String?>(null) }
+    var tasks by remember { mutableStateOf<List<EntitySummary>?>(null) }
+    var events by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var view by rememberSaveable { mutableStateOf("upcoming") }
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    var reloads by remember { mutableIntStateOf(0) }
 
-    fun reload() {
-        scope.launch {
-            loading = true
-            runCatching { app.api.schedule(today.minusDays(14).toString(), today.plusDays(30).toString(), tz) }.onSuccess { items = it }
-            runCatching { app.api.listEntities("task", limit = 200) }
-                .onSuccess { all -> somedayTasks = all.filter { !it.properties.bool("done") && it.properties.str("due_date").isBlank() } }
-            runCatching { app.api.listEntities("health_day", limit = 10) }
-                .onSuccess { days -> todayHealth = days.firstOrNull { it.properties.str("date") == today.toString() } }
-            loading = false
+    BackHandler(enabled = picked != null) { picked = null }
+
+    LaunchedEffect(refreshSignal, reloads) {
+        val tz = ZoneId.systemDefault()
+        runCatching {
+            val t = app.api.listAll("task")
+            val s = app.api.schedule(today.toString(), today.plusDays(30).toString(), tz.id)
+            t to s.filter { it.kind == "event" }.mapNotNull { toCalEvent(it, tz) }
         }
+            .onSuccess { (t, e) ->
+                tasks = t
+                events = e
+                error = null
+            }
+            .onFailure { error = it.userMessage() }
     }
 
-    LaunchedEffect(refreshSignal) { reload() }
-
-    val todayStr = today.toString()
-    val filtered =
-        remember(items, selectedDate) { if (selectedDate == null) items else items.filter { it.date == selectedDate.toString() } }
-    val overdue =
-        remember(filtered, todayStr, selectedDate) {
-            if (selectedDate != null) emptyList()
-            else filtered.filter { it.kind == "task" && !it.done && it.date.isNotBlank() && it.date < todayStr }
+    val all = tasks.orEmpty()
+    val openTasks = remember(all) { openTasksInOrder(all) }
+    val doneTasks = remember(all) { doneTasksInOrder(all) }
+    val groups = remember(openTasks, events, today) { upcomingGroups(openTasks, events, today) }
+    val pickedDay = picked?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val dayItems =
+        remember(openTasks, events, pickedDay) {
+            if (pickedDay == null) emptyList()
+            else
+                (events.filter { onDay(it, pickedDay) } + openTasks.mapNotNull(::taskEvent).filter { onDay(it, pickedDay) }).sortedWith(
+                    eventOrder
+                )
         }
-    val activeToday =
-        remember(filtered, todayStr, selectedDate) {
-            val target = (selectedDate ?: today).toString()
-            filtered.filter { it.date == target && !(it.kind == "task" && it.done) }
+    val busyDays =
+        remember(openTasks, events, weekDays) {
+            weekDays.associateWith { d -> events.count { onDay(it, d) } + openTasks.mapNotNull(::taskEvent).count { onDay(it, d) } }
         }
-    val upcoming =
-        remember(filtered, todayStr, selectedDate) {
-            if (selectedDate != null) emptyMap()
-            else filtered.filter { it.date > todayStr && !(it.kind == "task" && it.done) }.groupBy { it.date }.toSortedMap()
+
+    fun toggle(id: String, done: Boolean) {
+        scope.launch {
+            completeTaskAndTell(app, id, done)
+            reloads++
         }
-    val completed = remember(filtered) { filtered.filter { it.kind == "task" && it.done } }
-
-    val daysWithTasks = remember(items) { items.filter { it.kind == "task" && !it.done }.map { it.date }.toSet() }
-    val daysWithEvents = remember(items) { items.filter { it.kind == "event" }.map { it.date }.toSet() }
-
-    val todaySteps = todayHealth?.properties?.intVal("steps") ?: 0
-    val todaySleep = todayHealth?.properties?.intVal("sleep_minutes") ?: 0
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
     ) {
-        item(key = "masthead") {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            today.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
-                            style = MaterialTheme.typography.headlineMedium,
-                        )
-                        val openToday = items.count { it.kind == "task" && !it.done && it.date <= todayStr }
-                        val eventsToday = items.count { it.kind == "event" && it.date == todayStr }
-                        val parts = buildList {
-                            add(if (openToday == 1) "1 task due" else "$openToday tasks due")
-                            if (eventsToday > 0) add(if (eventsToday == 1) "1 event" else "$eventsToday events")
-                            if (todaySteps > 0) add("${"%,d".format(todaySteps)} steps")
-                            if (todaySleep > 0) add("${todaySleep / 60}h ${todaySleep % 60}m sleep")
-                        }
-                        Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        IconButton(onClick = { reload() }) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "Refresh",
-                                tint = colors.mutedText,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        IconButton(onClick = { creatingKind = "task" }) {
-                            Icon(Icons.Default.Add, contentDescription = "New task or event", tint = colors.rubric)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    weekDays.forEach { d ->
-                        val ds = d.toString()
-                        val selected = selectedDate == d
-                        val isToday = d == today
-                        val hasT = ds in daysWithTasks
-                        val hasE = ds in daysWithEvents
-                        Column(
-                            modifier =
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        when {
-                                            selected -> MaterialTheme.colorScheme.primary
-                                            isToday -> colors.surfaceRaised
-                                            else -> colors.surfaceCard
-                                        }
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isToday && !selected) colors.rubric.copy(alpha = 0.5f) else colors.border,
-                                        RoundedCornerShape(12.dp),
-                                    )
-                                    .clickable { selectedDate = if (selected) null else d }
-                                    .padding(vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                d.dayOfWeek.getDisplayName(DayTextStyle.SHORT, locale).take(2),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f) else colors.mutedText,
-                            )
-                            Text(
-                                d.dayOfMonth.toString(),
-                                style = MaterialTheme.typography.titleSmall,
-                                color =
-                                    when {
-                                        selected -> MaterialTheme.colorScheme.onPrimary
-                                        isToday -> colors.rubric
-                                        else -> MaterialTheme.colorScheme.onBackground
-                                    },
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.height(6.dp)) {
-                                if (hasE) {
-                                    Box(
-                                        Modifier.size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) MaterialTheme.colorScheme.onPrimary else colors.azurite)
-                                    )
+        item(key = "week") {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                weekDays.forEach { d ->
+                    val selected = pickedDay == d
+                    val isToday = d == today
+                    Column(
+                        modifier =
+                            Modifier.weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                                .clickable(onClickLabel = d.format(DateTimeFormatter.ofPattern("EEEE d MMMM", en))) {
+                                    picked = if (selected) null else d.toString()
                                 }
-                                if (hasT) {
-                                    Box(
-                                        Modifier.size(5.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (selected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f) else colors.rubric
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                if (selectedDate != null) {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth(),
+                                .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Text(
-                            "Showing ${formatShortDate(selectedDate.toString())}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.azurite,
+                            d.format(DateTimeFormatter.ofPattern("EEEEE", en)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) MaterialTheme.colorScheme.background else colors.mutedText,
                         )
-                        TextButton(onClick = { selectedDate = null }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                            Text("Show all upcoming", style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            d.dayOfMonth.toString(),
+                            style =
+                                MaterialTheme.typography.titleSmall.copy(fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium),
+                            color =
+                                when {
+                                    selected -> MaterialTheme.colorScheme.background
+                                    isToday -> colors.rubric
+                                    else -> MaterialTheme.colorScheme.onBackground
+                                },
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.height(4.dp)) {
+                            repeat(minOf(busyDays[d] ?: 0, 3)) {
+                                Box(
+                                    Modifier.size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) MaterialTheme.colorScheme.background else colors.azurite)
+                                )
+                            }
                         }
                     }
                 }
             }
+            HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 8.dp))
         }
 
-        if (overdue.isNotEmpty()) {
-            item(key = "hdr-overdue") { SectionLabel("Overdue · ${overdue.size}", accent = colors.rubric) }
-            items(overdue, key = { "ov-${it.id}-${it.date}" }) { it ->
-                ScheduleRow(
-                    item = it,
-                    overdue = true,
-                    onToggle = {
-                        scope.launch {
-                            runCatching { app.api.completeTask(it.id, !it.done) }
-                            reload()
-                        }
-                    },
-                    onClick = { editingItem = it },
-                )
-            }
-        }
-
-        item(key = "hdr-today") {
-            val heading = selectedDate?.let { formatShortDate(it.toString()) } ?: "Today"
-            SectionLabel(
-                heading,
-                trailing = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            "+ Task",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.azurite,
-                            modifier = Modifier.clickable { creatingKind = "task" }.padding(4.dp),
-                        )
-                        Text(
-                            "+ Event",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.azurite,
-                            modifier = Modifier.clickable { creatingKind = "event" }.padding(4.dp),
-                        )
-                    }
-                },
-            )
-        }
-
-        if (activeToday.isEmpty() && !loading) {
-            item(key = "empty-today") {
-                ArzaCard(containerColor = colors.surfaceRaised.copy(alpha = 0.5f)) {
+        if (tasks == null) {
+            item(key = "state") { if (error != null) ErrorState(error!!, onRetry = { reloads++ }) else LoadingState() }
+        } else if (pickedDay != null) {
+            item(key = "day-head") {
+                Row(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (selectedDate != null) "Nothing planned for ${formatShortDate(selectedDate.toString())}."
-                        else "Your day is clear.",
+                        if (pickedDay == today) "Today" else pickedDay.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", en)),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { open = "new-event:$pickedDay" }) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
+            }
+            if (dayItems.isEmpty()) {
+                item(key = "day-empty") {
+                    Text(
+                        "Nothing planned.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.mutedText,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
+            }
+            items(dayItems, key = { "d-${it.key}" }) { e ->
+                DayRow(e, pickedDay, onOpen = { open = if (e.task) "task:${e.id}" else "event:${e.id}" })
             }
         } else {
-            items(activeToday, key = { "td-${it.id}-${it.date}-${it.start}" }) { it ->
-                ScheduleRow(
-                    item = it,
-                    overdue = false,
-                    onToggle = {
-                        scope.launch {
-                            runCatching { app.api.completeTask(it.id, !it.done) }
-                            reload()
-                        }
-                    },
-                    onClick = { editingItem = it },
-                )
-            }
-        }
-
-        if (upcoming.isNotEmpty()) {
-            upcoming.forEach { (date, list) ->
-                item(key = "hdr-$date") { SectionLabel(formatShortDate(date)) }
-                items(list, key = { "up-${it.id}-${it.date}-${it.start}" }) { it ->
-                    ScheduleRow(
-                        item = it,
-                        overdue = false,
-                        onToggle = {
-                            scope.launch {
-                                runCatching { app.api.completeTask(it.id, !it.done) }
-                                reload()
-                            }
-                        },
-                        onClick = { editingItem = it },
+            item(key = "tabs") {
+                Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SegmentedPills(
+                        options = listOf(if (openTasks.isNotEmpty()) "Upcoming ${openTasks.size}" else "Upcoming", "Done"),
+                        selectedIndex = if (view == "done") 1 else 0,
+                        onSelect = { view = if (it == 1) "done" else "upcoming" },
+                        modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = { open = "new-event:$today" }) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Event")
+                    }
                 }
             }
-        }
-
-        if (selectedDate == null && somedayTasks.isNotEmpty()) {
-            item(key = "hdr-someday") { SectionLabel("Someday · ${somedayTasks.size}") }
-            items(somedayTasks, key = { "sd-${it.id}" }) { t ->
-                val mapped =
-                    ScheduleItem(
-                        id = t.id,
-                        kind = "task",
-                        title = t.title,
-                        priority = t.properties.str("priority"),
-                        done = false,
-                        properties = t.properties,
-                    )
-                ScheduleRow(
-                    item = mapped,
-                    overdue = false,
-                    onToggle = {
-                        scope.launch {
-                            runCatching { app.api.completeTask(t.id, true) }
-                            reload()
+            if (error != null) item(key = "err") { InlineNotice(error!!) { reloads++ } }
+            if (view == "upcoming") {
+                item(key = "quick") { QuickAddTask(onAdded = { reloads++ }) }
+                if (groups.isEmpty()) {
+                    item(key = "empty") {
+                        if (all.isEmpty()) {
+                            EmptyPlaceholder(icon = Icons.Default.CalendarToday, title = "No tasks yet", subtitle = "Type one above.")
+                        } else {
+                            Text(
+                                "Nothing to do. Add something above.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.mutedText,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
-                    },
-                    onClick = { editingItem = mapped },
-                )
-            }
-        }
-
-        if (completed.isNotEmpty()) {
-            item(key = "hdr-done") {
-                SectionLabel(
-                    "Completed · ${completed.size}",
-                    trailing = {
+                    }
+                }
+                groups.forEach { (key, entries) ->
+                    item(key = "g-$key") {
+                        val (name, date) = groupTitle(key, today)
+                        Row(
+                            modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (key == "!") colors.rubric else MaterialTheme.colorScheme.onBackground,
+                            )
+                            if (date.isNotBlank())
+                                Text(
+                                    date,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                                    color = colors.mutedText,
+                                )
+                        }
+                    }
+                    items(entries, key = { "e-$key-${it.task?.id ?: it.event?.key}" }) { entry ->
+                        entry.task?.let { t ->
+                            TaskRow(
+                                task = t,
+                                today = today,
+                                showDue = key == "!",
+                                onToggle = { toggle(t.id, true) },
+                                onOpen = { open = "task:${t.id}" },
+                            )
+                        }
+                        entry.event?.let { e ->
+                            EventRow(
+                                e,
+                                LocalDate.parse(if (key == "!" || key == "~") today.toString() else key),
+                                onOpen = { open = "event:${e.id}" },
+                            )
+                        }
+                    }
+                }
+            } else {
+                if (doneTasks.isEmpty()) {
+                    item(key = "done-empty") {
                         Text(
-                            if (showCompleted) "Hide" else "Show",
-                            style = MaterialTheme.typography.labelMedium,
+                            "Nothing completed yet.",
+                            style = MaterialTheme.typography.bodySmall,
                             color = colors.mutedText,
-                            modifier = Modifier.clickable { showCompleted = !showCompleted }.padding(4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
-                    },
-                )
-            }
-            if (showCompleted) {
-                items(completed, key = { "dn-${it.id}-${it.date}" }) { it ->
-                    ScheduleRow(
-                        item = it,
-                        overdue = false,
-                        onToggle = {
-                            scope.launch {
-                                runCatching { app.api.completeTask(it.id, false) }
-                                reload()
-                            }
-                        },
-                        onClick = { editingItem = it },
-                    )
+                    }
                 }
-            }
-        }
-
-        if (!loading && overdue.isEmpty() && activeToday.isEmpty() && upcoming.isEmpty() && somedayTasks.isEmpty()) {
-            item(key = "empty-all") {
-                EmptyPlaceholder(
-                    icon = Icons.Default.CalendarToday,
-                    title = "Quiet calendar",
-                    subtitle = "Add a task with a reminder or plan an event.",
-                    action = { Button(onClick = { creatingKind = "task" }) { Text("New task") } },
-                )
+                item(key = "done-gap") { Spacer(Modifier.height(8.dp)) }
+                items(doneTasks, key = { "dn-${it.id}" }) { t ->
+                    TaskRow(task = t, today = today, showDue = true, onToggle = { toggle(t.id, false) }, onOpen = { open = "task:${t.id}" })
+                }
             }
         }
     }
 
-    if (creatingKind != null || editingItem != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = {
-                creatingKind = null
-                editingItem = null
-            },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            ScheduleEditorSheet(
-                initialKind = editingItem?.kind ?: creatingKind ?: "task",
-                existing = editingItem,
-                defaultDate = (selectedDate ?: today).toString(),
-                onSaved = {
-                    creatingKind = null
-                    editingItem = null
-                    reload()
+    open?.let { target ->
+        var dirty by remember(target) { mutableStateOf(false) }
+        var askDiscard by remember(target) { mutableStateOf(false) }
+        val sheetState =
+            rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+                confirmValueChange = { v ->
+                    if (v == SheetValue.Hidden && dirty) {
+                        askDiscard = true
+                        false
+                    } else true
                 },
-                onDeleted = {
-                    creatingKind = null
-                    editingItem = null
-                    reload()
+            )
+        val close: () -> Unit = {
+            open = null
+            reloads++
+        }
+        ModalBottomSheet(onDismissRequest = close, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.background) {
+            when {
+                target.startsWith("task:") -> TaskSheet(id = target.removePrefix("task:"), onClose = close)
+                target.startsWith("event:") ->
+                    EventSheet(id = target.removePrefix("event:"), day = today, onDirty = { dirty = it }, onClose = close)
+                else ->
+                    EventSheet(
+                        id = null,
+                        day = runCatching { LocalDate.parse(target.substringAfter(":")) }.getOrDefault(today),
+                        onDirty = { dirty = it },
+                        onClose = close,
+                    )
+            }
+        }
+        if (askDiscard) {
+            AlertDialog(
+                onDismissRequest = { askDiscard = false },
+                title = { Text("Discard your changes?", style = MaterialTheme.typography.titleLarge) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            askDiscard = false
+                            dirty = false
+                            close()
+                        }
+                    ) {
+                        Text("Discard", color = colors.rubric)
+                    }
                 },
+                dismissButton = { TextButton(onClick = { askDiscard = false }) { Text("Keep editing") } },
             )
         }
     }
 }
 
 @Composable
-private fun ScheduleRow(
-    item: ScheduleItem,
-    overdue: Boolean,
-    onToggle: () -> Unit,
-    onClick: () -> Unit,
-) {
+private fun QuickAddTask(onAdded: () -> Unit) {
+    val app = LocalContext.current.arza
+    val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    val isEvent = item.kind == "event"
-    ArzaCard(onClick = onClick, padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isEvent) {
-                Box(modifier = Modifier.width(4.dp).height(34.dp).clip(RoundedCornerShape(3.dp)).background(colors.azurite))
-            } else {
-                val borderTint =
-                    when {
-                        item.done -> colors.earth
-                        overdue -> colors.rubric
-                        item.priority == "high" -> colors.rubric
-                        item.priority == "medium" -> colors.ochre
-                        else -> colors.mutedText
-                    }
-                Box(
-                    modifier =
-                        Modifier.size(24.dp)
-                            .clip(CircleShape)
-                            .background(if (item.done) colors.earth else Color.Transparent)
-                            .border(1.8.dp, borderTint, CircleShape)
-                            .clickable(onClick = onToggle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (item.done) Icon(Icons.Default.Check, null, tint = Color.White, modifier = Modifier.size(14.dp))
+    var text by rememberSaveable { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val parsed = remember(text) { if (text.isBlank()) null else parseQuickAdd(text) }
+
+    fun submit() {
+        val p = parsed ?: return
+        if (p.title.isBlank() || busy) return
+        busy = true
+        scope.launch {
+            val props =
+                JsonObject(
+                    p.properties +
+                        if (p.properties.str("due_time").isNotBlank()) buildJsonObject { put("time_zone", ZoneId.systemDefault().id) }
+                        else JsonObject(emptyMap())
+                )
+            runCatching { app.api.createEntity("task", p.title, properties = props) }
+                .onSuccess {
+                    text = ""
+                    onAdded()
                 }
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                .onFailure { app.notify(it.userMessage()) }
+            busy = false
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = { text = it },
+            placeholder = { Text("Add a task, like “Pay rent tomorrow”") },
+            leadingIcon = { Icon(Icons.Default.Add, null, tint = colors.mutedText) },
+            singleLine = true,
+            enabled = !busy,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        val p = parsed?.properties
+        if (
+            parsed != null &&
+                p != null &&
+                (p.str("due_date").isNotBlank() || p.str("priority").isNotBlank() || p.str("repeat").isNotBlank())
+        ) {
+            Row(
+                modifier = Modifier.padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (p.str("due_date").isNotBlank()) Hint(Icons.Default.CalendarToday, dueLabel(p.str("due_date"), p.str("due_time")))
+                if (p.str("priority").isNotBlank()) Hint(Icons.Default.Flag, p.str("priority"))
+                if (p.str("repeat").isNotBlank()) Hint(Icons.Default.Repeat, repeatLabel(p))
                 Text(
-                    item.title.ifBlank { "Untitled" },
-                    style =
-                        MaterialTheme.typography.bodyLarge.copy(
-                            textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                            fontWeight = if (isEvent) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                    color = if (item.done) colors.mutedText else MaterialTheme.colorScheme.onBackground,
-                    maxLines = 2,
+                    "→ “${parsed.title}”",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.mutedText,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val meta = buildList {
-                    if (isEvent) {
-                        if (item.allDay) add("All day")
-                        else {
-                            val s = formatEventClock(item.start)
-                            val e = formatEventClock(item.end)
-                            if (s.isNotBlank() && e.isNotBlank()) add("$s – $e") else if (s.isNotBlank()) add(s)
-                        }
-                        if (item.location.isNotBlank()) add(item.location)
-                    } else {
-                        if (overdue && item.date.isNotBlank()) add(formatShortDate(item.date))
-                        if (item.dueTime.isNotBlank()) add(item.dueTime)
-                        if (item.repeat.isNotBlank()) add(item.repeat)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    val colors = LocalArzaColors.current
+    Row(
+        modifier = Modifier.clip(RoundedCornerShape(3.dp)).background(colors.surfaceRaised).padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = colors.mutedText, modifier = Modifier.size(12.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
+    }
+}
+
+@Composable
+fun TaskCheck(done: Boolean, priority: String, repeating: Boolean, onToggle: () -> Unit) {
+    val colors = LocalArzaColors.current
+    val ring =
+        when {
+            done -> colors.mutedText
+            priority == "high" -> colors.rubric
+            priority == "medium" -> colors.ochre
+            priority == "low" -> colors.azurite
+            else -> colors.mutedText
+        }
+    Box(
+        modifier =
+            Modifier.size(40.dp)
+                .clip(CircleShape)
+                .clickable(
+                    onClickLabel = if (done) "Mark not done" else if (repeating) "Complete (moves to next date)" else "Complete",
+                    onClick = onToggle,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier.size(20.dp).clip(CircleShape).background(if (done) ring else Color.Transparent).border(1.5.dp, ring, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (done) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(13.dp))
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(task: EntitySummary, today: LocalDate, showDue: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
+    val colors = LocalArzaColors.current
+    val p = task.properties
+    val done = p.bool("done")
+    val due = p.str("due_date")
+    val overdue = !done && due.isNotBlank() && due < today.toString()
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen).padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TaskCheck(done = done, priority = p.str("priority"), repeating = p.str("repeat").isNotBlank(), onToggle = onToggle)
+        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(
+                task.title.ifBlank { "Untitled task" },
+                style =
+                    MaterialTheme.typography.bodyMedium.copy(
+                        textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                color = if (done) colors.mutedText else MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val meta = buildList {
+                if (showDue && due.isNotBlank()) add(dueLabel(due, p.str("due_time"), today) to overdue)
+                if (!showDue && p.str("due_time").isNotBlank()) add(p.str("due_time") to false)
+                if (done && p.str("completed_at").isNotBlank())
+                    add("Done ${dueLabel(completedDay(p.str("completed_at")), today = today)}" to false)
+            }
+            val repeat = repeatLabel(p)
+            if (meta.isNotEmpty() || repeat.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    meta.forEach { (t, red) ->
+                        Text(
+                            t,
+                            style =
+                                MaterialTheme.typography.labelMedium.copy(fontWeight = if (red) FontWeight.Medium else FontWeight.Normal),
+                            color = if (red) colors.rubric else colors.mutedText,
+                        )
                     }
-                }
-                if (meta.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (!isEvent && item.dueTime.isNotBlank()) {
-                            Icon(
-                                Icons.Default.NotificationsActive,
-                                null,
-                                tint = if (overdue) colors.rubric else colors.ochre,
-                                modifier = Modifier.size(13.dp),
+                    if (repeat.isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Icon(Icons.Default.Repeat, null, tint = colors.mutedText, modifier = Modifier.size(12.dp))
+                            Text(
+                                repeat,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                                color = colors.mutedText,
                             )
                         }
-                        if (isEvent && item.location.isNotBlank()) {
-                            Icon(Icons.Default.LocationOn, null, tint = colors.mutedText, modifier = Modifier.size(13.dp))
-                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun completedDay(iso: String): String = runCatching {
+    OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString()
+}
+    .getOrDefault(iso.take(10))
+
+@Composable
+private fun EventRow(e: CalEvent, day: LocalDate, onOpen: () -> Unit) {
+    val colors = LocalArzaColors.current
+    val past = !e.allDay && e.end.isBefore(LocalDateTime.now())
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .alpha(if (past) 0.5f else 1f)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onOpen)
+                .padding(end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(if (e.allDay) colors.azurite.copy(alpha = 0.4f) else colors.azurite))
+        }
+        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+            Text(
+                e.title.ifBlank { "Untitled" },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    eventWhen(e, day),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                    color = colors.mutedText,
+                )
+                if (e.recurring)
+                    Icon(Icons.Default.Repeat, contentDescription = "Repeats", tint = colors.mutedText, modifier = Modifier.size(12.dp))
+                if (e.location.isNotBlank()) {
+                    Icon(Icons.Default.LocationOn, null, tint = colors.mutedText, modifier = Modifier.size(12.dp))
+                    Text(
+                        e.location,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                        color = colors.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayRow(e: CalEvent, day: LocalDate, onOpen: () -> Unit) {
+    val colors = LocalArzaColors.current
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen).padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.width(4.dp)
+                .height(36.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(if (e.allDay) colors.azurite.copy(alpha = 0.4f) else colors.azurite)
+        )
+        Text(
+            if (e.allDay) "All day" else if (e.start.toLocalDate() == day) hhmm(e.start) else "…",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+            color = colors.mutedText,
+            modifier = Modifier.width(52.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (e.task) Box(Modifier.size(10.dp).clip(CircleShape).border(1.5.dp, colors.mutedText, CircleShape))
+                Text(
+                    e.title.ifBlank { "Untitled" },
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (e.recurring)
+                    Icon(Icons.Default.Repeat, contentDescription = "Repeats", tint = colors.subtleText, modifier = Modifier.size(12.dp))
+            }
+            if ((!e.allDay && !e.task) || e.location.isNotBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!e.allDay && !e.task)
                         Text(
-                            meta.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (overdue) colors.rubric else colors.mutedText,
+                            "until ${hhmm(e.end)}",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                            color = colors.mutedText,
+                        )
+                    if (e.location.isNotBlank()) {
+                        Icon(Icons.Default.LocationOn, null, tint = colors.mutedText, modifier = Modifier.size(12.dp))
+                        Text(
+                            e.location,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                            color = colors.mutedText,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
-            if (!isEvent && item.priority.isNotBlank() && !item.done) {
-                val tint =
-                    when (item.priority) {
-                        "high" -> colors.rubric
-                        "medium" -> colors.ochre
-                        else -> colors.mutedText
-                    }
-                StatusPill(item.priority.replaceFirstChar { it.uppercase() }, tint)
-            }
         }
     }
-}
-
-private fun formatEventClock(iso: String): String {
-    if (iso.isBlank()) return ""
-    return runCatching {
-        OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
-    }
-        .getOrElse { if (iso.length >= 16) iso.substring(11, 16) else "" }
 }
 
 @Composable
-private fun ScheduleEditorSheet(
-    initialKind: String,
-    existing: ScheduleItem?,
-    defaultDate: String,
-    onSaved: () -> Unit,
-    onDeleted: () -> Unit,
-) {
+private fun TaskSheet(id: String, onClose: () -> Unit) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    val today = remember { LocalDate.now() }
-    val zone = remember { ZoneId.systemDefault() }
+    val sync = remember(id) { app.sync(id) }
+    val state by sync.state.collectAsState()
+    val task by sync.entity.collectAsState()
+    var title by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var notes by remember(id) { mutableStateOf(sync.latest()?.body ?: sync.entity.value?.body) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var reloads by remember { mutableIntStateOf(0) }
 
-    var kind by remember { mutableStateOf(initialKind) }
-    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
-    var date by remember { mutableStateOf(existing?.date?.ifBlank { defaultDate } ?: defaultDate) }
-    var dueTime by remember { mutableStateOf(existing?.dueTime.orEmpty()) }
-    var priority by remember { mutableStateOf(existing?.priority.orEmpty()) }
-    var allDay by remember { mutableStateOf(existing?.allDay ?: false) }
-    var startTime by remember { mutableStateOf(existing?.start?.let(::formatEventClock)?.ifBlank { "09:00" } ?: "09:00") }
-    var endTime by remember { mutableStateOf(existing?.end?.let(::formatEventClock)?.ifBlank { "10:00" } ?: "10:00") }
-    var location by remember { mutableStateOf(existing?.location.orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
+    LaunchedEffect(id, reloads) {
+        runCatching { app.api.getEntity(id) }
+            .onSuccess { e ->
+                sync.open(e)
+                title = sync.pending?.title ?: e.title
+                notes = sync.pending?.body ?: e.body.orEmpty()
+                loadError = null
+            }
+            .onFailure { loadError = if (it is ApiException && it.code == 404) "This task no longer exists." else it.userMessage() }
+    }
+    LaunchedEffect(state, title, notes) {
+        when (state) {
+            SyncState.Pending -> {
+                delay(700)
+                app.scope.launch { sync.flush() }
+            }
+            is SyncState.Failed -> {
+                delay(5000)
+                app.scope.launch { sync.flush() }
+            }
+            else -> {}
+        }
+    }
+    DisposableEffect(id) {
+        onDispose {
+            if (sync.unsaved && sync.state.value !is SyncState.Conflict)
+                app.scope.launch {
+                    if (!sync.flush()) app.notify("Your last change to this task couldn't be saved. Open it again to save it.")
+                }
+        }
+    }
 
+    fun set(props: JsonObject) {
+        sync.edit(Edit(properties = props))
+        app.scope.launch { sync.flush() }
+    }
+
+    val t = task
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier =
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            if (existing != null) "Edit ${if (kind == "event") "event" else "task"}" else "Add to schedule",
-            style = MaterialTheme.typography.titleLarge,
-        )
-        if (existing == null) {
-            SegmentedPills(
-                options = listOf("Task", "Event"),
-                selectedIndex = if (kind == "event") 1 else 0,
-                onSelect = { kind = if (it == 1) "event" else "task" },
-            )
-        }
-        OutlinedTextField(
-            value = title,
-            onValueChange = { title = it },
-            label = { Text(if (kind == "event") "Event title" else "Task") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(
-                    "Today" to today.toString(),
-                    "Tomorrow" to today.plusDays(1).toString(),
-                    "Next wk" to today.plusDays(7).toString(),
-                )
-                .forEach { (lbl, d) -> FilterChip(selected = date == d, onClick = { date = d }, label = { Text(lbl) }) }
-            if (kind == "task") {
-                FilterChip(selected = date.isBlank(), onClick = { date = "" }, label = { Text("Someday") })
-            }
-        }
-        OutlinedTextField(
-            value = date,
-            onValueChange = { date = it },
-            label = { Text("Date (YYYY-MM-DD)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (kind == "task") {
-            OutlinedTextField(
-                value = dueTime,
-                onValueChange = { dueTime = it },
-                label = { Text("Reminder time (optional, HH:MM)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("" to "None", "low" to "Low", "medium" to "Medium", "high" to "High").forEach { (p, lbl) ->
-                    FilterChip(selected = priority == p, onClick = { priority = p }, label = { Text(lbl) })
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("All-day event", style = MaterialTheme.typography.bodyMedium)
-                Switch(checked = allDay, onCheckedChange = { allDay = it })
-            }
-            if (!allDay) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = startTime,
-                        onValueChange = { startTime = it },
-                        label = { Text("Start (HH:MM)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = endTime,
-                        onValueChange = { endTime = it },
-                        label = { Text("End (HH:MM)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            OutlinedTextField(
-                value = location,
-                onValueChange = { location = it },
-                label = { Text("Location") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (error.isNotBlank()) {
-            Text(error, style = MaterialTheme.typography.bodySmall, color = colors.rubric)
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (existing != null) {
-                OutlinedButton(
-                    enabled = !busy,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Task", style = MaterialTheme.typography.labelMedium, color = colors.mutedText, modifier = Modifier.weight(1f))
+            SaveIndicator(state)
+            if (t != null) {
+                IconButton(
                     onClick = {
-                        busy = true
                         scope.launch {
-                            runCatching { app.api.deleteEntity(existing.id) }
-                                .onSuccess { onDeleted() }
-                                .onFailure { error = it.message ?: "Delete failed" }
-                            busy = false
-                        }
-                    },
-                ) {
-                    Icon(Icons.Default.Delete, null, tint = colors.rubric, modifier = Modifier.size(18.dp))
-                }
-            }
-            Button(
-                enabled = !busy && title.isNotBlank(),
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    busy = true
-                    error = ""
-                    scope.launch {
-                        runCatching {
-                            val props =
-                                if (kind == "task") {
-                                    buildJsonObject {
-                                        if (date.isNotBlank()) put("due_date", date.trim())
-                                        if (dueTime.isNotBlank()) put("due_time", dueTime.trim())
-                                        if (priority.isNotBlank()) put("priority", priority)
-                                        put("time_zone", zone.id)
-                                    }
-                                } else {
-                                    val cleanDate = date.trim().ifBlank { today.toString() }
-                                    buildJsonObject {
-                                        put("all_day", allDay)
-                                        if (allDay) {
-                                            put("start_date", cleanDate)
-                                            put("end_date", cleanDate)
-                                        } else {
-                                            val parsedDay = LocalDate.parse(cleanDate)
-                                            val sParts = startTime.trim().split(":")
-                                            val eParts = endTime.trim().split(":")
-                                            val sh = sParts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 9
-                                            val sm = sParts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: 0
-                                            val eh = eParts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: ((sh + 1) % 24)
-                                            val em = eParts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: sm
-                                            val startDt = parsedDay.atTime(sh, sm).atZone(zone).toOffsetDateTime()
-                                            val endDt = parsedDay.atTime(eh, em).atZone(zone).toOffsetDateTime()
-                                            put("start", startDt.toString())
-                                            put("end", (if (endDt.isAfter(startDt)) endDt else startDt.plusHours(1)).toString())
-                                        }
-                                        if (location.isNotBlank()) put("location", location.trim())
-                                    }
-                                }
-                            if (existing != null) {
-                                app.api.updateEntity(existing.id, title = title.trim(), properties = props)
-                            } else {
-                                app.api.createEntity(type = kind, title = title.trim(), properties = props)
+                            if (deleteWithUndo(app, t.id, title ?: t.title)) {
+                                sync.useTheirs(t)
+                                onClose()
                             }
                         }
-                            .onSuccess { onSaved() }
-                            .onFailure { error = it.message ?: "Couldn't save" }
-                        busy = false
                     }
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete task", tint = colors.mutedText)
+                }
+            }
+            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+        }
+        if (t == null) {
+            if (loadError != null) ErrorState(loadError!!, onRetry = { reloads++ }) else LoadingState()
+            return@Column
+        }
+        (state as? SyncState.Conflict)?.let { c ->
+            ConflictBanner(
+                "This task was changed somewhere else while you were editing.",
+                onUseTheirs = {
+                    sync.useTheirs(c.theirs)
+                    title = c.theirs.title
+                    notes = c.theirs.body.orEmpty()
                 },
-            ) {
-                Text(if (busy) "Saving..." else if (existing != null) "Save changes" else "Save")
+                onKeepMine = { app.scope.launch { sync.keepMine(c.theirs) } },
+            )
+        }
+        (state as? SyncState.Failed)?.let { f -> InlineNotice("Not saved: ${f.message}") { app.scope.launch { sync.flush() } } }
+        val p =
+            JsonObject(t.properties + sync.pending?.properties.orEmpty()).let { merged ->
+                JsonObject(merged.filterValues { it != JsonNull })
+            }
+        val done = p.bool("done")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TaskCheck(done = done, priority = p.str("priority"), repeating = p.str("repeat").isNotBlank()) {
+                app.scope.launch { if (sync.flush()) completeTaskAndTell(app, t.id, !done)?.let(sync::adopt) }
+            }
+            OutlinedTextField(
+                value = title.orEmpty(),
+                onValueChange = { v ->
+                    val clean = v.replace("\n", " ")
+                    title = clean
+                    if (clean.isNotBlank()) sync.edit(Edit(title = clean.trim()))
+                },
+                placeholder = { Text("Untitled task") },
+                textStyle =
+                    MaterialTheme.typography.titleMedium.copy(
+                        textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
+                    ),
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        FieldLabel("Due")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            DateField(
+                label = "Date",
+                value = p.str("due_date"),
+                placeholder = "No date",
+                clearable = true,
+                onChange = { v ->
+                    set(
+                        if (v.isBlank())
+                            buildJsonObject {
+                                put("due_date", JsonNull)
+                                put("due_time", JsonNull)
+                                put("repeat", JsonNull)
+                            }
+                        else buildJsonObject { put("due_date", v) }
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (p.str("due_date").isNotBlank()) {
+                TimeField(
+                    label = "Remind at",
+                    value = p.str("due_time"),
+                    placeholder = "No time",
+                    clearable = true,
+                    onChange = { v ->
+                        set(
+                            buildJsonObject {
+                                if (v.isBlank()) put("due_time", JsonNull)
+                                else {
+                                    put("due_time", v)
+                                    put("time_zone", ZoneId.systemDefault().id)
+                                }
+                            }
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (p.str("due_date").isBlank()) {
+            val now = LocalDate.now()
+            ChoiceRow(
+                options =
+                    listOf(now.toString() to "Today", now.plusDays(1).toString() to "Tomorrow", nextWeek(now).toString() to "Next week"),
+                selected = "",
+                onSelect = { set(buildJsonObject { put("due_date", it) }) },
+            )
+        }
+
+        FieldLabel("Priority")
+        ChoiceRow(
+            options = listOf("" to "None", "low" to "Low", "medium" to "Medium", "high" to "High"),
+            selected = p.str("priority"),
+            onSelect = { v -> set(buildJsonObject { if (v.isBlank()) put("priority", JsonNull) else put("priority", v) }) },
+        )
+
+        FieldLabel("Repeat")
+        if (p.str("due_date").isBlank()) {
+            Text("Set a due date first", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+        } else {
+            RepeatEditor(
+                repeat = p.str("repeat"),
+                every = p.intVal("repeat_every").takeIf { it > 0 } ?: 1,
+                until = p.str("repeat_until"),
+                never = "Never",
+                onRepeat = { v -> set(buildJsonObject { if (v.isBlank()) put("repeat", JsonNull) else put("repeat", v) }) },
+                onEvery = { n -> set(buildJsonObject { put("repeat_every", n) }) },
+                onUntil = { v -> set(buildJsonObject { if (v.isBlank()) put("repeat_until", JsonNull) else put("repeat_until", v) }) },
+            )
+        }
+
+        FieldLabel("Notes")
+        OutlinedTextField(
+            value = notes.orEmpty(),
+            onValueChange = { v ->
+                notes = v
+                sync.edit(Edit(body = v))
+            },
+            placeholder = { Text("Details, links…") },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (done && p.str("completed_at").isNotBlank()) {
+            val at = runCatching { OffsetDateTime.parse(p.str("completed_at")).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
+            if (at != null) {
+                Text(
+                    "Completed ${at.format(DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", en))}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.mutedText,
+                )
             }
         }
     }
 }
+
+@Composable
+private fun FieldLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = LocalArzaColors.current.mutedText)
+}
+
+@Composable
+private fun RepeatEditor(
+    repeat: String,
+    every: Int,
+    until: String,
+    never: String,
+    onRepeat: (String) -> Unit,
+    onEvery: (Int) -> Unit,
+    onUntil: (String) -> Unit,
+) {
+    val colors = LocalArzaColors.current
+    val units = mapOf("daily" to "day", "weekly" to "week", "monthly" to "month", "yearly" to "year")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                ChoiceRow(
+                    options = listOf("" to never, "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "yearly" to "Yearly"),
+                    selected = repeat,
+                    onSelect = onRepeat,
+                )
+            }
+        }
+        if (repeat.isNotBlank()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Every", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
+                IconButton(enabled = every > 1, onClick = { onEvery(every - 1) }) {
+                    Icon(Icons.Default.Remove, contentDescription = "Fewer")
+                }
+                Text("$every ${units[repeat]}${if (every == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium)
+                IconButton(enabled = every < 366, onClick = { onEvery(every + 1) }) { Icon(Icons.Default.Add, contentDescription = "More") }
+            }
+            DateField(
+                label = "Until",
+                value = until,
+                placeholder = "Forever",
+                clearable = true,
+                onChange = onUntil,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EventSheet(id: String?, day: LocalDate, onDirty: (Boolean) -> Unit, onClose: () -> Unit) {
+    val app = LocalContext.current.arza
+    val scope = rememberCoroutineScope()
+    val colors = LocalArzaColors.current
+    val sync = remember(id) { id?.let { app.sync(it) } }
+    val state by (sync?.state ?: remember { kotlinx.coroutines.flow.MutableStateFlow<SyncState>(SyncState.Saved) }).collectAsState()
+    var form by rememberSaveable(id, stateSaver = eventFormSaver) { mutableStateOf(if (id == null) EventForm.blank(day) else null) }
+    var initial by rememberSaveable(id, stateSaver = eventFormSaver) { mutableStateOf(form) }
+    LaunchedEffect(form, initial) { onDirty(form != null && form != initial) }
+    var entity by remember { mutableStateOf<EntityDetail?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var reloads by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(id, reloads) {
+        if (id == null || sync == null) return@LaunchedEffect
+        runCatching { app.api.getEntity(id) }
+            .onSuccess { e ->
+                sync.open(e)
+                entity = e
+                if (form == null) {
+                    form = EventForm.from(e)
+                    initial = form
+                }
+                error = null
+            }
+            .onFailure { error = if (it is ApiException && it.code == 404) "This event no longer exists." else it.userMessage() }
+    }
+
+    DisposableEffect(id) {
+        onDispose {
+            val s = sync ?: return@onDispose
+            if (s.unsaved && s.state.value != SyncState.Saving) s.entity.value?.let(s::useTheirs)
+        }
+    }
+
+    fun save() {
+        val f = form ?: return
+        busy = true
+        error = null
+        scope.launch {
+            runCatching {
+                if (sync == null) {
+                    app.api.createEntity("event", f.title.trim(), f.notes, properties = f.properties(forCreate = true))
+                    true
+                } else {
+                    sync.edit(Edit(title = f.title.trim(), body = f.notes, properties = f.properties()))
+                    sync.flush()
+                }
+            }
+                .onSuccess { ok -> if (ok) onClose() else (sync?.state?.value as? SyncState.Failed)?.let { error = it.message } }
+                .onFailure { error = it.userMessage() }
+            busy = false
+        }
+    }
+
+    val f = form
+    Column(
+        modifier =
+            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (f == null) {
+            if (error != null) ErrorState(error!!, onRetry = { reloads++ }) else LoadingState()
+            return@Column
+        }
+        (state as? SyncState.Conflict)?.let { c ->
+            ConflictBanner(
+                "This event was changed somewhere else while you were editing.",
+                onUseTheirs = {
+                    sync?.useTheirs(c.theirs)
+                    form = EventForm.from(c.theirs)
+                    initial = form
+                },
+                onKeepMine = { scope.launch { if (sync?.keepMine(c.theirs) == true) onClose() } },
+            )
+        }
+        OutlinedTextField(
+            value = f.title,
+            onValueChange = { form = f.copy(title = it.replace("\n", " ")) },
+            placeholder = { Text(if (id != null) "Untitled" else "New event") },
+            textStyle = MaterialTheme.typography.titleMedium,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Switch(checked = f.allDay, onCheckedChange = { form = f.copy(allDay = it) })
+            Text("All day", style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DateField(
+                label = "From",
+                value = f.startDate,
+                onChange = { v -> form = f.copy(startDate = v, endDate = if (f.endDate < v) v else f.endDate) },
+                modifier = Modifier.weight(1f),
+            )
+            if (!f.allDay)
+                TimeField(
+                    label = "Time",
+                    value = f.startTime,
+                    onChange = { form = f.copy(startTime = it) },
+                    modifier = Modifier.width(110.dp),
+                )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DateField(
+                label = "To",
+                value = f.endDate,
+                onChange = { v -> form = f.copy(endDate = if (v < f.startDate) f.startDate else v) },
+                modifier = Modifier.weight(1f),
+            )
+            if (!f.allDay)
+                TimeField(label = "Time", value = f.endTime, onChange = { form = f.copy(endTime = it) }, modifier = Modifier.width(110.dp))
+        }
+        FieldLabel("Repeat")
+        RepeatEditor(
+            repeat = f.repeat,
+            every = f.repeatEvery,
+            until = f.repeatUntil,
+            never = "Does not repeat",
+            onRepeat = { form = f.copy(repeat = it) },
+            onEvery = { form = f.copy(repeatEvery = it) },
+            onUntil = { form = f.copy(repeatUntil = it) },
+        )
+        if (id != null && f.repeat.isNotBlank()) {
+            Text(
+                "This is a repeating event; changes apply to every occurrence.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.mutedText,
+            )
+        }
+        OutlinedTextField(
+            value = f.location,
+            onValueChange = { form = f.copy(location = it) },
+            placeholder = { Text("Location") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = f.notes,
+            onValueChange = { form = f.copy(notes = it) },
+            placeholder = { Text("Notes") },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = colors.rubric)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val e = entity
+            if (e != null) {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        scope.launch {
+                            if (deleteWithUndo(app, e.id, e.title)) {
+                                sync?.useTheirs(e)
+                                onClose()
+                            }
+                        }
+                    },
+                ) {
+                    Text("Delete", color = colors.rubric)
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            OutlinedButton(onClick = onClose) { Text("Cancel") }
+            Button(enabled = !busy, onClick = { save() }) { Text(if (id != null) "Save" else "Create") }
+        }
+    }
+}
+
+private val eventFormSaver =
+    androidx.compose.runtime.saveable.Saver<EventForm?, String>(
+        save = { it?.let { f -> kotlinx.serialization.json.Json.encodeToString(EventForm.serializer(), f) } ?: "" },
+        restore = { s ->
+            if (s.isBlank()) null
+            else runCatching { kotlinx.serialization.json.Json.decodeFromString(EventForm.serializer(), s) }.getOrNull()
+        },
+    )
