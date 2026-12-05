@@ -160,7 +160,6 @@ fun TitleDetailScreen(
     var episodesError by remember(entityId) { mutableStateOf<String?>(null) }
     var links by remember(entityId) { mutableStateOf<EntityLinks?>(null) }
     var series by remember(entityId) { mutableStateOf<List<ItemSeriesContext>>(emptyList()) }
-    var notes by remember(entityId) { mutableStateOf(sync.latest()?.body ?: sync.entity.value?.body) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var reloads by remember { mutableIntStateOf(0) }
@@ -176,16 +175,12 @@ fun TitleDetailScreen(
         runCatching { app.api.getEntity(entityId) }
             .onSuccess { e ->
                 sync.open(e)
-                notes = sync.pending?.body ?: e.body.orEmpty()
                 loadError = null
                 if (e.type in setOf("book", "movie", "show", "game", "podcast")) {
                     runCatching { app.api.entitySeries(e.id) }.onSuccess { series = it }
                 }
             }
-            .onFailure {
-                if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage()
-                sync.entity.value?.let { e -> notes = sync.pending?.body ?: e.body.orEmpty() }
-            }
+            .onFailure { if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage() }
         runCatching { app.api.entityLinks(entityId) }.onSuccess { links = it }
     }
 
@@ -203,7 +198,7 @@ fun TitleDetailScreen(
             .onFailure { if (episodes == null) episodesError = it.userMessage() else app.notify(it.userMessage()) }
     }
 
-    LaunchedEffect(state, notes) {
+    LaunchedEffect(state) {
         when (state) {
             SyncState.Pending -> {
                 delay(600)
@@ -368,14 +363,14 @@ fun TitleDetailScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             if (loadError != null) item(key = "stale") { InlineNotice(loadError!!) { reloads++ } }
+            if (state is SyncState.Failed) {
+                item(key = "unsaved") { InlineNotice("Your last change isn't saved yet.") { app.scope.launch { sync.flush() } } }
+            }
             (state as? SyncState.Conflict)?.let { c ->
                 item(key = "conflict") {
                     ConflictBanner(
                         "This title was changed somewhere else while you were editing.",
-                        onUseTheirs = {
-                            sync.useTheirs(c.theirs)
-                            notes = c.theirs.body.orEmpty()
-                        },
+                        onUseTheirs = { sync.useTheirs(c.theirs) },
                         onKeepMine = { app.scope.launch { sync.keepMine(c.theirs) } },
                     )
                 }
@@ -493,37 +488,6 @@ fun TitleDetailScreen(
                         { episodeReloads++ },
                         busy,
                         onMark = { ids, done -> episodesDone(ids, done, null) },
-                    )
-                }
-            }
-
-            item(key = "notes") {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Your notes", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        val saving =
-                            when (state) {
-                                SyncState.Pending -> "Editing…"
-                                SyncState.Saving -> "Saving…"
-                                is SyncState.Failed -> "Not saved, retrying…"
-                                else -> ""
-                            }
-                        if (saving.isNotBlank())
-                            Text(
-                                saving,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (state is SyncState.Failed) colors.rubric else colors.mutedText,
-                            )
-                    }
-                    OutlinedTextField(
-                        value = notes.orEmpty(),
-                        onValueChange = { v ->
-                            notes = v
-                            sync.edit(Edit(body = v))
-                        },
-                        placeholder = { Text("Your thoughts on ${t.title}…") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
