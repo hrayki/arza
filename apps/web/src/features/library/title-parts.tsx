@@ -188,10 +188,8 @@ export function SeriesLine({ entity }: { entity: Entity }) {
       : []
 
   const attachToSeries = (ser: (typeof joinable)[number]) => {
-    const next = [
-      ...ser.items.map((x, idx) => ({ id: x.item.id, position: x.position || idx + 1, label: x.label })),
-      { id: entity.id, position: ser.items.length + 1 },
-    ]
+    const members = ser.items.map((x, idx) => ({ id: x.item.id, position: x.position || idx + 1, label: x.label }))
+    const next = [...members, { id: entity.id, position: Math.max(0, ...members.map((m) => m.position)) + 1 }]
     setSeriesItems.mutate(
       { id: ser.series.id, items: next },
       {
