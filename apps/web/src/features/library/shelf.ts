@@ -21,7 +21,7 @@ const finished = (it: LibraryItem) => statusOf(it) === "done" || statusOf(it) ==
 
 export const underway = (it: LibraryItem) => statusOf(it) === "in_progress" || (it.episodes_watched > 0 && !finished(it))
 
-export function membersOf(view: SeriesView, byId: Map<string, LibraryItem>): Member[] {
+function membersOf(view: SeriesView, byId: Map<string, LibraryItem>): Member[] {
   const out: Member[] = []
   for (const e of view.items) {
     const item = byId.get(e.item.id)
@@ -31,7 +31,7 @@ export function membersOf(view: SeriesView, byId: Map<string, LibraryItem>): Mem
   return out
 }
 
-export function currentOf(members: Member[], active: (it: LibraryItem) => boolean = underway) {
+function currentOf(members: Member[], active: (it: LibraryItem) => boolean = underway) {
   return members.find((m) => active(m.item)) ?? members.find((m) => !finished(m.item))
 }
 

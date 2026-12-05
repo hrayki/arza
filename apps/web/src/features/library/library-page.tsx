@@ -173,7 +173,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         />
       </PageTools>
 
-      {media && !loading && <UpNext kind={mixed ? undefined : kind} items={items} series={series} />}
+      {media && !loading && <UpNext kind={mixed ? undefined : kind} />}
 
       {stripSeries.length > 0 && (
         <section className="mt-6">

@@ -8,13 +8,15 @@ export type { MediaKind }
 
 export type LibraryItem = EntitySummary & { created_at: string; episodes_aired: number; episodes_watched: number }
 export type EpisodeItem = EntitySummary & { season: number; number: number }
-type UpNextEntry = {
+export type UpNextSeries = { id: string; title: string; position: number; label?: string; done: number; total: number }
+export type UpNextEntry = {
   item: EntitySummary
-  next_episode: EntitySummary
+  next_episode?: EntitySummary
   watched: number
   total: number
   remaining: number
   aired?: string
+  series?: UpNextSeries
 }
 
 export const STATUSES = KINDS.movie.statuses
@@ -146,7 +148,8 @@ export function useRefreshPodcast(id: string) {
 export function useUpNext() {
   return useQuery({
     queryKey: libraryKeys.upNext,
-    queryFn: async (): Promise<UpNextEntry[]> => (await unwrap(api.GET("/api/v1/media/up-next"))) ?? [],
+    queryFn: async (): Promise<UpNextEntry[]> =>
+      (await unwrap(api.GET("/api/v1/media/up-next", { params: { query: { titles: true } } }))) ?? [],
   })
 }
 
