@@ -45,12 +45,16 @@ Only set `ARZA_CLIENT_IP_HEADER` when the container port is bound to `127.0.0.1`
 ## Updating
 
 The container image ships a small launcher around the `arza` binary. When a newer release is out, **Settings → Updates**
-shows **Update to vX.Y.Z**, which downloads the signed release. Before starting the new binary, the launcher snapshots
-`arza.db`; if the new version doesn't pass its health check within 20 seconds, it restores the snapshot and falls back
-to the previous binary automatically.
+and the foot of the list beside every page show **Update to vX.Y.Z**, which downloads the release and installs it only
+when both of its signatures, Ed25519 and ML-DSA-87, match the keys built into the image. Before starting the new binary,
+the launcher snapshots `arza.db`; if the new version doesn't pass its health check within 20 seconds, it restores the
+snapshot and falls back to the previous binary automatically.
 
 Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
 newer, the image's binary or one installed from Settings.
+
+The launcher itself changes only when you pull an image. Images up to 0.4.0 check the Ed25519 signature alone: a server
+running under one says so in Settings → Updates and won't update in place until you pull the current image.
 
 ## Account CLI
 

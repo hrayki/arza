@@ -37,7 +37,9 @@ How Arza is put together, and why. [Development](development.md) covers running 
   `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
   every update, and rolls back automatically if the new binary fails its health check. With a bucket, it keeps each
   verified update in the bucket so a fresh disk runs it, and it always runs whichever of the image's binary and the
-  updated one is newer. It stops the server with SIGTERM so the last snapshot can upload.
+  updated one is newer. It runs an updated binary only when its Ed25519 and ML-DSA-87 signatures both match the keys
+  built into the image, checked on download, when read back from the bucket and on every start, so the update path holds
+  as long as either signature scheme does. It stops the server with SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
   TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless
   `ARZA_PUSH_RELAY=off`. The server sends the relay only the phone's Firebase installation ID and whether something is
