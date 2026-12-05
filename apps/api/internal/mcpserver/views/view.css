@@ -1,0 +1,279 @@
+:root {
+  color-scheme: light;
+  --background: #faf6ee;
+  --foreground: #1c1814;
+  --card: #fffdf8;
+  --primary: #1c1814;
+  --primary-foreground: #faf6ee;
+  --secondary: #f1eadb;
+  --muted-foreground: #756b5d;
+  --accent: #efe7d6;
+  --destructive: #b3261e;
+  --border: #e6dece;
+  --input: #dcd2bf;
+  --ring: #b8ad99;
+  --faint: #a89f90;
+  --azurite: #3e6a9e;
+  --ochre: #a87a1f;
+  --earth: #567753;
+  --earth-soft: #e4ecde;
+  --indigo: #5b4fa0;
+  --lift: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 28px rgb(60 40 20 / 0.1);
+  --sans: "Source Sans 3", var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --serif: "EB Garamond", Garamond, "Iowan Old Style", Georgia, serif;
+  --frame-max: 640px;
+}
+.dark {
+  color-scheme: dark;
+  --background: #15120f;
+  --foreground: #f1e8d8;
+  --card: #1d1915;
+  --primary: #f1e8d8;
+  --primary-foreground: #1c1814;
+  --secondary: #27211b;
+  --muted-foreground: #a69a87;
+  --accent: #2c251f;
+  --destructive: #e5604f;
+  --border: #2e2822;
+  --input: #3a332b;
+  --ring: #6b6052;
+  --faint: #74695b;
+  --azurite: #86abd9;
+  --ochre: #e0b050;
+  --earth: #8fb48a;
+  --earth-soft: #1c2a1b;
+  --indigo: #a99fe6;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 34px rgb(0 0 0 / 0.5);
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+body {
+  color: var(--foreground);
+  font: 14px/1.4 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+.fixed-height,
+.fixed-height body {
+  height: 100%;
+}
+.frame {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--frame-max);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--background);
+}
+.fixed-height .frame {
+  height: 100%;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.head h1 {
+  margin: 0;
+  font: 500 20px/1.15 var(--serif);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.head p {
+  margin: 2px 0 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+}
+.foot .note {
+  flex: 1 1 12rem;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.note.error {
+  color: var(--destructive);
+}
+.note.done {
+  color: var(--earth);
+}
+.empty {
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.primary,
+.quiet {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.primary {
+  border: 1px solid var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.primary:disabled,
+.quiet:disabled {
+  opacity: 0.45;
+}
+.quiet {
+  border: 1px solid var(--input);
+  background: transparent;
+  font-weight: 500;
+}
+.quiet:hover:not(:disabled) {
+  background: var(--accent);
+}
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--secondary);
+}
+.segmented button {
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.cover {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 3px;
+  outline: 1px solid rgb(0 0 0 / 0.1);
+  outline-offset: -1px;
+  color: #fff;
+  container-type: inline-size;
+}
+.dark .cover {
+  outline-color: rgb(255 255 255 / 0.1);
+}
+.cover.square {
+  aspect-ratio: 1;
+}
+.cover::before {
+  content: "";
+  position: absolute;
+  background: rgb(255 255 255 / 0.15);
+}
+.cover.motif-0::before {
+  inset: 9% 14% auto;
+  height: 52%;
+  border-radius: 999px 999px 0 0;
+}
+.cover.motif-1::before {
+  top: 13%;
+  left: 24%;
+  width: 52%;
+  aspect-ratio: 1;
+  border-radius: 999px;
+}
+.cover.motif-2::before {
+  inset: 20% 0 auto;
+  height: 26%;
+  background: rgb(0 0 0 / 0.15);
+}
+.cover.book::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 4.5%;
+  width: 1px;
+  background: rgb(0 0 0 / 0.25);
+}
+.cover .made {
+  position: absolute;
+  inset: auto 9cqw 9cqw;
+  display: -webkit-box;
+  overflow: hidden;
+  font: 500 clamp(9px, 12cqw, 18px) / 1.05 var(--serif);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+.cover.pictured img {
+  opacity: 1;
+}
+.cover.pictured .made,
+.cover.pictured::before,
+.cover.pictured::after {
+  display: none;
+}
+@container (max-width: 4rem) {
+  .cover .made {
+    display: none;
+  }
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

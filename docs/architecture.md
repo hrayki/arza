@@ -104,7 +104,15 @@ and background workers call into it so validation, activity logging and undo beh
   editing habits, and pinned notes are exposed via the `arza://context` resource. Answers are compact JSON: list and
   search tools return short rows unless asked for detail, write tools confirm what changed, and adding titles, updating
   items and editing a series work on several at once. Every outbound fetch to a user-influenced URL goes through
-  `internal/netguard`, which blocks private addresses.
+  `internal/netguard`, which blocks private addresses. Two tools also carry MCP Apps views (`ui://` HTML resources an
+  Apps host shows in the chat): `search_catalog` shows the title picker, which adds through `add_title`, and
+  `set_series` shows the series order view (with only an id it changes nothing), which reads members through the
+  app-only `series_members` and saves through `set_series`. The views are plain JavaScript and CSS in
+  `internal/mcpserver/views`, put together into one HTML page each at startup; they can do only what the client's token
+  can, never reach the server themselves, and get cached covers as small data URLs in tool results so no credential is
+  put in a URL; catalog covers load from the catalogs' image hosts, which the views declare in their CSP. Hosts that
+  don't declare the Apps extension see neither the app-only tool nor the `ui://` resources, and get no view data in
+  answers.
 
 ## Tests
 

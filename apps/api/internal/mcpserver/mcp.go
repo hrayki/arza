@@ -43,6 +43,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Version: version,
 	}, &mcp.ServerOptions{
 		Instructions: serverInstructions,
+		Capabilities: serverCapabilities(),
 	})
 
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
@@ -790,12 +791,17 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Name:        "search_catalog",
 		Description: "Search open media catalogs (Open Library, Wikipedia/Wikidata for movies and games, TVmaze, Apple Podcasts) before adding a title.",
 		Annotations: roWorld,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in catalogSearchIn) (*mcp.CallToolResult, any, error) {
+		Meta:        showsUI(pickerURI),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in catalogSearchIn) (*mcp.CallToolResult, any, error) {
 		res, err := svc.SearchCatalog(ctx, catalog.Kind(in.Kind), in.Query)
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		out := jsonResult(res)
+		if rendersApps(req) {
+			out.Meta = pickerMeta(ctx, svc, res)
+		}
+		return out, nil, nil
 	})
 
 	type addEachIn struct {
@@ -1026,12 +1032,20 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "set_series",
-		Description: "Change the ordered entries and optional volume labels of a media series: replace them all with items, or add, move and remove some (every entry must match the series kind).",
+		Description: "Change the ordered entries and optional volume labels of a media series: replace them all with items, or add, move and remove some (every entry must match the series kind). With only id it changes nothing, and shows the user the series to reorder where the client can.",
 		Annotations: writeSafe,
+		Meta:        showsUI(seriesURI),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setSeriesIn) (*mcp.CallToolResult, any, error) {
 		sid, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, nil, err
+		}
+		if in.Items == nil && len(in.Add)+len(in.Move)+len(in.Remove) == 0 {
+			d, err := svc.GetSeries(ctx, sid)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(service.SeriesChangeResult{ID: sid, Title: d.Series.Title, Members: d.Total}), nil, nil
 		}
 		entries := func(field string, list []seriesEditIn) ([]service.SeriesEntryInput, error) {
 			out := make([]service.SeriesEntryInput, 0, len(list))
@@ -1295,6 +1309,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(res), nil, nil
 	})
 
+	registerApps(s, svc)
 	return s
 }
 

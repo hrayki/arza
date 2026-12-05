@@ -1,0 +1,122 @@
+.banner {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.members {
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 4px 8px 4px 4px;
+  border-radius: 6px;
+  background: var(--background);
+}
+.row + .row {
+  margin-top: 2px;
+}
+.row:hover {
+  background: var(--accent);
+}
+.row.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--card);
+  box-shadow: var(--lift);
+}
+.handle {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 40px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--faint);
+  font-size: 18px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.handle:hover,
+.handle:focus-visible,
+.dragging .handle {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+.dragging .handle {
+  cursor: grabbing;
+}
+.num {
+  flex: none;
+  width: 22px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.still .row {
+  padding-left: 8px;
+}
+.row .cover {
+  flex: none;
+  width: 32px;
+}
+.row .info {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.row .title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .meta {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input.label {
+  flex: none;
+  width: 104px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--card);
+  font-size: 13px;
+}
+input.label::placeholder {
+  color: var(--faint);
+}
+.label.fixed {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+@media (max-width: 420px) {
+  .num {
+    display: none;
+  }
+  input.label {
+    width: 76px;
+  }
+  .row {
+    gap: 8px;
+  }
+}
