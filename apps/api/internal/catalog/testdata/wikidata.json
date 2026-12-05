@@ -1,0 +1,292 @@
+{
+ "www.wikidata.org/w/api.php|Don't Starve Together haswbstatement:P31=Q7889|P31=Q4393107|P31=Q111223304|P31=Q21125433|P31=Q209163|P31=Q1066707|P31=Q865493": {
+  "batchcomplete": true,
+  "query": {
+   "search": [
+    {
+     "ns": 0,
+     "title": "Q22344573",
+     "pageid": 24370990
+    },
+    {
+     "ns": 0,
+     "title": "Q122982200",
+     "pageid": 117233990
+    }
+   ]
+  }
+ },
+ "en.wikipedia.org/w/api.php|Don't Starve Together hastemplate:\"Infobox video game\"": {
+  "batchcomplete": true,
+  "query": {
+   "pages": [
+    {
+     "pageid": 37858394,
+     "ns": 0,
+     "title": "Don't Starve",
+     "index": 1,
+     "pageprops": {
+      "wikibase_item": "Q3208174"
+     },
+     "thumbnail": {
+      "source": "https://upload.wikimedia.org/wikipedia/en/d/d2/Don%27t_Starve_cover.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+      "width": 258,
+      "height": 387
+     },
+     "description": "2013 video game developed by Klei Entertainment",
+     "descriptionsource": "local",
+     "contentmodel": "wikitext",
+     "pagelanguage": "en",
+     "pagelanguagehtmlcode": "en",
+     "pagelanguagedir": "ltr",
+     "touched": "2026-12-04T01:45:07Z",
+     "lastrevid": 1387498377,
+     "length": 60525
+    }
+   ]
+  }
+ },
+ "www.wikidata.org/w/api.php|Q22344573|Q122982200|Q3208174": {
+  "entities": {
+   "Q22344573": {
+    "id": "Q22344573",
+    "labels": {
+     "en": {
+      "language": "en",
+      "value": "Don't Starve Together"
+     },
+     "mul": {
+      "language": "mul",
+      "value": "Don't Starve Together"
+     }
+    },
+    "descriptions": {
+     "en": {
+      "language": "en",
+      "value": "2016 video game"
+     }
+    },
+    "aliases": {},
+    "sitelinks": {
+     "lldwiki": {
+      "title": "Don't Starve Together"
+     }
+    },
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 7889,
+          "id": "Q7889"
+         }
+        }
+       }
+      }
+     ],
+     "P577": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "time": "+2014-12-15T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 11,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         }
+        }
+       }
+      }
+     ],
+     "P1733": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": "322330"
+        }
+       }
+      }
+     ],
+     "P179": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 101552214,
+          "id": "Q101552214"
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q122982200": {
+    "id": "Q122982200",
+    "labels": {
+     "mul": {
+      "language": "mul",
+      "value": "GemCore API"
+     }
+    },
+    "descriptions": {
+     "en": {
+      "language": "en",
+      "value": "video game mod for Don't Starve Together"
+     }
+    },
+    "aliases": {},
+    "sitelinks": {},
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 865493,
+          "id": "Q865493"
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "Q3208174": {
+    "id": "Q3208174",
+    "labels": {
+     "en": {
+      "language": "en",
+      "value": "Don't Starve"
+     },
+     "mul": {
+      "language": "mul",
+      "value": "Don't Starve"
+     }
+    },
+    "descriptions": {
+     "en": {
+      "language": "en",
+      "value": "2013 video game developed by Klei Entertainment"
+     }
+    },
+    "aliases": {
+     "en": [
+      {
+       "language": "en",
+       "value": "dont_starve"
+      },
+      {
+       "language": "en",
+       "value": "DS"
+      }
+     ]
+    },
+    "sitelinks": {
+     "arwiki": {
+      "title": "دونت ستارف"
+     },
+     "arzwiki": {
+      "title": "دونت ستارف"
+     },
+     "cswiki": {
+      "title": "Don't Starve"
+     },
+     "enwiki": {
+      "title": "Don't Starve"
+     }
+    },
+    "claims": {
+     "P31": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 7889,
+          "id": "Q7889"
+         }
+        }
+       }
+      }
+     ],
+     "P577": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "time": "+2013-04-23T00:00:00Z",
+          "timezone": 0,
+          "before": 0,
+          "after": 0,
+          "precision": 11,
+          "calendarmodel": "http://www.wikidata.org/entity/Q1985727"
+         }
+        }
+       }
+      }
+     ],
+     "P1733": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": "219740"
+        }
+       }
+      }
+     ],
+     "P179": [
+      {
+       "rank": "normal",
+       "mainsnak": {
+        "snaktype": "value",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 101552214,
+          "id": "Q101552214"
+         }
+        }
+       }
+      }
+     ]
+    }
+   }
+  }
+ },
+ "www.wikidata.org/w/api.php|Q101552214": {
+  "entities": {
+   "Q101552214": {
+    "id": "Q101552214",
+    "labels": {
+     "en": {
+      "language": "en",
+      "value": "Don't Starve"
+     }
+    }
+   }
+  }
+ }
+}

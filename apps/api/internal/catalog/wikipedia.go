@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"net/url"
@@ -13,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -27,48 +25,24 @@ const (
 type Wikipedia struct {
 	AppName string
 	Client  *http.Client
+
+	games       kept[wdGame]
+	seriesNames kept[string]
 }
 
 func (w *Wikipedia) Name() string { return "wikipedia" }
 
 func (w *Wikipedia) Supports(kind Kind) bool { return kind == KindMovie || kind == KindGame }
 
-func (w *Wikipedia) http() *http.Client {
-	if w.Client != nil {
-		return w.Client
-	}
-	return &http.Client{Timeout: 20 * time.Second}
-}
-
 func (w *Wikipedia) get(ctx context.Context, api string, q url.Values, out any) error {
 	q.Set("format", "json")
 	q.Set("formatversion", "2")
-	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, api+"?"+q.Encode(), nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Accept", "application/json")
-		req.Header.Set("User-Agent", w.AppName)
-		res, err := w.http().Do(req)
-		if err != nil {
-			return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
-		}
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 16<<20))
-		res.Body.Close()
-		switch {
-		case (res.StatusCode == http.StatusTooManyRequests || res.StatusCode == http.StatusServiceUnavailable) && attempt < 2:
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Duration(attempt+1) * 2 * time.Second):
-			}
-			continue
-		case res.StatusCode != http.StatusOK:
-			return fmt.Errorf("wikipedia %s: status %d", q.Get("action"), res.StatusCode)
-		}
-		return json.Unmarshal(raw, out)
+	raw, err := fetchBody(ctx, w.Client, api+"?"+q.Encode(),
+		http.Header{"Accept": {"application/json"}, "User-Agent": {w.AppName}}, 16<<20)
+	if err != nil {
+		return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
 	}
+	return json.Unmarshal(raw, out)
 }
 
 var (
@@ -97,11 +71,16 @@ func titleKey(s string) string {
 }
 
 func (w *Wikipedia) Search(ctx context.Context, query string, kind Kind) ([]Result, error) {
-	tmpl := `Infobox film`
-	suffixRe := filmSuffix
 	if kind == KindGame {
-		tmpl = `Infobox video game`
-		suffixRe = gameSuffix
+		return w.searchGames(ctx, query)
+	}
+	return w.searchArticles(ctx, query, KindMovie, 20)
+}
+
+func (w *Wikipedia) searchArticles(ctx context.Context, query string, kind Kind, limit int) ([]Result, error) {
+	tmpl, suffixRe := `Infobox film`, filmSuffix
+	if kind == KindGame {
+		tmpl, suffixRe = `Infobox video game`, gameSuffix
 	}
 	var out struct {
 		Query struct {
@@ -120,9 +99,9 @@ func (w *Wikipedia) Search(ctx context.Context, query string, kind Kind) ([]Resu
 		} `json:"query"`
 	}
 	q := url.Values{
-		"action": {"query"}, "generator": {"search"}, "gsrsearch": {query + ` hastemplate:"` + tmpl + `"`}, "gsrlimit": {"20"},
-		"prop": {"pageprops|pageimages|description|info"}, "ppprop": {"wikibase_item"},
-		"piprop": {"thumbnail"}, "pithumbsize": {"342"}, "pilimit": {"20"}, "pilicense": {"any"},
+		"action": {"query"}, "generator": {"search"}, "gsrsearch": {query + ` hastemplate:"` + tmpl + `"`},
+		"gsrlimit": {strconv.Itoa(limit)}, "prop": {"pageprops|pageimages|description|info"}, "ppprop": {"wikibase_item"},
+		"piprop": {"thumbnail"}, "pithumbsize": {"342"}, "pilimit": {strconv.Itoa(limit)}, "pilicense": {"any"},
 	}
 	if err := w.get(ctx, wikipediaAPI, q, &out); err != nil {
 		return nil, err
@@ -156,13 +135,17 @@ func (w *Wikipedia) Search(ctx context.Context, query string, kind Kind) ([]Resu
 	return results, nil
 }
 
+type wdText struct {
+	Value string `json:"value"`
+}
+
 type wdEntity struct {
-	ID     string `json:"id"`
-	Labels map[string]struct {
-		Value string `json:"value"`
-	} `json:"labels"`
-	Claims    map[string][]wdClaim `json:"claims"`
-	Sitelinks map[string]struct {
+	ID           string               `json:"id"`
+	Labels       map[string]wdText    `json:"labels"`
+	Descriptions map[string]wdText    `json:"descriptions"`
+	Aliases      map[string][]wdText  `json:"aliases"`
+	Claims       map[string][]wdClaim `json:"claims"`
+	Sitelinks    map[string]struct {
 		Title string `json:"title"`
 	} `json:"sitelinks"`
 }
@@ -175,6 +158,21 @@ type wdClaim struct {
 			Value json.RawMessage `json:"value"`
 		} `json:"datavalue"`
 	} `json:"mainsnak"`
+	Qualifiers map[string][]struct {
+		Datavalue struct {
+			Value json.RawMessage `json:"value"`
+		} `json:"datavalue"`
+	} `json:"qualifiers"`
+}
+
+func (c wdClaim) qualifier(prop string) string {
+	for _, q := range c.Qualifiers[prop] {
+		var s string
+		if json.Unmarshal(q.Datavalue.Value, &s) == nil && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
 }
 
 func (e wdEntity) label() string {
@@ -186,17 +184,36 @@ func (e wdEntity) label() string {
 	return ""
 }
 
-func (e wdEntity) values(prop string) []json.RawMessage {
-	var preferred, normal []json.RawMessage
+func (e wdEntity) title(kind Kind) string {
+	if page := e.Sitelinks["enwiki"].Title; page != "" {
+		return cleanPageTitle(page, kind)
+	}
+	return e.label()
+}
+
+func (e wdEntity) description() string { return strings.TrimSpace(e.Descriptions["en"].Value) }
+
+func (e wdEntity) names(kind Kind) []string {
+	out := []string{e.title(kind), e.label()}
+	for _, lang := range []string{"en", "mul"} {
+		for _, a := range e.Aliases[lang] {
+			out = append(out, a.Value)
+		}
+	}
+	return out
+}
+
+func (e wdEntity) claims(prop string) []wdClaim {
+	var preferred, normal []wdClaim
 	for _, c := range e.Claims[prop] {
 		if c.Mainsnak.Snaktype != "value" || len(c.Mainsnak.Datavalue.Value) == 0 {
 			continue
 		}
 		switch c.Rank {
 		case "preferred":
-			preferred = append(preferred, c.Mainsnak.Datavalue.Value)
+			preferred = append(preferred, c)
 		case "normal":
-			normal = append(normal, c.Mainsnak.Datavalue.Value)
+			normal = append(normal, c)
 		}
 	}
 	if len(preferred) > 0 {
@@ -205,10 +222,73 @@ func (e wdEntity) values(prop string) []json.RawMessage {
 	return normal
 }
 
+func (e wdEntity) values(prop string) []json.RawMessage {
+	var out []json.RawMessage
+	for _, c := range e.claims(prop) {
+		out = append(out, c.Mainsnak.Datavalue.Value)
+	}
+	return out
+}
+
+func (e wdEntity) partOf() (id, position string) {
+	for _, c := range e.claims("P179") {
+		var it struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(c.Mainsnak.Datavalue.Value, &it) != nil || !wikidataID.MatchString(it.ID) {
+			continue
+		}
+		if pos := c.qualifier("P1545"); pos != "" {
+			return it.ID, pos
+		}
+		if id == "" {
+			id = it.ID
+		}
+	}
+	return id, ""
+}
+
+func (w *Wikipedia) series(ctx context.Context, ents []wdEntity) map[string]*Series {
+	out := map[string]*Series{}
+	names := map[string]string{}
+	var missing []string
+	for _, e := range ents {
+		id, _ := e.partOf()
+		if id == "" || slices.Contains(missing, id) {
+			continue
+		}
+		if name, ok := w.seriesNames.get(id); ok {
+			names[id] = name
+		} else {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		if named, err := w.entities(ctx, missing, "labels"); err == nil {
+			for _, id := range missing {
+				names[id] = strings.TrimSpace(named[id].label())
+				w.seriesNames.put(id, names[id])
+			}
+		}
+	}
+	for _, e := range ents {
+		if id, pos := e.partOf(); names[id] != "" {
+			out[e.ID] = &Series{Name: names[id], Position: pos, ID: id}
+		}
+	}
+	return out
+}
+
 var filmClasses = []string{"Q11424", "Q24869", "Q202866", "Q29168811", "Q93204", "Q24862", "Q506240", "Q226730",
 	"Q20650540", "Q17123180", "Q229390"}
 
-var gameClasses = []string{"Q7889", "Q7058673", "Q209163", "Q1066707", "Q865493", "Q744038", "Q1140363"}
+var gameClasses = []string{"Q7889", "Q7058673", "Q209163", "Q1066707", "Q865493", "Q744038", "Q1140363", "Q4393107",
+	"Q111223304", "Q21125433"}
+
+var (
+	gameSearchClasses = []string{"Q7889", "Q4393107", "Q111223304", "Q21125433", "Q209163", "Q1066707", "Q865493"}
+	gameAddOnClasses  = []string{"Q209163", "Q1066707", "Q865493"}
+)
 
 func (e wdEntity) isFilm() bool {
 	for _, c := range e.items("P31") {
@@ -386,7 +466,7 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 	if !wikidataID.MatchString(id) {
 		return nil, fmt.Errorf("wikipedia: invalid id %q", id)
 	}
-	ents, err := w.entities(ctx, []string{id}, "labels|claims|sitelinks")
+	ents, err := w.entities(ctx, []string{id}, "labels|descriptions|claims|sitelinks")
 	if err != nil {
 		return nil, err
 	}
@@ -411,16 +491,12 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 		}
 	}
 	t := &Title{
-		Provider: w.Name(), ID: id, Kind: kind, Title: e.label(),
+		Provider: w.Name(), ID: id, Kind: kind, Title: e.title(kind),
 		Attribution: wikipediaAttribution, Extra: map[string]any{},
 	}
 	t.Year, t.Released = e.released()
-	if series := e.items("P179"); len(series) > 0 {
-		if names := w.labels(ctx, series[:1], 1); len(names) > 0 {
-			t.Extra["series"] = names[0]
-			t.Extra["series_id"] = series[0]
-		}
-	}
+	t.Series = w.series(ctx, []wdEntity{e})[e.ID]
+	t.Series.addTo(t.Extra)
 	if kind == KindMovie {
 		t.Runtime = e.minutes()
 		t.IMDbID = e.text("P345")
@@ -468,14 +544,14 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 				t.Extra["wikipedia"] = p.FullURL
 			}
 		}
-		if t.Title == "" {
-			t.Title = cleanPageTitle(page, kind)
-		}
 	}
 	if t.Poster == "" && kind == KindGame {
 		if steamID, ok := t.Extra["steam_app_id"].(string); ok && steamID != "" {
-			t.Poster = fmt.Sprintf("https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/%s/library_600x900_2x.jpg", steamID)
+			t.Poster = w.steamArt(ctx, steamID)
 		}
+	}
+	if t.Overview == "" {
+		t.Overview = e.description()
 	}
 	if t.Title == "" {
 		return nil, fmt.Errorf("wikipedia: %s has no title", id)
