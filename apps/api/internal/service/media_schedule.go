@@ -47,6 +47,11 @@ const (
 
 func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, bool, error) {
 	e, outcome, err := s.AddCatalogTitle(ctx, kind, providerID, status)
+	if err == nil && outcome == TitleAdded {
+		if _, err := s.fileUnderCatalogSeries(ctx, e); err != nil {
+			s.log.Warn("file a title under its series", "id", e.ID, "err", err)
+		}
+	}
 	return e, outcome == TitleExisting, err
 }
 
@@ -1234,12 +1239,18 @@ func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResu
 		}
 	}
 	res.Note = strings.Join(notes, "; ")
-	if r.SeriesID == nil {
-		return res
+	var ch *SeriesChangeResult
+	switch {
+	case r.SeriesID != nil:
+		ch, err = s.ChangeSeries(ctx, *r.SeriesID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: r.Position, Label: r.Label}}})
+	case outcome == TitleAdded:
+		ch, err = s.fileUnderCatalogSeries(ctx, e)
 	}
-	ch, err := s.ChangeSeries(ctx, *r.SeriesID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: r.Position, Label: r.Label}}})
 	if err != nil {
 		res.Series = "not added to the series: " + err.Error()
+		return res
+	}
+	if ch == nil {
 		return res
 	}
 	switch {
@@ -1247,6 +1258,11 @@ func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResu
 		res.Series = ch.Notes[0]
 	case len(ch.Changes) > 0:
 		c := ch.Changes[0]
+		for _, other := range ch.Changes {
+			if other.ID == e.ID {
+				c = other
+			}
+		}
 		res.Series = fmt.Sprintf("added to %q at position %s", ch.Title, formatPosition(*c.Position))
 		if c.Note != "" {
 			res.Series += "; " + c.Note

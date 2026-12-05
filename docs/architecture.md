@@ -64,7 +64,9 @@ and background workers call into it so validation, activity logging and undo beh
   optional volume label, optionally collapsed on the shelf). Changing a series keeps the members its changer can't see
   (trashed ones, and locked ones for an AI) in their place. The server decides Up next for every client: in a started
   series only the first member underway (or else the first one not done) shows, as its next episode or as the title to
-  start; the members behind it don't.
+  start; the members behind it don't. Adding a catalog title whose source names its series files it there in volume
+  order: under the series that already holds its siblings or has the same name, or in a new series once two of its
+  titles are in the library.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone.
   Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo or restoring it

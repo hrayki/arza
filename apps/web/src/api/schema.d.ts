@@ -1707,6 +1707,7 @@ export interface components {
             kind: string;
             overview?: string;
             provider: string;
+            series?: components["schemas"]["Series"];
             subtitle?: string;
             title: string;
             year?: string;
@@ -1746,6 +1747,11 @@ export interface components {
             total: number;
             /** Format: int64 */
             watched: number;
+        };
+        Series: {
+            id?: string;
+            name: string;
+            position?: string;
         };
         SeriesDetail: {
             /**
