@@ -51,21 +51,26 @@ How Arza is put together, and why. [Development](development.md) covers running 
 All business logic lives in `internal/service`. The HTTP API (`internal/httpapi`), MCP server (`internal/mcpserver`),
 and background workers call into it so validation, activity logging and undo behave identically everywhere.
 
-- **Single-user model:** A server belongs to one owner account (username and password, created via a first-run
-  setup link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited
-  `/oauth/register`) and bearer tokens authenticate MCP clients and API callers. Tokens reach the library only:
-  account settings, tokens, sessions, devices, export, import and updates need a signed-in session. Sign-in is
-  rate-limited per address.
+- **Single-user model:** A server belongs to one owner account (username and password, created via a first-run setup
+  link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited `/oauth/register`)
+  and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session. Tokens
+  reach the library only: account settings, tokens, sessions, devices, export, import and updates need a signed-in
+  session. Sign-in is rate-limited per address.
 - **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
   Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
   linked to a game). Same-type media titles can be grouped into ordered series (`in_series` relations with position and
-  optional volume label, optionally collapsed on the shelf).
+  optional volume label, optionally collapsed on the shelf). Changing a series keeps the members its changer can't see
+  (trashed ones, and locked ones for an AI) in their place.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone.
-  Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo brings it all
-  back. Items stay in the trash for 30 days, then they and their files are deleted for good.
+  Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo or restoring it
+  brings it all back. Adding a catalog title that is in the trash restores it. Items stay in the trash for 30 days, then
+  they and their files are deleted for good.
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
-  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. Over
+  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search.
+  Search also indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a
+  track's artist and album and the names of the series it belongs to, and ranks an exact title first, then title, people
+  and body matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over
   MCP, an AI reads a file's text on demand with `read_file`. Built-in MCP file tools (`create_file`, `inspect_file`,
   `pdf_render_pages`, `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate
   on library files in temp directories using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so
@@ -84,8 +89,10 @@ and background workers call into it so validation, activity logging and undo beh
   stands; signing out, or a session the server no longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
   with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders), server instructions guide schema and
-  editing habits, and pinned notes are exposed via the `arza://context` resource. Every outbound fetch to a
-  user-influenced URL goes through `internal/netguard`, which blocks private addresses.
+  editing habits, and pinned notes are exposed via the `arza://context` resource. Answers are compact JSON: list and
+  search tools return short rows unless asked for detail, write tools confirm what changed, and adding titles, updating
+  items and editing a series work on several at once. Every outbound fetch to a user-influenced URL goes through
+  `internal/netguard`, which blocks private addresses.
 
 ## Tests
 

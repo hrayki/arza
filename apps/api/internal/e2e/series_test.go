@@ -4,8 +4,10 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -174,4 +176,86 @@ func TestMCPSetSeries(t *testing.T) {
 	if got.Total != 2 || got.Items[0].Item.ID != m1.ID || got.Items[1].Label != "Part 2" {
 		t.Fatalf("unexpected series after MCP set_series: %+v", got)
 	}
+}
+
+func TestSeriesEditsKeepMembersTheCallerCannotSee(t *testing.T) {
+	h, _ := newOwnerServer(t)
+	uctx, actx := userCtx("dev"), aiCtx("Claude")
+	ser, err := h.svc.CreateEntity(uctx, service.CreateEntityInput{Type: "series", Title: "Discworld", Properties: map[string]any{"kind": "book"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var books []uuid.UUID
+	for _, title := range []string{"The Colour of Magic", "The Light Fantastic", "Equal Rites", "Mort", "Sourcery"} {
+		b, err := h.svc.CreateEntity(uctx, service.CreateEntityInput{Type: "book", Title: title})
+		if err != nil {
+			t.Fatal(err)
+		}
+		books = append(books, b.ID)
+	}
+	entries := func(ids ...uuid.UUID) []service.SeriesEntryInput {
+		out := make([]service.SeriesEntryInput, 0, len(ids))
+		for _, id := range ids {
+			out = append(out, service.SeriesEntryInput{ID: id})
+		}
+		return out
+	}
+	order := func() []uuid.UUID {
+		t.Helper()
+		d, err := h.svc.GetSeries(uctx, ser.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []uuid.UUID
+		for _, it := range d.Items {
+			ids = append(ids, it.Item.ID)
+		}
+		return ids
+	}
+	same := func(got []uuid.UUID, want ...uuid.UUID) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("series has %d members, want %d", len(got), len(want))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("member %d is %s, want %s", i, got[i], want[i])
+			}
+		}
+	}
+	if _, err := h.svc.SetSeriesItems(uctx, ser.ID, entries(books...)); err != nil {
+		t.Fatal(err)
+	}
+
+	locked := true
+	if _, err := h.svc.UpdateEntity(uctx, books[3], service.UpdateEntityInput{Locked: &locked}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.ChangeSeries(actx, ser.ID, service.SeriesChange{ReplaceAll: true, Replace: entries(books[1], books[0], books[2], books[4])}); err != nil {
+		t.Fatalf("AI reorder: %v", err)
+	}
+	same(order(), books[1], books[0], books[2], books[3], books[4])
+
+	if err := h.svc.DeleteEntity(uctx, books[2]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.SetSeriesItems(uctx, ser.ID, entries(books[0], books[1], books[3], books[4])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.RestoreEntity(uctx, books[2]); err != nil {
+		t.Fatal(err)
+	}
+	same(order(), books[0], books[1], books[2], books[3], books[4])
+
+	res, err := h.svc.ChangeSeries(actx, ser.ID, service.SeriesChange{
+		Remove: []uuid.UUID{books[3], books[4]},
+		Add:    entries(books[0], books[4]),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Notes) != 2 || !strings.Contains(res.Notes[1], "already in this series") {
+		t.Fatalf("expected notes about the hidden and the existing member: %q", res.Notes)
+	}
+	same(order(), books[0], books[1], books[2], books[3], books[4])
 }

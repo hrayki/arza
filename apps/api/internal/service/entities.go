@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -436,7 +437,33 @@ func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]doma
 	if err := s.checkLockedForAI(ctx, p, &entityID); err != nil {
 		return nil, err
 	}
-	return s.store.Q().ListRelations(ctx, entityID)
+	rels, err := s.store.Q().ListRelations(ctx, entityID)
+	if err != nil || !p.IsAI() {
+		return rels, err
+	}
+	out := make([]domain.Relation, 0, len(rels))
+	for _, r := range rels {
+		other := r.TargetID
+		if other == entityID {
+			other = r.SourceID
+		}
+		if hidden, err := s.hiddenFromAI(ctx, p, other); err != nil {
+			return nil, err
+		} else if !hidden {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *Service) hiddenFromAI(ctx context.Context, p domain.Principal, id uuid.UUID) (bool, error) {
+	if !p.IsAI() {
+		return false, nil
+	}
+	if gone, err := s.store.Q().IsDeleted(ctx, id); err != nil || gone {
+		return gone, err
+	}
+	return s.store.Q().IsLockedOrInLockedFolder(ctx, id)
 }
 
 type LinkedItem struct {
@@ -589,6 +616,15 @@ func (s *Service) RestoreEntity(ctx context.Context, id uuid.UUID) (*domain.Enti
 		if err := q.RestoreEntity(ctx, id); err != nil {
 			return err
 		}
+		if acts, err := q.ListActivity(ctx, &id, domain.ActionDeleted, 1, 0); err != nil {
+			return err
+		} else if len(acts) == 1 && acts[0].UndoneAt == nil {
+			for _, c := range cascadeIDs(acts[0].Changes) {
+				if err := q.RestoreEntity(ctx, c); err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
+			}
+		}
 		if cur.ParentID != nil {
 			if gone, err := q.IsDeleted(ctx, *cur.ParentID); err != nil {
 				return err
@@ -641,6 +677,7 @@ func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action 
 	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, 200)
 	out := []domain.Activity{}
 	hidden := map[uuid.UUID]bool{}
 	skipped := 0
@@ -659,6 +696,9 @@ func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action 
 				continue
 			}
 			if len(out) < limit {
+				if err := s.redactForAI(ctx, &a, hidden); err != nil {
+					return nil, err
+				}
 				out = append(out, a)
 			}
 		}
@@ -674,18 +714,61 @@ func (s *Service) activityHiddenFromAI(ctx context.Context, a domain.Activity, c
 	if snapshotLocked(a.Changes["before"]) || snapshotLocked(a.Changes["after"]) {
 		return true, nil
 	}
+	if target, ok := a.Changes["target"].(string); ok {
+		if id, err := uuid.Parse(target); err == nil {
+			if h, err := s.lockedCached(ctx, id, cache); err != nil || h {
+				return h, err
+			}
+		}
+	}
 	if a.EntityID == nil {
 		return false, nil
 	}
-	if h, ok := cache[*a.EntityID]; ok {
+	return s.lockedCached(ctx, *a.EntityID, cache)
+}
+
+func (s *Service) lockedCached(ctx context.Context, id uuid.UUID, cache map[uuid.UUID]bool) (bool, error) {
+	if h, ok := cache[id]; ok {
 		return h, nil
 	}
-	h, err := s.store.Q().IsLockedOrInLockedFolder(ctx, *a.EntityID)
+	h, err := s.store.Q().IsLockedOrInLockedFolder(ctx, id)
 	if err != nil {
 		return false, err
 	}
-	cache[*a.EntityID] = h
+	cache[id] = h
 	return h, nil
+}
+
+func (s *Service) redactForAI(ctx context.Context, a *domain.Activity, cache map[uuid.UUID]bool) error {
+	for _, key := range []string{"series_before", "tracks_before", "cascade"} {
+		raw, ok := a.Changes[key].([]any)
+		if !ok {
+			continue
+		}
+		kept := make([]any, 0, len(raw))
+		for _, v := range raw {
+			idStr, _ := v.(string)
+			if m, ok := v.(map[string]any); ok {
+				idStr, _ = m["id"].(string)
+			}
+			id, err := uuid.Parse(idStr)
+			if err != nil {
+				continue
+			}
+			if h, err := s.lockedCached(ctx, id, cache); err != nil {
+				return err
+			} else if !h {
+				kept = append(kept, v)
+			}
+		}
+		changes := make(map[string]any, len(a.Changes))
+		for k, v := range a.Changes {
+			changes[k] = v
+		}
+		changes[key] = kept
+		a.Changes = changes
+	}
+	return nil
 }
 
 func snapshotLocked(v any) bool {
@@ -734,6 +817,13 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 				return err
 			} else if locked {
 				return domain.ErrForbidden
+			}
+			if target, err := uuid.Parse(fmt.Sprint(act.Changes["target"])); err == nil {
+				if locked, err := q.IsLockedOrInLockedFolder(ctx, target); err != nil {
+					return err
+				} else if locked {
+					return domain.ErrForbidden
+				}
 			}
 		}
 		switch act.Action {

@@ -152,3 +152,40 @@ func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
 	}
 	gone(t, svc, ctx, tracks[0])
 }
+
+func TestAddingATrashedTitleRestoresIt(t *testing.T) {
+	svc, _ := newTestService(t)
+	uctx := userCtx("owner")
+	q := svc.Store().Q()
+	body := ""
+	show := &domain.Entity{ID: domain.NewID(), Type: "show", Title: "Severance", Body: &body,
+		Properties: map[string]any{"status": "in_progress"}, Metadata: map[string]any{"provider": "tvmaze", "provider_id": "44933"}}
+	if err := q.InsertEntity(context.Background(), show); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SetExternalID(context.Background(), show.ID, "tvmaze", "44933"); err != nil {
+		t.Fatal(err)
+	}
+	ep := &domain.Entity{ID: domain.NewID(), Type: "episode", Title: "Good News About Hell", Body: &body, ParentID: &show.ID,
+		Properties: map[string]any{"season": 1.0, "number": 1.0, "done": true}, Metadata: map[string]any{}}
+	if err := q.InsertEntity(context.Background(), ep); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteEntity(uctx, show.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	e, outcome, err := svc.AddCatalogTitle(uctx, "show", "44933", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != show.ID || outcome != service.TitleRestored {
+		t.Fatalf("got %s (%s), want the trashed show back", e.ID, outcome)
+	}
+	if _, err := svc.GetEntity(uctx, ep.ID); err != nil {
+		t.Fatalf("the show came back without its episodes: %v", err)
+	}
+	if _, outcome, err := svc.AddCatalogTitle(uctx, "show", "44933", ""); err != nil || outcome != service.TitleExisting {
+		t.Fatalf("adding it again: %s %v", outcome, err)
+	}
+}

@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS file_texts (
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
     entity_id UNINDEXED,
     title,
+    people,
     body,
     doc_text,
     tokenize='porter unicode61'
@@ -109,6 +110,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_trgm USING fts5(
     entity_id UNINDEXED,
     title,
+    people,
     tokenize='trigram'
 );
 

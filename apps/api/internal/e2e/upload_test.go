@@ -7,6 +7,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -91,5 +94,34 @@ func TestUploadMissingItsLastPartIsRefused(t *testing.T) {
 	}
 	if _, _, err := svc.FinishUpload(ctx, up.ID); err != nil {
 		t.Fatalf("finish with every part: %v", err)
+	}
+}
+
+func TestCreatedFileLandsInTheFolderAsked(t *testing.T) {
+	svc, _ := newTestService(t)
+	actx := aiCtx("Claude")
+	var folders []*domain.Entity
+	for _, name := range []string{"A", "B"} {
+		f, err := svc.CreateEntity(userCtx("owner"), service.CreateEntityInput{Type: "file_folder", Title: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		folders = append(folders, f)
+	}
+	create := func(folder uuid.UUID) (*domain.Entity, bool) {
+		t.Helper()
+		e, dup, err := svc.CreateFileFromContent(actx, service.CreateFileInput{Name: "notes.md", Content: "same words", FolderID: &folder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e, dup
+	}
+	a, _ := create(folders[0].ID)
+	b, dup := create(folders[1].ID)
+	if dup || b.ID == a.ID || b.ParentID == nil || *b.ParentID != folders[1].ID {
+		t.Fatalf("the file for B is %+v (duplicate=%v)", b.ParentID, dup)
+	}
+	if again, dup := create(folders[1].ID); !dup || again.ID != b.ID {
+		t.Fatal("the same content in the same folder should be the same file")
 	}
 }

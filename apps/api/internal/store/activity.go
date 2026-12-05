@@ -33,9 +33,10 @@ func (q *Queries) RecordActivity(ctx context.Context, a domain.Activity) error {
 }
 
 func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
-	if limit <= 0 || limit > 200 {
+	if limit <= 0 {
 		limit = 50
 	}
+	limit = min(limit, 200)
 	if offset < 0 {
 		offset = 0
 	}

@@ -43,6 +43,10 @@ func fileKey(id uuid.UUID, variant, ext string) string {
 }
 
 func (s *Service) UploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID) (*domain.Entity, bool, error) {
+	return s.uploadFile(ctx, name, contentType, r, size, folderID, false)
+}
+
+func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID, sameFolder bool) (*domain.Entity, bool, error) {
 	p, err := writer(ctx)
 	if err != nil {
 		return nil, false, err
@@ -73,7 +77,7 @@ func (s *Service) UploadFile(ctx context.Context, name, contentType string, r io
 		drop()
 		return nil, false, domain.Invalid("file", "invalid file size")
 	}
-	e, dup, err := s.recordFile(ctx, p, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID)
+	e, dup, err := s.recordFile(ctx, p, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, sameFolder)
 	if err != nil || dup {
 		drop()
 	}
@@ -163,7 +167,7 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 		return nil, false, domain.Invalid("size", "the file arrived incomplete: %d of %d bytes", actualSize, u.Size)
 	}
-	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID)
+	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, false)
 	if err != nil || dup {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 	}
@@ -182,8 +186,14 @@ func (s *Service) AbortUpload(ctx context.Context, uploadID uuid.UUID) error {
 	return s.store.Q().DeleteUpload(ctx, u.ID)
 }
 
-func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
-	if old, ok, err := s.store.Q().FileByHash(ctx, hash); err != nil {
+func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, sameFolder bool) (*domain.Entity, bool, error) {
+	findDup := s.store.Q().FileByHash
+	if sameFolder {
+		findDup = func(ctx context.Context, hash string) (uuid.UUID, bool, error) {
+			return s.store.Q().FileByHashIn(ctx, hash, folderID)
+		}
+	}
+	if old, ok, err := findDup(ctx, hash); err != nil {
 		return nil, false, err
 	} else if ok {
 		hidden, err := s.lockedForAI(ctx, p, old)
@@ -305,9 +315,10 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 		s.indexOneFile(ctx, id)
 		text, _ = s.store.Q().GetFileText(ctx, id)
 	}
-	if limit <= 0 || limit > 30000 {
+	if limit <= 0 {
 		limit = 20000
 	}
+	limit = min(limit, 30000)
 	offset = max(0, min(offset, len(text)))
 	for offset > 0 && offset < len(text) && !utf8.RuneStart(text[offset]) {
 		offset--

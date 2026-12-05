@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -119,9 +120,10 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type searchIn struct {
-		Query string   `json:"query" jsonschema:"Words to search for across titles, notes, and indexed documents"`
-		Types []string `json:"types,omitempty" jsonschema:"Optional list of item types to filter by (e.g. note, file, movie, book, game, task)"`
-		Limit int      `json:"limit,omitempty" jsonschema:"Maximum results (default 30)"`
+		Query  string   `json:"query" jsonschema:"Words to search for across titles, people, series, notes, and indexed documents"`
+		Types  []string `json:"types,omitempty" jsonschema:"Optional list of item types to filter by (e.g. note, file, movie, book, game, task)"`
+		Limit  int      `json:"limit,omitempty" jsonschema:"Maximum results (default 30, at most 100)"`
+		Detail bool     `json:"detail,omitempty" jsonschema:"Return full properties and metadata"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search",
@@ -132,7 +134,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		return rowsResult(ctx, svc, res, in.Detail)
 	})
 
 	type listIn struct {
@@ -140,6 +142,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
 		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 200, at most 500)"`
 		Offset   int      `json:"offset,omitempty" jsonschema:"Number of items to skip for pagination (default 0)"`
+		Detail   bool     `json:"detail,omitempty" jsonschema:"Return full properties and metadata"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_items",
@@ -156,7 +159,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		return rowsResult(ctx, svc, res, in.Detail)
 	})
 
 	type idIn struct {
@@ -207,22 +210,46 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(brief(e)), nil, nil
 	})
 
+	type updateEachIn struct {
+		ID         string         `json:"id"`
+		Title      *string        `json:"title,omitempty"`
+		Properties map[string]any `json:"properties,omitempty"`
+	}
 	type updateIn struct {
-		ID          string         `json:"id" jsonschema:"Item UUID"`
+		ID          string         `json:"id,omitempty" jsonschema:"Item UUID"`
 		Title       *string        `json:"title,omitempty" jsonschema:"New title"`
 		Body        *string        `json:"body,omitempty" jsonschema:"New full markdown body (replaces existing body; prefer edit_body for partial edits)"`
 		Properties  map[string]any `json:"properties,omitempty" jsonschema:"Property updates (set a key to null to clear)"`
 		MoveTo      string         `json:"move_to,omitempty" jsonschema:"Move into folder or parent UUID"`
 		ClearParent bool           `json:"clear_parent,omitempty" jsonschema:"Move out of its current folder"`
+		Items       []updateEachIn `json:"items,omitempty" jsonschema:"Instead of id: several items, each with its own title and properties; each succeeds or fails on its own"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "update_item",
-		Description: "Update an existing item's title, full body, typed properties, or folder.",
+		Description: "Update an existing item's title, full body, typed properties, or folder, or the title and properties of several items at once.",
 		Annotations: destructive,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in updateIn) (*mcp.CallToolResult, any, error) {
+		if len(in.Items) > 0 {
+			if in.ID != "" {
+				return nil, nil, domain.Invalid("items", "give either id or items, not both")
+			}
+			out := make([]any, 0, len(in.Items))
+			for _, it := range in.Items {
+				id, err := domain.ParseID("items.id", it.ID)
+				if err == nil {
+					var e *domain.Entity
+					if e, err = svc.UpdateEntity(ctx, id, service.UpdateEntityInput{Title: it.Title, Properties: it.Properties}); err == nil {
+						out = append(out, changed(e, it.Title, it.Properties))
+						continue
+					}
+				}
+				out = append(out, map[string]any{"id": it.ID, "error": err.Error()})
+			}
+			return jsonResult(out), nil, nil
+		}
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, nil, err
@@ -237,7 +264,18 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		out := changed(e, in.Title, in.Properties)
+		if in.Body != nil {
+			n := len([]rune(*in.Body))
+			out.BodyChars = &n
+		}
+		if moveTo != nil || in.ClearParent {
+			if out.Changed == nil {
+				out.Changed = map[string]any{}
+			}
+			out.Changed["parent_id"] = e.ParentID
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	type editBodyIn struct {
@@ -260,7 +298,12 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		out := brief(e)
+		if e.Body != nil {
+			n := len([]rune(*e.Body))
+			out.BodyChars = &n
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -282,6 +325,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Types  []string `json:"types,omitempty" jsonschema:"Optional item types to filter trash by"`
 		Limit  int      `json:"limit,omitempty" jsonschema:"Maximum trashed items to return (default 50, max 200)"`
 		Offset int      `json:"offset,omitempty" jsonschema:"Number of items to skip"`
+		Detail bool     `json:"detail,omitempty" jsonschema:"Return full properties and metadata"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "list_trash",
@@ -292,7 +336,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		return rowsResult(ctx, svc, res, in.Detail)
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -308,7 +352,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(brief(e)), nil, nil
 	})
 
 	type linkIn struct {
@@ -361,8 +405,8 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	type readFileIn struct {
 		ID     string `json:"id" jsonschema:"File UUID"`
-		Offset int    `json:"offset,omitempty" jsonschema:"Character offset (default 0)"`
-		Limit  int    `json:"limit,omitempty" jsonschema:"Characters to return (default 20000, max 30000)"`
+		Offset int    `json:"offset,omitempty" jsonschema:"Byte offset (default 0)"`
+		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes to return (default 20000, max 30000)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "read_file",
@@ -414,7 +458,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(map[string]any{"file": e, "duplicate": dup}), nil, nil
+		return jsonResult(map[string]any{"file": fileBrief(e), "duplicate": dup}), nil, nil
 	})
 
 	type inspectFileIn struct {
@@ -499,7 +543,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(fileBrief(e)), nil, nil
 	})
 
 	type pdfMergeIn struct {
@@ -528,7 +572,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(fileBrief(e)), nil, nil
 	})
 
 	type imageTransformIn struct {
@@ -566,7 +610,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(fileBrief(e)), nil, nil
 	})
 
 	type archiveExtractIn struct {
@@ -592,7 +636,11 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		files := make([]*confirmation, 0, len(res.Files))
+		for i := range res.Files {
+			files = append(files, fileBrief(&res.Files[i]))
+		}
+		return jsonResult(map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}), nil, nil
 	})
 
 	type mediaTransformIn struct {
@@ -624,7 +672,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(fileBrief(e)), nil, nil
 	})
 
 	type scheduleIn struct {
@@ -664,7 +712,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		return jsonResult(changed(res, nil, map[string]any{"done": nil, "due_date": nil})), nil, nil
 	})
 
 	type catalogSearchIn struct {
@@ -683,21 +731,49 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(res), nil, nil
 	})
 
+	type addEachIn struct {
+		Kind       string   `json:"kind"`
+		ProviderID string   `json:"provider_id"`
+		Status     string   `json:"status,omitempty"`
+		Title      string   `json:"title,omitempty" jsonschema:"Title to use instead of the catalog's"`
+		SeriesID   string   `json:"series_id,omitempty" jsonschema:"Series UUID to add it to, at position (default: the end) with label"`
+		Position   *float64 `json:"position,omitempty"`
+		Label      string   `json:"label,omitempty"`
+	}
 	type addTitleIn struct {
-		Kind       string `json:"kind" jsonschema:"Media kind: movie, show, book, game, podcast, or article"`
-		ProviderID string `json:"provider_id" jsonschema:"Catalog id from search_catalog (or article URL)"`
-		Status     string `json:"status,omitempty" jsonschema:"Initial status: want, in_progress, done, or dropped"`
+		Kind       string      `json:"kind,omitempty" jsonschema:"Media kind: movie, show, book, game, podcast, or article"`
+		ProviderID string      `json:"provider_id,omitempty" jsonschema:"Catalog id from search_catalog (or article URL)"`
+		Status     string      `json:"status,omitempty" jsonschema:"Initial status: want, in_progress, done, or dropped"`
+		Items      []addEachIn `json:"items,omitempty" jsonschema:"Instead of kind and provider_id: several titles; each succeeds or fails on its own"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "add_title",
-		Description: "Add a movie, show, book, game, podcast, or article from a catalog with automatic artwork, metadata, and episodes.",
+		Description: "Add a movie, show, book, game, podcast, or article from a catalog with automatic artwork, metadata, and episodes. A title in the trash is restored instead.",
 		Annotations: writeWorld,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in addTitleIn) (*mcp.CallToolResult, any, error) {
-		e, existed, err := svc.AddTitle(ctx, catalog.Kind(in.Kind), in.ProviderID, in.Status)
-		if err != nil {
-			return nil, nil, err
+		if len(in.Items) == 0 {
+			res := svc.AddTitles(ctx, []service.TitleRequest{{Kind: catalog.Kind(in.Kind), ProviderID: in.ProviderID, Status: in.Status}})
+			if res[0].Error != "" {
+				return nil, nil, fmt.Errorf("%s", res[0].Error)
+			}
+			return jsonResult(res[0]), nil, nil
 		}
-		return jsonResult(map[string]any{"item": e, "already_in_library": existed}), nil, nil
+		if in.ProviderID != "" {
+			return nil, nil, domain.Invalid("items", "give either provider_id or items, not both")
+		}
+		out := make([]service.TitleResult, 0, len(in.Items))
+		for _, it := range in.Items {
+			sid, err := domain.ParseOptionalID("series_id", it.SeriesID)
+			if err != nil {
+				out = append(out, service.TitleResult{ProviderID: it.ProviderID, Error: err.Error()})
+				continue
+			}
+			out = append(out, svc.AddTitles(ctx, []service.TitleRequest{{
+				Kind: catalog.Kind(it.Kind), ProviderID: it.ProviderID, Status: it.Status, Title: it.Title,
+				SeriesID: sid, Position: it.Position, Label: it.Label,
+			}})...)
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	type toggleEpIn struct {
@@ -717,7 +793,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(e), nil, nil
+		return jsonResult(changed(e, nil, map[string]any{"done": nil})), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -729,7 +805,14 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		out := make([]map[string]any, 0, len(res))
+		for _, u := range res {
+			m := summaryBrief(u.Item)
+			m["next"] = episodeBrief(u.NextEpisode)
+			m["watched"], m["total"] = u.Watched, u.Total
+			out = append(out, m)
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -745,7 +828,12 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		out := summaryBrief(res.Item)
+		out["watched"], out["total"], out["seasons"] = res.Watched, res.Total, res.Seasons
+		if res.NextEpisode != nil {
+			out["next"] = episodeBrief(*res.NextEpisode)
+		}
+		return jsonResult(out), nil, nil
 	})
 
 	mcp.AddTool(s, &mcp.Tool{
@@ -786,7 +874,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "set_edition",
-		Description: "Apply an Open Library edition to a book, updating its cover, page count, ISBN, and edition_id.",
+		Description: "Apply an Open Library edition to a book, updating its title, year, cover, page count, ISBN, and edition_id.",
 		Annotations: writeWorld,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setEditionIn) (*mcp.CallToolResult, any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -797,7 +885,9 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		return jsonResult(res), nil, nil
+		out := changed(res, &res.Title, map[string]any{"edition_id": nil})
+		out.Year, out.Pages = res.Metadata["year"], res.Metadata["pages"]
+		return jsonResult(out), nil, nil
 	})
 
 	type setPlaylistIn struct {
@@ -832,32 +922,64 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		Position *float64 `json:"position,omitempty" jsonschema:"Optional sort position (defaults to 1-based list order)"`
 		Label    string   `json:"label,omitempty" jsonschema:"Optional volume label (e.g. Book 1, Vol. 2, Part 3)"`
 	}
+	type seriesEditIn struct {
+		ID       string   `json:"id"`
+		Position *float64 `json:"position,omitempty"`
+		Label    string   `json:"label,omitempty"`
+	}
 	type setSeriesIn struct {
-		ID    string          `json:"id" jsonschema:"Series UUID"`
-		Items []seriesEntryIn `json:"items" jsonschema:"Ordered entries for the series"`
+		ID     string          `json:"id" jsonschema:"Series UUID"`
+		Items  []seriesEntryIn `json:"items,omitempty" jsonschema:"Ordered entries replacing the whole series"`
+		Add    []seriesEditIn  `json:"add,omitempty" jsonschema:"Entries to add, at the end unless a position is given"`
+		Move   []seriesEditIn  `json:"move,omitempty" jsonschema:"Members to give a new position or label"`
+		Remove []string        `json:"remove,omitempty" jsonschema:"Member UUIDs to take out"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "set_series",
-		Description: "Replace the ordered entries and optional volume labels of a media series (every entry must match the series kind).",
+		Description: "Change the ordered entries and optional volume labels of a media series: replace them all with items, or add, move and remove some (every entry must match the series kind).",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setSeriesIn) (*mcp.CallToolResult, any, error) {
 		sid, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, nil, err
 		}
-		entries := make([]service.SeriesEntryInput, 0, len(in.Items))
-		for _, item := range in.Items {
-			id, err := domain.ParseID("items.id", item.ID)
+		entries := func(field string, list []seriesEditIn) ([]service.SeriesEntryInput, error) {
+			out := make([]service.SeriesEntryInput, 0, len(list))
+			for _, item := range list {
+				id, err := domain.ParseID(field+".id", item.ID)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, service.SeriesEntryInput{ID: id, Position: item.Position, Label: item.Label})
+			}
+			return out, nil
+		}
+		items := make([]seriesEditIn, 0, len(in.Items))
+		for _, it := range in.Items {
+			items = append(items, seriesEditIn(it))
+		}
+		var ch service.SeriesChange
+		if ch.Replace, err = entries("items", items); err != nil {
+			return nil, nil, err
+		}
+		if ch.Add, err = entries("add", in.Add); err != nil {
+			return nil, nil, err
+		}
+		if ch.Move, err = entries("move", in.Move); err != nil {
+			return nil, nil, err
+		}
+		for _, raw := range in.Remove {
+			id, err := domain.ParseID("remove", raw)
 			if err != nil {
 				return nil, nil, err
 			}
-			entries = append(entries, service.SeriesEntryInput{
-				ID:       id,
-				Position: item.Position,
-				Label:    item.Label,
-			})
+			ch.Remove = append(ch.Remove, id)
 		}
-		res, err := svc.SetSeriesItems(ctx, sid, entries)
+		ch.ReplaceAll = in.Items != nil
+		if ch.ReplaceAll && len(ch.Add)+len(ch.Move)+len(ch.Remove) > 0 {
+			return nil, nil, domain.Invalid("items", "give either items or add, move and remove, not both")
+		}
+		res, err := svc.ChangeSeries(ctx, sid, ch)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -907,7 +1029,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type actIn struct {
-		Limit int `json:"limit,omitempty" jsonschema:"Number of entries (default 30)"`
+		Limit int `json:"limit,omitempty" jsonschema:"Number of entries (default 50, at most 200)"`
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "recent_activity",
@@ -1048,13 +1170,80 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 }
 
 func jsonResult(v any) *mcp.CallToolResult {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprint(v)}},
 		}
 	}
 	return &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: string(b)}},
+		Content: []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(b.String(), "\n")}},
 	}
+}
+
+func rowsResult(ctx context.Context, svc *service.Service, items []domain.EntitySummary, detail bool) (*mcp.CallToolResult, any, error) {
+	if detail {
+		return jsonResult(items), nil, nil
+	}
+	rows, err := svc.Rows(ctx, items)
+	if err != nil {
+		return nil, nil, err
+	}
+	return jsonResult(rows), nil, nil
+}
+
+type confirmation struct {
+	ID        uuid.UUID      `json:"id"`
+	Type      string         `json:"type"`
+	Title     string         `json:"title"`
+	Changed   map[string]any `json:"changed,omitempty"`
+	BodyChars *int           `json:"body_chars,omitempty"`
+	ParentID  *uuid.UUID     `json:"parent_id,omitempty"`
+	Mime      any            `json:"mime,omitempty"`
+	Size      any            `json:"size,omitempty"`
+	Year      any            `json:"year,omitempty"`
+	Pages     any            `json:"pages,omitempty"`
+}
+
+func brief(e *domain.Entity) *confirmation {
+	return &confirmation{ID: e.ID, Type: e.Type, Title: e.Title}
+}
+
+func fileBrief(e *domain.Entity) *confirmation {
+	out := brief(e)
+	out.ParentID, out.Mime, out.Size = e.ParentID, e.Metadata["mime"], e.Metadata["size"]
+	return out
+}
+
+func changed(e *domain.Entity, title *string, props map[string]any) *confirmation {
+	out := brief(e)
+	if len(props) == 0 && title == nil {
+		return out
+	}
+	out.Changed = map[string]any{}
+	if title != nil {
+		out.Changed["title"] = e.Title
+	}
+	for k := range props {
+		out.Changed[k] = e.Properties[k]
+	}
+	return out
+}
+
+func summaryBrief(it domain.EntitySummary) map[string]any {
+	out := map[string]any{"id": it.ID, "type": it.Type, "title": it.Title}
+	if st, _ := it.Properties["status"].(string); st != "" {
+		out["status"] = st
+	}
+	return out
+}
+
+func episodeBrief(ep domain.EntitySummary) map[string]any {
+	out := map[string]any{"id": ep.ID, "title": ep.Title, "season": ep.Properties["season"], "number": ep.Properties["number"]}
+	if aired, _ := ep.Metadata["aired"].(string); aired != "" {
+		out["aired"] = aired
+	}
+	return out
 }

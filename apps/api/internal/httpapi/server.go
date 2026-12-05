@@ -162,7 +162,7 @@ func (s *Server) registerRawRoutes() {
 
 	mcpHandler := mcpserver.NewHandler(s.svc, Version)
 	s.mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		if p, ok := domain.PrincipalFrom(r.Context()); !ok || !p.IsAI() {
 			pub := s.publicBase(r)
 			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, pub))
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

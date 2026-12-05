@@ -12,6 +12,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/storage"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func TestSQLiteFTSAndSnapshotRestore(t *testing.T) {
@@ -258,5 +259,52 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 	}
 	if err := upgraded.QueryRowContext(ctx, `SELECT target_id FROM relations WHERE source_id = 'p1'`).Scan(&inPlaylist); err != nil || inPlaylist != "t1" {
 		t.Fatalf("the playlist lost its track: %q %v", inPlaylist, err)
+	}
+}
+
+func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "arza.db")
+	schema, err := os.ReadFile("testdata/schema-v4.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.SetMaxOpenConns(1)
+	for _, q := range []string{
+		string(schema),
+		`INSERT INTO entities (id, type, title, body, properties, metadata, created_at, updated_at) VALUES
+			('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'book', 'Mort', '', '{"status":"want"}', '{"authors":["Terry Pratchett"],"year":1987}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('01a23d00-e877-72df-856d-3d3fc4189cb9', 'series', 'Discworld', '', '{"kind":"book"}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO relations (id, source_id, target_id, type, position, label, created_at) VALUES
+			('r1', '01a23d00-e877-72df-856d-3d3fc4189cb9', '01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'in_series', 4, '4', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO entities_fts (entity_id, title, body, doc_text) VALUES
+			('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'Mort', '', ''), ('01a23d00-e877-72df-856d-3d3fc4189cb9', 'Discworld', '', '')`,
+		`INSERT INTO entities_trgm (entity_id, title) VALUES ('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'Mort')`,
+		`PRAGMA user_version = 4`,
+	} {
+		if _, err := old.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%.40s: %v", q, err)
+		}
+	}
+	old.Close()
+
+	d, err := db.Open(path)
+	if err != nil {
+		t.Fatalf("upgrade a version 4 database: %v", err)
+	}
+	defer d.Close()
+	q := store.New(d, nil).Q()
+	for _, query := range []string{"pratchett", "discworld", "prachett"} {
+		hits, err := q.SearchEntities(ctx, query, []string{"book"}, false, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != 1 || hits[0].Title != "Mort" {
+			t.Fatalf("%q after the upgrade: %+v", query, hits)
+		}
 	}
 }

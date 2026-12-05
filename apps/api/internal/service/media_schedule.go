@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,25 +39,52 @@ func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query st
 	return p.Search(ctx, strings.TrimSpace(query), kind)
 }
 
+const (
+	TitleAdded    = "added"
+	TitleExisting = "already in library"
+	TitleRestored = "restored from trash"
+)
+
 func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, bool, error) {
+	e, outcome, err := s.AddCatalogTitle(ctx, kind, providerID, status)
+	return e, outcome == TitleExisting, err
+}
+
+func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, string, error) {
 	p, err := writer(ctx)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	prov := s.providerFor(kind)
 	if prov == nil {
-		return nil, false, domain.Invalid("kind", "unsupported catalog kind %q", kind)
+		return nil, "", domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
-	if existingID, ok, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID); err == nil && ok {
+	existingID, found, trashed, err := s.store.Q().FindByExternalID(ctx, prov.Name(), providerID)
+	if err != nil {
+		return nil, "", err
+	}
+	if found {
 		if err := s.checkLockedForAI(ctx, p, &existingID); err != nil {
-			return nil, false, err
+			return nil, "", err
 		}
-		e, err := s.store.Q().GetEntity(ctx, existingID, false)
-		return e, true, err
+		if !trashed {
+			e, err := s.store.Q().GetEntity(ctx, existingID, false)
+			return e, TitleExisting, err
+		}
+		e, err := s.RestoreEntity(ctx, existingID)
+		if err != nil {
+			return nil, "", err
+		}
+		if cur, _ := e.Properties["status"].(string); status != "" && status != cur {
+			if e, err = s.UpdateEntity(ctx, existingID, UpdateEntityInput{Properties: map[string]any{"status": status}}); err != nil {
+				return nil, "", err
+			}
+		}
+		return e, TitleRestored, nil
 	}
 	t, err := prov.Fetch(ctx, kind, providerID)
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	md := map[string]any{
 		"provider":    t.Provider,
@@ -87,11 +116,11 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 	}
 	entityType, err := domain.LookupType(string(kind))
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	props, err := entityType.ApplyProperties(map[string]any{}, map[string]any{"status": status})
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	empty := ""
 	src := prov.Name()
@@ -134,11 +163,11 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 		})
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, "", err
 	}
 	s.publish(e.Type, e.ID, nil, domain.ActionCreated)
 	out, err := s.store.Q().GetEntity(ctx, e.ID, false)
-	return out, false, err
+	return out, TitleAdded, err
 }
 
 func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.Entity {
@@ -425,6 +454,9 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 			continue
 		}
 		eps, err := s.store.Q().ChildEpisodes(ctx, it.ID)
+		if p.IsAI() {
+			eps = visibleEpisodes(eps)
+		}
 		if err != nil || len(eps) == 0 {
 			continue
 		}
@@ -488,6 +520,9 @@ func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgress
 	if err != nil {
 		return nil, err
 	}
+	if p.IsAI() {
+		eps = visibleEpisodes(eps)
+	}
 	bySeason := map[int]*SeasonProgress{}
 	watched := 0
 	var next *domain.EntitySummary
@@ -523,6 +558,16 @@ func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgress
 		NextEpisode: next,
 		Seasons:     seasons,
 	}, nil
+}
+
+func visibleEpisodes(eps []domain.EntitySummary) []domain.EntitySummary {
+	out := eps[:0:0]
+	for _, ep := range eps {
+		if !ep.Locked {
+			out = append(out, ep)
+		}
+	}
+	return out
 }
 
 func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]catalog.Edition, error) {
@@ -589,6 +634,9 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	}
 	if ed.Published != "" {
 		md["published"] = ed.Published
+		if y := editionYear.FindString(ed.Published); y != "" {
+			md["year"], _ = strconv.Atoi(y)
+		}
 	}
 	if ed.Format != "" {
 		md["edition_format"] = ed.Format
@@ -607,10 +655,14 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	if err := s.store.Q().SetMetadata(ctx, bookID, md, ol.Name()); err != nil {
 		return nil, err
 	}
-	return s.UpdateEntity(ctx, bookID, UpdateEntityInput{
-		Properties: map[string]any{"edition_id": ed.ID},
-	})
+	in := UpdateEntityInput{Properties: map[string]any{"edition_id": ed.ID}}
+	if title := strings.TrimSpace(ed.Title); title != "" {
+		in.Title = &title
+	}
+	return s.UpdateEntity(ctx, bookID, in)
 }
+
+var editionYear = regexp.MustCompile(`\b[12]\d{3}\b`)
 
 func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, error) {
 	p, err := principal(ctx)
@@ -971,4 +1023,80 @@ func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) 
 			s.wakePhones(push.New)
 		}
 	}
+}
+
+type TitleRequest struct {
+	Kind       catalog.Kind
+	ProviderID string
+	Status     string
+	Title      string
+	SeriesID   *uuid.UUID
+	Position   *float64
+	Label      string
+}
+
+type TitleResult struct {
+	ProviderID string     `json:"provider_id"`
+	ID         *uuid.UUID `json:"id,omitempty"`
+	Title      string     `json:"title,omitempty"`
+	Result     string     `json:"result,omitempty"`
+	Status     string     `json:"status,omitempty"`
+	Note       string     `json:"note,omitempty"`
+	Series     string     `json:"series,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+func (s *Service) AddTitles(ctx context.Context, reqs []TitleRequest) []TitleResult {
+	out := make([]TitleResult, 0, len(reqs))
+	for _, r := range reqs {
+		out = append(out, s.addTitleRequest(ctx, r))
+	}
+	return out
+}
+
+func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResult {
+	res := TitleResult{ProviderID: r.ProviderID}
+	e, outcome, err := s.AddCatalogTitle(ctx, r.Kind, strings.TrimSpace(r.ProviderID), r.Status)
+	if err != nil {
+		res.Error = err.Error()
+		return res
+	}
+	res.ID, res.Title, res.Result = &e.ID, e.Title, outcome
+	var notes []string
+	if title := strings.TrimSpace(r.Title); title != "" && title != e.Title {
+		if outcome == TitleExisting {
+			notes = append(notes, "title not changed")
+		} else if e, err = s.UpdateEntity(ctx, e.ID, UpdateEntityInput{Title: &title}); err != nil {
+			res.Error = err.Error()
+			return res
+		} else {
+			res.Title = e.Title
+		}
+	}
+	if outcome == TitleExisting {
+		res.Status, _ = e.Properties["status"].(string)
+		if r.Status != "" && r.Status != res.Status {
+			notes = append(notes, "status not changed")
+		}
+	}
+	res.Note = strings.Join(notes, "; ")
+	if r.SeriesID == nil {
+		return res
+	}
+	ch, err := s.ChangeSeries(ctx, *r.SeriesID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: r.Position, Label: r.Label}}})
+	if err != nil {
+		res.Series = "not added to the series: " + err.Error()
+		return res
+	}
+	switch {
+	case len(ch.Notes) > 0:
+		res.Series = ch.Notes[0]
+	case len(ch.Changes) > 0:
+		c := ch.Changes[0]
+		res.Series = fmt.Sprintf("added to %q at position %s", ch.Title, formatPosition(*c.Position))
+		if c.Note != "" {
+			res.Series += "; " + c.Note
+		}
+	}
+	return res
 }

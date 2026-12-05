@@ -89,7 +89,7 @@ func (s *Service) CreateFileFromContent(ctx context.Context, in CreateFileInput)
 	if len(raw) > MaxInlineCreateFile {
 		return nil, false, domain.Invalid("content", "inline file exceeds %d MB limit", MaxInlineCreateFile>>20)
 	}
-	e, dup, err := s.UploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.FolderID)
+	e, dup, err := s.uploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.FolderID, true)
 	if err != nil {
 		return nil, false, err
 	}
@@ -289,7 +289,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 	} else if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	created, _, err := s.UploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), folderID)
+	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), folderID, true)
 	return created, err
 }
 
@@ -336,7 +336,7 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 	if err != nil {
 		return nil, err
 	}
-	created, _, err := s.UploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID)
+	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID, true)
 	return created, err
 }
 
@@ -370,7 +370,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.UploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), folderID)
+	created, _, err := s.uploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), folderID, true)
 	return created, err
 }
 
@@ -469,7 +469,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 			return nil, err
 		}
 		baseName := path.Base(rel)
-		f, _, err := s.UploadFile(ctx, baseName, "", bytes.NewReader(data), int64(len(data)), &dirID)
+		f, _, err := s.uploadFile(ctx, baseName, "", bytes.NewReader(data), int64(len(data)), &dirID, true)
 		if err != nil {
 			return nil, err
 		}
@@ -520,7 +520,7 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.UploadFile(ctx, name, outMime, f, info.Size(), folderID)
+	created, _, err := s.uploadFile(ctx, name, outMime, f, info.Size(), folderID, true)
 	return created, err
 }
 
