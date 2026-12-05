@@ -325,9 +325,9 @@ func main() {
 			restoreFromBucket(ctx, mgr, dataDir, keys)
 		}
 	}
-	env := []string{"ARZA_MANAGED=1", "ARZA_LAUNCHER_PUBKEY=", "ARZA_LAUNCHER_SIGNATURES="}
+	env := []string{"ARZA_MANAGED=1", "ARZA_LAUNCHER_PUBKEY="}
 	if keys != nil {
-		env = []string{"ARZA_MANAGED=1", "ARZA_LAUNCHER_PUBKEY=" + ReleasePublicKeyBase64, "ARZA_LAUNCHER_SIGNATURES=" + launcherSignatures}
+		env = []string{"ARZA_MANAGED=1", "ARZA_LAUNCHER_PUBKEY=" + ReleasePublicKeyBase64}
 	}
 
 	said := ""

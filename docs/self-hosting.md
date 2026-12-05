@@ -53,9 +53,6 @@ snapshot and falls back to the previous binary automatically.
 Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
 newer, the image's binary or one installed from Settings.
 
-The launcher itself changes only when you pull an image. Images up to 0.4.0 check the Ed25519 signature alone: a server
-running under one says so in Settings → Updates and won't update in place until you pull the current image.
-
 ## Account CLI
 
 Run commands inside the container with `docker compose exec arza arza-launcher …`, which uses the same binary as the

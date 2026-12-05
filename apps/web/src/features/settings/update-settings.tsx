@@ -60,14 +60,10 @@ export function UpdateSettings() {
       : info.update_available
         ? info.managed
           ? `${info.latest_version} is out.`
-          : `${info.latest_version} is out. ${cantUpdate(info)}`
+          : `${info.latest_version} is out. ${cantUpdate}`
         : info.latest_version && bare(info.latest_version) === bare(info.current_version)
           ? `Up to date. ${latest}`
           : latest
-  const old =
-    info.launcher_old && !info.update_available && !busy
-      ? "This server's container image is too old to install the next update itself: pull the current image."
-      : ""
   const history =
     busy || !last
       ? ""
@@ -77,7 +73,7 @@ export function UpdateSettings() {
           ? `Updated ${formatDistanceToNow(new Date(last.at), { addSuffix: true })}.`
           : ""
   const notes = info.update_available && !busy ? info.release_url : undefined
-  const text = [status, history, old].filter(Boolean).join(" ")
+  const text = [status, history].filter(Boolean).join(" ")
 
   return (
     <div className="space-y-8">

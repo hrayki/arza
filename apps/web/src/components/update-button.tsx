@@ -232,7 +232,7 @@ export function UpdateButton({
             </div>
           </div>
         ) : (
-          <p className="mt-3 text-[13px] text-foreground">{cantUpdate(info)}</p>
+          <p className="mt-3 text-[13px] text-foreground">{cantUpdate}</p>
         )}
         {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
       </PopoverContent>
@@ -240,8 +240,4 @@ export function UpdateButton({
   )
 }
 
-export function cantUpdate(info: { launcher_old?: boolean }) {
-  return info.launcher_old
-    ? "This server's container image is too old to install it itself. Pull the current image, and updates work from here again."
-    : "This server can't update itself: update it where you installed Arza."
-}
+export const cantUpdate = "This server can't update itself: update it where you installed Arza."

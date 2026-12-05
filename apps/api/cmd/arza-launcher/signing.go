@@ -14,10 +14,9 @@ import (
 )
 
 const (
-	mldsaContext       = "arza release binary"
-	launcherSignatures = "ed25519+ml-dsa-87"
-	ed25519SigSuffix   = ".sig"
-	mldsaSigSuffix     = ".mldsa.sig"
+	mldsaContext     = "arza release binary"
+	ed25519SigSuffix = ".sig"
+	mldsaSigSuffix   = ".mldsa.sig"
 )
 
 var (

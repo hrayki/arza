@@ -154,7 +154,7 @@ func TestUpdateKeptInBucketSurvivesFreshDisk(t *testing.T) {
 	}{
 		{"signed newer release", storage.Binary{Version: "v0.1.1", Data: newer, Sig: sigs.Ed25519, SigMLDSA: sigs.MLDSA}, true},
 		{"bad signature", storage.Binary{Version: "v0.1.1", Data: newer, Sig: make([]byte, ed25519.SignatureSize), SigMLDSA: sigs.MLDSA}, false},
-		{"kept by a launcher that knew only Ed25519", storage.Binary{Version: "v0.1.1", Data: newer, Sig: sigs.Ed25519}, false},
+		{"kept without an ML-DSA signature", storage.Binary{Version: "v0.1.1", Data: newer, Sig: sigs.Ed25519}, false},
 		{"older than the image", storage.Binary{Version: "v0.0.9", Data: newer, Sig: sigs.Ed25519, SigMLDSA: sigs.MLDSA}, false},
 	}
 	for _, c := range cases {
@@ -210,7 +210,7 @@ func TestOnlyASignedNewerBinaryReplacesTheImage(t *testing.T) {
 	}
 	place("0.3.1", false)
 	if got := runs(t, dataDir, keys); got != "0.3.0" {
-		t.Fatalf("launcher runs %q from a binary an older launcher installed without an ML-DSA signature", got)
+		t.Fatalf("launcher runs %q from a binary installed without an ML-DSA signature", got)
 	}
 	place("0.3.1", true)
 	if got := runs(t, dataDir, nil); got != "0.3.0" {
