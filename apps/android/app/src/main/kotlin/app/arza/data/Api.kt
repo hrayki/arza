@@ -211,7 +211,7 @@ class Api(private val session: SessionStore) {
         send(Request.Builder().url(url("/api/v1/episodes/$id/done")).post(payload.toString().toRequestBody(jsonType)).build())
     }
 
-    suspend fun upNext(): List<UpNextItem> = call(Request.Builder().url(url("/api/v1/media/up-next?titles=true")).get().build())
+    suspend fun upNext(): List<UpNextItem> = call(Request.Builder().url(url("/api/v1/media/up-next")).get().build())
 
     suspend fun listSeries(kind: String? = null): List<SeriesView> {
         val b = url("/api/v1/series").toHttpUrlOrNull()!!.newBuilder()
