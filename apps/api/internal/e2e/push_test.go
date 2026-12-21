@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -22,14 +21,12 @@ import (
 )
 
 func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
-	var mu sync.Mutex
-	got := map[string]string{}
+	type wakeup struct{ Token, Kind string }
+	wakeups := make(chan wakeup, 10)
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct{ Token, Kind string }
+		var in wakeup
 		_ = json.NewDecoder(r.Body).Decode(&in)
-		mu.Lock()
-		got[in.Token] = in.Kind
-		mu.Unlock()
+		wakeups <- in
 		if in.Token == "uninstalled" {
 			w.WriteHeader(http.StatusGone)
 			return
@@ -84,6 +81,8 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	phone("last")
+
 	var ve *domain.ValidationError
 	if err := svc.RegisterPushDevice(unregistered, "  ", ""); !errors.As(err, &ve) {
 		t.Fatalf("an empty token was taken: %v", err)
@@ -93,27 +92,23 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 	}
 
 	svc.NotifyRead()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		mu.Lock()
-		n := len(got)
-		mu.Unlock()
-		if n >= 2 || time.Now().After(deadline) {
-			break
+	var got []wakeup
+	for !slices.ContainsFunc(got, func(w wakeup) bool { return w.Token == "last" }) {
+		select {
+		case w := <-wakeups:
+			got = append(got, w)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the last phone wasn't woken, only %v", got)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	time.Sleep(100 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if len(got) != 2 || got["live"] != "read" || got["uninstalled"] != "read" {
-		t.Fatalf("the relay was asked to wake %v, want live and uninstalled", got)
+	if want := []wakeup{{"live", "read"}, {"uninstalled", "read"}, {"last", "read"}}; !slices.Equal(got, want) {
+		t.Fatalf("the relay was asked to wake %v, want %v", got, want)
 	}
 	tokens, err := svc.Store().Q().ListPushTokens(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(tokens, []string{"live"}) {
-		t.Fatalf("devices left after the wakeup: %v, want only live", tokens)
+	if !slices.Equal(tokens, []string{"live", "last"}) {
+		t.Fatalf("devices left after the wakeup: %v, want live and last", tokens)
 	}
 }

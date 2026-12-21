@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,8 +79,8 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	t.Cleanup(func() { httpapi.Version = old })
 
 	o, cookies := newOwnerServer(t)
-	var started atomic.Bool
-	o.svc.SetUpdateTrigger(func() { started.Store(true) })
+	started := make(chan struct{}, 2)
+	o.svc.SetUpdateTrigger(func() { started <- struct{}{} })
 	token := o.token(cookies, "write")
 	ai := o.mcp(token)
 
@@ -115,9 +114,8 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	if text, isErr := callTool(t, ai, "apply_update", nil); !isErr || !strings.Contains(text, "Settings") {
 		t.Fatalf("apply_update ran while it is off: %s", text)
 	}
-	time.Sleep(400 * time.Millisecond)
-	if started.Load() {
-		t.Fatal("the update started while it is off")
+	if acts, err = o.svc.ListActivity(userCtx("dev"), nil, "", 1, 0); err != nil || len(acts) != 1 || acts[0].Action == "started" {
+		t.Fatalf("the update started while it is off: %+v %v", acts, err)
 	}
 
 	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"key": "allow_ai_updates", "value": true}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
@@ -126,8 +124,9 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	if text, isErr := callTool(t, ai, "apply_update", nil); isErr {
 		t.Fatalf("apply_update refused once allowed: %s", text)
 	}
-	time.Sleep(400 * time.Millisecond)
-	if !started.Load() {
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
 		t.Fatal("the update didn't start")
 	}
 	acts, err = o.svc.ListActivity(userCtx("dev"), nil, "", 1, 0)

@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,8 +162,8 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 	defer relSrv.Close()
 	t.Setenv("ARZA_RELEASES_URL", relSrv.URL)
 
-	var triggered atomic.Bool
-	svc.SetUpdateTrigger(func() { triggered.Store(true) })
+	triggered := make(chan struct{}, 1)
+	svc.SetUpdateTrigger(func() { triggered <- struct{}{} })
 
 	srv := httpapi.New(svc)
 	ts := httptest.NewServer(srv)
@@ -312,11 +311,9 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 	}
 	r.Body.Close()
 
-	deadline := time.Now().Add(2 * time.Second)
-	for !triggered.Load() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if !triggered.Load() {
-		t.Fatalf("expected update trigger callback to fire")
+	select {
+	case <-triggered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the update didn't start")
 	}
 }
