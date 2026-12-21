@@ -41,7 +41,7 @@ export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus
       v.destroy()
       view.current = null
     }
-    // The editor owns its document after mount; remount (via key) to switch documents.
+    // oxlint-disable-next-line react/exhaustive-deps -- the editor owns its document after mount; remount (via key) to switch documents
   }, [])
 
   useImperativeHandle(ref, () => ({

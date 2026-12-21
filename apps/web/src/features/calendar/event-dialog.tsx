@@ -150,7 +150,7 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
     <form
       onSubmit={(e) => {
         e.preventDefault()
-        save()
+        void save()
       }}
       className="flex flex-col gap-4"
     >

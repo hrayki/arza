@@ -367,8 +367,8 @@ function TwoFactor() {
         <div className="mt-4 flex gap-2">
           <Button
             variant="outline"
-            onClick={() => {
-              navigator.clipboard.writeText(codes.join("\n"))
+            onClick={async () => {
+              await navigator.clipboard.writeText(codes.join("\n"))
               toast.success("Copied")
             }}
           >

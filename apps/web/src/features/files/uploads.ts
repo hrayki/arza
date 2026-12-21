@@ -67,7 +67,7 @@ async function folders(files: Picked[], into?: string) {
       found?.id ?? (await unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", title, parent_id: parent } }))).id,
     )
   }
-  client?.invalidateQueries({ queryKey: ["file-folders"] })
+  void client?.invalidateQueries({ queryKey: ["file-folders"] })
   return made
 }
 
@@ -85,12 +85,12 @@ async function send(item: UploadItem) {
     if (signal.aborted) patch(item.id, { state: "stopped" })
     else patch(item.id, { state: "failed", error: err instanceof Error && err.message ? err.message : "upload failed" })
   }
-  client?.invalidateQueries({ queryKey: filesKey })
+  void client?.invalidateQueries({ queryKey: filesKey })
   if (!state.items.some(open)) for (const ms of [0, 2000, 6000, 12000]) window.setTimeout(lookAgain, ms)
 }
 
 function lookAgain() {
-  for (const queryKey of [["photos"], ["music"]]) client?.invalidateQueries({ queryKey })
+  for (const queryKey of [["photos"], ["music"]]) void client?.invalidateQueries({ queryKey })
 }
 
 function pump() {

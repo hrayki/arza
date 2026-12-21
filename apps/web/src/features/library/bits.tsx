@@ -207,6 +207,7 @@ export function Attribution({ className, source, kind }: { className?: string; s
           <Attribution className="mt-1 text-xs text-muted-foreground" source="tvmaze" />
         </>
       )
+    default:
+      return null
   }
-  return null
 }

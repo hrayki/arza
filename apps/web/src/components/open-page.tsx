@@ -10,6 +10,6 @@ export function OpenPage() {
     void openEntity(id, { replace: true }).then((opened) => {
       if (!opened) void navigate({ to: "/", replace: true })
     })
-  }, [id])
+  }, [id, openEntity, navigate])
   return null
 }

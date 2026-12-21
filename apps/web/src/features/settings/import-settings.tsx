@@ -62,7 +62,7 @@ export function ImportExport() {
         onChange={(e) => {
           const f = e.target.files?.[0]
           e.target.value = ""
-          if (f) upload(f)
+          if (f) void upload(f)
         }}
       />
       <div className="mt-4 flex flex-wrap items-center gap-2">

@@ -7,20 +7,24 @@
     "dev:api": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev serve",
     "dev:web": "pnpm --filter web dev",
     "dev:reset": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev reset",
-    "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && pnpm --filter web gen:api",
+    "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && openapi-typescript apps/web/src/api/openapi.json -o apps/web/src/api/schema.d.ts",
     "check": "pnpm check:server && pnpm check:web && pnpm check:android",
     "check:server": "cd apps/api && test -z \"$(gofmt -l .)\" && go vet ./... && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... && go build ./... && go test -count=1 ./...",
     "test:e2e": "cd apps/api && go test -count=1 -v ./internal/e2e/",
-    "check:web": "prettier --check \"apps/web/src/**/*.{ts,tsx,css}\" && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && (cd apps/web && pnpm dlx knip@6.44.2) && pnpm --filter web build",
+    "check:web": "prettier --check \"**/*.{js,mjs,ts,tsx,css}\" && oxlint && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && pnpm --filter web exec knip && pnpm --filter web build",
     "check:android": "cd apps/android && ./gradlew ktfmtCheck :app:assembleDebug :app:lintDebug :app:testDebugUnitTest",
     "build": "pnpm --filter web build && CGO_ENABLED=0 go -C apps/api build -ldflags \"-X github.com/hrayki/arza/apps/api/internal/httpapi.Version=$(cat VERSION)\" -o ../../.local/bin/arza ./cmd/arza",
     "android": "(adb reverse tcp:7700 tcp:7700 || true) && cd apps/android && ./gradlew -q :app:installDebug",
     "set-version": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev version",
-    "format": "prettier --write \"apps/web/src/**/*.{ts,tsx,css}\" && gofmt -w apps/api && cd apps/android && ./gradlew -q ktfmtFormat",
-    "format:check": "prettier --check \"apps/web/src/**/*.{ts,tsx,css}\" && test -z \"$(gofmt -l apps/api)\" && cd apps/android && ./gradlew -q ktfmtCheck"
+    "format": "prettier --write \"**/*.{js,mjs,ts,tsx,css}\" && gofmt -w apps/api && cd apps/android && ./gradlew -q ktfmtFormat",
+    "format:check": "prettier --check \"**/*.{js,mjs,ts,tsx,css}\" && test -z \"$(gofmt -l apps/api)\" && cd apps/android && ./gradlew -q ktfmtCheck"
   },
   "devDependencies": {
     "concurrently": "^9.2.0",
-    "prettier": "^3.9.10"
+    "openapi-typescript": "^7.13.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "prettier": "^3.9.10",
+    "typescript": "5.9.3"
   }
 }

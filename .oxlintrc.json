@@ -1,0 +1,63 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["eslint", "typescript", "react", "import", "oxc", "unicorn", "promise"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true, "reportUnusedDisableDirectives": "error" },
+  "rules": {
+    "array-callback-return": "error",
+    "eqeqeq": ["error", "smart"],
+    "no-control-regex": "off",
+    "no-self-compare": "error",
+    "import/no-cycle": ["error", { "ignoreTypes": false }],
+    "react/exhaustive-deps": "error",
+    "react/immutability": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/purity": "off",
+    "react/refs": "off",
+    "react/rules-of-hooks": "error",
+    "react/set-state-in-effect": "off",
+    "react/use-memo": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          { "from": "package", "package": "@tanstack/query-core", "name": "invalidateQueries" },
+          { "from": "package", "package": "@tanstack/router-core", "name": "UseNavigateResult" }
+        ]
+      }
+    ],
+    "typescript/no-misused-promises": ["error", { "checksVoidReturn": false }],
+    "typescript/restrict-template-expressions": "off",
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }]
+  },
+  "overrides": [
+    {
+      "files": ["apps/api/internal/mcpserver/views/*.js"],
+      "env": { "browser": true },
+      "rules": {
+        "no-undef": "error",
+        "no-unused-vars": ["error", { "vars": "local" }],
+        "react/rules-of-hooks": "off"
+      }
+    },
+    {
+      "files": ["apps/api/internal/mcpserver/views/picker.js", "apps/api/internal/mcpserver/views/series.js"],
+      "globals": {
+        "cover": "readonly",
+        "friendly": "readonly",
+        "h": "readonly",
+        "host": "readonly",
+        "keepFocus": "readonly",
+        "parseJSON": "readonly",
+        "plural": "readonly",
+        "readOnlyText": "readonly",
+        "seriesText": "readonly",
+        "statusIds": "readonly",
+        "statusLabel": "readonly",
+        "str": "readonly",
+        "textOf": "readonly"
+      }
+    }
+  ]
+}

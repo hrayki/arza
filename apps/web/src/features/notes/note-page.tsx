@@ -84,6 +84,7 @@ function NoteEditor({ note }: { note: Entity }) {
       }
       if (Object.keys(pending.current).length && !opts?.force) schedule()
     },
+    // oxlint-disable-next-line react/exhaustive-deps -- schedule is declared below, and both change only with the note
     [note.id, qc],
   )
 
@@ -103,19 +104,20 @@ function NoteEditor({ note }: { note: Entity }) {
     if (typed.title || typed.body) queue({ ...(typed.title ? { title: typed.title } : {}), ...(typed.body ? { body: typed.body } : {}) })
     if (typed.enter) editor.current?.focus()
     else titleInput.current?.setSelectionRange(typed.title.length, typed.title.length)
+    // oxlint-disable-next-line react/exhaustive-deps -- what was typed before the note opened goes in once
   }, [])
 
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (Object.keys(pending.current).length) {
-        flush()
+        void flush()
         e.preventDefault()
       }
     }
     window.addEventListener("beforeunload", onUnload)
     return () => {
       window.removeEventListener("beforeunload", onUnload)
-      flush()
+      void flush()
     }
   }, [flush])
 
@@ -139,7 +141,7 @@ function NoteEditor({ note }: { note: Entity }) {
       setSaveState("saved")
     } else {
       version.current = conflict.version
-      flush({ force: true })
+      void flush({ force: true })
     }
     setConflict(null)
   }

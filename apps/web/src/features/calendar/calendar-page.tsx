@@ -36,15 +36,17 @@ export function CalendarPage() {
   const [pane, setPane] = useState<"calendar" | "tasks">(search.tasks ? "tasks" : "calendar")
   const asked = search.view ?? storedView()
   const view: View = asked === "month" ? "month" : mobile ? "day" : "week"
-  const anchor = search.date ? parseISO(search.date) : new Date()
+  const day = search.date ?? dayKey(new Date())
+  const anchor = parseISO(day)
   const [target, setTarget] = useState<EventTarget | null>(null)
 
   useEffect(() => {
     if (search.event) setTarget({ kind: "edit", id: search.event })
-    else if (search.create) setTarget({ kind: "new", day: anchor, start: undefined })
-  }, [search.event, search.create])
+    else if (search.create) setTarget({ kind: "new", day: parseISO(day), start: undefined })
+  }, [search.event, search.create, day])
 
   const range = useMemo(() => {
+    const anchor = parseISO(day)
     if (view === "day") {
       const start = startOfDay(anchor)
       return { start, end: addDays(start, 1) }
@@ -55,7 +57,7 @@ export function CalendarPage() {
     }
     const start = startOfWeek(startOfMonth(anchor), { weekStartsOn: WEEK_STARTS_ON })
     return { start, end: addDays(start, 42) }
-  }, [view, anchor.toDateString()])
+  }, [view, day])
 
   const { data = [] } = useCalendar(dayKey(range.start), dayKey(range.end))
   const { data: tasks = [] } = useTasks("open")
@@ -89,7 +91,7 @@ export function CalendarPage() {
   )
   const openTask = (id?: string) => navigate({ search: (s) => ({ ...s, task: id }) })
   const openItem = (id: string) => {
-    if (taskIds.has(id)) openTask(id)
+    if (taskIds.has(id)) void openTask(id)
     else setTarget({ kind: "edit", id })
   }
 

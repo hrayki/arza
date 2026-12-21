@@ -31,6 +31,14 @@ sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde2
 - **Web:** Sign in as `dev` / `arza-dev-password` and check at desktop (`1280px`) and phone (`390px`) widths.
 - **Android:** `pnpm android` installs `app.arza.dev`; sign in at `http://localhost:7700` as `dev`.
 
+## Checks
+
+- **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
+  `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
+
+The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
+the older compiler API.
+
 ## Conventions
 
 - All logic lives in `apps/api/internal/service`. HTTP (`internal/httpapi`), MCP (`internal/mcpserver`), and background
