@@ -23,12 +23,8 @@ func (w *Wikipedia) steamArt(ctx context.Context, steamID string) string {
 	if err != nil {
 		return poster
 	}
-	req.Header.Set("User-Agent", w.AppName)
-	client := w.Client
-	if client == nil {
-		client = &http.Client{Timeout: defaultClient}
-	}
-	res, err := client.Do(req)
+	req.Header.Set("User-Agent", w.appName)
+	res, err := w.client.Do(req)
 	if err != nil {
 		return poster
 	}

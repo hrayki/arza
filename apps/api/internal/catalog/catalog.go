@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"errors"
+	"net/http"
 	"regexp"
 	"strconv"
 
@@ -115,6 +116,16 @@ type Provider interface {
 	Supports(kind Kind) bool
 	Search(ctx context.Context, query string, kind Kind) ([]Result, error)
 	Fetch(ctx context.Context, kind Kind, id string) (*Title, error)
+}
+
+type source struct {
+	appName string
+	client  *http.Client
+}
+
+func Providers(appName string, client *http.Client) []Provider {
+	from := source{appName: appName, client: client}
+	return []Provider{&OpenLibrary{source: from}, &Wikipedia{source: from}, &TVmaze{source: from}, &ApplePodcasts{source: from}, &Web{source: from}}
 }
 
 type Edition struct {

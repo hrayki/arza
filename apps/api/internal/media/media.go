@@ -22,7 +22,6 @@ import (
 	_ "image/gif"
 	_ "image/png"
 
-	"github.com/hrayki/arza/apps/api/internal/netguard"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"golang.org/x/image/draw"
@@ -489,12 +488,7 @@ func (c *Cacher) download(ctx context.Context, src string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", c.UserAgent)
-	client := c.Client
-	if client == nil {
-
-		client = imageClient
-	}
-	res, err := client.Do(req)
+	res, err := c.Client.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -512,8 +506,6 @@ func (c *Cacher) download(ctx context.Context, src string) ([]byte, error) {
 	}
 	return data, nil
 }
-
-var imageClient = netguard.Client(0)
 
 func resize(img image.Image, width int) image.Image {
 	b := img.Bounds()

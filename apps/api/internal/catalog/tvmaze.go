@@ -20,8 +20,7 @@ const (
 
 // TVmaze needs no key and licenses its data under CC BY-SA, so every server can use it as it is.
 type TVmaze struct {
-	AppName string
-	Client  *http.Client
+	source
 }
 
 func (t *TVmaze) Name() string { return "tvmaze" }
@@ -33,7 +32,7 @@ func (t *TVmaze) get(ctx context.Context, path string, query url.Values, out any
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	raw, err := fetchBody(ctx, t.Client, u, http.Header{"Accept": {"application/json"}, "User-Agent": {t.AppName}}, 32<<20)
+	raw, err := fetchBody(ctx, t.client, u, http.Header{"Accept": {"application/json"}, "User-Agent": {t.appName}}, 32<<20)
 	switch {
 	case errors.Is(err, statusError(http.StatusNotFound)):
 		return fmt.Errorf("tvmaze %s: not found", path)

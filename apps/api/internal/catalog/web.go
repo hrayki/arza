@@ -9,27 +9,17 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/hrayki/arza/apps/api/internal/netguard"
 	"github.com/hrayki/arza/apps/api/internal/readable"
 )
 
 type Web struct {
-	AppName string
-	Client  *http.Client
+	source
 }
 
 func (w *Web) Name() string { return "web" }
 
 func (w *Web) Supports(kind Kind) bool { return kind == KindArticle }
-
-func (w *Web) client() *http.Client {
-	if w.Client != nil {
-		return w.Client
-	}
-	return netguard.Client(20 * time.Second)
-}
 
 func CanonicalURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
@@ -68,9 +58,9 @@ func (w *Web) read(ctx context.Context, link string) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; "+w.AppName+")")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; "+w.appName+")")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	res, err := w.client().Do(req)
+	res, err := w.client.Do(req)
 	if err != nil {
 		return nil, err
 	}

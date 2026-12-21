@@ -14,10 +14,9 @@ type statusError int
 func (e statusError) Error() string { return fmt.Sprintf("status %d", int(e)) }
 
 const (
-	retries       = 2
-	retryFirst    = time.Second
-	retryLongest  = 5 * time.Second
-	defaultClient = 20 * time.Second
+	retries      = 2
+	retryFirst   = time.Second
+	retryLongest = 5 * time.Second
 )
 
 func retryable(code int) bool {
@@ -38,9 +37,6 @@ func retryAfter(res *http.Response, attempt int) (time.Duration, bool) {
 }
 
 func fetchBody(ctx context.Context, client *http.Client, link string, header http.Header, limit int64) ([]byte, error) {
-	if client == nil {
-		client = &http.Client{Timeout: defaultClient}
-	}
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 		if err != nil {

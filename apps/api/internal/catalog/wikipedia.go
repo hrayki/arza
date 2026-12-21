@@ -23,8 +23,7 @@ const (
 )
 
 type Wikipedia struct {
-	AppName string
-	Client  *http.Client
+	source
 
 	games       kept[wdGame]
 	seriesNames kept[string]
@@ -37,8 +36,8 @@ func (w *Wikipedia) Supports(kind Kind) bool { return kind == KindMovie || kind 
 func (w *Wikipedia) get(ctx context.Context, api string, q url.Values, out any) error {
 	q.Set("format", "json")
 	q.Set("formatversion", "2")
-	raw, err := fetchBody(ctx, w.Client, api+"?"+q.Encode(),
-		http.Header{"Accept": {"application/json"}, "User-Agent": {w.AppName}}, 16<<20)
+	raw, err := fetchBody(ctx, w.client, api+"?"+q.Encode(),
+		http.Header{"Accept": {"application/json"}, "User-Agent": {w.appName}}, 16<<20)
 	if err != nil {
 		return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
 	}

@@ -45,7 +45,7 @@ func recordedClient(t *testing.T, file string) *http.Client {
 }
 
 func TestOpenLibrarySearch(t *testing.T) {
-	ol := &OpenLibrary{AppName: "test", Client: recordedClient(t, "testdata/openlibrary.json")}
+	ol := &OpenLibrary{source: source{"test", recordedClient(t, "testdata/openlibrary.json")}}
 
 	got, err := ol.Search(context.Background(), "The Last Wish", KindBook)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestOpenLibrarySearch(t *testing.T) {
 }
 
 func TestWikidataGameSearch(t *testing.T) {
-	w := &Wikipedia{AppName: "test", Client: recordedClient(t, "testdata/wikidata.json")}
+	w := &Wikipedia{source: source{"test", recordedClient(t, "testdata/wikidata.json")}}
 	got, err := w.Search(context.Background(), "Don't Starve Together", KindGame)
 	if err != nil {
 		t.Fatal(err)

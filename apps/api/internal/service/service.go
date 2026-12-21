@@ -55,25 +55,14 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		log = slog.Default()
 	}
 	ua := userAgent(cfg.Version)
-	var httpClient *http.Client
-	if cfg.AllowPrivateNetwork {
-		httpClient = &http.Client{Timeout: 30 * time.Second}
-	} else {
-		httpClient = netguard.Client(30 * time.Second)
-	}
+	httpClient := outsideClient(cfg, 30*time.Second)
 	s := &Service{
-		cfg:     cfg,
-		library: access.New(st),
-		storage: mgr,
-		hub:     hub,
-		log:     log,
-		catalogs: []catalog.Provider{
-			&catalog.OpenLibrary{AppName: ua, Client: httpClient},
-			&catalog.Wikipedia{AppName: ua, Client: httpClient},
-			&catalog.TVmaze{AppName: ua, Client: httpClient},
-			&catalog.ApplePodcasts{AppName: ua, Client: httpClient},
-			&catalog.Web{AppName: ua, Client: httpClient},
-		},
+		cfg:        cfg,
+		library:    access.New(st),
+		storage:    mgr,
+		hub:        hub,
+		log:        log,
+		catalogs:   catalog.Providers(ua, httpClient),
 		cacher:     &media.Cacher{Store: mgr.Files(), UserAgent: ua, Client: httpClient},
 		fileNudge:  make(chan struct{}, 1),
 		codeTries:  map[string]int{},
@@ -83,6 +72,13 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		s.push = &push.Relay{URL: cfg.PushRelay}
 	}
 	return s
+}
+
+func outsideClient(cfg config.Config, timeout time.Duration) *http.Client {
+	if cfg.AllowPrivateNetwork {
+		return &http.Client{Timeout: timeout}
+	}
+	return netguard.Client(timeout)
 }
 
 func userAgent(version string) string {

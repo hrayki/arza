@@ -583,13 +583,6 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (s *Service) fetchClient() *http.Client {
-	if s.cfg.AllowPrivateNetwork {
-		return &http.Client{Timeout: fetchTimeout}
-	}
-	return netguard.Client(fetchTimeout)
-}
-
 func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
@@ -606,7 +599,7 @@ func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID
 		return nil, false, domain.Invalid("url", "expected an http or https URL")
 	}
 	req.Header.Set("User-Agent", userAgent(s.cfg.Version))
-	res, err := s.fetchClient().Do(req)
+	res, err := outsideClient(s.cfg, fetchTimeout).Do(req)
 	if errors.Is(err, netguard.ErrPrivate) {
 		return nil, false, domain.Invalid("url", "refusing to fetch a private or local address")
 	}

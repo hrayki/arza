@@ -35,8 +35,7 @@ var (
 )
 
 type OpenLibrary struct {
-	AppName string
-	Client  *http.Client
+	source
 
 	picks  kept[olPick]
 	births kept[int]
@@ -55,7 +54,7 @@ func (o *OpenLibrary) get(ctx context.Context, path string, query url.Values, ou
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	raw, err := fetchBody(ctx, o.Client, u, http.Header{"User-Agent": {o.AppName}, "Accept": {"application/json"}}, 8<<20)
+	raw, err := fetchBody(ctx, o.client, u, http.Header{"User-Agent": {o.appName}, "Accept": {"application/json"}}, 8<<20)
 	if err != nil {
 		return fmt.Errorf("openlibrary %s: %w", path, err)
 	}
