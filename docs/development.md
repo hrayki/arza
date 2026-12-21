@@ -41,6 +41,10 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 - **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
+- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, TypeScript casts that turn checking off,
+  direct browser storage, Kotlin `!!` and code comments, and compares each count with its number in
+  `scripts/guard.json`. When a count goes up, the check names the new places and what to write instead. When it goes
+  down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 

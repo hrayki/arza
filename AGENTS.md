@@ -16,5 +16,6 @@ before changing code.
 - Ensure `pnpm check` passes. It covers format, lint, types, tests and builds for the server, web and Android.
   [Checks](docs/development.md#checks) says what to do when one fails. After changing HTTP handlers, run
   `pnpm gen:api`.
+- Never raise a number in `scripts/guard.json`. When `pnpm check` says one went down, lower it.
 - Verify changes live, not just compiled: API, MCP, web at `1280px` and `390px`, and Android as applicable.
 - Report what you verified and anything you could not check.

@@ -12,7 +12,9 @@ const groups = {
   repo: {
     format: { in: root, run: `prettier --check "**/*.{js,mjs,ts,tsx,css}"`, fix: "Run pnpm format." },
     lint: { in: root, run: "oxlint" },
+    guard: { in: root, run: "node scripts/guard.mjs" },
     versions: { in: root, run: "node scripts/check-versions.mjs" },
+    scripts: { in: root, run: "node --test scripts/" },
   },
   server: {
     format: { in: api, run: `files=$(gofmt -l .); [ -z "$files" ] || { echo "$files"; exit 1; }`, fix: "Run pnpm format." },
