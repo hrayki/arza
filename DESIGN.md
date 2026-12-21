@@ -5,12 +5,12 @@ typefaces, the fresco's colours) is in `apps/web/src/index.css`.
 
 ## The frame
 
-- On a wide screen, a list sits beside the page: Calendar, Notes, Articles, Media, Music, Files, Photos, Money and
-  Health, with Settings and Recent activity at its foot. Every page is in it, one click from anywhere. Each row is an
-  icon in its thing's colour and a name. The list folds to icons, and stays folded below 1024 px and beside Settings.
+- On a wide screen, a list sits beside the page: Calendar, Notes, Articles, Media, Music, Files and Photos, with
+  Settings and Recent activity at its foot. Every page is in it, one click from anywhere. Each row is an icon in its
+  thing's colour and a name. The list folds to icons, and stays folded below 1024 px and beside Settings.
 - Things browsed with the same question share one page with tabs: movies, shows, books, games and podcasts are the
   tabs of Media, and its title shows them all together.
-- On a phone, the bar at the bottom holds Calendar, Notes, Media and Money. The top bar names the page, and tapping
+- On a phone, the bar at the bottom holds Calendar, Notes, Media and Files. The top bar names the page, and tapping
   the name opens a sheet of every page. A sideways swipe moves between a page's tabs.
 - A new page goes in `components/places.tsx`. That one list feeds the list beside the page, the phone's sheet and
   search.
@@ -20,9 +20,8 @@ typefaces, the fresco's colours) is in `apps/web/src/index.css`.
 Every page starts with `PageHeader` from `components/page.tsx`:
 
 - its title, in the serif, in the same place on every page;
-- its views as tabs beside the title (Overview, Transactions);
-- what can be done, on the right, the main button last. A part of the page that owns a button puts it there with
-  `PageActions`;
+- its views as tabs beside the title (Movies, Shows, Books);
+- what can be done, on the right, the main button last;
 - a rule beneath.
 
 Then, if the page needs it, one `PageTools` row: what shapes the list on the left (`FilterChips`, or a `Stepper` for a
@@ -32,10 +31,9 @@ On a phone the top bar already names the page, so the header doesn't repeat the 
 
 ## What a page says
 
-- It opens with its one answer, in the big size: what's left to spend this month, how the body is doing.
-- Then what's for now (bills coming, the latest), each linking to all of it.
-- Days are stepped through with the week strip (`components/week-strip.tsx`: seven days, each with a ring for how it
-  went), months with a `Stepper`.
+- It opens with its one answer: what's up next on Media, how many plays in Music's stats. A number goes in the big size.
+- Then the detail behind it: the shelf, the top songs and artists.
+- Months, weeks and days are stepped through with a `Stepper`.
 - Something with no picture gets one made: a cover from its title, in the colour its name picks; a folder in its
   kind's colour; a file with its extension.
 
@@ -58,21 +56,20 @@ opens with.
 ## Corners
 
 Controls and rows 6 px (`rounded-md`), cards and tiles 12 px (`rounded-xl`), sheets and dialogs 16 px
-(`rounded-2xl`), pills and portraits round, covers and small pictures 3 px, the marks in a chart 1 px.
+(`rounded-2xl`), pills and portraits round, covers and small pictures 3 px, a tooltip's arrow 1 px.
 
 ## Colour
 
 - Colours come from the tokens in `index.css`, never written out in a component.
-- A thing wears one colour everywhere: its icon in the list, its chart, its row. Vermilion is what needs you, azurite
-  time, green earth money, madder the body, ochre files, slate articles, indigo media, verdigris music, sap photos,
-  tyrian notes.
+- A thing wears one colour everywhere: its icon in the list, its row. Vermilion is what needs you, azurite time, ochre
+  files, slate articles, indigo media, verdigris music, sap photos, tyrian notes.
 - Red means it needs you, and nothing else is red.
 
 ## Pieces
 
 | For | Use |
 | --- | --- |
-| A page's title, tabs and buttons | `PageHeader`, `PageActions` |
+| A page's title, tabs and buttons | `PageHeader` |
 | Filters and tools under it | `PageTools`, `FilterChips`, `Stepper` |
 | A small switch inside a page (Read and change, Read only) | `SegmentedControl` |
 | A part of a page with a title | `Card`, `Section` |
