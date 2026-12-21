@@ -19,7 +19,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, health/training, and optionally paired desktop computers.
+const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, and health/training.
 
 - Read the arza://context resource (or call get_context) when you want the user's pinned context notes.
 - Call describe_types before creating or updating an item type whose property keys you are unsure of.
@@ -1164,7 +1164,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "settings",
-		Description: "Read Arza preferences (currency, time zone, weight unit, theme, computer access flag).",
+		Description: "Read Arza preferences (currency, time zone, weight unit, theme).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		res, err := svc.GetSettings(ctx)

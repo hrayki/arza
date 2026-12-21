@@ -11,7 +11,7 @@ helpers). For Android, JDK 17+ and the Android SDK.
 | `pnpm dev` | Run server (:7700) and web (:5173) |
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
 | `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
-| `pnpm check` | Run all checks: `check:server`, `check:web`, `check:android`, `check:tray` |
+| `pnpm check` | Run all checks: `check:server`, `check:web`, `check:android` |
 | `pnpm test:e2e` | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions) |
 | `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
 | `pnpm format`, `format:check` | Run Prettier, `gofmt`, and `ktfmt` |
@@ -22,8 +22,6 @@ helpers). For Android, JDK 17+ and the Android SDK.
 - **API:** Docs at `/api/docs` and spec at `/api/openapi.json`.
 - **MCP:** Point an MCP client at `http://localhost:5173/mcp` (or `http://127.0.0.1:7700/mcp`).
 - **Web:** Sign in as `dev` / `arza-dev-password` and check at desktop (`1280px`) and phone (`390px`) widths.
-- **Tray:** Build `apps/tray`, pair it with `arza-tray pair --config /tmp/tray.json http://127.0.0.1:7700` using a token
-  from Settings → Devices, then run `arza-tray --config /tmp/tray.json`.
 - **Android:** `pnpm android` installs `app.arza.dev`; sign in at `http://localhost:7700` as `dev`.
 
 ## Conventions
@@ -31,7 +29,7 @@ helpers). For Android, JDK 17+ and the Android SDK.
 - All logic lives in `apps/api/internal/service`. HTTP (`internal/httpapi`), MCP (`internal/mcpserver`), and background
   workers only call into `service`.
 - Every write is validated against `internal/domain/types.go` and logged to `activity` with its actor so it can be
-  undone (computer actions are logged but can't be undone).
+  undone.
 - A schema change adds the next entry to `migrations` in `internal/db/db.go`, bumps `CurrentSchemaVersion`, and edits
   `schema.sql` to match, so new and existing databases end up the same.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.

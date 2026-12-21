@@ -34,17 +34,12 @@ Arza has no built-in chat and holds no AI keys. Connect the AI apps you already 
 API token. Pin a note to expose it as standing context (`arza://context`). Every tool is listed directly with read-only
 and destructive hints, and every write is logged in Recent activity and can be undone.
 
-An optional small desktop tray service connects your computers to Arza so your AI can act on them over MCP when you
-enable **Can use my computers** (off by default).
-
 ## Apps
 
 - **Web:** Built into the server.
 - **Android:** Native Kotlin companion app for Today's schedule and reminders, Markdown notes with `arza:` links, photo
   timeline and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in capture,
   and offline music with Now Playing queue. Download the APK from GitHub releases.
-- **Desktop tray:** Small background Go service for Linux, macOS and Windows that links your computer to MCP. Pair it
-  with `arza-tray pair`, then `arza-tray install` starts it at login.
 
 ## Self-hosting
 
