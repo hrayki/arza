@@ -24,6 +24,11 @@ func newTestService(t *testing.T) (*service.Service, string) {
 func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.Service, string) {
 	t.Helper()
 	dir := t.TempDir()
+	return openTestService(t, dir, configure), dir
+}
+
+func openTestService(t *testing.T, dir string, configure func(*config.Config)) *service.Service {
+	t.Helper()
 	mainDB, err := db.Open(filepath.Join(dir, "arza.db"))
 	if err != nil {
 		t.Fatalf("open main db: %v", err)
@@ -37,7 +42,7 @@ func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.
 	if configure != nil {
 		configure(&cfg)
 	}
-	return newService(t, cfg, store.New(mainDB), mgr), dir
+	return newService(t, cfg, store.New(mainDB), mgr)
 }
 
 func userCtx(username string) context.Context {

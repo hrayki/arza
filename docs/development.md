@@ -73,6 +73,9 @@ nothing.
   only the `tx` it gets: the database has one connection, so asking `s.library` for another one there never returns.
 - In `internal/store`, a query that returns items ends in `q.sees` or `q.seesID` (`q.seesInScan` is quicker when it
   reads the whole library), and a write first calls `q.reach` with the items it changes.
+- A new route, MCP tool or `service` method fails the tests until it is in their tables:
+  `internal/e2e/walk_table_test.go` lists what an AI client could try with each route and tool, and
+  `internal/e2e/owner_only_test.go` who may call each method.
 - No code comments unless someone would break something without one; architectural reasons live in
   [architecture.md](architecture.md).
 - Web pages follow [DESIGN.md](../DESIGN.md) and pass `apps/web/scripts/check-design.mjs`.
