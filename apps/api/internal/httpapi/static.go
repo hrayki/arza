@@ -229,10 +229,10 @@ func (g *gzipResponse) finish() {
 
 func compressesAPI(r *http.Request) bool {
 	p := r.URL.Path
-	if !strings.HasPrefix(p, "/api/") || !acceptsEncoding(r, "gzip") || r.Header.Get("Upgrade") != "" {
+	if !strings.HasPrefix(p, "/api/") || !acceptsEncoding(r, "gzip") {
 		return false
 	}
-	for _, skip := range []string{"/api/v1/events", "/api/v1/tray/", "/api/v1/files/", "/api/v1/file-links/", "/api/v1/export", "/api/v1/uploads/"} {
+	for _, skip := range []string{"/api/v1/events", "/api/v1/files/", "/api/v1/file-links/", "/api/v1/export", "/api/v1/uploads/"} {
 		if strings.HasPrefix(p, skip) {
 			return false
 		}

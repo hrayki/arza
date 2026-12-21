@@ -27,12 +27,6 @@ How Arza is put together, and why. [Development](development.md) covers running 
   - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
     photo gallery and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in
     capture, and offline music sync and playback.
-  - **Desktop tray (`apps/tray`, Go):** Small background service that bridges a computer to Arza's MCP over an outbound
-    connection. It has no permission UI of its own; access is gated by the server's **Can use my computers** setting.
-    Pair it once with `arza-tray pair SERVER`, which keeps the token in a private file in the user config folder;
-    `arza-tray install` starts it at login. It refuses keys, credentials, password stores, browser profiles, `.env`
-    files and its own pairing; commands stop after 55 seconds and their output is capped. Every computer action is
-    recorded in Recent activity but can't be undone.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
   every update, and rolls back automatically if the new binary fails its health check. With a bucket, it keeps each
@@ -54,10 +48,10 @@ and background workers call into it so validation, activity logging and undo beh
 - **Single-user model:** A server belongs to one owner account (username and password, created via a first-run setup
   link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited `/oauth/register`)
   and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session. Tokens
-  reach the library only: account settings, tokens, sessions, devices, export, import and updates need a signed-in
+  reach the library only: account settings, tokens, sessions, push devices, export, import and updates need a signed-in
   session. Over MCP, an AI client can check for an update, and install one only while the owner has **AI clients can
-  install updates** on; like **Can use my computers**, no AI client can change that setting or undo the owner's change
-  to it. Sign-in is rate-limited per address.
+  install updates** on; no AI client can change that setting or undo the owner's change to it. Sign-in is rate-limited
+  per address.
 - **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
   Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
   linked to a game). Same-type media titles can be grouped into ordered series (`in_series` relations with position and

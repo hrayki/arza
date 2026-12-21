@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
-import { Check, ChevronRight, Copy, Laptop, RefreshCw, UserRound, Waypoints, type LucideIcon } from "lucide-react"
+import { Check, ChevronRight, Copy, RefreshCw, UserRound, Waypoints, type LucideIcon } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "@/components/confirm"
 import { api, unwrap } from "@/api/client"
@@ -15,7 +15,6 @@ import { useIsMobile } from "@/lib/use-mobile"
 import { listHeading, listRow, listRowOn, Mark } from "@/components/rail"
 import { cn } from "@/lib/utils"
 import { AccountSettings } from "./account-settings"
-import { DevicesSettings } from "./devices-settings"
 import { UpdateSettings } from "./update-settings"
 
 const mcpUrl = `${window.location.origin}/mcp`
@@ -157,7 +156,7 @@ function ConnectAI() {
   )
 }
 
-export function CopyBlock({ label, value }: { label: string; value: string }) {
+function CopyBlock({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false)
   return (
     <div>
@@ -182,7 +181,7 @@ export function CopyBlock({ label, value }: { label: string; value: string }) {
   )
 }
 
-export type SettingsTab = "account" | "devices" | "ai" | "updates"
+export type SettingsTab = "account" | "ai" | "updates"
 
 type SettingsSection = { id: SettingsTab; label: string; icon: LucideIcon; wide?: boolean }
 
@@ -193,10 +192,7 @@ export function SettingsPage() {
   const groups: { label: string; items: SettingsSection[] }[] = [
     {
       label: "Connections",
-      items: [
-        { id: "ai", label: "Connect your AI", icon: Waypoints },
-        { id: "devices", label: "Devices", icon: Laptop },
-      ],
+      items: [{ id: "ai", label: "Connect your AI", icon: Waypoints }],
     },
     {
       label: "You",
@@ -251,8 +247,7 @@ export function SettingsPage() {
   }
 
   const section = current ?? all[0]!
-  const render = (id: SettingsTab) =>
-    id === "ai" ? <ConnectAI /> : id === "devices" ? <DevicesSettings /> : id === "updates" ? <UpdateSettings /> : <AccountSettings />
+  const render = (id: SettingsTab) => (id === "ai" ? <ConnectAI /> : id === "updates" ? <UpdateSettings /> : <AccountSettings />)
   const content = render(section.id)
 
   if (mobile) {
@@ -270,7 +265,6 @@ export function SettingsPage() {
 // Words a person might look for, by the section that holds them.
 const holds: Partial<Record<SettingsTab, string>> = {
   account: "username password two-factor 2fa theme light dark time zone reminders import export download",
-  devices: "devices computer desktop browser pair tray",
   ai: "mcp claude chatgpt codex cursor token connect api",
   updates: "update version release server",
 }

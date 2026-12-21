@@ -15,8 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/google/uuid"
@@ -70,7 +68,6 @@ var signInPaths = map[string]bool{
 
 var ownerOnlyPaths = []string{
 	"/api/v1/account/",
-	"/api/v1/devices",
 	"/api/v1/system/",
 	"/api/v1/export",
 	"/api/v1/import",
@@ -174,7 +171,6 @@ func (s *Server) registerRawRoutes() {
 	})
 
 	s.mux.HandleFunc("GET /api/v1/events", s.handleSSE)
-	s.mux.HandleFunc("GET /api/v1/tray/ws", s.handleTrayWS)
 	s.mux.HandleFunc("POST /api/v1/files/upload", s.handleFileUpload)
 	s.mux.HandleFunc("PUT /api/v1/uploads/{id}/parts/{part}", s.handleUploadPart)
 	s.mux.HandleFunc("GET /api/v1/files/{id}/content", func(w http.ResponseWriter, r *http.Request) {
@@ -226,80 +222,6 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 			flusher.Flush()
 		}
-	}
-}
-
-const (
-	trayReadLimit     = 16 << 20
-	trayPingInterval  = 30 * time.Second
-	trayPingTimeout   = 20 * time.Second
-	trayWriteTimeout  = 30 * time.Second
-	trayStatusReplace = websocket.StatusCode(4001)
-	trayStatusRemoved = websocket.StatusCode(4002)
-)
-
-func (s *Server) handleTrayWS(w http.ResponseWriter, r *http.Request) {
-	tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	dev, err := s.svc.AuthenticateDevice(r.Context(), strings.TrimSpace(tok),
-		r.Header.Get("X-Arza-Tray-Platform"), r.Header.Get("X-Arza-Tray-Version"))
-	if err != nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
-	if err != nil {
-		return
-	}
-	defer ws.CloseNow()
-	ws.SetReadLimit(trayReadLimit)
-
-	conn, detach := s.svc.AttachTray(*dev)
-	defer detach()
-
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-
-	go func() {
-		defer cancel()
-		ping := time.NewTicker(trayPingInterval)
-		defer ping.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-conn.Done():
-				switch conn.Reason() {
-				case service.TrayReplaced:
-					_ = ws.Close(trayStatusReplace, "replaced by a newer connection")
-				case service.TrayRemoved:
-					_ = ws.Close(trayStatusRemoved, "computer removed")
-				}
-				return
-			case <-ping.C:
-				go func() {
-					pctx, pcancel := context.WithTimeout(ctx, trayPingTimeout)
-					defer pcancel()
-					if ws.Ping(pctx) != nil {
-						cancel()
-					}
-				}()
-			case req := <-conn.SendCh():
-				wctx, wcancel := context.WithTimeout(ctx, trayWriteTimeout)
-				err := wsjson.Write(wctx, ws, req)
-				wcancel()
-				if err != nil {
-					return
-				}
-			}
-		}
-	}()
-
-	for {
-		var resp service.TrayResponse
-		if err := wsjson.Read(ctx, ws, &resp); err != nil {
-			return
-		}
-		conn.Deliver(resp)
 	}
 }
 

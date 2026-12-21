@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { differenceInCalendarDays, formatDistanceToNow, isToday, isYesterday } from "date-fns"
-import { History, Monitor, RotateCcw, Settings } from "lucide-react"
+import { History, RotateCcw, Settings } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type Activity } from "@/api/client"
@@ -72,27 +72,18 @@ export function ActivityPage() {
                 const title = text(a.changes.title) || "Untitled"
                 const who = a.actor_kind === "user" ? "You" : a.actor_label || "An app"
                 const gone = a.action === "deleted" ? !a.undone_at : a.action === "created" && !!a.undone_at
-                const computer = type === "computer"
                 const setting = type === "settings"
                 const undoable = !!a.entity_id || setting
-                const outcome = text(a.changes.outcome)
                 const body = (
                   <>
-                    <IconChip
-                      icon={computer ? Monitor : setting ? Settings : typeIcon(type)}
-                      color={typeColor(type)}
-                      className="size-8 rounded-md"
-                    />
+                    <IconChip icon={setting ? Settings : typeIcon(type)} color={typeColor(type)} className="size-8 rounded-md" />
                     <div className="min-w-0 flex-1">
-                      <div className={computer ? "truncate font-mono text-sm" : "truncate text-sm font-medium"}>{title}</div>
+                      <div className="truncate text-sm font-medium">{title}</div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {computer
-                          ? `${who} ${a.action} this on ${text(a.changes.computer) || "a computer"}`
-                          : setting
-                            ? `${who} changed this setting`
-                            : `${who} ${did[a.action] ?? a.action} this ${typeName(type).toLowerCase()}`}{" "}
+                        {setting
+                          ? `${who} changed this setting`
+                          : `${who} ${did[a.action] ?? a.action} this ${typeName(type).toLowerCase()}`}{" "}
                         · {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
-                        {computer && outcome && ` · ${outcome}`}
                       </div>
                     </div>
                   </>

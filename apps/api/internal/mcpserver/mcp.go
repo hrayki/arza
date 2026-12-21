@@ -19,7 +19,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, health/training, and optionally paired desktop computers.
+const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, and health/training.
 
 - Read the arza://context resource (or call get_context) when you want the user's pinned context notes.
 - Call describe_types before creating or updating an item type whose property keys you are unsure of.
@@ -1164,7 +1164,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "settings",
-		Description: "Read Arza preferences (currency, time zone, weight unit, theme, computer access flag).",
+		Description: "Read Arza preferences (currency, time zone, weight unit, theme).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		res, err := svc.GetSettings(ctx)
@@ -1226,87 +1226,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 			"started": true, "from": version, "to": info.LatestVersion,
 			"note": "The server is restarting into the new version, so this connection will drop. Call check_update in a minute or two to see how it went.",
 		}), nil, nil
-	})
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "list_computers",
-		Description: "List desktop computers paired via the Arza tray service and whether each is online.",
-		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		devs, err := svc.ListDevices(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(map[string]any{
-			"enabled":   svc.GetSettingBool(ctx, "allow_computers"),
-			"computers": devs,
-		}), nil, nil
-	})
-
-	type compShellIn struct {
-		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID (defaults to the most recently connected computer)"`
-		Command  string `json:"command" jsonschema:"Shell command to execute on the computer"`
-		Cwd      string `json:"cwd,omitempty" jsonschema:"Optional working directory"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "computer_run_shell",
-		Description: "Run a shell command on a connected computer. Requires 'Can use my computers' enabled in Settings.",
-		Annotations: destructive,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in compShellIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.CallComputer(ctx, in.Computer, "shell", map[string]any{"command": in.Command, "cwd": in.Cwd})
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
-	type compReadIn struct {
-		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID"`
-		Path     string `json:"path" jsonschema:"Absolute path to read"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "computer_read_file",
-		Description: "Read a file from a connected computer. Requires 'Can use my computers' enabled in Settings.",
-		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in compReadIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.CallComputer(ctx, in.Computer, "read_file", map[string]any{"path": in.Path})
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
-	type compWriteIn struct {
-		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID"`
-		Path     string `json:"path" jsonschema:"Absolute path to write"`
-		Content  string `json:"content" jsonschema:"UTF-8 file content"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "computer_write_file",
-		Description: "Write a file on a connected computer. Requires 'Can use my computers' enabled in Settings.",
-		Annotations: destructive,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in compWriteIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.CallComputer(ctx, in.Computer, "write_file", map[string]any{"path": in.Path, "content": in.Content})
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
-	type compListIn struct {
-		Computer string `json:"computer,omitempty" jsonschema:"Computer name or UUID"`
-		Path     string `json:"path" jsonschema:"Directory path to list"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "computer_list_dir",
-		Description: "List files in a directory on a connected computer. Requires 'Can use my computers' enabled in Settings.",
-		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in compListIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.CallComputer(ctx, in.Computer, "list_dir", map[string]any{"path": in.Path})
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
 	})
 
 	registerApps(s, svc)

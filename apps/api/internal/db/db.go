@@ -20,7 +20,7 @@ var schemaSQL string
 //go:embed opendata.sql
 var opendataSQL string
 
-const CurrentSchemaVersion = 6
+const CurrentSchemaVersion = 7
 
 const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
 	SELECT value FROM json_each(e.metadata, '$.authors')
@@ -119,6 +119,11 @@ CREATE TABLE IF NOT EXISTS file_links (
 );
 
 CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);
+`,
+	7: `
+DROP TABLE IF EXISTS devices;
+DELETE FROM settings WHERE key = 'allow_computers';
+DELETE FROM activity WHERE json_extract(changes_json, '$.type') = 'computer' OR json_extract(changes_json, '$.setting') = 'allow_computers';
 `,
 }
 

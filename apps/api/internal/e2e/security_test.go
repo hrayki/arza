@@ -108,7 +108,6 @@ func TestAITokenCannotManageTheAccount(t *testing.T) {
 		{http.MethodGet, "/api/v1/account/sessions"},
 		{http.MethodGet, "/api/v1/export"},
 		{http.MethodPost, "/api/v1/system/update"},
-		{http.MethodGet, "/api/v1/devices"},
 		{http.MethodPost, "/oauth/authorize"},
 	} {
 		if got := o.status(c.method, c.path, map[string]string{"name": "x"}, nil, created.Token); got != http.StatusForbidden {
@@ -253,24 +252,24 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 	}
 }
 
-func TestAICannotUndoItsWayToComputerAccess(t *testing.T) {
+func TestAICannotUndoTheOwnersChangeToAnOwnerOnlySetting(t *testing.T) {
 	svc, _ := newTestService(t)
 	uctx, actx := userCtx("owner"), aiCtx("Claude")
-	if err := svc.UpdateSetting(uctx, "allow_computers", true); err != nil {
+	if err := svc.UpdateSetting(uctx, "allow_ai_updates", true); err != nil {
 		t.Fatalf("turn on: %v", err)
 	}
-	if err := svc.UpdateSetting(uctx, "allow_computers", false); err != nil {
+	if err := svc.UpdateSetting(uctx, "allow_ai_updates", false); err != nil {
 		t.Fatalf("turn off: %v", err)
 	}
 	acts, err := svc.ListActivity(uctx, nil, domain.ActionUpdated, 1, 0)
-	if err != nil || len(acts) != 1 || acts[0].Changes["setting"] != "allow_computers" {
+	if err != nil || len(acts) != 1 || acts[0].Changes["setting"] != "allow_ai_updates" {
 		t.Fatalf("owner's change wasn't logged: %+v err=%v", acts, err)
 	}
 	if err := svc.UndoActivity(actx, acts[0].ID); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("AI undid the owner turning off computer access: %v", err)
+		t.Fatalf("AI undid the owner turning off updates by AI: %v", err)
 	}
-	if on := svc.GetSettingString(uctx, "allow_computers", ""); on == "true" {
-		t.Fatalf("computer access is back on")
+	if svc.GetSettingBool(uctx, "allow_ai_updates") {
+		t.Fatal("updates by AI are back on")
 	}
 }
 
