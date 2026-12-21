@@ -73,7 +73,6 @@ import app.arza.data.EntitySummary
 import app.arza.data.PhotoItem
 import app.arza.data.SeriesView
 import app.arza.data.SharedContent
-import app.arza.health.HealthSync
 import app.arza.push.Push
 import app.arza.push.Shade
 import kotlinx.coroutines.launch
@@ -259,7 +258,6 @@ fun AppShell(
                 askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        HealthSync.syncIfDue(app)
         app.flushDrafts { id, title ->
             app.notify("“${title.ifBlank { "Untitled" }}” changed somewhere else before your edit on this phone was saved.", "Open") {
                 navigateToEntityId(id)

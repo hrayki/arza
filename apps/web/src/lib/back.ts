@@ -32,8 +32,6 @@ const sections: Record<string, string> = {
   "/files": "Files",
   "/photos": "Photos",
   "/music": "Music",
-  "/health": "Health",
-  "/money": "Money",
   "/activity": "Recent activity",
   "/settings": "Settings",
   ...Object.fromEntries(Object.values(KINDS).map((k) => [k.path, k.plural])),

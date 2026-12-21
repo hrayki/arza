@@ -19,7 +19,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), music, money, and health/training.
+const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), and music.
 
 - Read the arza://context resource (or call get_context) when you want the user's pinned context notes.
 - Call describe_types before creating or updating an item type whose property keys you are unsure of.
@@ -128,7 +128,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "search",
-		Description: "Search across your Arza library (notes, schedule, media, ledgers, and indexed PDF/DOCX/EPUB/text files). Locked files are never returned.",
+		Description: "Search across your Arza library (notes, schedule, media, music, and indexed PDF/DOCX/EPUB/text files). Locked files are never returned.",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
 		res, err := svc.Search(ctx, in.Query, in.Types, in.Limit)
@@ -139,7 +139,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type listIn struct {
-		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist, workout, routine, measurement, health_day, money_account, transaction, budget)"`
+		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist)"`
 		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
 		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 200, at most 500)"`
 		Offset   int      `json:"offset,omitempty" jsonschema:"Number of items to skip for pagination (default 0)"`
@@ -198,7 +198,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	}
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "create_item",
-		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, series, workout, routine, money_account, transaction, budget, playlist).",
+		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, series, playlist).",
 		Annotations: writeSafe,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createIn) (*mcp.CallToolResult, any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -1105,33 +1105,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		return jsonResult(res), nil, nil
 	})
 
-	type monthIn struct {
-		Month string `json:"month,omitempty" jsonschema:"Month YYYY-MM (defaults to current month)"`
-	}
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "money_summary",
-		Description: "Get account balances, monthly spending vs budgets, and recurring bills total.",
-		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in monthIn) (*mcp.CallToolResult, any, error) {
-		res, err := svc.MoneySummary(ctx, in.Month)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "training_summary",
-		Description: "Get recent workouts, weekly volume, routines, body measurements, and Health Connect daily summaries.",
-		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		res, err := svc.TrainingSummary(ctx)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(res), nil, nil
-	})
-
 	type actIn struct {
 		Limit int `json:"limit,omitempty" jsonschema:"Number of entries (default 50, at most 200)"`
 	}
@@ -1164,7 +1137,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name:        "settings",
-		Description: "Read Arza preferences (currency, time zone, weight unit, theme).",
+		Description: "Read Arza preferences (time zone, theme).",
 		Annotations: ro,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		res, err := svc.GetSettings(ctx)
@@ -1175,7 +1148,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	})
 
 	type changeSettingIn struct {
-		Key   string `json:"key" jsonschema:"Setting key (currency, time_zone, weight_unit, theme)"`
+		Key   string `json:"key" jsonschema:"Setting key (time_zone, theme)"`
 		Value any    `json:"value" jsonschema:"New setting value"`
 	}
 	mcp.AddTool(s, &mcp.Tool{

@@ -18,7 +18,6 @@ import { Button } from "@/components/ui/button"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
-import { WorkoutBar } from "@/features/training/workout-bar"
 import { useNewNote } from "@/features/notes/new-note"
 import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
@@ -90,7 +89,6 @@ export function AppShell() {
         <main className="relative min-h-0 flex-1" {...swipe}>
           <Outlet />
         </main>
-        {!typing && <WorkoutBar />}
         {!typing && <UploadBar compact />}
         {!typing && <PlayerBar compact />}
         {!typing && <MobileBar />}
@@ -144,9 +142,8 @@ function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
   return rows
 }
 
-/** On a phone, a sideways swipe on a page with tabs goes to the tab beside it: Books after Movies & shows,
- * Transactions after Overview. A thing's page doesn't turn, and the screen's edges are left to the phone's own back
- * gesture. */
+/** On a phone, a sideways swipe on a page with tabs goes to the tab beside it: Books after Shows. A
+ * thing's page doesn't turn, and the screen's edges are left to the phone's own back gesture. */
 function useDoorSwipe() {
   const navigate = useNavigate()
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -178,7 +175,7 @@ function useDoorSwipe() {
       if (from.rows.some((r) => (dx < 0 ? r.left < r.room - 2 : r.left > 2))) return
       const next = doors[here + (dx < 0 ? 1 : -1)]
       if (!next) return
-      void navigate({ to: next.to as "/money", search: ((prev: Record<string, unknown>) => ({ ...prev, view: next.view })) as never })
+      void navigate({ to: next.to as "/library" })
       e.currentTarget.animate(
         [
           { opacity: 0.3, transform: `translateX(${dx < 0 ? 28 : -28}px)` },
@@ -227,7 +224,7 @@ function MobileBar() {
     const p = places.find((x) => x.id === id)!
     return (
       <Link
-        to={p.to as "/money"}
+        to={p.to as "/library"}
         search={{} as never}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}
@@ -247,7 +244,7 @@ function MobileBar() {
       {link("calendar")}
       {link("notes")}
       {link("media")}
-      {link("money")}
+      {link("files")}
     </nav>
   )
 }

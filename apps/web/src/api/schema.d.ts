@@ -532,22 +532,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/money/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["moneySummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/music/listens": {
         parameters: {
             query?: never;
@@ -884,38 +868,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/training/exercises": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["searchExercises"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/training/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["trainingSummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/trash": {
         parameters: {
             query?: never;
@@ -1049,15 +1001,6 @@ export interface components {
             token: string;
             username: string;
         };
-        AccountBalance: {
-            /** Format: double */
-            balance: number;
-            closed?: boolean;
-            currency: string;
-            id: string;
-            kind: string;
-            title: string;
-        };
         Activity: {
             action: string;
             actor_id: string;
@@ -1111,13 +1054,6 @@ export interface components {
             signed_in: boolean;
             two_factor?: boolean;
             username?: string;
-        };
-        CategorySummary: {
-            /** Format: double */
-            budget: number;
-            category: string;
-            /** Format: double */
-            spent: number;
         };
         ChangePasswordRequest: {
             /**
@@ -1327,23 +1263,11 @@ export interface components {
              */
             type: string;
         };
-        Exercise: {
-            aliases?: string[] | null;
-            equipment: string;
-            id: string;
-            measure: string;
-            muscles: string[] | null;
-            name: string;
-            secondary?: string[] | null;
-        };
         Field: {
-            columns?: components["schemas"]["Field"][] | null;
             description: string;
             key: string;
             kind: string;
             label: string;
-            /** Format: double */
-            max?: number;
             /** Format: double */
             min?: number;
             options?: string[] | null;
@@ -1424,31 +1348,6 @@ export interface components {
             item: components["schemas"]["EntitySummary"];
             label?: string;
             relation_type: string;
-        };
-        MoneySummary: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/MoneySummary.json
-             */
-            readonly $schema?: string;
-            accounts: components["schemas"]["AccountBalance"][] | null;
-            categories: components["schemas"]["CategorySummary"][] | null;
-            currency: string;
-            /** Format: double */
-            income: number;
-            /** Format: double */
-            left_to_spend: number;
-            month: string;
-            /** Format: double */
-            monthly_bills: number;
-            /** Format: double */
-            net: number;
-            /** Format: double */
-            spent: number;
-            subscriptions: components["schemas"]["SubscriptionRow"][] | null;
-            /** Format: double */
-            total_budget: number;
         };
         MusicStatsSummary: {
             /**
@@ -1810,16 +1709,6 @@ export interface components {
             chunk_size: number;
             id: string;
         };
-        SubscriptionRow: {
-            /** Format: double */
-            cost: number;
-            currency: string;
-            id: string;
-            /** Format: double */
-            monthly: number;
-            repeat: string;
-            title: string;
-        };
         TOTPSetup: {
             /**
              * Format: uri
@@ -1850,24 +1739,6 @@ export interface components {
             seconds: number;
             title: string;
             track_id: string;
-        };
-        TrainingSummary: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/TrainingSummary.json
-             */
-            readonly $schema?: string;
-            /** Format: double */
-            latest_weight?: number;
-            measurements: components["schemas"]["EntitySummary"][] | null;
-            recent_health: components["schemas"]["EntitySummary"][] | null;
-            recent_workouts: components["schemas"]["EntitySummary"][] | null;
-            routines: components["schemas"]["EntitySummary"][] | null;
-            /** Format: double */
-            volume_this_week: number;
-            /** Format: int64 */
-            workouts_this_week: number;
         };
         TriggerUpdateResponse: {
             /**
@@ -3200,37 +3071,6 @@ export interface operations {
             };
         };
     };
-    moneySummary: {
-        parameters: {
-            query?: {
-                month?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MoneySummary"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     recordMusicListen: {
         parameters: {
             query?: never;
@@ -4011,67 +3851,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Entity"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    searchExercises: {
-        parameters: {
-            query?: {
-                q?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Exercise"][] | null;
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    trainingSummary: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainingSummary"];
                 };
             };
             /** @description Error */

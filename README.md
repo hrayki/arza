@@ -2,9 +2,8 @@
 
 Your personal library on your own server, built for you and the AI you already use.
 
-Put your notes, files, photos, music, schedule, media and trackers in one place. Use them directly in the web and
-Android apps, or connect your own AI over MCP so it can search, read and update your library without turning it into
-unstructured slop.
+Put your notes, files, photos, music, schedule and media in one place. Use them directly in the web and Android apps, or
+connect your own AI over MCP so it can search, read and update your library without turning it into unstructured slop.
 
 Underneath is a type-checked library: every item follows a strict schema, and every change is recorded with who made it
 (you or an AI) and can be undone.
@@ -25,8 +24,6 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
   Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Airing shows and podcasts refresh
   automatically with an Up Next shelf, books support picking an Open Library edition, and same-type titles can be
   grouped into ordered series (optionally collapsed on the shelf).
-- **Ledgers:** Money (accounts, transactions, budgets, recurring bills with ECB exchange rates) and training and body
-  (workouts and Android Health Connect).
 
 ## Connect your AI
 
@@ -38,8 +35,8 @@ and destructive hints, and every write is logged in Recent activity and can be u
 
 - **Web:** Built into the server.
 - **Android:** Native Kotlin companion app for Today's schedule and reminders, Markdown notes with `arza:` links, photo
-  timeline and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in capture,
-  and offline music with Now Playing queue. Download the APK from GitHub releases.
+  timeline and automatic camera roll backup, files, Up Next and article reader, share-in capture, and offline music with
+  Now Playing queue. Download the APK from GitHub releases.
 
 ## Self-hosting
 

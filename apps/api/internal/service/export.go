@@ -217,7 +217,8 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 		if e.ID == uuid.Nil || planned[e.ID] {
 			continue
 		}
-		if _, err := domain.LookupType(e.Type); err != nil {
+		t, err := domain.LookupType(e.Type)
+		if err != nil {
 			continue
 		}
 		if b, ok := e.Metadata["builtin"].(string); ok && e.Type == "file_folder" {
@@ -231,9 +232,7 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return 0, err
 		}
-		if e.Properties == nil {
-			e.Properties = map[string]any{}
-		}
+		e.Properties = t.KnownProperties(e.Properties)
 		if e.Metadata == nil {
 			e.Metadata = map[string]any{}
 		}

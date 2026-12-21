@@ -9,7 +9,7 @@ the server needs before opening its database, or seed a new server on first star
 | --- | --- |
 | `ARZA_ADDR` | Listen address. Default `127.0.0.1:7700`, or `0.0.0.0:$PORT` when `PORT` is set. The Docker image sets `ARZA_ADDR=0.0.0.0:8080`. |
 | `ARZA_PUBLIC_URL` | Public URL such as `https://arza.example.com`. Needed for phone access away from home, external MCP clients and the one-time file links AI clients ask for. Marks sign-in cookies secure when `https`. |
-| `ARZA_DATA_DIR` | Directory holding `arza.db`, `opendata.db`, local `files/`, `snapshots/` and installed updates in `bin/`. Only one server runs per directory. Default `./arza-data`; the Docker image uses `/data`. |
+| `ARZA_DATA_DIR` | Directory holding `arza.db`, local `files/`, `snapshots/` and installed updates in `bin/`. Only one server runs per directory. Default `./arza-data`; the Docker image uses `/data`. |
 | `ARZA_CLIENT_IP_HEADER` | Only behind a reverse proxy that every request passes through (for example `X-Forwarded-For`). |
 | `ARZA_ENV_FILE` | Path to a `.env` file. Default `./.env`. |
 | `ARZA_LOG_FORMAT` | `text` for readable logs; JSON otherwise. |
@@ -18,9 +18,9 @@ the server needs before opening its database, or seed a new server on first star
 
 ## Storage (local or S3-compatible bucket)
 
-By default everything lives in `ARZA_DATA_DIR` (`arza.db`, `opendata.db` and `files/`). To keep files and database
-snapshots in an S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO) — including on disk-less hosts — set
-these in the environment (or `.env`):
+By default everything lives in `ARZA_DATA_DIR` (`arza.db` and `files/`). To keep files and database snapshots in an
+S3-compatible bucket (Cloudflare R2, Backblaze B2, AWS S3, MinIO) — including on disk-less hosts — set these in the
+environment (or `.env`):
 
 | Setting | What it is |
 | --- | --- |
@@ -55,8 +55,6 @@ Arza sends nothing anywhere except the requests below, each with the user agent 
   those services' image hosts, or Steam's for games; it's downloaded once and kept with your files.
 - **Articles:** the page at a URL you save.
 - **Files from a URL:** the address an AI client asks to save a file from, up to 100 MB within 2 minutes.
-- **Exchange rates:** the European Central Bank's reference rates, on start and daily when the stored ones are over two
-  days old. They're kept in `opendata.db`, so lookups never leave your server.
 - **Updates:** GitHub, as described under Launcher updates.
 - **Phone wakeups:** the push relay, as described for `ARZA_PUSH_RELAY`.
 - **Your storage bucket,** when configured.

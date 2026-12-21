@@ -10,7 +10,6 @@ import app.arza.data.EntitySync
 import app.arza.data.PrefsDraftStore
 import app.arza.data.SessionStore
 import app.arza.data.SyncState
-import app.arza.health.HealthSync
 import app.arza.music.Music
 import app.arza.push.Push
 import app.arza.push.Shade
@@ -149,7 +148,6 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         music.player.stop()
         Shade.clear(this)
         if (signedOut) {
-            HealthSync.turnOff(this)
             PhotoBackup.turnOff(this)
             syncs.clear()
             drafts.clearAll()

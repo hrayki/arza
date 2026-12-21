@@ -44,17 +44,12 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mainDB.Close()
-	openDB, err := db.OpenData(filepath.Join(dir, "opendata.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer openDB.Close()
 	mgr, err := storage.New(dir, storage.S3Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DataDir: dir, AllowPrivateNetwork: true, PushRelay: relay.URL}
-	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	svc := service.New(cfg, store.New(mainDB), mgr, live.NewHub(), nil)
 	ctx := context.Background()
 
 	inv, err := svc.CreateSetupInvite(ctx)

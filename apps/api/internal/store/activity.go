@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/opendata"
 )
 
 func (q *Queries) RecordActivity(ctx context.Context, a domain.Activity) error {
@@ -258,72 +257,4 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, id uuid.UUID) error 
 func (q *Queries) MarkAllNotificationsRead(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE notifications SET read_at = ? WHERE read_at IS NULL`, formatTime(time.Now()))
 	return err
-}
-
-func (q *Queries) SaveFXRates(ctx context.Context, rates []opendata.Rate) error {
-	if q.opendata == nil || len(rates) == 0 {
-		return nil
-	}
-	tx, err := q.opendata.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO fx_rates (day, currency, per_eur) VALUES (?, ?, ?)`)
-	if err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	defer stmt.Close()
-	for _, r := range rates {
-		if _, err := stmt.ExecContext(ctx, r.Day.Format("2006-01-02"), r.Currency, r.PerEUR); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-	}
-	_, _ = tx.ExecContext(ctx, `INSERT OR REPLACE INTO opendata_meta (key, updated_at) VALUES ('fx_rates', ?)`, formatTime(time.Now()))
-	return tx.Commit()
-}
-
-func (q *Queries) LatestFXDate(ctx context.Context) (*time.Time, error) {
-	if q.opendata == nil {
-		return nil, nil
-	}
-	var day sql.NullString
-	if err := q.opendata.QueryRowContext(ctx, `SELECT MAX(day) FROM fx_rates`).Scan(&day); err != nil || !day.Valid {
-		return nil, err
-	}
-	t, err := time.Parse("2006-01-02", day.String)
-	if err != nil {
-		return nil, nil
-	}
-	return &t, nil
-}
-
-func (q *Queries) FXRate(ctx context.Context, from, to, day string) (float64, bool) {
-	if from == to {
-		return 1, true
-	}
-	if q.opendata == nil {
-		return 0, false
-	}
-	rateOf := func(cur string) (float64, bool) {
-		if cur == "EUR" {
-			return 1, true
-		}
-		var v float64
-		err := q.opendata.QueryRowContext(ctx,
-			`SELECT per_eur FROM fx_rates WHERE currency = ? AND day <= ? ORDER BY day DESC LIMIT 1`,
-			cur, day).Scan(&v)
-		if err != nil {
-			err = q.opendata.QueryRowContext(ctx,
-				`SELECT per_eur FROM fx_rates WHERE currency = ? ORDER BY day DESC LIMIT 1`, cur).Scan(&v)
-		}
-		return v, err == nil && v > 0
-	}
-	rFrom, ok1 := rateOf(from)
-	rTo, ok2 := rateOf(to)
-	if !ok1 || !ok2 {
-		return 0, false
-	}
-	return rTo / rFrom, true
 }

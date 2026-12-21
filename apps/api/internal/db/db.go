@@ -17,10 +17,7 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-//go:embed opendata.sql
-var opendataSQL string
-
-const CurrentSchemaVersion = 7
+const CurrentSchemaVersion = 8
 
 const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
 	SELECT value FROM json_each(e.metadata, '$.authors')
@@ -125,6 +122,20 @@ DROP TABLE IF EXISTS devices;
 DELETE FROM settings WHERE key = 'allow_computers';
 DELETE FROM activity WHERE json_extract(changes_json, '$.type') = 'computer' OR json_extract(changes_json, '$.setting') = 'allow_computers';
 `,
+	8: `
+CREATE TEMP TABLE removed AS SELECT id FROM entities
+	WHERE type IN ('money_account', 'transaction', 'budget', 'workout', 'routine', 'measurement', 'health_day');
+DELETE FROM activity WHERE json_extract(changes_json, '$.target') IN (SELECT id FROM removed)
+	OR json_extract(changes_json, '$.type') IN ('money_account', 'transaction', 'budget', 'workout', 'routine', 'measurement', 'health_day')
+	OR json_extract(changes_json, '$.setting') IN ('currency', 'weight_unit');
+DELETE FROM notifications WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities_fts WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities_trgm WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities WHERE id IN (SELECT id FROM removed);
+DROP TABLE removed;
+DELETE FROM settings WHERE key IN ('currency', 'weight_unit');
+UPDATE entities SET properties = json_remove(properties, '$.cost', '$.currency', '$.subscription') WHERE type = 'event';
+`,
 }
 
 func openSQLite(path string) (*sql.DB, error) {
@@ -159,18 +170,6 @@ func Open(path string) (*sql.DB, error) {
 	if err := migrate(d); err != nil {
 		d.Close()
 		return nil, err
-	}
-	return d, nil
-}
-
-func OpenData(path string) (*sql.DB, error) {
-	d, err := openSQLite(path)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := d.Exec(opendataSQL); err != nil {
-		d.Close()
-		return nil, fmt.Errorf("init opendata schema: %w", err)
 	}
 	return d, nil
 }

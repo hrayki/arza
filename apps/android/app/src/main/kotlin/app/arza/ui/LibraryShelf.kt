@@ -95,12 +95,6 @@ private val typeNames =
         "track" to "Song",
         "artist" to "Artist",
         "playlist" to "Playlist",
-        "workout" to "Workout",
-        "routine" to "Routine",
-        "measurement" to "Measurement",
-        "transaction" to "Transaction",
-        "budget" to "Budget",
-        "money_account" to "Account",
         "series" to "Series",
     )
 

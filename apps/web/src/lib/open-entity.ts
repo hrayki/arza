@@ -52,21 +52,6 @@ function entityPlace(e: Openable): NavigateOptions | undefined {
       return { to: "/files/$id", params: { id: e.id } }
     case "file_folder":
       return { to: "/files", search: { folder: e.id } }
-    case "workout":
-      return { to: "/health", search: { workout: e.id } }
-    case "routine":
-      return { to: "/health", search: { routine: e.id } }
-    case "measurement":
-    case "health_day":
-      return { to: "/health", search: text(p.date) ? { date: text(p.date) } : {} }
-    case "transaction": {
-      const month = text(p.date)?.slice(0, 7)
-      return { to: "/money", search: { view: "transactions", ...(month ? { month } : {}), tx: e.id } }
-    }
-    case "money_account":
-      return { to: "/money", search: { account: e.id } }
-    case "budget":
-      return { to: "/money", search: {} }
   }
 }
 

@@ -6,17 +6,14 @@ How Arza is put together, and why. [Development](development.md) covers running 
 ## The pieces
 
 - **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
-  server, background jobs (reminders, open-data refreshes, periodic show and podcast episode refreshes, document
-  indexing, and a cleanup that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI
-  (`serve`, `invite`, `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one
-  `arza serve` runs per data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while
-  it does.
-- **SQLite:** Pure-Go SQLite in WAL mode, split into two files:
-  - `arza.db` holds all user data and full-text search indexes (FTS5 with Porter stemming and trigram matching).
-  - `opendata.db` holds self-updated open datasets (ECB exchange rates), kept separate so user backups and
-    pre-migration snapshots stay small.
+  server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup that
+  empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
+  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per
+  data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does.
+- **SQLite:** Pure-Go SQLite in WAL mode. `arza.db` holds all user data and full-text search indexes (FTS5 with Porter
+  stemming and trigram matching).
 - **Storage:** One storage configuration covers both files and database durability:
-  - **Local disk (default):** `arza.db`, `opendata.db` and `files/` live in the data directory.
+  - **Local disk (default):** `arza.db` and `files/` live in the data directory.
   - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
     replicating snapshots to the same bucket: about 30 seconds after changes settle, at most 2 minutes behind (noting
     when a session or token was last used doesn't count as a change), and once more on shutdown. A lease in the bucket
@@ -25,8 +22,8 @@ How Arza is put together, and why. [Development](development.md) covers running 
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
   - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
-    photo gallery and automatic camera roll backup, files, Up Next and article reader, Health Connect sync, share-in
-    capture, and offline music sync and playback.
+    photo gallery and automatic camera roll backup, files, Up Next and article reader, share-in capture, and
+    offline music sync and playback.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
   every update, and rolls back automatically if the new binary fails its health check. With a bucket, it keeps each

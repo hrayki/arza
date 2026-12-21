@@ -2,7 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
 import { useSyncExternalStore, type ReactNode } from "react"
-import { api, unwrap } from "@/api/client"
+import { api } from "@/api/client"
 import { usePlace, usePlaces } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
@@ -18,7 +18,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { meQuery } from "@/api/hooks"
-import { Elapsed } from "@/features/training/training-page"
 import { forgetCache } from "@/lib/persist"
 import { setTheme, themeChoices, useTheme, type ThemePreference } from "@/lib/theme"
 import { useMedia } from "@/lib/use-mobile"
@@ -103,7 +102,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
           {places.map((p) => (
             <Link
               key={p.id}
-              to={p.to as "/money"}
+              to={p.to as "/library"}
               search={{} as never}
               title={p.label}
               aria-label={p.label}
@@ -154,7 +153,6 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
               <p.icon className="size-4" strokeWidth={1.7} style={{ color: p.color }} />
             </Mark>
             {p.label}
-            {p.id === "health" && <Workout />}
           </Row>
         ))}
       </nav>
@@ -170,7 +168,7 @@ export function Mark({ children }: { children: ReactNode }) {
 function Row({ to, on, title, children }: { to: string; on: boolean; title?: string; children: ReactNode }) {
   return (
     <Link
-      to={to as "/money"}
+      to={to as "/library"}
       search={{} as never}
       title={title}
       aria-current={on ? "page" : undefined}
@@ -178,22 +176,6 @@ function Row({ to, on, title, children }: { to: string; on: boolean; title?: str
     >
       {children}
     </Link>
-  )
-}
-
-function Workout() {
-  const { data = [] } = useQuery({
-    queryKey: ["entities", "workout", "rail"],
-    queryFn: async () => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "workout", limit: 20 } } }))) ?? [],
-    refetchInterval: 60_000,
-  })
-  const active = data.find((w) => w.properties?.started_at && !w.properties?.ended_at)
-  if (!active) return null
-  return (
-    <span className="ml-auto flex items-center gap-1 text-xs font-normal text-muted-foreground" title={`${active.title}, in progress`}>
-      <span className="size-1.5 rounded-full bg-madder" />
-      <Elapsed since={String(active.properties?.started_at)} />
-    </span>
   )
 }
 
@@ -298,7 +280,7 @@ export function PlaceMap({ onGo }: { onGo: () => void }) {
           return (
             <Link
               key={p.id}
-              to={p.to as "/money"}
+              to={p.to as "/library"}
               search={{} as never}
               onClick={onGo}
               aria-current={on ? "page" : undefined}

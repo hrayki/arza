@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Search
@@ -64,8 +63,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.health.connect.client.PermissionController
 import app.arza.BuildConfig
 import app.arza.arza
 import app.arza.backup.PhotoBackup
@@ -75,11 +72,9 @@ import app.arza.data.EntitySummary
 import app.arza.data.SessionInfo
 import app.arza.data.SharedContent
 import app.arza.data.userMessage
-import app.arza.health.HealthSync
 import app.arza.push.Shade
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
@@ -687,41 +682,14 @@ fun SettingsScreen(onBack: () -> Unit) {
     val sess by app.session.state.collectAsState()
     val backupStatus by PhotoBackup.status.collectAsState()
 
-    var healthMsg by remember { mutableStateOf("") }
-    var healthDays by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
-    var latestWeight by remember { mutableStateOf<Double?>(null) }
     var sessions by remember { mutableStateOf<List<SessionInfo>>(emptyList()) }
     var backupMsg by remember { mutableStateOf("") }
 
-    fun loadMeta() {
-        scope.launch {
-            runCatching { app.api.listEntities("health_day", limit = 14) }
-                .onSuccess { list -> healthDays = list.sortedByDescending { it.properties.str("date") }.take(7) }
-            runCatching { app.api.listEntities("measurement", limit = 10) }
-                .onSuccess { ms ->
-                    latestWeight =
-                        ms.sortedByDescending { it.properties.str("measured_at") }
-                            .firstNotNullOfOrNull { it.properties.doubleVal("weight").takeIf { w -> w > 0 } }
-                }
-            runCatching { app.api.listSessions() }.onSuccess { sessions = it }
-        }
+    fun loadSessions() {
+        scope.launch { runCatching { app.api.listSessions() }.onSuccess { sessions = it } }
     }
 
-    LaunchedEffect(Unit) { loadMeta() }
-
-    fun syncHealth() {
-        HealthSync.turnOn(context)
-        healthMsg = "Syncing..."
-        scope.launch {
-            healthMsg = runCatching { HealthSync.sync(app) }.getOrElse { "Sync failed: ${it.userMessage()}" }
-            loadMeta()
-        }
-    }
-
-    val askHealth =
-        rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { granted ->
-            if (HealthSync.canRead(granted)) syncHealth() else healthMsg = "Arza needs permission to read Health Connect"
-        }
+    LaunchedEffect(Unit) { loadSessions() }
 
     val askPhotoPerms =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -732,22 +700,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             } else {
                 backupMsg = "Photo library permission is needed for backup"
             }
-        }
-
-    val avgSteps =
-        remember(healthDays) {
-            val s = healthDays.map { it.properties.intVal("steps") }.filter { it > 0 }
-            if (s.isEmpty()) 0 else s.average().roundToInt()
-        }
-    val avgSleep =
-        remember(healthDays) {
-            val s = healthDays.map { it.properties.intVal("sleep_minutes") }.filter { it > 0 }
-            if (s.isEmpty()) 0 else s.average().roundToInt()
-        }
-    val avgHr =
-        remember(healthDays) {
-            val s = healthDays.map { it.properties.intVal("resting_heart_rate") }.filter { it > 0 }
-            if (s.isEmpty()) 0 else s.average().roundToInt()
         }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -844,58 +796,6 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
             }
 
-            SectionLabel("Health Connect")
-            ArzaCard {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Icon(Icons.Default.Favorite, null, tint = colors.rubric)
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Health & sleep sync", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            if (HealthSync.enabled(context)) "Syncing steps, sleep, resting HR and weight"
-                            else "Bring Health Connect metrics into your library",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.mutedText,
-                        )
-                    }
-                }
-                if (avgSteps > 0 || avgSleep > 0 || avgHr > 0 || latestWeight != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (avgSteps > 0) {
-                            StatChip("7d steps", "%,d".format(avgSteps), colors.earth, Modifier.weight(1f))
-                        }
-                        if (avgSleep > 0) {
-                            StatChip("7d sleep", "${avgSleep / 60}h ${avgSleep % 60}m", colors.indigo, Modifier.weight(1f))
-                        }
-                        if (avgHr > 0) {
-                            StatChip("Rest HR", "$avgHr bpm", colors.rubric, Modifier.weight(1f))
-                        } else if (latestWeight != null) {
-                            StatChip("Weight", "$latestWeight kg", colors.ochre, Modifier.weight(1f))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = {
-                        if (!HealthSync.isAvailable(context)) {
-                            healthMsg = "Health Connect is not installed"
-                        } else {
-                            scope.launch {
-                                val granted = HealthSync.granted(context)
-                                if (HealthSync.enabled(context) && HealthSync.canRead(granted)) syncHealth()
-                                else askHealth.launch(HealthSync.permissions)
-                            }
-                        }
-                    }
-                ) {
-                    Text(if (HealthSync.enabled(context)) "Sync now" else "Connect Health Connect")
-                }
-                if (healthMsg.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(healthMsg, style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-                }
-            }
-
             if (sessions.isNotEmpty()) {
                 SectionLabel("Active sessions · ${sessions.size}")
                 ArzaCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -931,7 +831,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     onClick = {
                                         scope.launch {
                                             runCatching { app.api.revokeSession(s.id) }
-                                            loadMeta()
+                                            loadSessions()
                                         }
                                     }
                                 ) {
@@ -954,22 +854,6 @@ fun SettingsScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(64.dp))
         }
-    }
-}
-
-@Composable
-private fun StatChip(label: String, value: String, tint: Color, modifier: Modifier = Modifier) {
-    val colors = LocalArzaColors.current
-    Column(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(colors.surfaceRaised)
-                .border(1.dp, colors.border, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
-        Text(value, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = tint, maxLines = 1)
     }
 }
 

@@ -7,9 +7,7 @@ import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
 import { SetupPage } from "@/features/auth/setup-pages"
 import type { SettingsTab } from "@/features/settings/settings-page"
-import type { HealthSearch } from "@/features/health/health-page"
 import type { MusicSearch } from "@/features/music/music-page"
-import type { MoneySearch } from "@/features/money/money-page"
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Outlet })
 
@@ -190,35 +188,6 @@ const articlesRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/library/library-page"), "ArticlesPage"),
 })
 
-const str = (v: unknown) => (typeof v === "string" && v ? v : undefined)
-
-const moneyRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/money",
-  component: lazyRouteComponent(() => import("@/features/money/money-page"), "MoneyPage"),
-  validateSearch: (s: Record<string, unknown>): MoneySearch => ({
-    ...(typeof s.month === "string" && /^\d{4}-\d{2}$/.test(s.month) ? { month: s.month } : {}),
-    ...(s.view === "transactions" || s.view === "reports" ? { view: "transactions" } : {}),
-    ...(str(s.tx) ? { tx: str(s.tx) } : {}),
-    ...(str(s.account) ? { account: str(s.account) } : {}),
-  }),
-})
-
-const healthRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/health",
-  component: lazyRouteComponent(() => import("@/features/health/health-page"), "HealthPage"),
-  validateSearch: (s: Record<string, unknown>): HealthSearch =>
-    Object.fromEntries(
-      Object.entries({
-        date: str(s.date),
-        workout: str(s.workout),
-        routine: str(s.routine),
-        view: s.view === "workouts" ? "workouts" : undefined,
-      }).filter(([, v]) => v !== undefined),
-    ) as HealthSearch,
-})
-
 const libraryRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library",
@@ -290,8 +259,6 @@ const routeTree = rootRoute.addChildren([
     articleReadRoute,
     podcastsRoute,
     articlesRoute,
-    healthRoute,
-    moneyRoute,
     openRoute,
     notFoundRoute,
   ]),

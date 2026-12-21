@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/exercise"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -876,41 +875,6 @@ func (s *Server) registerRoutes() {
 				return nil, mapErr(err)
 			}
 			return &struct{ Body []service.ItemSeriesContext }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "moneySummary", Method: http.MethodGet, Path: "/api/v1/money/summary"},
-		func(ctx context.Context, in *struct {
-			Month string `query:"month"`
-		}) (*struct{ Body *service.MoneySummary }, error) {
-			res, err := s.svc.MoneySummary(ctx, in.Month)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *service.MoneySummary }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "trainingSummary", Method: http.MethodGet, Path: "/api/v1/training/summary"},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body *service.TrainingSummary }, error) {
-			res, err := s.svc.TrainingSummary(ctx)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *service.TrainingSummary }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "searchExercises", Method: http.MethodGet, Path: "/api/v1/training/exercises"},
-		func(ctx context.Context, in *struct {
-			Q     string `query:"q"`
-			Limit int    `query:"limit"`
-		}) (*struct{ Body []exercise.Exercise }, error) {
-			if _, ok := domain.PrincipalFrom(ctx); !ok {
-				return nil, huma.Error401Unauthorized("unauthorized")
-			}
-			lim := in.Limit
-			if lim <= 0 {
-				lim = 30
-			}
-			return &struct{ Body []exercise.Exercise }{Body: s.svc.SearchExercises(in.Q, lim)}, nil
 		})
 
 	huma.Register(api, huma.Operation{OperationID: "getSettings", Method: http.MethodGet, Path: "/api/v1/settings"},

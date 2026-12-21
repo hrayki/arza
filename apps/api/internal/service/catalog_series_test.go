@@ -27,7 +27,7 @@ func TestAnAddedTitleIsFiledUnderItsCatalogSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Config{DataDir: dir}, store.New(mainDB, nil), mgr, live.NewHub(), nil)
+	s := New(config.Config{DataDir: dir}, store.New(mainDB), mgr, live.NewHub(), nil)
 	owner := domain.WithPrincipal(context.Background(), domain.Principal{
 		Username: "owner", Actor: domain.Actor{Kind: domain.ActorUser, ID: "owner", Label: "owner"}, CanWrite: true,
 	})

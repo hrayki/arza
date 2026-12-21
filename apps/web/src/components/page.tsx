@@ -1,33 +1,21 @@
 import { Link } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { createContext, useContext, useMemo, useState, type ComponentProps, type ComponentType, type ReactNode } from "react"
-import { createPortal } from "react-dom"
+import type { ComponentProps, ComponentType, ReactNode } from "react"
 import { usePageName, usePageNames } from "@/components/places"
 import { Button } from "@/components/ui/button"
 import { useCameFrom } from "@/lib/back"
 import { cn } from "@/lib/utils"
 
-const ActionsSlot = createContext<{ slot: HTMLElement | null; set: (el: HTMLElement | null) => void } | null>(null)
-
 /** A page: it fills the space beside the list, the same padding on every page. */
 export function Page({ bar, className, children }: { bar?: ReactNode; className?: string; children: ReactNode }) {
-  const [slot, set] = useState<HTMLElement | null>(null)
   return (
-    <ActionsSlot value={useMemo(() => ({ slot, set }), [slot])}>
-      <div className="flex h-full flex-col print:block print:h-auto">
-        {bar}
-        <div className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
-          <div className={cn("w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10", className)}>{children}</div>
-        </div>
+    <div className="flex h-full flex-col print:block print:h-auto">
+      {bar}
+      <div className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
+        <div className={cn("w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10", className)}>{children}</div>
       </div>
-    </ActionsSlot>
+    </div>
   )
-}
-
-/** What can be done on the page, from wherever in it the buttons' state lives: they're drawn in the header's right. */
-export function PageActions({ children }: { children: ReactNode }) {
-  const slot = useContext(ActionsSlot)?.slot
-  return slot ? createPortal(children, slot) : null
 }
 
 export function TopBar({ back, children }: { back?: ReactNode; children?: ReactNode }) {
@@ -146,7 +134,6 @@ export function PageHeader<T extends string = string>({
   className?: string
 }) {
   const named = usePageName()
-  const slots = useContext(ActionsSlot)
   const said = repeats ?? (typeof title === "string" && named.toLowerCase() === title.toLowerCase())
   const Title = plain ? "div" : level === 2 ? "h2" : "h1"
   return (
@@ -190,7 +177,6 @@ export function PageHeader<T extends string = string>({
         )}
         {note && <p className="ml-auto min-w-0 pb-2.5 font-serif text-[20px] leading-tight text-muted-foreground max-md:hidden">{note}</p>}
         <div
-          ref={slots?.set}
           className={cn("flex shrink-0 items-center gap-2 pb-2 empty:hidden max-md:pb-1.5", note ? "md:ml-2" : "ml-auto", "max-md:ml-auto")}
         >
           {actions}
@@ -295,42 +281,17 @@ function SectionTitle({ action, className, children }: { action?: ReactNode; cla
 export const inlineField =
   "h-8 w-full rounded-md bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/50 hover:bg-accent/60 focus:bg-accent/60 max-md:text-base"
 
-/** A part of a ledger's page: a rule, a title with at most one link or action beside it, and what it shows. */
-export function Card({
-  title,
-  action,
-  className,
-  children,
-}: {
-  title?: ReactNode
-  action?: ReactNode
-  className?: string
-  children: ReactNode
-}) {
+/** A part of a page: a rule, a title, and what it shows. */
+export function Card({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <section className={cn("border-t pt-5", className)}>
-      {(title || action) && (
-        <div className="mb-4 flex min-h-6 items-center gap-2">
-          {title && <h2 className="font-serif text-[20px] leading-none font-medium">{title}</h2>}
-          {action && <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">{action}</div>}
-        </div>
-      )}
+    <section className="border-t pt-5">
+      <h2 className="mb-4 flex min-h-6 items-center font-serif text-[20px] leading-none font-medium">{title}</h2>
       {children}
     </section>
   )
 }
 
-/** A small link in a card's title row that opens the whole of what the card previews. */
-export function CardLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button onClick={onClick} className="flex items-center gap-0.5 rounded-[3px] px-1 hover:text-foreground">
-      {children}
-      <ChevronRight className="size-3.5" />
-    </button>
-  )
-}
-
-/** A thing's icon on a soft wash of its colour, so a category or a metric is known by sight in every list. */
+/** A thing's icon on a soft wash of its colour, so a kind of thing is known by sight in every list. */
 export function IconChip({
   icon: Icon,
   color,

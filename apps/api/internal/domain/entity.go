@@ -78,5 +78,4 @@ func NewID() uuid.UUID { return uuid.Must(uuid.NewV7()) }
 var MediaTypes = []string{"movie", "show", "book", "game", "podcast", "article"}
 var SeriesKinds = []string{"book", "movie", "show", "game", "podcast"}
 var MusicTypes = []string{"album", "track", "artist", "playlist"}
-var LedgerTypes = []string{"money_account", "transaction", "budget", "workout", "routine", "measurement", "health_day"}
-var AllSearchableTypes = append(append(slices.Clone([]string{"note", "folder", "event", "task", "file", "file_folder", "episode", "series"}), MediaTypes...), append(slices.Clone(MusicTypes), LedgerTypes...)...)
+var AllSearchableTypes = slices.Concat([]string{"note", "folder", "event", "task", "file", "file_folder", "episode", "series"}, MediaTypes, MusicTypes)
