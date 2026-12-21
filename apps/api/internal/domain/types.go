@@ -326,6 +326,16 @@ func (t *EntityType) ApplyProperties(current, patch map[string]any) (map[string]
 	return merged, nil
 }
 
+func (t *EntityType) KnownProperties(props map[string]any) map[string]any {
+	known := make(map[string]any, len(props))
+	for k, v := range props {
+		if _, ok := t.Field(k); ok {
+			known[k] = v
+		}
+	}
+	return known
+}
+
 func (t *EntityType) AllowsParent(parentType string) bool {
 	return slices.Contains(t.ParentTypes, parentType)
 }

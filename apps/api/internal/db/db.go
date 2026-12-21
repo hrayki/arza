@@ -17,7 +17,7 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-const CurrentSchemaVersion = 7
+const CurrentSchemaVersion = 8
 
 const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
 	SELECT value FROM json_each(e.metadata, '$.authors')
@@ -121,6 +121,20 @@ CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);
 DROP TABLE IF EXISTS devices;
 DELETE FROM settings WHERE key = 'allow_computers';
 DELETE FROM activity WHERE json_extract(changes_json, '$.type') = 'computer' OR json_extract(changes_json, '$.setting') = 'allow_computers';
+`,
+	8: `
+CREATE TEMP TABLE removed AS SELECT id FROM entities
+	WHERE type IN ('money_account', 'transaction', 'budget', 'workout', 'routine', 'measurement', 'health_day');
+DELETE FROM activity WHERE json_extract(changes_json, '$.target') IN (SELECT id FROM removed)
+	OR json_extract(changes_json, '$.type') IN ('money_account', 'transaction', 'budget', 'workout', 'routine', 'measurement', 'health_day')
+	OR json_extract(changes_json, '$.setting') IN ('currency', 'weight_unit');
+DELETE FROM notifications WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities_fts WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities_trgm WHERE entity_id IN (SELECT id FROM removed);
+DELETE FROM entities WHERE id IN (SELECT id FROM removed);
+DROP TABLE removed;
+DELETE FROM settings WHERE key IN ('currency', 'weight_unit');
+UPDATE entities SET properties = json_remove(properties, '$.cost', '$.currency', '$.subscription') WHERE type = 'event';
 `,
 }
 

@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -179,5 +180,37 @@ func TestActivityUndoAndExportImportRoundTrip(t *testing.T) {
 	restored, err := svc2.GetEntity(uctx, note.ID)
 	if err != nil || restored.Title != "Plan 800" || restored.Body == nil || *restored.Body != "initial body" {
 		t.Fatalf("restored note mismatch: %+v err=%v", restored, err)
+	}
+}
+
+func TestUndoingAnEventEditLeavesOutFieldsEventsNoLongerHave(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	event, err := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "event", Title: "Rent",
+		Properties: map[string]any{"all_day": true, "start_date": "2026-06-01", "location": "Bank"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := "Rent, flat 3"
+	if _, err := svc.UpdateEntity(ctx, event.ID, service.UpdateEntityInput{Title: &renamed, Properties: map[string]any{"location": nil}}); err != nil {
+		t.Fatal(err)
+	}
+	edit := lastActivity(t, svc, ctx, &event.ID)
+	if _, err := svc.Store().DB().Exec(`UPDATE activity SET changes_json =
+		json_set(changes_json, '$.before.properties.cost', 900, '$.before.properties.currency', 'EUR', '$.before.properties.subscription', json('true'))
+		WHERE id = ?`, edit.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.UndoActivity(ctx, edit.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.GetEntity(ctx, event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"all_day": true, "start_date": "2026-06-01", "end_date": "2026-06-01", "location": "Bank"}
+	if got.Title != "Rent" || !maps.Equal(got.Properties, want) {
+		t.Fatalf("undo left %q with %v, want Rent with %v", got.Title, got.Properties, want)
 	}
 }

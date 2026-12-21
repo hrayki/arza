@@ -906,6 +906,10 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			if err != nil {
 				return err
 			}
+			t, err := domain.LookupType(cur.Type)
+			if err != nil {
+				return err
+			}
 			typ = cur.Type
 			if snap.ParentID != nil {
 				if _, err := q.GetEntity(ctx, *snap.ParentID, true); errors.Is(err, domain.ErrNotFound) {
@@ -926,7 +930,7 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			}
 			cur.Title = snap.Title
 			cur.Body = snap.Body
-			cur.Properties = snap.Properties
+			cur.Properties = t.KnownProperties(snap.Properties)
 			cur.ParentID = snap.ParentID
 			cur.Locked = snap.Locked
 			if err := q.UpdateEntity(ctx, cur, nil); err != nil {
