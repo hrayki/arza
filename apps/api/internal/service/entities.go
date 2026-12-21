@@ -771,6 +771,9 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return domain.Invalid("id", "activity cannot be undone")
 		}
 		if key, ok := act.Changes["setting"].(string); ok && act.EntityID == nil {
+			if !allowedSettings[key] {
+				return domain.Invalid("id", "activity cannot be undone")
+			}
 			if p.IsAI() && ownerOnlySettings[key] {
 				return domain.ErrForbidden
 			}

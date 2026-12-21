@@ -40,3 +40,32 @@ func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
 		t.Fatalf("a time zone saved before validation breaks the schedule: %v", err)
 	}
 }
+
+func TestUndoRefusesASettingThatNoLongerExists(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	q := svc.Store().Q()
+	if err := q.RecordActivity(ctx, domain.Activity{
+		ActorKind: domain.ActorUser, ActorID: "owner", Action: domain.ActionUpdated,
+		Changes: map[string]any{"type": "settings", "title": "Retired", "setting": "retired_setting", "before": true, "after": false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	acts, err := svc.ListActivity(ctx, nil, "", 1, 0)
+	if err != nil || len(acts) != 1 {
+		t.Fatalf("list activity: %+v %v", acts, err)
+	}
+
+	var ve *domain.ValidationError
+	if err := svc.UndoActivity(ctx, acts[0].ID); !errors.As(err, &ve) {
+		t.Errorf("undoing a retired setting: %v, want a validation error", err)
+	}
+
+	stored, err := q.GetSettings(ctx)
+	if err != nil || len(stored) != 0 {
+		t.Fatalf("the refused undo wrote settings: %v %v", stored, err)
+	}
+	if act, err := q.GetActivity(ctx, acts[0].ID); err != nil || act.UndoneAt != nil {
+		t.Fatalf("the refused undo was marked as done: %+v %v", act, err)
+	}
+}
