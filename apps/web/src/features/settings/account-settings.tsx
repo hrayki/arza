@@ -102,7 +102,6 @@ function Profile() {
 function deviceName(ua: string) {
   if (!ua) return "Unknown device"
   if (/^Arza Android/i.test(ua)) return "Arza for Android"
-  if (/^arza-tray/i.test(ua)) return "Arza tray"
   const browser = /Edg\//.test(ua)
     ? "Edge"
     : /Firefox\//.test(ua)

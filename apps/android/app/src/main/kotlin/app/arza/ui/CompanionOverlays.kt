@@ -219,16 +219,11 @@ fun SearchAndActivityScreen(
                         val title = a.changes["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Untitled"
                         val who = if (a.actorKind == "user") "You" else a.actorLabel.ifBlank { "An app" }
                         val gone = if (a.action == "deleted") a.undoneAt == null else a.action == "created" && a.undoneAt != null
-                        val computer = type == "computer"
                         val setting = type == "settings"
                         val undoable = a.entityId != null || setting
                         val line =
-                            when {
-                                computer ->
-                                    "$who ${a.action} this on ${a.changes["computer"]?.jsonPrimitive?.contentOrNull ?: "a computer"}"
-                                setting -> "$who changed this setting"
-                                else -> "$who ${activityVerbs[a.action] ?: a.action} this ${typeName(type).lowercase()}"
-                            }
+                            if (setting) "$who changed this setting"
+                            else "$who ${activityVerbs[a.action] ?: a.action} this ${typeName(type).lowercase()}"
                         ArzaCard(
                             onClick = a.entityId?.takeIf { !gone }?.let { id -> { onOpenEntityId(id) } },
                             padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),

@@ -35,7 +35,6 @@ type Service struct {
 	catalogs        []catalog.Provider
 	cacher          *media.Cacher
 	push            push.Sender
-	trays           *trayHub
 	fileNudge       chan struct{}
 	indexMu         sync.Mutex
 	httpClient      *http.Client
@@ -76,7 +75,6 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 			&catalog.Web{AppName: ua, Client: httpClient},
 		},
 		cacher:     &media.Cacher{Store: mgr.Files(), UserAgent: ua, Client: httpClient},
-		trays:      newTrayHub(),
 		fileNudge:  make(chan struct{}, 1),
 		codeTries:  map[string]int{},
 		httpClient: httpClient,
@@ -182,12 +180,11 @@ var allowedSettings = map[string]bool{
 	"currency":         true,
 	"time_zone":        true,
 	"weight_unit":      true,
-	"allow_computers":  true,
 	"allow_ai_updates": true,
 	"theme":            true,
 }
 
-var ownerOnlySettings = map[string]bool{"allow_computers": true, "allow_ai_updates": true}
+var ownerOnlySettings = map[string]bool{"allow_ai_updates": true}
 
 func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	if _, err := principal(ctx); err != nil {
@@ -199,7 +196,6 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	}
 	out := map[string]any{
 		"currency":         "USD",
-		"allow_computers":  false,
 		"allow_ai_updates": false,
 		"storage_mode":     "local",
 	}
@@ -274,7 +270,6 @@ var settingLabels = map[string]string{
 	"currency":         "Currency",
 	"time_zone":        "Time zone",
 	"weight_unit":      "Weight unit",
-	"allow_computers":  "Can use my computers",
 	"allow_ai_updates": "AI clients can install updates",
 	"theme":            "Theme",
 }

@@ -93,10 +93,6 @@ export function useLiveUpdates() {
           mark(["settings"])
           continue
         }
-        if (c.type === "device") {
-          mark(["devices"])
-          continue
-        }
         if (c.id) mark(["entity", c.id])
         if (c.parent_id) mark(["entity", c.parent_id])
         mark(["entity-links"])

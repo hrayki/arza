@@ -116,7 +116,7 @@ const settingsRoute = createRoute({
   path: "/settings",
   component: lazyRouteComponent(() => import("@/features/settings/settings-page"), "SettingsPage"),
   validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } => ({
-    tab: ["account", "devices", "ai", "updates"].includes(s.tab as string) ? (s.tab as SettingsTab) : undefined,
+    tab: ["account", "ai", "updates"].includes(s.tab as string) ? (s.tab as SettingsTab) : undefined,
   }),
 })
 

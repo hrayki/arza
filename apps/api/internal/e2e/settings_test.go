@@ -13,11 +13,11 @@ func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
 	ctx := userCtx("owner")
 	var ve *domain.ValidationError
 	for key, value := range map[string]any{
-		"time_zone":       "Mars/Base",
-		"currency":        "Euros",
-		"weight_unit":     "stone",
-		"theme":           "neon",
-		"allow_computers": "yes",
+		"time_zone":        "Mars/Base",
+		"currency":         "Euros",
+		"weight_unit":      "stone",
+		"theme":            "neon",
+		"allow_ai_updates": "yes",
 	} {
 		if err := svc.UpdateSetting(ctx, key, value); !errors.As(err, &ve) {
 			t.Errorf("%s = %v was accepted: %v", key, value, err)

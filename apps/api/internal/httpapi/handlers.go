@@ -933,54 +933,6 @@ func (s *Server) registerRoutes() {
 			return &struct{}{}, mapErr(s.svc.UpdateSetting(ctx, in.Body.Key, in.Body.Value))
 		})
 
-	huma.Register(api, huma.Operation{OperationID: "listDevices", Method: http.MethodGet, Path: "/api/v1/devices"},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body []service.DeviceStatus }, error) {
-			res, err := s.svc.ListDevices(ctx)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body []service.DeviceStatus }{Body: res}, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "registerDevice", Method: http.MethodPost, Path: "/api/v1/devices"},
-		func(ctx context.Context, in *struct {
-			Body struct {
-				Name     string `json:"name"`
-				Platform string `json:"platform,omitempty"`
-				Version  string `json:"version,omitempty"`
-			}
-		}) (*struct {
-			Body struct {
-				Token  string        `json:"token"`
-				Device *store.Device `json:"device"`
-			}
-		}, error) {
-			tok, dev, err := s.svc.RegisterDevice(ctx, in.Body.Name, in.Body.Platform, in.Body.Version)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			out := &struct {
-				Body struct {
-					Token  string        `json:"token"`
-					Device *store.Device `json:"device"`
-				}
-			}{}
-			out.Body.Token = tok
-			out.Body.Device = dev
-			return out, nil
-		})
-
-	huma.Register(api, huma.Operation{OperationID: "removeDevice", Method: http.MethodDelete, Path: "/api/v1/devices/{id}"},
-		func(ctx context.Context, in *struct {
-			ID string `path:"id"`
-		}) (*struct{}, error) {
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{}{}, mapErr(s.svc.RemoveDevice(ctx, id))
-		})
-
 	huma.Register(api, huma.Operation{OperationID: "listNotifications", Method: http.MethodGet, Path: "/api/v1/notifications"},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body []store.Notification }, error) {
 			if _, ok := domain.PrincipalFrom(ctx); !ok {
