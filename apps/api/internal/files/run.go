@@ -54,7 +54,13 @@ func run(ctx context.Context, limit time.Duration, program string, args ...strin
 	case limited.Err() != nil:
 		return nil, fmt.Errorf("%s took longer than %s", program, limit)
 	}
-	if why := strings.TrimSpace(said.String()); why != "" {
+	why := strings.TrimSpace(said.String())
+	for _, a := range args {
+		if filepath.IsAbs(a) {
+			why = strings.ReplaceAll(why, a, filepath.Base(a))
+		}
+	}
+	if why != "" {
 		return nil, fmt.Errorf("%s: %s", program, why)
 	}
 	return nil, fmt.Errorf("%s: %w", program, err)

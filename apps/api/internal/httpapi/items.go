@@ -3,9 +3,10 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
@@ -14,9 +15,7 @@ import (
 
 func (s *Server) registerItems() {
 	huma.Register(s.api, huma.Operation{OperationID: "listTypes", Method: http.MethodGet, Path: "/api/v1/types"},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body []*domain.EntityType }, error) {
-			return &struct{ Body []*domain.EntityType }{Body: domain.Types()}, nil
-		})
+		read(s, func(context.Context) ([]*domain.EntityType, error) { return domain.Types(), nil }))
 
 	huma.Register(s.api, huma.Operation{OperationID: "listEntities", Method: http.MethodGet, Path: "/api/v1/entities"},
 		func(ctx context.Context, in *struct {
@@ -25,111 +24,55 @@ func (s *Server) registerItems() {
 			RootOnly bool   `query:"root_only"`
 			Limit    int    `query:"limit"`
 			Offset   int    `query:"offset"`
-		}) (*struct{ Body []domain.EntitySummary }, error) {
-			var types []string
-			if in.Type != "" {
-				for _, t := range strings.Split(in.Type, ",") {
-					if s := strings.TrimSpace(t); s != "" {
-						types = append(types, s)
-					}
-				}
-			}
+		}) (*out[[]domain.EntitySummary], error) {
 			pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
 			if err != nil {
-				return nil, mapErr(err)
+				return nil, s.refuse(ctx, err)
 			}
 			res, err := s.svc.ListEntities(ctx, store.ListFilter{
-				Types: types, ParentID: pid, RootOnly: in.RootOnly, Limit: in.Limit, Offset: in.Offset,
+				Types: commaList(in.Type), ParentID: pid, RootOnly: in.RootOnly, Limit: in.Limit, Offset: in.Offset,
 			})
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body []domain.EntitySummary }{Body: res}, nil
+			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "createEntity", Method: http.MethodPost, Path: "/api/v1/entities"},
-		func(ctx context.Context, in *struct{ Body service.CreateEntityInput }) (*struct{ Body *domain.Entity }, error) {
-			res, err := s.svc.CreateEntity(ctx, in.Body)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *domain.Entity }{Body: res}, nil
+	huma.Register(s.api, huma.Operation{OperationID: "createEntity", Method: http.MethodPost, Path: "/api/v1/entities", MaxBodyBytes: maxNote, BodyReadTimeout: time.Minute},
+		func(ctx context.Context, in *struct{ Body service.CreateEntityInput }) (*out[*domain.Entity], error) {
+			e, err := s.svc.CreateEntity(ctx, in.Body)
+			return answer(ctx, s, e, err)
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "getEntity", Method: http.MethodGet, Path: "/api/v1/entities/{id}"},
-		func(ctx context.Context, in *struct {
-			ID string `path:"id"`
-		}) (*struct {
-			Body struct {
-				Entity    *domain.Entity    `json:"entity"`
-				Relations []domain.Relation `json:"relations"`
+		readOne(s, func(ctx context.Context, id uuid.UUID) (found struct {
+			Entity    *domain.Entity    `json:"entity"`
+			Relations []domain.Relation `json:"relations"`
+		}, err error) {
+			if found.Entity, err = s.svc.GetEntity(ctx, id); err != nil {
+				return found, err
 			}
-		}, error) {
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			e, err := s.svc.GetEntity(ctx, id)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			rels, err := s.svc.ListRelations(ctx, id)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			out := &struct {
-				Body struct {
-					Entity    *domain.Entity    `json:"entity"`
-					Relations []domain.Relation `json:"relations"`
-				}
-			}{}
-			out.Body.Entity = e
-			out.Body.Relations = rels
-			return out, nil
-		})
+			found.Relations, err = s.svc.ListRelations(ctx, id)
+			return found, err
+		}))
 
-	huma.Register(s.api, huma.Operation{OperationID: "updateEntity", Method: http.MethodPatch, Path: "/api/v1/entities/{id}"},
+	huma.Register(s.api, huma.Operation{OperationID: "updateEntity", Method: http.MethodPatch, Path: "/api/v1/entities/{id}", MaxBodyBytes: maxNote, BodyReadTimeout: time.Minute},
 		func(ctx context.Context, in *struct {
 			ID   string `path:"id"`
 			Body service.UpdateEntityInput
-		}) (*struct{ Body *domain.Entity }, error) {
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			e, err := s.svc.UpdateEntity(ctx, id, in.Body)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *domain.Entity }{Body: e}, nil
+		}) (*out[*domain.Entity], error) {
+			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
+				return s.svc.UpdateEntity(ctx, id, in.Body)
+			})
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "deleteEntity", Method: http.MethodDelete, Path: "/api/v1/entities/{id}"},
-		func(ctx context.Context, in *struct {
-			ID string `path:"id"`
-		}) (*struct{}, error) {
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{}{}, mapErr(s.svc.DeleteEntity(ctx, id))
-		})
+	huma.Register(s.api, huma.Operation{OperationID: "deleteEntity", Method: http.MethodDelete, Path: "/api/v1/entities/{id}"}, changeOne(s, s.svc.DeleteEntity))
 
 	huma.Register(s.api, huma.Operation{OperationID: "search", Method: http.MethodGet, Path: "/api/v1/search"},
 		func(ctx context.Context, in *struct {
 			Q     string `query:"q"`
 			Type  string `query:"type"`
 			Limit int    `query:"limit"`
-		}) (*struct{ Body []domain.EntitySummary }, error) {
-			var types []string
-			if in.Type != "" {
-				types = strings.Split(in.Type, ",")
-			}
-			res, err := s.svc.Search(ctx, in.Q, types, in.Limit)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body []domain.EntitySummary }{Body: res}, nil
+		}) (*out[[]domain.EntitySummary], error) {
+			res, err := s.svc.Search(ctx, in.Q, commaList(in.Type), in.Limit)
+			return answer(ctx, s, res, err)
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "linkEntities", Method: http.MethodPost, Path: "/api/v1/relations"},
@@ -140,16 +83,12 @@ func (s *Server) registerItems() {
 				Type     string `json:"type,omitempty"`
 				Label    string `json:"label,omitempty"`
 			}
-		}) (*struct{}, error) {
-			src, err := domain.ParseID("source_id", in.Body.SourceID)
-			if err != nil {
-				return nil, mapErr(err)
+		}) (*nothing, error) {
+			source, target, err := linkEnds(in.Body.SourceID, in.Body.TargetID)
+			if err == nil {
+				err = s.svc.LinkEntities(ctx, source, target, in.Body.Type, in.Body.Label)
 			}
-			dst, err := domain.ParseID("target_id", in.Body.TargetID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{}{}, mapErr(s.svc.LinkEntities(ctx, src, dst, in.Body.Type, in.Body.Label))
+			return done(ctx, s, err)
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "unlinkEntities", Method: http.MethodDelete, Path: "/api/v1/relations"},
@@ -157,30 +96,22 @@ func (s *Server) registerItems() {
 			SourceID string `query:"source_id"`
 			TargetID string `query:"target_id"`
 			Type     string `query:"type"`
-		}) (*struct{}, error) {
-			src, err := domain.ParseID("source_id", in.SourceID)
-			if err != nil {
-				return nil, mapErr(err)
+		}) (*nothing, error) {
+			source, target, err := linkEnds(in.SourceID, in.TargetID)
+			if err == nil {
+				err = s.svc.UnlinkEntities(ctx, source, target, in.Type)
 			}
-			dst, err := domain.ParseID("target_id", in.TargetID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{}{}, mapErr(s.svc.UnlinkEntities(ctx, src, dst, in.Type))
+			return done(ctx, s, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "entityLinks", Method: http.MethodGet, Path: "/api/v1/entities/{id}/links"},
-		func(ctx context.Context, in *struct {
-			ID string `path:"id"`
-		}) (*struct{ Body *service.EntityLinks }, error) {
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			res, err := s.svc.EntityLinks(ctx, id)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *service.EntityLinks }{Body: res}, nil
-		})
+	huma.Register(s.api, huma.Operation{OperationID: "entityLinks", Method: http.MethodGet, Path: "/api/v1/entities/{id}/links"}, readOne(s, s.svc.EntityLinks))
+}
+
+func linkEnds(source, target string) (uuid.UUID, uuid.UUID, error) {
+	from, err := domain.ParseID("source_id", source)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	to, err := domain.ParseID("target_id", target)
+	return from, to, err
 }

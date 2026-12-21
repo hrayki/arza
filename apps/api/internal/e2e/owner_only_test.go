@@ -41,7 +41,7 @@ var serviceMethods = map[caller]string{
 	aCredential: `AcceptPasswordReset AcceptSetupInvite AuthenticateBearer AuthenticateSession ExchangeOAuthCode HasAccount OpenFileLink RefreshOAuthToken RegisterOAuthClient SignIn
 		UseUploadLink ValidatePasswordReset ValidateSetupInvite VerifyLoginTOTP`,
 	serverItself:  `EnsureBuiltins GetSettingBool GetSettingString Shutdown StartBackground`,
-	takesNoCaller: `Config OnLeaseLost SetUpdateTrigger Storage`,
+	takesNoCaller: `Config Log OnLeaseLost SetUpdateTrigger Storage`,
 }
 
 func callEmpty(svc *service.Service, method string, ctx context.Context) error {

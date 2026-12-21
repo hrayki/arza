@@ -28,7 +28,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
-	"github.com/hrayki/arza/apps/api/internal/netguard"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -559,7 +558,7 @@ func (s *Service) ReadFileTable(ctx context.Context, id uuid.UUID, spec string) 
 	return out, nil
 }
 
-var errFetchTooLarge = fmt.Errorf("the file is larger than %d MB", MaxFetchedFile>>20)
+var errFetchTooLarge = domain.Invalid("url", "the file is larger than %d MB", MaxFetchedFile>>20)
 
 type capReader struct {
 	r    io.Reader
@@ -580,6 +579,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 	}
 	n, err := c.r.Read(p)
 	c.left -= int64(n)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = outside(err)
+	}
 	return n, err
 }
 
@@ -600,18 +602,15 @@ func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID
 	}
 	req.Header.Set("User-Agent", userAgent(s.cfg.Version))
 	res, err := outsideClient(s.cfg, fetchTimeout).Do(req)
-	if errors.Is(err, netguard.ErrPrivate) {
-		return nil, false, domain.Invalid("url", "refusing to fetch a private or local address")
-	}
 	if err != nil {
-		return nil, false, domain.Invalid("url", "couldn't fetch it: %s", err.Error())
+		return nil, false, outside(err)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, false, domain.Invalid("url", "the server answered HTTP %d", res.StatusCode)
+		return nil, false, domain.Refuse(domain.OutsideFailed, "%s answered with status %d", u.Host, res.StatusCode)
 	}
 	if res.ContentLength > MaxFetchedFile {
-		return nil, false, domain.Invalid("url", "%s", errFetchTooLarge.Error())
+		return nil, false, errFetchTooLarge
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -637,15 +636,7 @@ func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID
 	body := &capReader{r: res.Body, left: MaxFetchedFile, err: errFetchTooLarge}
 	e, dup, err := s.uploadFile(ctx, name, ct, body, res.ContentLength, folderID, dedupeInFolder)
 	if errors.Is(err, errFetchTooLarge) {
-		return nil, false, domain.Invalid("url", "%s", errFetchTooLarge.Error())
-	}
-	if err != nil && ctx.Err() == nil && !isValidation(err) {
-		return nil, false, domain.Invalid("url", "couldn't fetch it: %s", err.Error())
+		return nil, false, errFetchTooLarge
 	}
 	return e, dup, err
-}
-
-func isValidation(err error) bool {
-	var ve *domain.ValidationError
-	return errors.As(err, &ve) || errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrForbidden)
 }

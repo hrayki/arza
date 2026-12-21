@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -113,7 +115,7 @@ func (t *TVmaze) Search(ctx context.Context, query string, kind Kind) ([]Result,
 
 func (t *TVmaze) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if _, err := strconv.Atoi(id); err != nil {
-		return nil, fmt.Errorf("tvmaze: invalid id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not a TVmaze id", id)
 	}
 	var s tvmazeShow
 	if err := t.get(ctx, "/shows/"+id, url.Values{"embed": {"episodes"}}, &s); err != nil {

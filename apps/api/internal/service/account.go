@@ -30,10 +30,9 @@ const (
 )
 
 var (
-	ErrLinkExpired      = errors.New("this setup link has expired or was already used")
-	ErrResetLinkExpired = errors.New("this reset link has expired or was already used")
+	ErrLinkExpired      = domain.Refuse(domain.Gone, "this setup link has expired or was already used")
+	ErrResetLinkExpired = domain.Refuse(domain.Gone, "this reset link has expired or was already used")
 	ErrAlreadyInit      = errors.New("server already has an account")
-	ErrTOTPNeeded       = errors.New("two-factor code required")
 )
 
 type AuthStatus struct {

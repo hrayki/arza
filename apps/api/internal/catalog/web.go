@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/readable"
 )
 
@@ -24,7 +25,7 @@ func (w *Web) Supports(kind Kind) bool { return kind == KindArticle }
 func CanonicalURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("web: %q is not an http(s) link", raw)
+		return "", domain.Invalid("url", "%q is not an http or https address", raw)
 	}
 	u.Fragment = ""
 	u.Host = strings.ToLower(u.Host)
@@ -66,10 +67,10 @@ func (w *Web) read(ctx context.Context, link string) (*page, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("web: %s answered %d", link, res.StatusCode)
+		return nil, fmt.Errorf("%s answered with status %d", link, res.StatusCode)
 	}
 	if ct := res.Header.Get("Content-Type"); ct != "" && !strings.Contains(ct, "html") {
-		return nil, fmt.Errorf("web: %s is not a web page (%s)", link, ct)
+		return nil, fmt.Errorf("%s is not a web page (%s)", link, ct)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {

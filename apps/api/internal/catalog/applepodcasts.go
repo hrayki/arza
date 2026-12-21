@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -163,7 +165,7 @@ func (a *ApplePodcasts) Search(ctx context.Context, query string, kind Kind) ([]
 
 func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if !appleID.MatchString(id) {
-		return nil, fmt.Errorf("apple podcasts: invalid id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not an Apple Podcasts id", id)
 	}
 	shows, err := a.get(ctx, appleLookup, url.Values{"id": {id}, "entity": {"podcast"}})
 	if err != nil {
@@ -176,7 +178,7 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 		}
 	}
 	if s == nil {
-		return nil, fmt.Errorf("apple podcasts: %s not found", id)
+		return nil, domain.Invalid("provider_id", "Apple Podcasts has no podcast %s", id)
 	}
 	t := &Title{Provider: a.Name(), ID: id, Kind: KindPodcast, Title: strings.TrimSpace(s.CollectionName),
 		Poster: s.art(), Genres: s.genres(), Attribution: applePodcastsCredit,

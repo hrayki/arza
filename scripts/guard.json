@@ -1,5 +1,5 @@
 {
-  "Go results ignored with _": 134,
+  "Go results ignored with _": 117,
   "time.Sleep in Go tests": 0,
   "TypeScript casts to any, never or through unknown": 11,
   "localStorage and sessionStorage outside apps/web/src/lib": 9,

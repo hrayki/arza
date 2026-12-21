@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -24,8 +23,6 @@ const (
 var Kinds = []Kind{KindMovie, KindShow, KindBook, KindGame, KindPodcast, KindArticle}
 
 var leadingNumber = regexp.MustCompile(`^\d+(\.\d+)?`)
-
-var ErrNotConfigured = errors.New("the title catalog is not configured")
 
 type Result struct {
 	Provider string  `json:"provider"`

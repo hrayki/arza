@@ -15,7 +15,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/mcpserver"
-	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/webui"
 )
@@ -54,8 +53,11 @@ func New(svc *service.Service) *Server {
 	s.registerSeries()
 	s.registerMusic()
 	s.registerPhotos()
+	s.registerLive()
+	s.registerTransfer()
 	s.registerOAuth()
-	s.registerRawRoutes()
+	s.registerMCP()
+	s.mux.Handle("/", newStaticSite(webui.FS()))
 	return s
 }
 
@@ -69,7 +71,16 @@ var signInPaths = map[string]bool{
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(s.attachPrincipal(r))
+	if compressesAPI(r) {
+		gz := &gzipResponse{ResponseWriter: w}
+		defer gz.finish()
+		w = gz
+	}
+	ctx, err := s.attachPrincipal(r)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if r.Method == http.MethodPost && signInPaths[r.URL.Path] {
 		if !s.allowRate("signin:"+s.clientIP(r), 10) || !s.allowRate("signin", 60) {
 			w.Header().Set("Retry-After", "60")
@@ -77,28 +88,30 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if compressesAPI(r) {
-		gz := &gzipResponse{ResponseWriter: w}
-		defer gz.finish()
-		w = gz
-	}
-	s.mux.ServeHTTP(w, r)
+	s.mux.ServeHTTP(w, withRoute(r.WithContext(ctx)))
 }
 
-func (s *Server) attachPrincipal(r *http.Request) context.Context {
+func (s *Server) attachPrincipal(r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 	if authz := r.Header.Get("Authorization"); strings.HasPrefix(authz, "Bearer ") {
-		tok := strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))
-		if p, err := s.svc.AuthenticateBearer(ctx, tok); err == nil {
-			return domain.WithPrincipal(ctx, p)
+		p, err := s.svc.AuthenticateBearer(ctx, strings.TrimSpace(strings.TrimPrefix(authz, "Bearer ")))
+		if err == nil {
+			return domain.WithPrincipal(ctx, p), nil
+		}
+		if domain.ReasonOf(err) != domain.SignedOut {
+			return nil, err
 		}
 	}
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if p, err := s.svc.AuthenticateSession(ctx, c.Value); err == nil {
-			return domain.WithPrincipal(ctx, p)
+		p, err := s.svc.AuthenticateSession(ctx, c.Value)
+		if err == nil {
+			return domain.WithPrincipal(ctx, p), nil
+		}
+		if domain.ReasonOf(err) != domain.SignedOut {
+			return nil, err
 		}
 	}
-	return ctx
+	return ctx, nil
 }
 
 func (s *Server) clientIP(r *http.Request) string {
@@ -129,46 +142,17 @@ func (s *Server) allowRate(key string, perMin int) bool {
 	return l.Allow()
 }
 
-func (s *Server) registerRawRoutes() {
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true,"version":"` + Version + `"}`))
-	})
-
-	s.mux.Handle("GET /media/{key}", media.Handler(func() media.Store {
-		return s.svc.Storage().Files()
-	}))
-
-	mcpHandler := mcpserver.NewHandler(s.svc, Version)
+func (s *Server) registerMCP() {
+	mcp := mcpserver.NewHandler(s.svc, Version)
 	s.mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		if p, ok := domain.PrincipalFrom(r.Context()); !ok || !p.IsAI() {
-			pub := s.publicBase(r)
-			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, pub))
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource"`, s.publicBase(r)))
+			s.fail(w, r, domain.ErrUnauthorized)
 			return
 		}
-		mcpHandler.ServeHTTP(w, r)
+		r.Body = upload(w, r, mcpserver.MaxRequest)
+		mcp.ServeHTTP(w, r)
 	})
-
-	s.mux.HandleFunc("GET /api/v1/events", s.handleSSE)
-	s.mux.HandleFunc("POST /api/v1/files/upload", s.handleFileUpload)
-	s.mux.HandleFunc("PUT /api/v1/uploads/{id}/parts/{part}", s.handleUploadPart)
-	s.mux.HandleFunc("GET /api/v1/files/{id}/content", func(w http.ResponseWriter, r *http.Request) {
-		s.handleFileDownload(w, r, "content")
-	})
-	s.mux.HandleFunc("GET /api/v1/files/{id}/thumb", func(w http.ResponseWriter, r *http.Request) {
-		s.handleFileDownload(w, r, "thumb")
-	})
-	s.mux.HandleFunc("GET /api/v1/files/{id}/preview", func(w http.ResponseWriter, r *http.Request) {
-		s.handleFileDownload(w, r, "preview")
-	})
-	s.mux.HandleFunc("GET /api/v1/file-links/{token}", s.handleFileLinkDownload)
-	s.mux.HandleFunc("PUT /api/v1/file-links/{token}", s.handleFileLinkUpload)
-	s.mux.HandleFunc("POST /api/v1/file-links/{token}", s.handleFileLinkUpload)
-	s.mux.HandleFunc("GET /api/v1/export", s.handleExportZip)
-	s.mux.HandleFunc("POST /api/v1/import", s.handleImportZip)
-
-	s.mux.Handle("/", newStaticSite(webui.FS()))
 }
 
 func (s *Server) publicBase(r *http.Request) string {

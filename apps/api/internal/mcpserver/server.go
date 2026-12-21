@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -31,11 +32,16 @@ type idIn struct {
 	ID string `json:"id" jsonschema:"Item UUID"`
 }
 
+const (
+	MaxRequest  = 16 << 20
+	idleSession = 24 * time.Hour
+)
+
 func NewHandler(svc *service.Service, version string) http.Handler {
 	server := NewServer(svc, version)
 	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
-	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true})
+	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true, MaxRequestBodyBytes: MaxRequest, SessionTimeout: idleSession})
 }
 
 func NewServer(svc *service.Service, version string) *mcp.Server {

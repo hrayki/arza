@@ -74,17 +74,21 @@ func (s *staticSite) load(name string) *staticFile {
 }
 
 func (s *staticSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeProblem(w, http.StatusNotFound, "not found")
+		return
+	}
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 	f := s.load(name)
 	policy := cacheDay
 	switch {
 	case f == nil && (strings.HasPrefix(name, "api/") || strings.HasPrefix(name, "assets/")):
-		http.NotFound(w, r)
+		writeProblem(w, http.StatusNotFound, "not found")
 		return
 	case f == nil:
 		name, policy = "index.html", cacheRevalidate
 		if f = s.load(name); f == nil {
-			http.NotFound(w, r)
+			writeProblem(w, http.StatusNotFound, "not found")
 			return
 		}
 	case strings.HasPrefix(name, "assets/"):

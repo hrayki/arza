@@ -41,11 +41,10 @@ const fieldName = (location?: string) => location?.split(".").pop()?.replace(/_/
 function problemMessage(status: number, problem: unknown): string {
   if (typeof problem === "string" && problem.trim() && problem.length < 300 && !problem.trimStart().startsWith("<"))
     return sentence(problem.trim())
-  const p = (typeof problem === "object" && problem !== null ? problem : {}) as Problem & { error?: string }
+  const p = (typeof problem === "object" && problem !== null ? problem : {}) as Problem
   const fields = (p.errors ?? []).map((e) => [fieldName(e.location), e.message].filter(Boolean).join(": ")).filter(Boolean)
   if (fields.length) return sentence(fields.join("; "))
-  const said = p.detail || p.error
-  if (said) return sentence(said)
+  if (p.detail) return sentence(p.detail)
   return byStatus[status] ?? (status >= 500 ? `The server ran into a problem (${status})` : `Request failed (${status})`)
 }
 

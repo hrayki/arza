@@ -65,6 +65,9 @@ nothing.
   undone.
 - A schema change adds the next entry to `migrations` in `internal/db/db.go`, bumps `CurrentSchemaVersion`, and edits
   `schema.sql` to match, so new and existing databases end up the same.
+- An error the caller should read says why in `internal/domain/errors.go` (`domain.Invalid`, `domain.Refuse`), and
+  `explain` in `internal/httpapi/errors.go` turns the reason into a status. Any other error is unexpected: it goes to
+  the server's log and the caller only hears that something broke.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
 - Programs (`ffmpeg`, poppler, libheif) start through `run` in `internal/files/run.go`: they don't see the server's
   environment, which holds keys, and are stopped at a time limit.

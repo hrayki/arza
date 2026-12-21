@@ -37,7 +37,8 @@ func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query st
 	if p == nil {
 		return nil, domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
-	return p.Search(ctx, strings.TrimSpace(query), kind)
+	found, err := p.Search(ctx, strings.TrimSpace(query), kind)
+	return found, outside(err)
 }
 
 const (
@@ -90,7 +91,7 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 	}
 	t, err := prov.Fetch(ctx, kind, providerID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", outside(err)
 	}
 	md := map[string]any{
 		"provider":    t.Provider,
@@ -257,7 +258,7 @@ func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) 
 	}
 	episodes, err := reader.FeedEpisodes(ctx, feed)
 	if err != nil {
-		return 0, fmt.Errorf("read the podcast's feed: %w", err)
+		return 0, outside(err)
 	}
 	added := 0
 	err = s.library.Change(ctx, func(tx *store.Tx) error {
@@ -321,7 +322,7 @@ func (s *Service) RefreshTitle(ctx context.Context, id uuid.UUID, force bool) (*
 		}
 		t, err := prov.Fetch(ctx, catalog.KindShow, provID)
 		if err != nil {
-			return nil, err
+			return nil, outside(err)
 		}
 		md := make(map[string]any, len(e.Metadata)+4)
 		for k, v := range e.Metadata {
@@ -743,7 +744,8 @@ func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]cat
 	if !ok {
 		return []catalog.Edition{}, nil
 	}
-	return ol.Editions(ctx, workID)
+	editions, err := ol.Editions(ctx, workID)
+	return editions, outside(err)
 }
 
 func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionID string) (*domain.Entity, error) {
@@ -763,7 +765,7 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	}
 	ed, err := ol.Edition(ctx, strings.TrimSpace(editionID))
 	if err != nil {
-		return nil, domain.Invalid("edition_id", "%s", err.Error())
+		return nil, outside(err)
 	}
 	md := make(map[string]any, len(e.Metadata)+6)
 	for k, v := range e.Metadata {

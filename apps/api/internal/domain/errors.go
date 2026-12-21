@@ -8,11 +8,53 @@ import (
 	"github.com/google/uuid"
 )
 
-var (
-	ErrNotFound     = errors.New("not found")
-	ErrUnauthorized = errors.New("unauthorized")
-	ErrForbidden    = errors.New("forbidden")
+type Reason int
+
+const (
+	Unexpected Reason = iota
+	BadInput
+	SignedOut
+	NotAllowed
+	Missing
+	Gone
+	Changed
+	CutShort
+	OutsideFailed
 )
+
+type Refusal struct {
+	Reason  Reason
+	Message string
+}
+
+func (e *Refusal) Error() string { return e.Message }
+
+func Refuse(why Reason, format string, args ...any) error {
+	return &Refusal{Reason: why, Message: fmt.Sprintf(format, args...)}
+}
+
+var (
+	ErrNotFound     = Refuse(Missing, "not found")
+	ErrUnauthorized = Refuse(SignedOut, "unauthorized")
+	ErrForbidden    = Refuse(NotAllowed, "forbidden")
+)
+
+func ReasonOf(err error) Reason {
+	var refused *Refusal
+	var invalid *ValidationError
+	var conflict *ConflictError
+	switch {
+	case errors.As(err, &refused):
+		return refused.Reason
+	case errors.As(err, &invalid):
+		return BadInput
+	case errors.As(err, &conflict):
+		return Changed
+	case errors.Is(err, ErrForbidden):
+		return NotAllowed
+	}
+	return Unexpected
+}
 
 type HoldsHiddenError struct {
 	Type string

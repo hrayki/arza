@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
-	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
@@ -18,20 +17,16 @@ func (s *Server) registerMusic() {
 			Body struct {
 				TrackIDs []string `json:"track_ids"`
 			}
-		}) (*struct{}, error) {
+		}) (*nothing, error) {
 			id, err := domain.ParseID("id", in.ID)
 			if err != nil {
-				return nil, mapErr(err)
+				return nil, s.refuse(ctx, err)
 			}
-			var tids []uuid.UUID
-			for _, raw := range in.Body.TrackIDs {
-				tid, err := domain.ParseID("track_ids", raw)
-				if err != nil {
-					return nil, mapErr(err)
-				}
-				tids = append(tids, tid)
+			tracks, err := parseIDs("track_ids", in.Body.TrackIDs)
+			if err != nil {
+				return nil, s.refuse(ctx, err)
 			}
-			return &struct{}{}, mapErr(s.svc.SetPlaylistTracks(ctx, id, tids))
+			return done(ctx, s, s.svc.SetPlaylistTracks(ctx, id, tracks))
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "recordMusicListen", Method: http.MethodPost, Path: "/api/v1/music/listens"},
@@ -40,22 +35,19 @@ func (s *Server) registerMusic() {
 				TrackID   string  `json:"track_id"`
 				DurationS float64 `json:"duration_s,omitempty"`
 			}
-		}) (*struct{}, error) {
-			tid, err := domain.ParseID("track_id", in.Body.TrackID)
-			if err != nil {
-				return nil, mapErr(err)
+		}) (*nothing, error) {
+			track, err := domain.ParseID("track_id", in.Body.TrackID)
+			if err == nil {
+				err = s.svc.RecordListen(ctx, track, in.Body.DurationS)
 			}
-			return &struct{}{}, mapErr(s.svc.RecordListen(ctx, tid, in.Body.DurationS))
+			return done(ctx, s, err)
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "musicStats", Method: http.MethodGet, Path: "/api/v1/music/stats"},
 		func(ctx context.Context, in *struct {
 			Days int `query:"days"`
-		}) (*struct{ Body *service.MusicStatsSummary }, error) {
+		}) (*out[*service.MusicStatsSummary], error) {
 			res, err := s.svc.MusicStats(ctx, in.Days)
-			if err != nil {
-				return nil, mapErr(err)
-			}
-			return &struct{ Body *service.MusicStatsSummary }{Body: res}, nil
+			return answer(ctx, s, res, err)
 		})
 }

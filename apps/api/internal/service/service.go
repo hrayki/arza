@@ -90,6 +90,7 @@ func userAgent(version string) string {
 
 func (s *Service) Storage() *storage.Manager { return s.storage }
 func (s *Service) Config() config.Config     { return s.cfg }
+func (s *Service) Log() *slog.Logger         { return s.log }
 
 func (s *Service) Events(ctx context.Context) (<-chan live.Event, func(), error) {
 	if _, err := access.Owner(ctx); err != nil {

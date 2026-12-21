@@ -536,7 +536,7 @@ func Handler(store func() Store) http.Handler {
 			return
 		}
 		if err != nil {
-			http.Error(w, "media unavailable", http.StatusBadGateway)
+			http.Error(w, "The picture couldn't be read.", http.StatusBadGateway)
 			return
 		}
 		defer body.Close()

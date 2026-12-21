@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -463,7 +465,7 @@ func opening(extract string) string {
 
 func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if !wikidataID.MatchString(id) {
-		return nil, fmt.Errorf("wikipedia: invalid id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not a Wikidata id", id)
 	}
 	ents, err := w.entities(ctx, []string{id}, "labels|descriptions|claims|sitelinks")
 	if err != nil {
@@ -476,17 +478,17 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 		}
 	}
 	if !ok || (len(e.Claims) == 0 && len(e.Sitelinks) == 0) {
-		return nil, fmt.Errorf("wikipedia: %s not found", id)
+		return nil, domain.Invalid("provider_id", "Wikidata has no item %s", id)
 	}
 	switch kind {
 	case KindGame:
 		if !e.isGame() {
-			return nil, fmt.Errorf("wikipedia: %s is not a video game", id)
+			return nil, domain.Invalid("provider_id", "%s is not a video game", id)
 		}
 	default:
 		kind = KindMovie
 		if !e.isFilm() {
-			return nil, fmt.Errorf("wikipedia: %s is not a film", id)
+			return nil, domain.Invalid("provider_id", "%s is not a film", id)
 		}
 	}
 	t := &Title{

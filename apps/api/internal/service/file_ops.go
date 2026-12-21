@@ -266,7 +266,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}
 	total, err := files.PDFPageCount(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("id", err)
 	}
 	pages, err := files.ParsePageSpec(pageSpec, total, files.MaxPDFRenderPages)
 	if err != nil {
@@ -274,7 +274,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}
 	imgs, err := files.RenderPDFPages(ctx, p, pages, dpi)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("id", err)
 	}
 	return &PDFRenderResult{
 		ID:        e.ID,
@@ -299,7 +299,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 	}
 	total, err := files.PDFPageCount(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("id", err)
 	}
 	pages, err := files.ParsePageSpec(pageSpec, total, 500)
 	if err != nil {
@@ -307,7 +307,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 	}
 	outBytes, err := files.ExtractPDFPages(ctx, p, pages)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("id", err)
 	}
 	if folderID == nil {
 		folderID = e.ParentID
@@ -364,7 +364,7 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 	}
 	merged, err := files.MergePDFs(ctx, paths)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("ids", err)
 	}
 	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID, dedupeInFolder)
 	return created, err
@@ -388,7 +388,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 	}
 	outBytes, outMime, outExt, err := files.TransformImage(ctx, raw, e.Title, spec)
 	if err != nil {
-		return nil, domain.Invalid("transform", "%s", err.Error())
+		return nil, unreadable("transform", err)
 	}
 	if folderID == nil {
 		folderID = e.ParentID
@@ -418,7 +418,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 	}
 	extracted, err := files.ReadZipBounded(p, onlyPaths)
 	if err != nil {
-		return nil, domain.Invalid("archive", "%s", err.Error())
+		return nil, unreadable("archive", err)
 	}
 	if len(extracted) == 0 {
 		return nil, domain.Invalid("archive", "no matching files in archive")
@@ -527,7 +527,7 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 	}
 	outPath, outMime, outExt, cleanupOut, err := files.TransformMedia(ctx, inPath, spec)
 	if err != nil {
-		return nil, domain.Invalid("transform", "%s", err.Error())
+		return nil, unreadable("transform", err)
 	}
 	defer cleanupOut()
 

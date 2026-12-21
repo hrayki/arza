@@ -7,36 +7,37 @@ import (
 	"time"
 )
 
-func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
+const pingEvery = 25 * time.Second
+
+func (s *Server) registerLive() {
+	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	events, stop, err := s.svc.Events(r.Context())
 	if err != nil {
-		writeErr(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	defer stop()
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	_, _ = w.Write([]byte(": connected\n\n"))
-	flusher.Flush()
-	ping := time.NewTicker(25 * time.Second)
+	stream := http.NewResponseController(w)
+	send := func(text string) bool {
+		_, err := fmt.Fprint(w, text)
+		return err == nil && stream.Flush() == nil
+	}
+	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
-	for {
+	for open := send(": connected\n\n"); open; {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ping.C:
-			_, _ = w.Write([]byte(": ping\n\n"))
-			flusher.Flush()
+			open = send(": ping\n\n")
 		case ev := <-events:
-			b, _ := json.Marshal(ev)
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
-			flusher.Flush()
+			change, err := json.Marshal(ev)
+			open = err == nil && send(fmt.Sprintf("data: %s\n\n", change))
 		}
 	}
 }

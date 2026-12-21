@@ -23,7 +23,7 @@ const (
 	fileLinkUpload   = "upload"
 )
 
-var ErrFileLinkGone = errors.New("this link has expired or was already used")
+var ErrFileLinkGone = domain.Refuse(domain.Gone, "this link has expired or was already used")
 
 type FileLinkInfo struct {
 	URL       string    `json:"url"`

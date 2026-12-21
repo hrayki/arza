@@ -1,9 +1,9 @@
 package httpapi
 
 import (
-	"encoding/json"
-	"errors"
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"time"
@@ -11,49 +11,39 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
-func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
+func (s *Server) registerTransfer() {
+	s.mux.HandleFunc("GET /api/v1/export", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("format") == "readable" {
+			s.export(w, r, "arza-readable", s.svc.ExportReadableZip)
+			return
+		}
+		s.export(w, r, "arza-export", s.svc.ExportZip)
+	})
+
+	s.mux.HandleFunc("POST /api/v1/import", func(w http.ResponseWriter, r *http.Request) {
+		n, err := s.svc.ImportZip(r.Context(), upload(w, r, service.MaxUpload))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"imported": n})
+	})
+}
+
+func (s *Server) export(w http.ResponseWriter, r *http.Request, prefix string, write func(context.Context, io.Writer) error) {
 	tmp, err := os.CreateTemp("", "arza-export-*.zip")
 	if err != nil {
-		writeErr(w, err)
+		s.fail(w, r, err)
 		return
 	}
 	defer os.Remove(tmp.Name())
 	defer tmp.Close()
-	readable := r.URL.Query().Get("format") == "readable"
-	if readable {
-		err = s.svc.ExportReadableZip(r.Context(), tmp)
-	} else {
-		err = s.svc.ExportZip(r.Context(), tmp)
-	}
-	if err != nil {
-		writeErr(w, err)
+	if err := write(r.Context(), tmp); err != nil {
+		s.fail(w, r, err)
 		return
-	}
-	prefix := "arza-export"
-	if readable {
-		prefix = "arza-readable"
 	}
 	name := fmt.Sprintf("%s-%s.zip", prefix, time.Now().UTC().Format("2006-01-02"))
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
 	http.ServeContent(w, r, name, time.Now(), tmp)
-}
-
-func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
-	n, err := s.svc.ImportZip(r.Context(), http.MaxBytesReader(w, r.Body, service.MaxUpload))
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		writeErrStatus(w, http.StatusRequestEntityTooLarge, "the export is larger than this server accepts")
-		return
-	}
-	if errors.Is(err, service.ErrUploadCut) {
-		writeErrStatus(w, http.StatusBadRequest, service.ErrUploadCut.Error())
-		return
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"imported": n})
 }

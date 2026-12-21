@@ -48,10 +48,7 @@ object ApiErrors {
                     }
                 }
             if (fields.isNotEmpty()) return sentence(fields.joinToString("; "))
-            val detail =
-                listOf("detail", "error").firstNotNullOfOrNull { k ->
-                    (problem[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-                }
+            val detail = (problem["detail"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
             if (detail != null) return said(detail)
         }
         return byStatus[status] ?: if (status >= 500) "The server ran into a problem ($status)" else "Request failed ($status)"
