@@ -20,7 +20,8 @@ pnpm --filter web exec playwright install --only-shell chromium
 | `pnpm dev` | Run server (:7700) and web (:5173) |
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
 | `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
-| `pnpm check` | Run all checks: `check:server`, `check:web`, `check:android` |
+| `pnpm check` | Run every check at the same time and list the ones that failed |
+| `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does |
 | `pnpm --filter web exec vitest` | Run the web's tests again on every change |
 | `pnpm test:e2e` | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions) |
 | `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
@@ -36,6 +37,10 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 ## Checks
 
+`scripts/check.mjs` lists the checks. These need something from you when they fail:
+
+- **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
+- **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
@@ -44,6 +49,9 @@ The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.tes
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
 the older compiler API.
+
+CodeQL reads Kotlin while it compiles, so `codeql.yml` turns Gradle's build cache off: from a cached compile it reads
+nothing.
 
 ## Conventions
 

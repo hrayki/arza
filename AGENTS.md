@@ -13,7 +13,8 @@ before changing code.
 ## Before finishing
 
 - Update docs if behaviour changed (with approval).
-- Ensure `pnpm check` passes (`gofmt`, `go vet`, `staticcheck`, Go tests, Prettier, TypeScript, design check, knip, web
-  build, Android build, lint and unit tests). After changing HTTP handlers, run `pnpm gen:api`.
+- Ensure `pnpm check` passes. It covers format, lint, types, tests and builds for the server, web and Android.
+  [Checks](docs/development.md#checks) says what to do when one fails. After changing HTTP handlers, run
+  `pnpm gen:api`.
 - Verify changes live, not just compiled: API, MCP, web at `1280px` and `390px`, and Android as applicable.
 - Report what you verified and anything you could not check.
