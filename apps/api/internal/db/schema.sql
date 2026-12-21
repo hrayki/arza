@@ -196,17 +196,6 @@ CREATE TABLE IF NOT EXISTS push_devices (
     last_seen_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS devices (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL,
-    platform   TEXT NOT NULL DEFAULT '',
-    version    TEXT NOT NULL DEFAULT '',
-    token_hash BLOB NOT NULL UNIQUE,
-    last_seen  TEXT NOT NULL,
-    removed_at TEXT,
-    created_at TEXT NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
     value_json TEXT NOT NULL,

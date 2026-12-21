@@ -74,7 +74,7 @@ func TestSQLiteFTSAndSnapshotRestore(t *testing.T) {
 func TestOldDatabaseOpensAndDropsWhatWasRemoved(t *testing.T) {
 	ctx := context.Background()
 	dbPath := filepath.Join(t.TempDir(), "arza.db")
-	d := openVersion2(t, dbPath)
+	d := openOldVersion(t, dbPath, 2)
 	insert := func(id, typ, title string) {
 		t.Helper()
 		if _, err := d.ExecContext(ctx,
@@ -142,9 +142,9 @@ func TestOldDatabaseOpensAndDropsWhatWasRemoved(t *testing.T) {
 	}
 }
 
-func openVersion2(t *testing.T, path string) *sql.DB {
+func openOldVersion(t *testing.T, path string, version int) *sql.DB {
 	t.Helper()
-	schema, err := os.ReadFile("testdata/schema-v2.sql")
+	schema, err := os.ReadFile(fmt.Sprintf("testdata/schema-v%d.sql", version))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,9 +154,9 @@ func openVersion2(t *testing.T, path string) *sql.DB {
 	}
 	d.SetMaxOpenConns(1)
 	if _, err := d.Exec(string(schema)); err != nil {
-		t.Fatalf("version 2 schema: %v", err)
+		t.Fatalf("version %d schema: %v", version, err)
 	}
-	if _, err := d.Exec(`PRAGMA user_version = 2`); err != nil {
+	if _, err := d.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -206,7 +206,7 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	oldPath := filepath.Join(dir, "old.db")
-	old := openVersion2(t, oldPath)
+	old := openOldVersion(t, oldPath, 2)
 	for _, q := range []string{
 		`INSERT INTO account (id, username, display_name, password_hash, created_at, updated_at) VALUES (1, 'owner', 'Owner', 'x', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
 		`INSERT INTO sessions (id, token_hash, created_at, expires_at, last_seen_at, unlocked_until) VALUES ('s1', x'01', '2026-01-01T00:00:00Z', '2099-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z')`,
@@ -265,17 +265,8 @@ func TestUpgradedDatabaseMatchesANewOne(t *testing.T) {
 func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "arza.db")
-	schema, err := os.ReadFile("testdata/schema-v4.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, err := sql.Open("sqlite", "file:"+path+"?_pragma=foreign_keys(1)")
-	if err != nil {
-		t.Fatal(err)
-	}
-	old.SetMaxOpenConns(1)
+	old := openOldVersion(t, path, 4)
 	for _, q := range []string{
-		string(schema),
 		`INSERT INTO entities (id, type, title, body, properties, metadata, created_at, updated_at) VALUES
 			('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'book', 'Mort', '', '{"status":"want"}', '{"authors":["Terry Pratchett"],"year":1987}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
 			('01a23d00-e877-72df-856d-3d3fc4189cb9', 'series', 'Discworld', '', '{"kind":"book"}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
@@ -284,7 +275,6 @@ func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
 		`INSERT INTO entities_fts (entity_id, title, body, doc_text) VALUES
 			('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'Mort', '', ''), ('01a23d00-e877-72df-856d-3d3fc4189cb9', 'Discworld', '', '')`,
 		`INSERT INTO entities_trgm (entity_id, title) VALUES ('01a23d00-a12d-768a-8bac-9fbc6b5513b7', 'Mort')`,
-		`PRAGMA user_version = 4`,
 	} {
 		if _, err := old.ExecContext(ctx, q); err != nil {
 			t.Fatalf("%.40s: %v", q, err)
@@ -305,6 +295,52 @@ func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
 		}
 		if len(hits) != 1 || hits[0].Title != "Mort" {
 			t.Fatalf("%q after the upgrade: %+v", query, hits)
+		}
+	}
+}
+
+func TestUpgradeDropsPairedComputersAndKeepsTheRest(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "arza.db")
+	old := openOldVersion(t, path, 4)
+	for _, q := range []string{
+		`INSERT INTO entities (id, type, title, body, properties, metadata, created_at, updated_at) VALUES
+			('n1', 'note', 'Turn off allow_computers', 'computer', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO devices (id, name, platform, version, token_hash, last_seen, created_at) VALUES
+			('d1', 'laptop', 'linux', '0.5.0', x'01', '2026-01-02T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO settings (key, value_json, updated_at) VALUES
+			('allow_computers', 'true', '2026-01-01T00:00:00Z'),
+			('allow_ai_updates', 'true', '2026-01-01T00:00:00Z'),
+			('currency', '"EUR"', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO activity (id, entity_id, actor_kind, actor_id, actor_label, action, changes_json, created_at) VALUES
+			('computer', NULL, 'client', 'c1', 'Claude', 'ran', '{"type":"computer","title":"ls","computer":"laptop","method":"shell","outcome":"exit code 0"}', '2026-01-03T00:00:00Z'),
+			('allow-computers', NULL, 'user', 'owner', 'owner', 'updated', '{"type":"settings","title":"Can use my computers","setting":"allow_computers","before":null,"after":true}', '2026-01-02T00:00:00Z'),
+			('currency', NULL, 'user', 'owner', 'owner', 'updated', '{"type":"settings","title":"Currency","setting":"currency","before":null,"after":"EUR"}', '2026-01-01T00:00:00Z'),
+			('note', 'n1', 'user', 'owner', 'owner', 'created', '{"type":"note","title":"Turn off allow_computers"}', '2026-01-01T00:00:00Z')`,
+	} {
+		if _, err := old.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%.40s: %v", q, err)
+		}
+	}
+	old.Close()
+
+	d, err := db.Open(path)
+	if err != nil {
+		t.Fatalf("upgrade a version 4 database: %v", err)
+	}
+	defer d.Close()
+	for _, c := range []struct{ what, query, want string }{
+		{"tables of paired computers", `SELECT count(*) FROM sqlite_master WHERE name = 'devices'`, "0"},
+		{"settings", `SELECT group_concat(key || '=' || value_json, ' ') FROM (SELECT * FROM settings ORDER BY key)`, `allow_ai_updates=true currency="EUR"`},
+		{"activity", `SELECT group_concat(id, ' ') FROM (SELECT id FROM activity ORDER BY id)`, "currency note"},
+		{"notes", `SELECT group_concat(title || ': ' || body, ' ') FROM entities`, "Turn off allow_computers: computer"},
+	} {
+		var got string
+		if err := d.QueryRowContext(ctx, c.query).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", c.what, err)
+		}
+		if got != c.want {
+			t.Errorf("%s after the upgrade: %s, want %s", c.what, got, c.want)
 		}
 	}
 }
