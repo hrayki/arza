@@ -79,16 +79,16 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 		t.Fatalf("undo brought back %v", got)
 	}
 
-	if err := svc.UpdateSetting(ctx, "currency", "EUR"); err != nil {
+	if err := svc.UpdateSetting(ctx, "theme", "dark"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateSetting(ctx, "currency", "GBP"); err != nil {
+	if err := svc.UpdateSetting(ctx, "theme", "light"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, nil).ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.GetSettingString(ctx, "currency", ""); got != "EUR" {
+	if got := svc.GetSettingString(ctx, "theme", ""); got != "dark" {
 		t.Fatalf("undoing a setting left %q", got)
 	}
 }

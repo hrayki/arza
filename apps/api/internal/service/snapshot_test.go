@@ -24,7 +24,7 @@ func TestSignedInRequestsAreNotChangesWorthASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Config{DataDir: dir}, store.New(mainDB, nil), mgr, live.NewHub(), nil)
+	s := New(config.Config{DataDir: dir}, store.New(mainDB), mgr, live.NewHub(), nil)
 	if err := s.EnsureDevAccount(ctx, "owner", "arza-dev-password"); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestSignedInRequestsAreNotChangesWorthASnapshot(t *testing.T) {
 	if after != before {
 		t.Fatalf("signed-in requests count as %d changes to snapshot", after-before)
 	}
-	if err := s.store.Q().SetSetting(ctx, "currency", "EUR"); err != nil {
+	if err := s.store.Q().SetSetting(ctx, "theme", "dark"); err != nil {
 		t.Fatal(err)
 	}
 	if changed, _ := s.changeCount(ctx); changed == after {

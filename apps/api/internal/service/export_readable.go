@@ -81,7 +81,7 @@ This archive contains your library in plain formats other apps can open:
 - files/        Your uploaded files, photos and music under their real names and folders.
 - calendar.ics  Your calendar events and tasks (iCalendar format).
 - articles/     Saved offline copies of web articles (.html).
-- library/      JSON summaries of your books, movies, shows, games, podcasts, music, money and health data.
+- library/      JSON summaries of your books, movies, shows, games, podcasts and music.
 
 To restore into another Arza server with full history, relations and IDs, use "Export backup" instead.
 `, now.Format("2006-01-02"))

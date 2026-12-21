@@ -24,10 +24,7 @@ const (
 	KindInstant FieldKind = "instant"
 	KindEnum    FieldKind = "enum"
 	KindRef     FieldKind = "ref"
-	KindList    FieldKind = "list"
 )
-
-const MaxListRows = 100
 
 type Field struct {
 	Key         string    `json:"key"`
@@ -37,8 +34,6 @@ type Field struct {
 	Options     []string  `json:"options,omitempty"`
 	Targets     []string  `json:"targets,omitempty"`
 	Min         *float64  `json:"min,omitempty"`
-	Max         *float64  `json:"max,omitempty"`
-	Columns     []Field   `json:"columns,omitempty"`
 }
 
 type EntityType struct {
@@ -97,7 +92,7 @@ var registry = []*EntityType{
 	{
 		Name:        "event",
 		Label:       "Calendar event",
-		Description: "Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. Set cost/currency and subscription=true for recurring bills.",
+		Description: "Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date.",
 		HasBody:     true,
 		ParentTypes: []string{},
 		Fields: []Field{
@@ -110,9 +105,6 @@ var registry = []*EntityType{
 			{Key: "repeat", Label: "Repeat", Kind: KindEnum, Options: RepeatOptions, Description: "daily, weekly, monthly, or yearly."},
 			{Key: "repeat_every", Label: "Repeat every", Kind: KindInteger, Description: "Interval for repeat. Defaults to 1."},
 			{Key: "repeat_until", Label: "Repeat until", Kind: KindDate, Description: "Last occurrence date (inclusive)."},
-			{Key: "cost", Label: "Cost", Kind: KindNumber, Min: ptr(0), Description: "Cost per occurrence."},
-			{Key: "currency", Label: "Currency", Kind: KindText, Description: "ISO 4217 currency code."},
-			{Key: "subscription", Label: "Subscription", Kind: KindBool, Description: "True for a recurring bill or subscription."},
 		},
 		normalize: normalizeEvent,
 	},
@@ -277,56 +269,6 @@ var registry = []*EntityType{
 		ParentTypes: []string{},
 		Fields:      []Field{},
 	},
-	workoutType,
-	routineType,
-	measurementType,
-	healthDayType,
-	{
-		Name:        "money_account",
-		Label:       "Account",
-		Description: "A bank account, savings account, cash wallet, or card.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "kind", Label: "Kind", Kind: KindEnum, Options: []string{"current", "savings", "cash", "card", "other"}, Description: "Account type."},
-			{Key: "currency", Label: "Currency", Kind: KindText, Description: "ISO 4217 currency code."},
-			{Key: "opening_balance", Label: "Opening balance", Kind: KindNumber, Description: "Balance on opening_date."},
-			{Key: "opening_date", Label: "Since", Kind: KindDate, Description: "Opening balance date."},
-			{Key: "closed", Label: "Closed", Kind: KindBool, Description: "True when account is closed."},
-		},
-		normalize: normalizeMoney,
-	},
-	{
-		Name:        "transaction",
-		Label:       "Transaction",
-		Description: "Money spent, received, or transferred between accounts.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "amount", Label: "Amount", Kind: KindNumber, Min: ptr(0), Description: "Positive amount."},
-			{Key: "currency", Label: "Currency", Kind: KindText, Description: "ISO 4217 currency code."},
-			{Key: "kind", Label: "Kind", Kind: KindEnum, Options: []string{"spending", "income", "transfer"}, Description: "spending, income, or transfer."},
-			{Key: "date", Label: "Day", Kind: KindDate, Description: "Transaction date YYYY-MM-DD."},
-			{Key: "category", Label: "Category", Kind: KindText, Description: "Spending category."},
-			{Key: "account", Label: "Account", Kind: KindRef, Targets: []string{"money_account"}, Description: "Account id."},
-			{Key: "to_account", Label: "To account", Kind: KindRef, Targets: []string{"money_account"}, Description: "Destination account id for transfers."},
-			{Key: "receipt", Label: "Receipt", Kind: KindRef, Targets: []string{"file"}, Description: "Receipt file id."},
-		},
-		normalize: normalizeMoney,
-	},
-	{
-		Name:        "budget",
-		Label:       "Budget",
-		Description: "Monthly spending target for a category.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "category", Label: "Category", Kind: KindText, Description: "Category name."},
-			{Key: "amount", Label: "A month", Kind: KindNumber, Min: ptr(0), Description: "Monthly limit."},
-			{Key: "currency", Label: "Currency", Kind: KindText, Description: "ISO 4217 currency code."},
-		},
-		normalize: normalizeMoney,
-	},
 }
 
 func ptr(f float64) *float64 { return &f }
@@ -423,13 +365,8 @@ func normalizeValue(f Field, v any) (any, error) {
 		if f.Kind == KindInteger && n != math.Trunc(n) {
 			return nil, Invalid(field, "expected a whole number")
 		}
-		switch {
-		case f.Min != nil && f.Max != nil && (n < *f.Min || n > *f.Max):
-			return nil, Invalid(field, "must be between %v and %v", *f.Min, *f.Max)
-		case f.Min != nil && n < *f.Min:
+		if f.Min != nil && n < *f.Min {
 			return nil, Invalid(field, "must be at least %v", *f.Min)
-		case f.Max != nil && n > *f.Max:
-			return nil, Invalid(field, "must be at most %v", *f.Max)
 		}
 		return n, nil
 	case KindBool:
@@ -477,54 +414,8 @@ func normalizeValue(f Field, v any) (any, error) {
 			return nil, Invalid(field, "expected the id of: %s, got %q", strings.Join(f.Targets, ", "), s)
 		}
 		return id.String(), nil
-	case KindList:
-		rows, ok := v.([]any)
-		if !ok {
-			return nil, Invalid(field, "expected a list of objects")
-		}
-		if len(rows) > MaxListRows {
-			return nil, Invalid(field, "at most %d rows", MaxListRows)
-		}
-		out := make([]any, 0, len(rows))
-		for i, r := range rows {
-			obj, ok := r.(map[string]any)
-			if !ok {
-				return nil, Invalid(fmt.Sprintf("%s[%d]", field, i), "expected an object")
-			}
-			row := map[string]any{}
-			for k, cv := range obj {
-				col, ok := columnFor(f.Columns, k)
-				if !ok {
-					keys := make([]string, len(f.Columns))
-					for j, c := range f.Columns {
-						keys[j] = c.Key
-					}
-					return nil, Invalid(fmt.Sprintf("%s[%d].%s", field, i, k), "unknown column (allowed: %s)", strings.Join(keys, ", "))
-				}
-				if cv == nil {
-					continue
-				}
-				col.Key = fmt.Sprintf("%s[%d].%s", f.Key, i, k)
-				nv, err := normalizeValue(col, cv)
-				if err != nil {
-					return nil, err
-				}
-				row[k] = nv
-			}
-			out = append(out, row)
-		}
-		return out, nil
 	}
 	return nil, fmt.Errorf("field %s: unhandled kind %s", f.Key, f.Kind)
-}
-
-func columnFor(cols []Field, key string) (Field, bool) {
-	for _, c := range cols {
-		if c.Key == key {
-			return c, true
-		}
-	}
-	return Field{}, false
 }
 
 func toFloat(v any) (float64, bool) {
@@ -545,23 +436,11 @@ func toFloat(v any) (float64, bool) {
 }
 
 var RepeatOptions = []string{"daily", "weekly", "monthly", "yearly"}
-var Weekdays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
-var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 var timeOfDay = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 
 func normalizeEvent(p map[string]any) error {
 	if err := normalizeTiming(p); err != nil {
 		return err
-	}
-	if c, ok := p["currency"].(string); ok {
-		c = strings.ToUpper(strings.TrimSpace(c))
-		if !currencyCode.MatchString(c) {
-			return Invalid("properties.currency", "expected a three-letter ISO 4217 code like USD or EUR, got %q", c)
-		}
-		p["currency"] = c
-	}
-	if s, _ := p["subscription"].(bool); !s {
-		delete(p, "subscription")
 	}
 	return normalizeRepeat(p)
 }
@@ -672,25 +551,6 @@ func normalizeTask(p map[string]any) error {
 	p["repeat_every"] = every
 	if until, ok := p["repeat_until"].(string); ok && until < due {
 		return Invalid("properties.repeat_until", "must not be before due_date")
-	}
-	return nil
-}
-
-func normalizeMoney(p map[string]any) error {
-	if c, ok := p["currency"].(string); ok {
-		c = strings.ToUpper(strings.TrimSpace(c))
-		if !currencyCode.MatchString(c) {
-			return Invalid("properties.currency", "expected a 3-letter currency code like EUR or USD")
-		}
-		p["currency"] = c
-	}
-	if c, ok := p["category"].(string); ok {
-		c = strings.TrimSpace(c)
-		if c == "" {
-			delete(p, "category")
-		} else {
-			p["category"] = c
-		}
 	}
 	return nil
 }

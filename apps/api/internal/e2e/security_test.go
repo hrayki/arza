@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -365,5 +366,25 @@ func TestAIRelationsLeaveOutLockedAndTrashedItems(t *testing.T) {
 	}
 	if all, err := svc.ListRelations(uctx, note.ID); err != nil || len(all) != 3 {
 		t.Fatalf("the owner should still see every relation: %d %v", len(all), err)
+	}
+}
+
+func TestScheduleHidesLockedItemsFromAI(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	today := time.Now().UTC().Format("2006-01-02")
+	for _, locked := range []bool{false, true} {
+		if _, err := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "task", Title: "Call", Locked: locked,
+			Properties: map[string]any{"due_date": today}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mine, err := svc.ListSchedule(ctx, today, today, "UTC")
+	if err != nil || len(mine) != 2 {
+		t.Fatalf("owner sees %d of 2 tasks: %v", len(mine), err)
+	}
+	theirs, err := svc.ListSchedule(aiCtx("client"), today, today, "UTC")
+	if err != nil || len(theirs) != 1 {
+		t.Fatalf("an AI client sees %d tasks, want 1: %v", len(theirs), err)
 	}
 }

@@ -35,12 +35,7 @@ func startDisklessServer(t *testing.T, bucket media.Store) *service.Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mainDB.Close() })
-	openDB, err := db.OpenData(filepath.Join(dir, "opendata.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { openDB.Close() })
-	return service.New(config.Config{DataDir: dir, AllowPrivateNetwork: true}, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	return service.New(config.Config{DataDir: dir, AllowPrivateNetwork: true}, store.New(mainDB), mgr, live.NewHub(), nil)
 }
 
 func TestDisklessRestartKeepsTheLastWrite(t *testing.T) {

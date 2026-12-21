@@ -17,9 +17,6 @@ import (
 //go:embed schema.sql
 var schemaSQL string
 
-//go:embed opendata.sql
-var opendataSQL string
-
 const CurrentSchemaVersion = 7
 
 const FTSPeople = `COALESCE((SELECT group_concat(v, ' ') FROM (SELECT DISTINCT trim(p.value) AS v FROM (
@@ -159,18 +156,6 @@ func Open(path string) (*sql.DB, error) {
 	if err := migrate(d); err != nil {
 		d.Close()
 		return nil, err
-	}
-	return d, nil
-}
-
-func OpenData(path string) (*sql.DB, error) {
-	d, err := openSQLite(path)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := d.Exec(opendataSQL); err != nil {
-		d.Close()
-		return nil, fmt.Errorf("init opendata schema: %w", err)
 	}
 	return d, nil
 }

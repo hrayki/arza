@@ -29,11 +29,6 @@ func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.
 		t.Fatalf("open main db: %v", err)
 	}
 	t.Cleanup(func() { mainDB.Close() })
-	openDB, err := db.OpenData(filepath.Join(dir, "opendata.db"))
-	if err != nil {
-		t.Fatalf("open opendata db: %v", err)
-	}
-	t.Cleanup(func() { openDB.Close() })
 	mgr, err := storage.New(dir, storage.S3Config{})
 	if err != nil {
 		t.Fatalf("storage new: %v", err)
@@ -42,7 +37,7 @@ func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.
 	if configure != nil {
 		configure(&cfg)
 	}
-	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	svc := service.New(cfg, store.New(mainDB), mgr, live.NewHub(), nil)
 	return svc, dir
 }
 

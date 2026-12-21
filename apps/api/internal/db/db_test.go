@@ -287,7 +287,7 @@ func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
 		t.Fatalf("upgrade a version 4 database: %v", err)
 	}
 	defer d.Close()
-	q := store.New(d, nil).Q()
+	q := store.New(d).Q()
 	for _, query := range []string{"pratchett", "discworld", "prachett"} {
 		hits, err := q.SearchEntities(ctx, query, []string{"book"}, false, 10)
 		if err != nil {

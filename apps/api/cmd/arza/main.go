@@ -80,17 +80,8 @@ func bootWith(cfg config.Config, mgr *storage.Manager) (*service.Service, func()
 	if err != nil {
 		return nil, nil, err
 	}
-	openDB, err := db.OpenData(filepath.Join(cfg.DataDir, "opendata.db"))
-	if err != nil {
-		mainDB.Close()
-		return nil, nil, err
-	}
-	svc := service.New(cfg, store.New(mainDB, openDB), mgr, live.NewHub(), newLogger(cfg))
-	cleanup := func() {
-		openDB.Close()
-		mainDB.Close()
-	}
-	return svc, cleanup, nil
+	svc := service.New(cfg, store.New(mainDB), mgr, live.NewHub(), newLogger(cfg))
+	return svc, func() { mainDB.Close() }, nil
 }
 
 func newLogger(cfg config.Config) *slog.Logger {
@@ -374,10 +365,8 @@ func runOpenAPI() {
 	defer os.RemoveAll(dir)
 	mainDB, _ := db.Open(filepath.Join(dir, "arza.db"))
 	defer mainDB.Close()
-	openDB, _ := db.OpenData(filepath.Join(dir, "opendata.db"))
-	defer openDB.Close()
 	mgr, _ := storage.New(dir, storage.S3Config{})
-	svc := service.New(config.Config{DataDir: dir}, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	svc := service.New(config.Config{DataDir: dir}, store.New(mainDB), mgr, live.NewHub(), nil)
 	srv := httpapi.New(svc)
 	b, err := srv.API().OpenAPI().MarshalJSON()
 	if err != nil {

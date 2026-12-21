@@ -33,16 +33,11 @@ func testService(t *testing.T) *service.Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mainDB.Close() })
-	openDB, err := db.OpenData(filepath.Join(dir, "opendata.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { openDB.Close() })
 	mgr, err := storage.New(dir, storage.S3Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return service.New(config.Config{DataDir: dir}, store.New(mainDB, openDB), mgr, live.NewHub(), nil)
+	return service.New(config.Config{DataDir: dir}, store.New(mainDB), mgr, live.NewHub(), nil)
 }
 
 var owner = domain.WithPrincipal(context.Background(), domain.Principal{
