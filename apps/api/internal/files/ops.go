@@ -11,7 +11,6 @@ import (
 	"image/png"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -29,7 +28,6 @@ const (
 	MaxArchiveBytes     = 250 << 20
 	MaxMediaOutBytes    = 250 << 20
 	MaxMediaDurationSec = 1800.0
-	opsTimeout          = 90 * time.Second
 )
 
 type ArchiveEntry struct {
@@ -113,9 +111,7 @@ func PDFPageCount(ctx context.Context, pdfPath string) (int, error) {
 	if !Have("pdfinfo") {
 		return 0, errors.New("pdfinfo is not installed on this server")
 	}
-	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(tctx, "pdfinfo", pdfPath).Output()
+	out, err := run(ctx, 20*time.Second, "pdfinfo", pdfPath)
 	if err != nil {
 		return 0, fmt.Errorf("read pdf info: %w", err)
 	}
@@ -144,15 +140,11 @@ func RenderPDFPages(ctx context.Context, pdfPath string, pages []int, dpi int) (
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	imgs := make([][]byte, 0, len(pages))
 	for i, p := range pages {
 		prefix := filepath.Join(dir, fmt.Sprintf("p%d", i))
-		cmd := exec.CommandContext(tctx, "pdftoppm", "-jpeg", "-r", strconv.Itoa(dpi), "-f", strconv.Itoa(p), "-l", strconv.Itoa(p), "-singlefile", pdfPath, prefix)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("render page %d: %s", p, strings.TrimSpace(string(out)))
+		if _, err := run(ctx, opsLimit, "pdftoppm", "-jpeg", "-r", strconv.Itoa(dpi), "-f", strconv.Itoa(p), "-l", strconv.Itoa(p), "-singlefile", pdfPath, prefix); err != nil {
+			return nil, fmt.Errorf("render page %d: %w", p, err)
 		}
 		raw, err := os.ReadFile(prefix + ".jpg")
 		if err != nil {
@@ -177,13 +169,10 @@ func ExtractPDFPages(ctx context.Context, pdfPath string, pages []int) ([]byte, 
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	minP, maxP := slices.Min(pages), slices.Max(pages)
 	pattern := filepath.Join(dir, "page-%d.pdf")
-	if out, err := exec.CommandContext(tctx, "pdfseparate", "-f", strconv.Itoa(minP), "-l", strconv.Itoa(maxP), pdfPath, pattern).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("split pdf: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfseparate", "-f", strconv.Itoa(minP), "-l", strconv.Itoa(maxP), pdfPath, pattern); err != nil {
+		return nil, fmt.Errorf("split pdf: %w", err)
 	}
 	args := make([]string, 0, len(pages)+1)
 	for _, p := range pages {
@@ -198,8 +187,8 @@ func ExtractPDFPages(ctx context.Context, pdfPath string, pages []int) ([]byte, 
 	}
 	outPath := filepath.Join(dir, "extracted.pdf")
 	args = append(args, outPath)
-	if out, err := exec.CommandContext(tctx, "pdfunite", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("combine pdf pages: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfunite", args...); err != nil {
+		return nil, fmt.Errorf("combine pdf pages: %w", err)
 	}
 	return os.ReadFile(outPath)
 }
@@ -217,13 +206,10 @@ func MergePDFs(ctx context.Context, pdfPaths []string) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	outPath := filepath.Join(dir, "merged.pdf")
 	args := append(slices.Clone(pdfPaths), outPath)
-	if out, err := exec.CommandContext(tctx, "pdfunite", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("merge pdfs: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfunite", args...); err != nil {
+		return nil, fmt.Errorf("merge pdfs: %w", err)
 	}
 	return os.ReadFile(outPath)
 }
@@ -261,22 +247,9 @@ func PreviewJPEG(raw []byte, maxEdge int, quality int) ([]byte, error) {
 
 func TransformImage(ctx context.Context, data []byte, name string, spec ImageTransformSpec) ([]byte, string, string, error) {
 	ext := strings.ToLower(filepath.Ext(name))
-	decodable := data
-	if ext == ".heic" || ext == ".heif" {
-		tool := "heif-dec"
-		if !Have(tool) {
-			tool = "heif-convert"
-		}
-		if !Have(tool) {
-			return nil, "", "", errors.New("libheif tools are not installed on this server")
-		}
-		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
-			return command(ctx, tool, "-q", "92", in, out)
-		})
-		if err != nil {
-			return nil, "", "", fmt.Errorf("convert heif: %w", err)
-		}
-		decodable = jpg
+	decodable, err := withoutHEIC(ctx, data, ext)
+	if err != nil {
+		return nil, "", "", err
 	}
 	img, err := decodeImage(decodable)
 	if err != nil {
@@ -364,8 +337,8 @@ func TransformImage(ctx context.Context, data []byte, name string, spec ImageTra
 		if err := png.Encode(&buf, img); err != nil {
 			return nil, "", "", err
 		}
-		out, err := runTool(ctx, buf.Bytes(), ".png", ".webp", func(in, out string) *exec.Cmd {
-			return command(ctx, "ffmpeg", "-y", "-loglevel", "error", "-i", in, "-q:v", strconv.Itoa(quality), out)
+		out, err := converted(ctx, buf.Bytes(), ".png", ".webp", "ffmpeg", func(in, out string) []string {
+			return []string{"-y", "-loglevel", "error", "-i", in, "-q:v", strconv.Itoa(quality), out}
 		})
 		if err != nil {
 			return nil, "", "", fmt.Errorf("encode webp: %w", err)
@@ -530,11 +503,9 @@ func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec)
 	args = append(args, codecArgs...)
 	args = append(args, "-fs", strconv.Itoa(MaxMediaOutBytes), outPath)
 
-	tctx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(tctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+	if _, err := run(ctx, mediaLimit, "ffmpeg", args...); err != nil {
 		cleanup()
-		return "", "", "", nil, fmt.Errorf("ffmpeg failed: %s", strings.TrimSpace(string(out)))
+		return "", "", "", nil, err
 	}
 	info, err := os.Stat(outPath)
 	if err != nil || info.Size() == 0 {

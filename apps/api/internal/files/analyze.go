@@ -17,7 +17,6 @@ import (
 	"math"
 	"math/bits"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -87,11 +86,6 @@ func KindOf(mime, name string) string {
 	return "other"
 }
 
-func Have(tool string) bool {
-	_, err := exec.LookPath(tool)
-	return err == nil
-}
-
 func Analyze(ctx context.Context, path, mime, name string) Result {
 	r := Result{Kind: KindOf(mime, name)}
 	switch r.Kind {
@@ -138,38 +132,15 @@ func readHead(path string, n int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, n))
 }
 
-func toolOutput(outExt string, cmd func(out string) *exec.Cmd) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "arza-file-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	out := filepath.Join(dir, "out"+outExt)
-	if err := cmd(out).Run(); err != nil {
-		return nil, err
-	}
-	return os.ReadFile(out)
-}
-
 func analyzeImage(ctx context.Context, data []byte, name string, r *Result) {
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext == ".svg" {
 		analyzeSVG(data, r)
 		return
 	}
-	decodable := data
-	if ext == ".heic" || ext == ".heif" {
-		tool := "heif-dec"
-		if !Have(tool) {
-			tool = "heif-convert"
-		}
-		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
-			return command(ctx, tool, "-q", "90", in, out)
-		})
-		if err != nil {
-			return
-		}
-		decodable = jpg
+	decodable, err := withoutHEIC(ctx, data, ext)
+	if err != nil {
+		return
 	}
 	readEXIF(decodable, r)
 	img, err := decodeImage(decodable)
@@ -212,19 +183,9 @@ func RotateImage(ctx context.Context, data []byte, name string, degrees int) (*R
 	default:
 		return nil, fmt.Errorf("rotation must be 90, 180, or 270 degrees, got %d", degrees)
 	}
-	decodable := data
-	if ext == ".heic" || ext == ".heif" {
-		tool := "heif-dec"
-		if !Have(tool) {
-			tool = "heif-convert"
-		}
-		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
-			return command(ctx, tool, "-q", "92", in, out)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("decode HEIC: %w", err)
-		}
-		decodable = jpg
+	decodable, err := withoutHEIC(ctx, data, ext)
+	if err != nil {
+		return nil, err
 	}
 	img, err := decodeImage(decodable)
 	if err != nil {
@@ -265,19 +226,9 @@ func ComputeDHash(ctx context.Context, data []byte, name string) string {
 	if ext == ".svg" {
 		return ""
 	}
-	decodable := data
-	if ext == ".heic" || ext == ".heif" {
-		tool := "heif-dec"
-		if !Have(tool) {
-			tool = "heif-convert"
-		}
-		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
-			return command(ctx, tool, "-q", "80", in, out)
-		})
-		if err != nil {
-			return ""
-		}
-		decodable = jpg
+	decodable, err := withoutHEIC(ctx, data, ext)
+	if err != nil {
+		return ""
 	}
 	img, err := decodeImage(decodable)
 	if err != nil {
@@ -476,21 +427,20 @@ func thumbnail(img image.Image, width int) []byte {
 
 func analyzePDF(ctx context.Context, path string, r *Result) {
 	if Have("pdfinfo") {
-		if out, err := command(ctx, "pdfinfo", path).Output(); err == nil {
+		if out, err := run(ctx, analyzeLimit, "pdfinfo", path); err == nil {
 			if m := regexp.MustCompile(`(?m)^Pages:\s+(\d+)`).FindSubmatch(out); m != nil {
 				r.Pages, _ = strconv.Atoi(string(m[1]))
 			}
 		}
 	}
 	if Have("pdftotext") {
-		if out, err := command(ctx, "pdftotext", "-layout", "-enc", "UTF-8", path, "-").Output(); err == nil {
+		if out, err := run(ctx, analyzeLimit, "pdftotext", "-layout", "-enc", "UTF-8", path, "-"); err == nil {
 			r.Text = clipText(strings.TrimSpace(string(out)))
 		}
 	}
 	if Have("pdftoppm") {
-		if png, err := toolOutput(".png", func(out string) *exec.Cmd {
-			return command(ctx, "pdftoppm", "-png", "-f", "1", "-l", "1", "-scale-to", strconv.Itoa(ThumbWidth*2), "-singlefile",
-				path, strings.TrimSuffix(out, ".png"))
+		if png, err := made(ctx, analyzeLimit, ".png", "pdftoppm", func(out string) []string {
+			return []string{"-png", "-f", "1", "-l", "1", "-scale-to", strconv.Itoa(ThumbWidth * 2), "-singlefile", path, strings.TrimSuffix(out, ".png")}
 		}); err == nil {
 			if img, err := decodeImage(png); err == nil {
 				r.Thumb = thumbnail(img, ThumbWidth)
@@ -501,8 +451,8 @@ func analyzePDF(ctx context.Context, path string, r *Result) {
 
 func analyzeMedia(ctx context.Context, path string, r *Result) {
 	if Have("ffprobe") {
-		if out, err := command(ctx, "ffprobe", "-v", "error", "-show_entries",
-			"format=duration:format_tags:stream=codec_type,width,height:stream_tags", "-of", "json", path).Output(); err == nil {
+		if out, err := run(ctx, analyzeLimit, "ffprobe", "-v", "error", "-show_entries",
+			"format=duration:format_tags:stream=codec_type,width,height:stream_tags", "-of", "json", path); err == nil {
 			var probe struct {
 				Format struct {
 					Duration string            `json:"duration"`
@@ -535,9 +485,8 @@ func analyzeMedia(ctx context.Context, path string, r *Result) {
 	}
 	if r.Kind == "audio" {
 		if Have("ffmpeg") {
-			if jpg, err := toolOutput(".jpg", func(out string) *exec.Cmd {
-				return command(ctx, "ffmpeg", "-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1", "-vf",
-					"scale="+strconv.Itoa(CoverWidth)+":-2", "-y", out)
+			if jpg, err := made(ctx, analyzeLimit, ".jpg", "ffmpeg", func(out string) []string {
+				return []string{"-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=" + strconv.Itoa(CoverWidth) + ":-2", "-y", out}
 			}); err == nil {
 				if img, err := decodeImage(jpg); err == nil {
 					r.Thumb = thumbnail(img, CoverWidth)
@@ -553,9 +502,8 @@ func analyzeMedia(ctx context.Context, path string, r *Result) {
 	if r.Duration > 0 && r.Duration < 2 {
 		at = "0"
 	}
-	if jpg, err := toolOutput(".jpg", func(out string) *exec.Cmd {
-		return command(ctx, "ffmpeg", "-v", "error", "-ss", at, "-i", path, "-frames:v", "1", "-vf",
-			"scale="+strconv.Itoa(ThumbWidth)+":-2", "-y", out)
+	if jpg, err := made(ctx, analyzeLimit, ".jpg", "ffmpeg", func(out string) []string {
+		return []string{"-v", "error", "-ss", at, "-i", path, "-frames:v", "1", "-vf", "scale=" + strconv.Itoa(ThumbWidth) + ":-2", "-y", out}
 	}); err == nil {
 		if img, err := decodeImage(jpg); err == nil {
 			r.Thumb = thumbnail(img, ThumbWidth)
@@ -706,41 +654,4 @@ func clipText(s string) string {
 		s = s[:cut]
 	}
 	return strings.TrimSpace(s)
-}
-
-func runTool(_ context.Context, data []byte, inExt, outExt string, cmd func(in, out string) *exec.Cmd) ([]byte, error) {
-	dir, err := os.MkdirTemp("", "arza-file-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	in, out := filepath.Join(dir, "in"+inExt), filepath.Join(dir, "out"+outExt)
-	if err := os.WriteFile(in, data, 0o600); err != nil {
-		return nil, err
-	}
-	c := cmd(in, out)
-	if msg, err := c.CombinedOutput(); err != nil {
-		return nil, err
-	} else {
-		_ = msg
-	}
-	return os.ReadFile(out)
-}
-
-var safeEnv = func() []string {
-	keep := map[string]bool{"PATH": true, "HOME": true, "TMPDIR": true, "TMP": true, "TEMP": true, "LANG": true,
-		"LC_ALL": true, "SYSTEMROOT": true, "WINDIR": true, "PATHEXT": true}
-	var out []string
-	for _, kv := range os.Environ() {
-		if k, _, ok := strings.Cut(kv, "="); ok && keep[strings.ToUpper(k)] {
-			out = append(out, kv)
-		}
-	}
-	return out
-}()
-
-func command(ctx context.Context, name string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, name, args...)
-	c.Env = safeEnv
-	return c
 }

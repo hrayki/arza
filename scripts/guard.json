@@ -4,7 +4,8 @@
   "TypeScript casts to any, never or through unknown": 11,
   "localStorage and sessionStorage outside apps/web/src/lib": 9,
   "Kotlin !!": 46,
-  "Go comments": 30,
+  "Go comments": 29,
   "TypeScript and JavaScript comments": 89,
+  "Programs started outside internal/files/run.go": 0,
   "Kotlin comments": 0
 }

@@ -41,9 +41,9 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 - **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
-- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, TypeScript casts that turn checking off,
-  direct browser storage, Kotlin `!!` and code comments, and compares each count with its number in
-  `scripts/guard.json`. When a count goes up, the check names the new places and what to write instead. When it goes
+- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, programs the server starts outside
+  `internal/files/run.go`, TypeScript casts that turn checking off, direct browser storage, Kotlin `!!` and code
+  comments, and compares each count with its number in `scripts/guard.json`. When a count goes up, the check names the new places and what to write instead. When it goes
   down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
@@ -66,6 +66,8 @@ nothing.
 - A schema change adds the next entry to `migrations` in `internal/db/db.go`, bumps `CurrentSchemaVersion`, and edits
   `schema.sql` to match, so new and existing databases end up the same.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
+- Programs (`ffmpeg`, poppler, libheif) start through `run` in `internal/files/run.go`: they don't see the server's
+  environment, which holds keys, and are stopped at a time limit.
 - Every MCP tool is listed directly with `readOnly` and `destructive` hints (no catch-all tool wrappers).
 - AI clients must not be able to tell that a locked item exists
   ([how access works](architecture.md#inside-the-server)). A new `service` method reads with `s.library.View` and writes
