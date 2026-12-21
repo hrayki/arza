@@ -447,7 +447,10 @@ func (s *Server) registerRoutes() {
 			if err != nil {
 				return nil, mapErr(err)
 			}
-			rels, _ := s.svc.ListRelations(ctx, id)
+			rels, err := s.svc.ListRelations(ctx, id)
+			if err != nil {
+				return nil, mapErr(err)
+			}
 			out := &struct {
 				Body struct {
 					Entity    *domain.Entity    `json:"entity"`
@@ -899,10 +902,7 @@ func (s *Server) registerRoutes() {
 
 	huma.Register(api, huma.Operation{OperationID: "listNotifications", Method: http.MethodGet, Path: "/api/v1/notifications"},
 		func(ctx context.Context, _ *struct{}) (*struct{ Body []store.Notification }, error) {
-			if _, ok := domain.PrincipalFrom(ctx); !ok {
-				return nil, huma.Error401Unauthorized("unauthorized")
-			}
-			res, err := s.svc.Store().Q().ListNotifications(ctx, 50)
+			res, err := s.svc.ListNotifications(ctx)
 			if err != nil {
 				return nil, mapErr(err)
 			}

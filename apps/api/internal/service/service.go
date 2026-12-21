@@ -15,18 +15,20 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/config"
+	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/netguard"
 	"github.com/hrayki/arza/apps/api/internal/push"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type Service struct {
 	cfg             config.Config
-	store           *store.Store
+	library         *access.Library
 	storage         *storage.Manager
 	hub             *live.Hub
 	log             *slog.Logger
@@ -61,7 +63,7 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 	}
 	s := &Service{
 		cfg:     cfg,
-		store:   st,
+		library: access.New(st),
 		storage: mgr,
 		hub:     hub,
 		log:     log,
@@ -90,13 +92,21 @@ func userAgent(version string) string {
 	return "Arza/" + version + " (+https://github.com/hrayki/arza)"
 }
 
-func (s *Service) Store() *store.Store       { return s.store }
 func (s *Service) Storage() *storage.Manager { return s.storage }
-func (s *Service) Hub() *live.Hub            { return s.hub }
 func (s *Service) Config() config.Config     { return s.cfg }
 
+func (s *Service) Events(ctx context.Context) (<-chan live.Event, func(), error) {
+	if _, err := access.Owner(ctx); err != nil {
+		return nil, nil, err
+	}
+	events, stop := s.hub.Subscribe()
+	return events, stop, nil
+}
+
 func (s *Service) StartBackground(ctx context.Context) {
-	_ = s.EnsureBuiltins(ctx)
+	if err := s.EnsureBuiltins(ctx); err != nil {
+		s.log.Error("create the built-in folders", "err", err)
+	}
 	go s.runFileIndexer(ctx)
 	go s.runReminders(ctx)
 	go s.runSnapshots(ctx)
@@ -106,57 +116,22 @@ func (s *Service) StartBackground(ctx context.Context) {
 }
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
-	for _, b := range []struct {
-		key, title string
-	}{
-		{"music", "Music"},
-		{"photos", "Photos"},
-	} {
-		if _, err := s.store.Q().BuiltinFolder(ctx, b.key); err == nil {
-			continue
+	return s.library.Server(ctx, func(tx *store.Admin) error {
+		for _, b := range []struct{ key, title string }{{"music", "Music"}, {"photos", "Photos"}} {
+			if _, err := tx.BuiltinFolder(ctx, b.key); err == nil {
+				continue
+			} else if !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			if err := tx.InsertEntity(ctx, &domain.Entity{
+				ID: domain.NewID(), Type: "file_folder", Title: b.title,
+				Properties: map[string]any{}, Metadata: map[string]any{"builtin": b.key},
+			}); err != nil {
+				return err
+			}
 		}
-		e := &domain.Entity{
-			ID:         domain.NewID(),
-			Type:       "file_folder",
-			Title:      b.title,
-			Properties: map[string]any{},
-			Metadata:   map[string]any{"builtin": b.key},
-		}
-		if err := s.store.Q().InsertEntity(ctx, e); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func principal(ctx context.Context) (domain.Principal, error) {
-	p, ok := domain.PrincipalFrom(ctx)
-	if !ok {
-		return domain.Principal{}, domain.ErrUnauthorized
-	}
-	return p, nil
-}
-
-func writer(ctx context.Context) (domain.Principal, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return domain.Principal{}, err
-	}
-	if !p.CanWrite {
-		return domain.Principal{}, domain.ErrForbidden
-	}
-	return p, nil
-}
-
-func owner(ctx context.Context) (domain.Principal, error) {
-	p, err := principal(ctx)
-	if err != nil {
-		return domain.Principal{}, err
-	}
-	if p.Actor.Kind != domain.ActorUser {
-		return domain.Principal{}, domain.ErrForbidden
-	}
-	return p, nil
+		return nil
+	})
 }
 
 func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action string) {
@@ -182,10 +157,11 @@ var allowedSettings = map[string]bool{
 var ownerOnlySettings = map[string]bool{"allow_ai_updates": true}
 
 func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
-	if _, err := principal(ctx); err != nil {
+	view, err := s.library.View(ctx)
+	if err != nil {
 		return nil, err
 	}
-	raw, err := s.store.Q().GetSettings(ctx)
+	raw, err := view.GetSettings(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -204,54 +180,51 @@ func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
 	return out, nil
 }
 
-func (s *Service) GetSettingBool(ctx context.Context, key string) bool {
-	raw, err := s.store.Q().GetSettings(ctx)
+func (s *Service) setting(ctx context.Context, key string) any {
+	settings, err := s.GetSettings(access.AsServer(ctx))
 	if err != nil {
-		return false
+		s.log.Warn("read a setting", "key", key, "err", err)
 	}
-	b, _ := raw[key].(bool)
-	return b
+	return settings[key]
+}
+
+func (s *Service) GetSettingBool(ctx context.Context, key string) bool {
+	on, _ := s.setting(ctx, key).(bool)
+	return on
 }
 
 func (s *Service) GetSettingString(ctx context.Context, key, fallback string) string {
-	raw, err := s.store.Q().GetSettings(ctx)
-	if err != nil {
-		return fallback
-	}
-	if v, ok := raw[key].(string); ok && v != "" {
+	if v, ok := s.setting(ctx, key).(string); ok && v != "" {
 		return v
 	}
 	return fallback
 }
 
 func (s *Service) UpdateSetting(ctx context.Context, key string, value any) error {
-	p, err := writer(ctx)
+	who, err := access.Writer(ctx)
 	if err != nil {
 		return err
 	}
 	if !allowedSettings[key] {
 		return domain.Invalid("key", "unknown setting %q", key)
 	}
-	if p.IsAI() && ownerOnlySettings[key] {
+	if ownerOnlySettings[key] && !who.IsOwner() {
 		return domain.ErrForbidden
 	}
 	value, err = validSetting(key, value)
 	if err != nil {
 		return err
 	}
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		current, err := q.GetSettings(ctx)
+	err = s.library.Change(ctx, func(tx *store.Tx) error {
+		current, err := tx.GetSettings(ctx)
 		if err != nil {
 			return err
 		}
-		if err := q.SetSetting(ctx, key, value); err != nil {
+		if err := tx.SetSetting(ctx, key, value); err != nil {
 			return err
 		}
-		return q.RecordActivity(ctx, domain.Activity{
-			ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
-			Action:  domain.ActionUpdated,
-			Changes: map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value},
-		})
+		return tx.Record(ctx, nil, domain.ActionUpdated,
+			map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value})
 	})
 	if err != nil {
 		return err
@@ -306,13 +279,6 @@ const (
 
 func (s *Service) OnLeaseLost(f func()) { s.leaseLostHook = f }
 
-func (s *Service) changeCount(ctx context.Context) (int64, error) {
-	quiet := s.store.QuietChanges()
-	var n int64
-	err := s.store.DB().QueryRowContext(ctx, "SELECT total_changes()").Scan(&n)
-	return n - quiet, err
-}
-
 func (s *Service) runLease(ctx context.Context) {
 	if !s.storage.Remote() {
 		return
@@ -357,7 +323,7 @@ func (s *Service) runSnapshots(ctx context.Context) {
 		if s.leaseLost.Load() {
 			return
 		}
-		n, err := s.changeCount(ctx)
+		n, err := s.library.Changes(ctx)
 		if err != nil {
 			continue
 		}
@@ -383,19 +349,37 @@ func (s *Service) runSnapshots(ctx context.Context) {
 func (s *Service) writeRemoteSnapshot(ctx context.Context, label string) error {
 	s.snapMu.Lock()
 	defer s.snapMu.Unlock()
-	n, err := s.changeCount(ctx)
+	n, err := s.library.Changes(ctx)
 	if err != nil {
 		return err
 	}
 	if n == s.snapshotChanges {
 		return nil
 	}
-	if _, err := s.storage.WriteSnapshot(ctx, s.store.DB(), label); err != nil {
+	if _, err := s.storage.WriteSnapshot(ctx, s.library.ForSnapshot(), label); err != nil {
 		return err
 	}
 	s.snapshotChanges = n
 	_ = s.storage.PruneSnapshots(ctx)
 	return nil
+}
+
+func (s *Service) Snapshot(ctx context.Context, path string) (string, error) {
+	if err := access.Console(ctx); err != nil {
+		return "", err
+	}
+	if path == "" {
+		return s.storage.WriteSnapshot(ctx, s.library.ForSnapshot(), "manual")
+	}
+	return path, db.Snapshot(ctx, s.library.ForSnapshot(), path)
+}
+
+func (s *Service) CountItems(ctx context.Context) (counts map[string]int, err error) {
+	err = s.library.Console(ctx, func(tx *store.Admin) error {
+		counts, err = tx.EntityCounts(ctx)
+		return err
+	})
+	return counts, err
 }
 
 func (s *Service) Shutdown(ctx context.Context) error {

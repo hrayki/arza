@@ -143,20 +143,18 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
       },
     )
   }
-  const del = async (node: Node) => {
+  const del = (node: Node) => {
     const within = (n: Node): Node[] => n.children.flatMap((c) => [c, ...within(c)])
-    const inner = within(node)
-    await Promise.all(inner.map((c) => unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: c.id } } })).catch(() => null)))
     remove.mutate(node, {
       onSuccess: () => {
-        const deleted = [node, ...inner].map((n) => n.id)
+        const deleted = [node, ...within(node)].map((n) => n.id)
         if (params.noteId && deleted.includes(params.noteId)) navigate({ to: "/notes" })
         const n = deleted.length
         toast(`Deleted “${node.title || "Untitled"}”${n > 1 ? ` and ${n - 1} more` : ""}`, {
           action: {
             label: "Undo",
             onClick: async () => {
-              await Promise.all(deleted.map(restore))
+              await restore(node.id)
               qc.invalidateQueries({ queryKey: keys.tree })
             },
           },

@@ -11,7 +11,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
@@ -25,6 +24,11 @@ func newTestService(t *testing.T) (*service.Service, string) {
 func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.Service, string) {
 	t.Helper()
 	dir := t.TempDir()
+	return openTestService(t, dir, configure), dir
+}
+
+func openTestService(t *testing.T, dir string, configure func(*config.Config)) *service.Service {
+	t.Helper()
 	mainDB, err := db.Open(filepath.Join(dir, "arza.db"))
 	if err != nil {
 		t.Fatalf("open main db: %v", err)
@@ -38,8 +42,7 @@ func newTestServiceWith(t *testing.T, configure func(*config.Config)) (*service.
 	if configure != nil {
 		configure(&cfg)
 	}
-	svc := service.New(cfg, store.New(mainDB), mgr, live.NewHub(), nil)
-	return svc, dir
+	return newService(t, cfg, store.New(mainDB), mgr)
 }
 
 func userCtx(username string) context.Context {
@@ -173,7 +176,7 @@ func TestActivityUndoAndExportImportRoundTrip(t *testing.T) {
 	if err := svc2.EnsureDevAccount(context.Background(), "owner", "arza-dev-password"); err != nil {
 		t.Fatalf("seed account 2: %v", err)
 	}
-	imported, err := svc2.ImportZip(uctx, bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	imported, err := svc2.ImportZip(uctx, bytes.NewReader(zipBytes))
 	if err != nil || imported == 0 {
 		t.Fatalf("import zip failed: imported=%d err=%v", imported, err)
 	}
@@ -196,7 +199,7 @@ func TestUndoingAnEventEditLeavesOutFieldsEventsNoLongerHave(t *testing.T) {
 		t.Fatal(err)
 	}
 	edit := lastActivity(t, svc, ctx, &event.ID)
-	if _, err := svc.Store().DB().Exec(`UPDATE activity SET changes_json =
+	if _, err := storeOf(svc).DB().Exec(`UPDATE activity SET changes_json =
 		json_set(changes_json, '$.before.properties.cost', 900, '$.before.properties.currency', 'EUR', '$.before.properties.subscription', json('true'))
 		WHERE id = ?`, edit.ID.String()); err != nil {
 		t.Fatal(err)

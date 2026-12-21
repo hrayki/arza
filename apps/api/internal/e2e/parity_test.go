@@ -64,7 +64,7 @@ func TestReadableExportArchive(t *testing.T) {
 		t.Fatalf("create task: %v", err)
 	}
 	pngData := makeTestPNG(24, 16, true)
-	photos, err := o.svc.Store().Q().BuiltinFolder(ctx, "photos")
+	photos, err := everything(o.svc).BuiltinFolder(ctx, "photos")
 	if err != nil {
 		t.Fatalf("photos folder: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestPhotosPagingRotateFavouritesAndDuplicates(t *testing.T) {
 	if err := svc.EnsureBuiltins(ctx); err != nil {
 		t.Fatalf("builtins: %v", err)
 	}
-	photosRoot, err := svc.Store().Q().BuiltinFolder(ctx, "photos")
+	photosRoot, err := everything(svc).BuiltinFolder(ctx, "photos")
 	if err != nil {
 		t.Fatalf("photos folder: %v", err)
 	}
@@ -318,13 +318,10 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 		t.Fatalf("create artist: %v", err)
 	}
 	track := &domain.Entity{
-		ID: domain.NewID(), Type: "track", Title: "Roygbiv",
+		Type: "track", Title: "Roygbiv",
 		Properties: map[string]any{"artist": artist.ID.String(), "duration": 151.0},
-		Metadata:   map[string]any{},
 	}
-	if err := svc.Store().Q().InsertEntity(ctx, track); err != nil {
-		t.Fatalf("insert track: %v", err)
-	}
+	insert(t, svc, track)
 	if err := svc.RecordListen(ctx, track.ID, 151); err != nil {
 		t.Fatalf("record listen 1: %v", err)
 	}

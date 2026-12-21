@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
@@ -28,9 +29,7 @@ func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
 		t.Fatalf("time zone stored as %q", got)
 	}
 
-	if err := svc.Store().Q().SetSetting(context.Background(), "time_zone", "Mars/Base"); err != nil {
-		t.Fatal(err)
-	}
+	asServer(t, svc, func(tx *store.Admin) error { return tx.SetSetting(context.Background(), "time_zone", "Mars/Base") })
 	if _, err := svc.ListSchedule(ctx, "", "", ""); err != nil {
 		t.Fatalf("a time zone saved before validation breaks the schedule: %v", err)
 	}
@@ -39,13 +38,11 @@ func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
 func TestUndoRefusesASettingThatNoLongerExists(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := userCtx("owner")
-	q := svc.Store().Q()
-	if err := q.RecordActivity(ctx, domain.Activity{
-		ActorKind: domain.ActorUser, ActorID: "owner", Action: domain.ActionUpdated,
-		Changes: map[string]any{"type": "settings", "title": "Retired", "setting": "retired_setting", "before": true, "after": false},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	q := everything(svc)
+	asServer(t, svc, func(tx *store.Admin) error {
+		return tx.Record(ctx, nil, domain.ActionUpdated,
+			map[string]any{"type": "settings", "title": "Retired", "setting": "retired_setting", "before": true, "after": false})
+	})
 	acts, err := svc.ListActivity(ctx, nil, "", 1, 0)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("list activity: %+v %v", acts, err)

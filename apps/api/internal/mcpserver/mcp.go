@@ -179,14 +179,15 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		if err != nil {
 			return nil, nil, err
 		}
-		rels, _ := svc.ListRelations(ctx, id)
-		links, _ := svc.EntityLinks(ctx, id)
-		out := map[string]any{"item": e, "relations": rels}
-		if links != nil {
-			out["linked_items"] = links.Relations
-			out["backlinks"] = links.Backlinks
+		rels, err := svc.ListRelations(ctx, id)
+		if err != nil {
+			return nil, nil, err
 		}
-		return jsonResult(out), nil, nil
+		links, err := svc.EntityLinks(ctx, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		return jsonResult(map[string]any{"item": e, "relations": rels, "linked_items": links.Relations, "backlinks": links.Backlinks}), nil, nil
 	})
 
 	type createIn struct {
@@ -799,7 +800,9 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 		}
 		out := jsonResult(res)
 		if rendersApps(req) {
-			out.Meta = pickerMeta(ctx, svc, res)
+			if out.Meta, err = pickerMeta(ctx, svc, res); err != nil {
+				return nil, nil, err
+			}
 		}
 		return out, nil, nil
 	})

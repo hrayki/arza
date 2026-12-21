@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type TrackListenStat struct {
@@ -45,26 +46,22 @@ type MusicStatsSummary struct {
 }
 
 func (s *Service) RecordListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
-	p, err := writer(ctx)
-	if err != nil {
-		return err
-	}
-	if err := s.checkLockedForAI(ctx, p, &trackID); err != nil {
-		return err
-	}
-	e, err := s.store.Q().GetEntity(ctx, trackID, false)
-	if err != nil {
-		return err
-	}
-	if e.Type != "track" {
-		return domain.Invalid("track_id", "not a track")
-	}
-	if durationS <= 0 {
-		if d, ok := e.Properties["duration"].(float64); ok && d > 0 {
-			durationS = d
+	err := s.library.Change(ctx, func(tx *store.Tx) error {
+		e, err := tx.GetEntity(ctx, trackID, false)
+		if err != nil {
+			return err
 		}
-	}
-	if err := s.store.Q().InsertListen(ctx, trackID, durationS); err != nil {
+		if e.Type != "track" {
+			return domain.Invalid("track_id", "not a track")
+		}
+		if durationS <= 0 {
+			if d, ok := e.Properties["duration"].(float64); ok && d > 0 {
+				durationS = d
+			}
+		}
+		return tx.InsertListen(ctx, trackID, durationS)
+	})
+	if err != nil {
 		return err
 	}
 	s.publish("music_listen", trackID, nil, "created")
@@ -72,7 +69,7 @@ func (s *Service) RecordListen(ctx context.Context, trackID uuid.UUID, durationS
 }
 
 func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -81,23 +78,23 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 		t := time.Now().UTC().AddDate(0, 0, -days)
 		since = &t
 	}
-	counts, err := s.store.Q().MusicListenCounts(ctx, since, p.IsAI())
+	counts, err := view.MusicListenCounts(ctx, since)
 	if err != nil {
 		return nil, err
 	}
-	recentRows, err := s.store.Q().RecentListens(ctx, since, p.IsAI(), 20)
+	recentRows, err := view.RecentListens(ctx, since, 20)
 	if err != nil {
 		return nil, err
 	}
-	tracks, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "track")
+	tracks, err := view.AllOfTypes(ctx, "track")
 	if err != nil {
 		return nil, err
 	}
-	artists, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "artist")
+	artists, err := view.AllOfTypes(ctx, "artist")
 	if err != nil {
 		return nil, err
 	}
-	albums, err := s.store.Q().AllOfTypes(ctx, p.IsAI(), "album")
+	albums, err := view.AllOfTypes(ctx, "album")
 	if err != nil {
 		return nil, err
 	}

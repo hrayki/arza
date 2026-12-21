@@ -31,7 +31,7 @@ type ItemRow struct {
 }
 
 func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]ItemRow, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -43,11 +43,11 @@ func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]Ite
 			parents = append(parents, *it.ParentID)
 		}
 	}
-	series, err := s.store.Q().SeriesOf(ctx, ids, p.IsAI())
+	series, err := view.SeriesOf(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	titles, err := s.store.Q().TitlesOf(ctx, parents)
+	titles, err := view.TitlesOf(ctx, parents)
 	if err != nil {
 		return nil, err
 	}

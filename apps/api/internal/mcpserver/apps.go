@@ -152,22 +152,13 @@ func registerApps(s *mcp.Server, svc *service.Service) {
 	s.AddReceivingMiddleware(hideAppsFromOtherHosts)
 }
 
-func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Result) mcp.Meta {
+func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Result) (mcp.Meta, error) {
 	p, _ := domain.PrincipalFrom(ctx)
-	kept := map[string]any{}
-	for _, r := range results {
-		id, found, trashed, err := svc.Store().Q().FindByExternalID(ctx, r.Provider, r.ID)
-		if err != nil || !found || trashed {
-			continue
-		}
-		e, err := svc.GetEntity(ctx, id)
-		if err != nil {
-			continue
-		}
-		status, _ := e.Properties["status"].(string)
-		kept[r.ID] = map[string]any{"id": e.ID, "status": status}
+	kept, err := svc.TitlesInLibrary(ctx, results)
+	if err != nil {
+		return nil, err
 	}
-	return mcp.Meta{pickerMetaKey: map[string]any{"can_add": p.CanWrite, "in_library": kept}}
+	return mcp.Meta{pickerMetaKey: map[string]any{"can_add": p.CanWrite, "in_library": kept}}, nil
 }
 
 type seriesMember struct {

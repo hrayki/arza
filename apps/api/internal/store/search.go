@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"slices"
 	"sort"
 	"strings"
@@ -13,23 +12,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-const searchColumns = `e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at`
-
-func searchFilter(types []string, excludeLocked bool) (cte, cond string, args []any) {
-	if len(types) > 0 {
-		cond = ` AND e.type IN (?` + strings.Repeat(",?", len(types)-1) + `)`
-		for _, t := range types {
-			args = append(args, t)
-		}
-	}
-	if excludeLocked {
-		cte = lockedTreeCTE
-		cond += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	return cte, cond, args
-}
-
-func (q *Queries) SearchEntities(ctx context.Context, query string, types []string, excludeLocked bool, limit int) ([]domain.EntitySummary, error) {
+func (q *Queries) SearchEntities(ctx context.Context, query string, types []string, limit int) ([]domain.EntitySummary, error) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -38,11 +21,12 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	if ftsQuery == "" {
 		return []domain.EntitySummary{}, nil
 	}
-	cte, cond, filterArgs := searchFilter(types, excludeLocked)
+	cond, filterArgs := ofTypes(types)
+	cond += ` AND ` + q.seesInScan("e")
 	args := append([]any{ftsQuery}, filterArgs...)
 	args = append(args, strings.TrimSpace(query), "title : ("+ftsQuery+")", "people : ("+ftsQuery+")", limit)
-	rows, err := q.db.QueryContext(ctx, cte+
-		`SELECT `+searchColumns+`,
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+summaryColumns+`,
 		        CASE WHEN e.type IN ('file', 'article') AND COALESCE(e.body, '') = ''
 		             THEN snippet(entities_fts, 4, '[', ']', '...', 18)
 		             ELSE snippet(entities_fts, 3, '[', ']', '...', 18) END
@@ -63,7 +47,7 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	seen := map[uuid.UUID]bool{}
 	for rows.Next() {
 		var snip string
-		e, err := scanSearchRow(rows, &snip)
+		e, err := scanSummary(rows, &snip)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -81,14 +65,14 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	if len(out) < limit && len([]rune(phrase)) >= 3 {
 		tArgs := append([]any{`"` + phrase + `"`}, filterArgs...)
 		tArgs = append(tArgs, limit)
-		tRows, err := q.db.QueryContext(ctx, cte+
-			`SELECT `+searchColumns+` FROM entities_trgm t JOIN entities e ON e.id = t.entity_id
+		tRows, err := q.db.QueryContext(ctx,
+			`SELECT `+summaryColumns+` FROM entities_trgm t JOIN entities e ON e.id = t.entity_id
 			 WHERE entities_trgm MATCH ? AND e.deleted_at IS NULL`+cond+` LIMIT ?`, tArgs...)
 		if err != nil {
 			return nil, err
 		}
 		for tRows.Next() && len(out) < limit {
-			e, err := scanSearchRow(tRows)
+			e, err := scanSummary(tRows)
 			if err != nil {
 				tRows.Close()
 				return nil, err
@@ -100,34 +84,15 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 		}
 		tRows.Close()
 	}
-	if len(out) > 0 {
-		return out, nil
+	if len(out) == 0 {
+		if out, err = q.fuzzySearch(ctx, query, cond, filterArgs, limit); err != nil {
+			return nil, err
+		}
 	}
-	return q.fuzzySearch(ctx, query, cte, cond, filterArgs, limit)
+	return q.withoutHiddenRefs(ctx, out)
 }
 
-func scanSearchRow(rows *sql.Rows, extra ...any) (domain.EntitySummary, error) {
-	var idStr, typ, title, propsJSON, mdJSON, updated string
-	var parentStr sql.NullString
-	var locked int
-	dest := append([]any{&idStr, &typ, &title, &parentStr, &propsJSON, &mdJSON, &locked, &updated}, extra...)
-	if err := rows.Scan(dest...); err != nil {
-		return domain.EntitySummary{}, err
-	}
-	id, _ := uuid.Parse(idStr)
-	var pid *uuid.UUID
-	if parentStr.Valid && parentStr.String != "" {
-		p, _ := uuid.Parse(parentStr.String)
-		pid = &p
-	}
-	return domain.EntitySummary{
-		ID: id, Type: typ, Title: title, ParentID: pid,
-		Properties: parseJSONMap(propsJSON), Metadata: parseJSONMap(mdJSON),
-		Locked: locked != 0, UpdatedAt: parseTime(updated),
-	}, nil
-}
-
-func (q *Queries) fuzzySearch(ctx context.Context, query, cte, cond string, filterArgs []any, limit int) ([]domain.EntitySummary, error) {
+func (q *Queries) fuzzySearch(ctx context.Context, query, cond string, filterArgs []any, limit int) ([]domain.EntitySummary, error) {
 	words := searchWords(query)
 	var grams []string
 	seen := map[string]bool{}
@@ -154,8 +119,8 @@ func (q *Queries) fuzzySearch(ctx context.Context, query, cte, cond string, filt
 		return []domain.EntitySummary{}, nil
 	}
 	args := append([]any{strings.Join(grams, " OR ")}, filterArgs...)
-	rows, err := q.db.QueryContext(ctx, cte+
-		`SELECT `+searchColumns+`, t.people FROM entities_trgm t JOIN entities e ON e.id = t.entity_id
+	rows, err := q.db.QueryContext(ctx,
+		`SELECT `+summaryColumns+`, t.people FROM entities_trgm t JOIN entities e ON e.id = t.entity_id
 		 WHERE entities_trgm MATCH ? AND e.deleted_at IS NULL`+cond+`
 		 ORDER BY bm25(entities_trgm) LIMIT 300`, args...)
 	if err != nil {
@@ -169,7 +134,7 @@ func (q *Queries) fuzzySearch(ctx context.Context, query, cte, cond string, filt
 	var hits []hit
 	for rows.Next() {
 		var people string
-		e, err := scanSearchRow(rows, &people)
+		e, err := scanSummary(rows, &people)
 		if err != nil {
 			rows.Close()
 			return nil, err

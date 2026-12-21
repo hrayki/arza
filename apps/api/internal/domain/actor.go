@@ -28,8 +28,18 @@ type Principal struct {
 	TwoFactor bool
 }
 
+var Server = Principal{Actor: Actor{Kind: ActorSystem, ID: "server", Label: "Arza"}, CanWrite: true}
+
 func (p Principal) IsAI() bool {
 	return p.Actor.Kind == ActorClient
+}
+
+func (p Principal) IsOwner() bool {
+	return p.Actor.Kind == ActorUser
+}
+
+func (p Principal) SeesLocked() bool {
+	return p.Actor.Kind == ActorUser || p.Actor.Kind == ActorSystem
 }
 
 type principalKey struct{}

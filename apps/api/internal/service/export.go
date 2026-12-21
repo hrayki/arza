@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -32,10 +34,13 @@ type ExportManifest struct {
 var fileBlobFields = []string{"key", "thumb", "preview"}
 
 func (s *Service) ExportZip(ctx context.Context, w io.Writer) error {
-	if _, err := owner(ctx); err != nil {
+	if _, err := access.Owner(ctx); err != nil {
 		return err
 	}
-	q := s.store.Q()
+	q, err := s.library.View(ctx)
+	if err != nil {
+		return err
+	}
 	entities, err := q.AllEntitiesForExport(ctx)
 	if err != nil {
 		return err
@@ -142,6 +147,8 @@ func writeZipEntry(zw *zip.Writer, name string, r io.Reader) error {
 
 var importedFileKey = regexp.MustCompile(`^files/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(original|thumb|preview)(-[0-9a-f]{8})?(\.[^/\\\x00]{1,64})?$`)
 
+var ErrUploadCut = errors.New("the upload didn't finish")
+
 const maxImportedText = 16 << 20
 
 func zipEntryID(name, dir, ext string) (uuid.UUID, bool) {
@@ -162,15 +169,21 @@ func readZipEntry(f *zip.File, limit int64) (string, error) {
 	return string(b), err
 }
 
-func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int, error) {
-	p, err := writer(ctx)
+func (s *Service) ImportZip(ctx context.Context, r io.Reader) (int, error) {
+	if _, err := access.Owner(ctx); err != nil {
+		return 0, err
+	}
+	tmp, err := os.CreateTemp("", "arza-import-*.zip")
 	if err != nil {
 		return 0, err
 	}
-	if p.IsAI() {
-		return 0, domain.ErrForbidden
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	size, err := io.Copy(tmp, r)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", ErrUploadCut, err)
 	}
-	zr, err := zip.NewReader(r, size)
+	zr, err := zip.NewReader(tmp, size)
 	if err != nil {
 		return 0, domain.Invalid("file", "not an Arza export: %v", err)
 	}
@@ -209,7 +222,10 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 		return 0, domain.Invalid("file", "this export comes from a newer version of Arza; update this server first")
 	}
 
-	q := s.store.Q()
+	q, err := s.library.View(ctx)
+	if err != nil {
+		return 0, err
+	}
 	local := map[uuid.UUID]uuid.UUID{}
 	var plan []domain.Entity
 	planned := map[uuid.UUID]bool{}
@@ -299,7 +315,7 @@ func (s *Service) ImportZip(ctx context.Context, r io.ReaderAt, size int64) (int
 		}
 	}
 
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
+	err = s.library.Owner(ctx, func(q *store.Admin) error {
 		for i := range plan {
 			ent := plan[i]
 			ent.ParentID = nil

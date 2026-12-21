@@ -274,7 +274,6 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: Entit
               destructive: true,
             })
             if (!ok) return
-            await trashInside(folder.id, all)
             remove.mutate(folder, {
               onSuccess: () => {
                 qc.invalidateQueries({ queryKey: fileFoldersKey })
@@ -287,16 +286,6 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: Entit
         </P.Item>
       )}
     </>
-  )
-}
-
-async function trashInside(id: string, all: EntitySummary[]) {
-  const folders = all.filter((f) => f.id !== id && folderPath(all, f.id).some((p) => p.id === id))
-  const files = (await Promise.all([id, ...folders.map((f) => f.id)].map((parent_id) => listAll({ type: "file", parent_id })))).flat()
-  await Promise.all(
-    [...files, ...folders].map((e) =>
-      unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: e.id } } })).catch(() => undefined),
-    ),
   )
 }
 

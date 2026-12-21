@@ -20,7 +20,6 @@ type PhotoFilter struct {
 	Year          int
 	BeforeTakenAt string
 	BeforeID      string
-	ExcludeLocked bool
 	Limit         int
 }
 
@@ -47,22 +46,12 @@ type PhotoAlbumRow struct {
 
 const photoTakenExpr = `COALESCE(NULLIF(json_extract(e.metadata, '$.taken_at'), ''), e.created_at)`
 
-func photoTreeCTE(excludeLocked bool) string {
-	cte := `WITH RECURSIVE photo_folders(id) AS (
-		SELECT ?
-		UNION
-		SELECT f.id FROM entities f JOIN photo_folders pf ON f.parent_id = pf.id
-		WHERE f.type = 'file_folder' AND f.deleted_at IS NULL
-	)`
-	if excludeLocked {
-		cte += `, locked_tree(id) AS (
-		SELECT id FROM entities WHERE locked = 1 AND deleted_at IS NULL
-		UNION
-		SELECT e.id FROM entities e JOIN locked_tree lt ON e.parent_id = lt.id WHERE e.deleted_at IS NULL
-	)`
-	}
-	return cte + " "
-}
+const photoTreeCTE = `WITH RECURSIVE photo_folders(id) AS (
+	SELECT ?
+	UNION
+	SELECT f.id FROM entities f JOIN photo_folders pf ON f.parent_id = pf.id
+	WHERE f.type = 'file_folder' AND f.deleted_at IS NULL
+) `
 
 func (q *Queries) ListPhotos(ctx context.Context, f PhotoFilter) ([]PhotoRow, int, error) {
 	baseFolder := f.RootID
@@ -79,15 +68,13 @@ func (q *Queries) ListPhotos(ctx context.Context, f PhotoFilter) ([]PhotoRow, in
 			`e.type = 'file'`,
 			`e.deleted_at IS NULL`,
 			`json_extract(e.metadata, '$.kind') IN ('image', 'video')`,
+			q.sees("e"),
 		}
 		if f.Loose {
 			conds = append(conds, `e.parent_id = ?`)
 			args = append(args, baseFolder.String())
 		} else {
 			conds = append(conds, `e.parent_id IN (SELECT id FROM photo_folders)`)
-		}
-		if f.ExcludeLocked {
-			conds = append(conds, `e.id NOT IN (SELECT id FROM locked_tree)`)
 		}
 		if f.Favourite {
 			conds = append(conds, `json_extract(e.properties, '$.favourite') = 1`)
@@ -110,13 +97,13 @@ func (q *Queries) ListPhotos(ctx context.Context, f PhotoFilter) ([]PhotoRow, in
 
 	countWhere, countArgs := buildWhere(false)
 	var total int
-	if err := q.db.QueryRowContext(ctx, photoTreeCTE(f.ExcludeLocked)+`SELECT COUNT(*) FROM entities e`+countWhere, countArgs...).Scan(&total); err != nil {
+	if err := q.db.QueryRowContext(ctx, photoTreeCTE+`SELECT COUNT(*) FROM entities e`+countWhere, countArgs...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	pageWhere, pageArgs := buildWhere(true)
 	pageArgs = append(pageArgs, limit)
-	query := photoTreeCTE(f.ExcludeLocked) +
+	query := photoTreeCTE +
 		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
 		 FROM entities e` + pageWhere + ` ORDER BY taken_at DESC, e.id DESC LIMIT ?`
 	rows, err := q.db.QueryContext(ctx, query, pageArgs...)
@@ -127,19 +114,16 @@ func (q *Queries) ListPhotos(ctx context.Context, f PhotoFilter) ([]PhotoRow, in
 	return items, total, err
 }
 
-func (q *Queries) PhotosOnThisDay(ctx context.Context, rootID uuid.UUID, monthDay string, beforeYear int, excludeLocked bool) ([]PhotoRow, error) {
-	query := photoTreeCTE(excludeLocked) +
+func (q *Queries) PhotosOnThisDay(ctx context.Context, rootID uuid.UUID, monthDay string, beforeYear int) ([]PhotoRow, error) {
+	query := photoTreeCTE +
 		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
 		 FROM entities e
 		 WHERE e.type = 'file' AND e.deleted_at IS NULL
 		   AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
 		   AND e.parent_id IN (SELECT id FROM photo_folders)
 		   AND substr(` + photoTakenExpr + `, 6, 5) = ?
-		   AND CAST(substr(` + photoTakenExpr + `, 1, 4) AS INTEGER) < ?`
-	if excludeLocked {
-		query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	query += ` ORDER BY taken_at DESC, e.id DESC LIMIT 60`
+		   AND CAST(substr(` + photoTakenExpr + `, 1, 4) AS INTEGER) < ?
+		   AND ` + q.sees("e") + ` ORDER BY taken_at DESC, e.id DESC LIMIT 60`
 	rows, err := q.db.QueryContext(ctx, query, rootID.String(), monthDay, beforeYear)
 	if err != nil {
 		return nil, err
@@ -147,17 +131,14 @@ func (q *Queries) PhotosOnThisDay(ctx context.Context, rootID uuid.UUID, monthDa
 	return scanPhotoRows(rows)
 }
 
-func (q *Queries) PhotoYears(ctx context.Context, rootID uuid.UUID, excludeLocked bool) ([]int, error) {
-	query := photoTreeCTE(excludeLocked) +
+func (q *Queries) PhotoYears(ctx context.Context, rootID uuid.UUID) ([]int, error) {
+	query := photoTreeCTE +
 		`SELECT DISTINCT CAST(substr(` + photoTakenExpr + `, 1, 4) AS INTEGER) AS yr
 		 FROM entities e
 		 WHERE e.type = 'file' AND e.deleted_at IS NULL
 		   AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
-		   AND e.parent_id IN (SELECT id FROM photo_folders)`
-	if excludeLocked {
-		query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	query += ` ORDER BY yr DESC`
+		   AND e.parent_id IN (SELECT id FROM photo_folders)
+		   AND ` + q.sees("e") + ` ORDER BY yr DESC`
 	rows, err := q.db.QueryContext(ctx, query, rootID.String())
 	if err != nil {
 		return nil, err
@@ -176,14 +157,10 @@ func (q *Queries) PhotoYears(ctx context.Context, rootID uuid.UUID, excludeLocke
 	return out, rows.Err()
 }
 
-func (q *Queries) PhotoAlbums(ctx context.Context, rootID uuid.UUID, excludeLocked bool) ([]PhotoAlbumRow, error) {
-	cte := photoTreeCTE(excludeLocked)
-	folderQuery := cte + `SELECT e.id, e.title, e.parent_id FROM entities e
-		WHERE e.id IN (SELECT id FROM photo_folders) AND e.id != ? AND e.deleted_at IS NULL`
-	if excludeLocked {
-		folderQuery += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	folderQuery += ` ORDER BY lower(e.title), e.id`
+func (q *Queries) PhotoAlbums(ctx context.Context, rootID uuid.UUID) ([]PhotoAlbumRow, error) {
+	folderQuery := photoTreeCTE + `SELECT e.id, e.title, e.parent_id FROM entities e
+		WHERE e.id IN (SELECT id FROM photo_folders) AND e.id != ? AND e.deleted_at IS NULL
+		  AND ` + q.sees("e") + ` ORDER BY lower(e.title), e.id`
 	rows, err := q.db.QueryContext(ctx, folderQuery, rootID.String(), rootID.String())
 	if err != nil {
 		return nil, err
@@ -215,22 +192,22 @@ func (q *Queries) PhotoAlbums(ctx context.Context, rootID uuid.UUID, excludeLock
 	for _, f := range folders {
 		var cnt int
 		var coverIDStr, coverThumb sql.NullString
-		sub := photoTreeCTE(excludeLocked) + `
+		sub := photoTreeCTE + `
 			SELECT COUNT(*),
 			       (SELECT e2.id FROM entities e2
 			        WHERE e2.type = 'file' AND e2.deleted_at IS NULL
 			          AND json_extract(e2.metadata, '$.kind') IN ('image', 'video')
-			          AND e2.parent_id IN (SELECT id FROM photo_folders)` + lockedClause(excludeLocked, "e2") + `
+			          AND e2.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e2") + `
 			        ORDER BY COALESCE(NULLIF(json_extract(e2.metadata, '$.taken_at'), ''), e2.created_at) DESC, e2.id DESC LIMIT 1),
 			       (SELECT COALESCE(json_extract(e2.metadata, '$.thumb'), '') FROM entities e2
 			        WHERE e2.type = 'file' AND e2.deleted_at IS NULL
 			          AND json_extract(e2.metadata, '$.kind') IN ('image', 'video')
-			          AND e2.parent_id IN (SELECT id FROM photo_folders)` + lockedClause(excludeLocked, "e2") + `
+			          AND e2.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e2") + `
 			        ORDER BY COALESCE(NULLIF(json_extract(e2.metadata, '$.taken_at'), ''), e2.created_at) DESC, e2.id DESC LIMIT 1)
 			FROM entities e
 			WHERE e.type = 'file' AND e.deleted_at IS NULL
 			  AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
-			  AND e.parent_id IN (SELECT id FROM photo_folders)` + lockedClause(excludeLocked, "e")
+			  AND e.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e")
 		if err := q.db.QueryRowContext(ctx, sub, f.id.String()).Scan(&cnt, &coverIDStr, &coverThumb); err != nil {
 			return nil, err
 		}
@@ -245,24 +222,14 @@ func (q *Queries) PhotoAlbums(ctx context.Context, rootID uuid.UUID, excludeLock
 	return out, nil
 }
 
-func lockedClause(excludeLocked bool, alias string) string {
-	if !excludeLocked {
-		return ""
-	}
-	return fmt.Sprintf(` AND %s.id NOT IN (SELECT id FROM locked_tree)`, alias)
-}
-
-func (q *Queries) AllPhotoImages(ctx context.Context, rootID uuid.UUID, excludeLocked bool) ([]PhotoRow, error) {
-	query := photoTreeCTE(excludeLocked) +
+func (q *Queries) AllPhotoImages(ctx context.Context, rootID uuid.UUID) ([]PhotoRow, error) {
+	query := photoTreeCTE +
 		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
 		 FROM entities e
 		 WHERE e.type = 'file' AND e.deleted_at IS NULL
 		   AND json_extract(e.metadata, '$.kind') = 'image'
-		   AND e.parent_id IN (SELECT id FROM photo_folders)`
-	if excludeLocked {
-		query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	query += ` ORDER BY taken_at DESC, e.id DESC`
+		   AND e.parent_id IN (SELECT id FROM photo_folders)
+		   AND ` + q.sees("e") + ` ORDER BY taken_at DESC, e.id DESC`
 	rows, err := q.db.QueryContext(ctx, query, rootID.String())
 	if err != nil {
 		return nil, err
@@ -301,54 +268,29 @@ func scanPhotoRows(rows *sql.Rows) ([]PhotoRow, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID, excludeLocked bool) ([]domain.EntitySummary, error) {
+func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {
 	return q.queryEntities(ctx, entityQuery{
-		excludeLocked: excludeLocked,
-		cond:          `e.id != ? AND e.body LIKE ?`,
-		args:          []any{targetID.String(), "%arza:" + targetID.String() + "%"},
-		limit:         100,
+		cond:  `e.id != ? AND e.body LIKE ?`,
+		args:  []any{targetID.String(), "%arza:" + targetID.String() + "%"},
+		limit: 100,
 	})
 }
 
-func (q *Queries) ListTrash(ctx context.Context, types []string, excludeLocked bool, limit, offset int) ([]domain.EntitySummary, error) {
+func (q *Queries) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	limit = min(limit, 200)
-	query := ""
-	if excludeLocked {
-		query = `WITH RECURSIVE locked_tree(id) AS (
-			SELECT id FROM entities WHERE locked = 1
-			UNION
-			SELECT e.id FROM entities e JOIN locked_tree lt ON e.parent_id = lt.id
-		) `
-	}
-	query += `SELECT e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at FROM entities e WHERE e.deleted_at IS NOT NULL`
-	var args []any
-	if len(types) > 0 {
-		query += ` AND e.type IN (?` + strings.Repeat(",?", len(types)-1) + `)`
-		for _, t := range types {
-			args = append(args, t)
-		}
-	}
-	if excludeLocked {
-		query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-	}
-	query += ` ORDER BY e.deleted_at DESC, e.id DESC LIMIT ? OFFSET ?`
-	args = append(args, limit, max(0, offset))
-	rows, err := q.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	return q.scanSummaries(ctx, rows, false, nil)
+	cond, args := ofTypes(types)
+	args = append(args, min(limit, 200), max(0, offset))
+	return q.scanSummaries(ctx, `SELECT `+summaryColumns+` FROM entities e WHERE e.deleted_at IS NOT NULL`+cond+` AND `+q.sees("e")+
+		` ORDER BY e.deleted_at DESC, e.id DESC LIMIT ? OFFSET ?`, args...)
 }
 
-func (q *Queries) PinnedNotes(ctx context.Context, excludeLocked bool) ([]domain.Entity, error) {
+func (q *Queries) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
 	summaries, err := q.queryEntities(ctx, entityQuery{
-		types:         []string{"note"},
-		excludeLocked: excludeLocked,
-		cond:          `json_extract(e.properties, '$.pinned') = 1`,
-		limit:         20,
+		types: []string{"note"},
+		cond:  `json_extract(e.properties, '$.pinned') = 1`,
+		limit: 20,
 	})
 	if err != nil {
 		return nil, err
@@ -356,9 +298,10 @@ func (q *Queries) PinnedNotes(ctx context.Context, excludeLocked bool) ([]domain
 	out := make([]domain.Entity, 0, len(summaries))
 	for _, s := range summaries {
 		e, err := q.GetEntity(ctx, s.ID, false)
-		if err == nil {
-			out = append(out, *e)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, *e)
 	}
 	return out, nil
 }

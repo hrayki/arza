@@ -46,7 +46,7 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 	if err := src.EnsureBuiltins(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	photos, err := src.Store().Q().BuiltinFolder(context.Background(), "photos")
+	photos, err := everything(src).BuiltinFolder(context.Background(), "photos")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := src.Store().DB().Exec(`UPDATE entities SET deleted_at = updated_at WHERE id = ?`, old.ID.String()); err != nil {
+	if _, err := storeOf(src).DB().Exec(`UPDATE entities SET deleted_at = updated_at WHERE id = ?`, old.ID.String()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -100,14 +100,14 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 	if err := dst.EnsureBuiltins(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	n, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()), int64(export.Len()))
+	n, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()))
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
 	if n != 5 {
 		t.Fatalf("imported %d items, want the photo, three notes and folders, and the note left behind", n)
 	}
-	dstPhotos, _ := dst.Store().Q().BuiltinFolder(context.Background(), "photos")
+	dstPhotos, _ := everything(dst).BuiltinFolder(context.Background(), "photos")
 	got, err := dst.GetEntity(ctx, photo.ID)
 	if err != nil || got.ParentID == nil || *got.ParentID != dstPhotos.ID {
 		t.Fatalf("the photo isn't in this server's Photos folder: %+v %v", got, err)
@@ -127,7 +127,7 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 		t.Fatalf("an item whose folder wasn't exported: %+v %v", left, err)
 	}
 
-	again, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()), int64(export.Len()))
+	again, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()))
 	if err != nil || again != 0 {
 		t.Fatalf("importing the same export twice: %d %v", again, err)
 	}
@@ -148,7 +148,7 @@ func TestImportDoesNotOverwriteExistingFiles(t *testing.T) {
 			"metadata": map[string]any{"key": key},
 		}}},
 		map[string]string{"blobs/" + key: "replaced", "articles/x": "short", "articles/.html": "", "texts/../x.txt": "up"})
-	if _, err := svc.ImportZip(ctx, bytes.NewReader(data), int64(len(data))); err != nil {
+	if _, err := svc.ImportZip(ctx, bytes.NewReader(data)); err != nil {
 		t.Fatalf("import: %v", err)
 	}
 	if got := readVariant(t, svc, ctx, mine.ID, "content"); string(got) != "my words" {
@@ -168,7 +168,7 @@ func TestOldExportIsReindexed(t *testing.T) {
 			"metadata": map[string]any{"key": key, "mime": "text/plain", "indexed": true, "thumb": "files/" + id.String() + "/thumb.jpg"},
 		}}},
 		map[string]string{"blobs/" + key: "remember the tickets"})
-	if _, err := svc.ImportZip(ctx, bytes.NewReader(data), int64(len(data))); err != nil {
+	if _, err := svc.ImportZip(ctx, bytes.NewReader(data)); err != nil {
 		t.Fatal(err)
 	}
 	e, err := svc.GetEntity(ctx, id)

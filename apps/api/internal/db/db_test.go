@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hrayki/arza/apps/api/internal/db"
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -287,9 +288,9 @@ func TestVersion4DatabaseFindsBooksByAuthorAfterUpgrade(t *testing.T) {
 		t.Fatalf("upgrade a version 4 database: %v", err)
 	}
 	defer d.Close()
-	q := store.New(d).Q()
+	q := store.New(d).For(domain.Server)
 	for _, query := range []string{"pratchett", "discworld", "prachett"} {
-		hits, err := q.SearchEntities(ctx, query, []string{"book"}, false, 10)
+		hits, err := q.SearchEntities(ctx, query, []string{"book"}, 10)
 		if err != nil {
 			t.Fatal(err)
 		}

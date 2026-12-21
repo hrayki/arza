@@ -23,7 +23,10 @@ type RecentListenRow struct {
 	Duration float64
 }
 
-func (q *Queries) InsertListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
+func (q *Tx) InsertListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
+	if err := q.reach(ctx, trackID); err != nil {
+		return err
+	}
 	if durationS < 0 {
 		durationS = 0
 	}
@@ -33,23 +36,15 @@ func (q *Queries) InsertListen(ctx context.Context, trackID uuid.UUID, durationS
 	return err
 }
 
-func (q *Queries) MusicListenCounts(ctx context.Context, since *time.Time, excludeLocked bool) ([]TrackListenCount, error) {
-	query := ""
-	if excludeLocked {
-		query = lockedTreeCTE
-	}
-	query += `SELECT ml.track_id, COUNT(*), COALESCE(SUM(ml.duration_s), 0), MAX(ml.played_at)
+func (q *Queries) MusicListenCounts(ctx context.Context, since *time.Time) ([]TrackListenCount, error) {
+	query := `SELECT ml.track_id, COUNT(*), COALESCE(SUM(ml.duration_s), 0), MAX(ml.played_at)
 		FROM music_listens ml
-		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL`
+		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL
+		WHERE ` + q.sees("e")
 	var args []any
 	if since != nil {
-		query += ` WHERE ml.played_at >= ?`
+		query += ` AND ml.played_at >= ?`
 		args = append(args, formatTime(*since))
-		if excludeLocked {
-			query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-		}
-	} else if excludeLocked {
-		query += ` WHERE e.id NOT IN (SELECT id FROM locked_tree)`
 	}
 	query += ` GROUP BY ml.track_id ORDER BY COUNT(*) DESC, MAX(ml.played_at) DESC`
 	rows, err := q.db.QueryContext(ctx, query, args...)
@@ -79,26 +74,18 @@ func (q *Queries) MusicListenCounts(ctx context.Context, since *time.Time, exclu
 	return out, rows.Err()
 }
 
-func (q *Queries) RecentListens(ctx context.Context, since *time.Time, excludeLocked bool, limit int) ([]RecentListenRow, error) {
+func (q *Queries) RecentListens(ctx context.Context, since *time.Time, limit int) ([]RecentListenRow, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
 	}
-	query := ""
-	if excludeLocked {
-		query = lockedTreeCTE
-	}
-	query += `SELECT ml.track_id, ml.played_at, ml.duration_s
+	query := `SELECT ml.track_id, ml.played_at, ml.duration_s
 		FROM music_listens ml
-		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL`
+		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL
+		WHERE ` + q.sees("e")
 	var args []any
 	if since != nil {
-		query += ` WHERE ml.played_at >= ?`
+		query += ` AND ml.played_at >= ?`
 		args = append(args, formatTime(*since))
-		if excludeLocked {
-			query += ` AND e.id NOT IN (SELECT id FROM locked_tree)`
-		}
-	} else if excludeLocked {
-		query += ` WHERE e.id NOT IN (SELECT id FROM locked_tree)`
 	}
 	query += ` ORDER BY ml.played_at DESC LIMIT ?`
 	args = append(args, limit)

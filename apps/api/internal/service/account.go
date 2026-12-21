@@ -15,6 +15,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/auth"
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -42,41 +43,62 @@ type AuthStatus struct {
 	TwoFactor  bool   `json:"two_factor,omitempty"`
 }
 
-func (s *Service) HasAccount(ctx context.Context) (bool, error) {
-	return s.store.Q().HasAccount(ctx)
+func (s *Service) HasAccount(ctx context.Context) (has bool, err error) {
+	err = s.library.Server(ctx, func(tx *store.Admin) error {
+		has, err = tx.HasAccount(ctx)
+		return err
+	})
+	return has, err
 }
 
 func (s *Service) CreateSetupInvite(ctx context.Context) (string, error) {
-	has, err := s.store.Q().HasAccount(ctx)
-	if err != nil {
-		return "", err
-	}
-	if has {
-		return "", ErrAlreadyInit
-	}
 	raw, hash, err := auth.RandomToken("arz_inv_")
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.store.Q().CreateAccountLink(ctx, "setup", hash, time.Now().Add(setupLinkTTL)); err != nil {
+	err = s.library.Console(ctx, func(tx *store.Admin) error {
+		if has, err := tx.HasAccount(ctx); err != nil {
+			return err
+		} else if has {
+			return ErrAlreadyInit
+		}
+		_, err := tx.CreateAccountLink(ctx, "setup", hash, time.Now().Add(setupLinkTTL))
+		return err
+	})
+	if err != nil {
 		return "", err
 	}
 	return raw, nil
 }
 
-func (s *Service) ValidateSetupInvite(ctx context.Context, token string) error {
-	has, err := s.store.Q().HasAccount(ctx)
+func usableLink(ctx context.Context, tx *store.Admin, purpose, token string, expired error) (*store.AccountLink, error) {
+	link, err := tx.GetAccountLink(ctx, purpose, auth.HashToken(token))
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, expired
+	}
 	if err != nil {
+		return nil, err
+	}
+	if link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
+		return nil, expired
+	}
+	return link, nil
+}
+
+func setupLink(ctx context.Context, tx *store.Admin, token string) (*store.AccountLink, error) {
+	if has, err := tx.HasAccount(ctx); err != nil {
+		return nil, err
+	} else if has {
+		return nil, ErrLinkExpired
+	}
+	return usableLink(ctx, tx, "setup", token, ErrLinkExpired)
+}
+
+func (s *Service) ValidateSetupInvite(ctx context.Context, token string) error {
+	return s.library.Server(ctx, func(tx *store.Admin) error {
+		_, err := setupLink(ctx, tx, token)
 		return err
-	}
-	if has {
-		return ErrLinkExpired
-	}
-	link, err := s.store.Q().GetAccountLink(ctx, "setup", auth.HashToken(token))
-	if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-		return ErrLinkExpired
-	}
-	return nil
+	})
 }
 
 func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, password, userAgent string) (string, *store.Account, error) {
@@ -88,46 +110,51 @@ func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, passwo
 	if err != nil {
 		return "", nil, domain.Invalid("password", "%s", err.Error())
 	}
-	var rawSession string
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		has, err := q.HasAccount(ctx)
+	rawSession := ""
+	var acc *store.Account
+	err = s.library.Server(ctx, func(tx *store.Admin) error {
+		link, err := setupLink(ctx, tx, token)
 		if err != nil {
 			return err
 		}
-		if has {
-			return ErrLinkExpired
-		}
-		link, err := q.GetAccountLink(ctx, "setup", auth.HashToken(token))
-		if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-			return ErrLinkExpired
-		}
-		if err := q.CreateAccount(ctx, u, pwHash); err != nil {
+		if err := tx.CreateAccount(ctx, u, pwHash); err != nil {
 			return err
 		}
-		if err := q.UseAccountLink(ctx, link.ID); err != nil {
+		if err := tx.UseAccountLink(ctx, link.ID); err != nil {
 			return err
 		}
-		if err := q.DropUnusedLinks(ctx, "setup"); err != nil {
+		if err := tx.DropUnusedLinks(ctx, "setup"); err != nil {
 			return err
 		}
-		var sessHash []byte
-		rawSession, sessHash, err = auth.RandomToken("arz_s_")
-		if err != nil {
+		if rawSession, err = startSession(ctx, tx, userAgent); err != nil {
 			return err
 		}
-		_, err = q.CreateSession(ctx, sessHash, userAgent, time.Now().Add(sessionTTL))
+		acc, err = tx.GetAccount(ctx)
 		return err
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	_ = s.EnsureBuiltins(ctx)
-	acc, err := s.store.Q().GetAccount(ctx)
-	return rawSession, acc, err
+	if err := s.EnsureBuiltins(ctx); err != nil {
+		s.log.Error("create the built-in folders", "err", err)
+	}
+	return rawSession, acc, nil
+}
+
+func startSession(ctx context.Context, tx *store.Admin, userAgent string) (string, error) {
+	raw, hash, err := auth.RandomToken("arz_s_")
+	if err != nil {
+		return "", err
+	}
+	_, err = tx.CreateSession(ctx, hash, userAgent, time.Now().Add(sessionTTL))
+	return raw, err
 }
 
 func (s *Service) EnsureDevAccount(ctx context.Context, username, password string) error {
-	has, err := s.store.Q().HasAccount(ctx)
+	if err := access.Console(ctx); err != nil {
+		return err
+	}
+	has, err := s.HasAccount(ctx)
 	if err != nil || has {
 		return err
 	}
@@ -139,7 +166,7 @@ func (s *Service) EnsureDevAccount(ctx context.Context, username, password strin
 	if err != nil {
 		return err
 	}
-	if err := s.store.Q().CreateAccount(ctx, u, pwHash); err != nil {
+	if err := s.library.Console(ctx, func(tx *store.Admin) error { return tx.CreateAccount(ctx, u, pwHash) }); err != nil {
 		return err
 	}
 	return s.EnsureBuiltins(ctx)
@@ -152,160 +179,215 @@ type SignInResult struct {
 	Username       string `json:"username,omitempty"`
 }
 
+func (s *Service) account(ctx context.Context) (acc *store.Account, err error) {
+	err = s.library.Server(ctx, func(tx *store.Admin) error {
+		acc, err = tx.GetAccount(ctx)
+		return err
+	})
+	return acc, err
+}
+
 func (s *Service) SignIn(ctx context.Context, username, password, userAgent string) (*SignInResult, error) {
-	acc, err := s.store.Q().GetAccount(ctx)
+	acc, err := s.account(ctx)
 	if err != nil {
-		return nil, domain.ErrUnauthorized
+		return nil, unauthorized(err)
 	}
 	if strings.ToLower(strings.TrimSpace(username)) != acc.Username || !auth.VerifyPassword(password, acc.PasswordHash) {
 		return nil, domain.ErrUnauthorized
 	}
-	if acc.TOTPEnabledAt != nil && acc.TOTPSecret != "" {
+	res := &SignInResult{}
+	err = s.library.Server(ctx, func(tx *store.Admin) error {
+		now, err := tx.GetAccount(ctx)
+		if err != nil {
+			return unauthorized(err)
+		}
+		if now.PasswordHash != acc.PasswordHash {
+			return domain.ErrUnauthorized
+		}
+		if now.TOTPEnabledAt == nil || now.TOTPSecret == "" {
+			res.Username = now.Username
+			res.SessionToken, err = startSession(ctx, tx, userAgent)
+			return err
+		}
 		raw, hash, err := auth.RandomToken("arz_ch_")
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if err := s.store.Q().CreateLoginChallenge(ctx, hash, time.Now().Add(challengeTTL)); err != nil {
-			return nil, err
-		}
-		return &SignInResult{ChallengeToken: raw, TwoFactor: true}, nil
-	}
-	raw, hash, err := auth.RandomToken("arz_s_")
+		res.ChallengeToken, res.TwoFactor = raw, true
+		return tx.CreateLoginChallenge(ctx, hash, time.Now().Add(challengeTTL))
+	})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.store.Q().CreateSession(ctx, hash, userAgent, time.Now().Add(sessionTTL)); err != nil {
-		return nil, err
+	return res, nil
+}
+
+func unauthorized(err error) error {
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.ErrUnauthorized
 	}
-	return &SignInResult{SessionToken: raw, Username: acc.Username}, nil
+	return err
 }
 
 func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgent string) (string, *store.Account, error) {
 	hash := auth.HashToken(challenge)
-	ok, err := s.store.Q().LoginChallengeValid(ctx, hash)
-	if err != nil || !ok {
-		return "", nil, domain.ErrUnauthorized
-	}
-	acc, err := s.store.Q().GetAccount(ctx)
-	if err != nil {
-		return "", nil, domain.ErrUnauthorized
-	}
-	codeNorm := strings.ToUpper(strings.TrimSpace(code))
-	verified := false
-	if step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), acc.TOTPLastStep); ok {
-		_ = s.store.Q().SetTOTPLastStep(ctx, step)
-		verified = true
-	} else {
-		codeHash := hex.EncodeToString(auth.HashToken(codeNorm))
-		if idx := slices.Index(acc.RecoveryCodes, codeHash); idx >= 0 {
-			remaining := append(slices.Clone(acc.RecoveryCodes[:idx]), acc.RecoveryCodes[idx+1:]...)
-			_ = s.store.Q().SetAccountTOTP(ctx, acc.TOTPSecret, acc.TOTPEnabledAt, remaining)
-			verified = true
-		}
-	}
 	key := hex.EncodeToString(hash)
 	s.codeMu.Lock()
-	if verified {
+	defer s.codeMu.Unlock()
+	session := ""
+	var acc *store.Account
+	verified, tries := false, s.codeTries[key]+1
+	err := s.library.Server(ctx, func(tx *store.Admin) error {
+		if ok, err := tx.LoginChallengeValid(ctx, hash); err != nil {
+			return err
+		} else if !ok {
+			return domain.ErrUnauthorized
+		}
+		var err error
+		if acc, err = tx.GetAccount(ctx); err != nil {
+			return unauthorized(err)
+		}
+		if verified, err = useLoginCode(ctx, tx, acc, code); err != nil {
+			return err
+		}
+		if verified || tries >= maxCodeTries {
+			if err := tx.DeleteLoginChallenge(ctx, hash); err != nil {
+				return err
+			}
+		}
+		if verified {
+			session, err = startSession(ctx, tx, userAgent)
+		}
+		return err
+	})
+	over := err == nil && (verified || tries >= maxCodeTries)
+	if over || errors.Is(err, domain.ErrUnauthorized) {
 		delete(s.codeTries, key)
 	} else {
-		s.codeTries[key]++
-		if s.codeTries[key] >= maxCodeTries {
-			delete(s.codeTries, key)
-			_ = s.store.Q().DeleteLoginChallenge(ctx, hash)
-		}
+		s.codeTries[key] = tries
 	}
-	s.codeMu.Unlock()
+	if err != nil {
+		return "", nil, err
+	}
 	if !verified {
 		return "", nil, domain.ErrUnauthorized
 	}
-	_ = s.store.Q().DeleteLoginChallenge(ctx, hash)
-	raw, sessionHash, err := auth.RandomToken("arz_s_")
-	if err != nil {
-		return "", nil, err
+	return session, acc, nil
+}
+
+func useLoginCode(ctx context.Context, tx *store.Admin, acc *store.Account, code string) (bool, error) {
+	if step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), acc.TOTPLastStep); ok {
+		return true, tx.SetTOTPLastStep(ctx, step)
 	}
-	if _, err := s.store.Q().CreateSession(ctx, sessionHash, userAgent, time.Now().Add(sessionTTL)); err != nil {
-		return "", nil, err
+	used := slices.Index(acc.RecoveryCodes, hex.EncodeToString(auth.HashToken(strings.ToUpper(strings.TrimSpace(code)))))
+	if used < 0 {
+		return false, nil
 	}
-	return raw, acc, nil
+	return true, tx.SetRecoveryCodes(ctx, slices.Delete(slices.Clone(acc.RecoveryCodes), used, used+1))
 }
 
 func (s *Service) AuthenticateSession(ctx context.Context, rawToken string) (domain.Principal, error) {
 	if rawToken == "" {
 		return domain.Principal{}, domain.ErrUnauthorized
 	}
-	sess, err := s.store.Q().GetSessionByHash(ctx, auth.HashToken(rawToken))
+	var who domain.Principal
+	err := s.library.Server(ctx, func(tx *store.Admin) error {
+		sess, err := tx.GetSessionByHash(ctx, auth.HashToken(rawToken))
+		if err != nil {
+			return unauthorized(err)
+		}
+		acc, err := tx.GetAccount(ctx)
+		if err != nil {
+			return unauthorized(err)
+		}
+		who = ownerPrincipal(acc)
+		who.SessionID = sess.ID
+		return tx.TouchSession(ctx, sess.ID)
+	})
 	if err != nil {
+		return domain.Principal{}, err
+	}
+	return who, nil
+}
+
+func (s *Service) AuthenticateBearer(ctx context.Context, rawToken string) (domain.Principal, error) {
+	if strings.HasPrefix(rawToken, "arz_s_") {
+		return s.AuthenticateSession(ctx, rawToken)
+	}
+	if rawToken == "" {
 		return domain.Principal{}, domain.ErrUnauthorized
 	}
-	acc, err := s.store.Q().GetAccount(ctx)
+	var who domain.Principal
+	err := s.library.Server(ctx, func(tx *store.Admin) error {
+		tok, err := tx.GetAPITokenByHash(ctx, auth.HashToken(rawToken))
+		if err != nil {
+			return unauthorized(err)
+		}
+		acc, err := tx.GetAccount(ctx)
+		if err != nil {
+			return unauthorized(err)
+		}
+		who = clientPrincipal(acc, tok)
+		return tx.TouchAPIToken(ctx, tok.ID)
+	})
 	if err != nil {
-		return domain.Principal{}, domain.ErrUnauthorized
+		return domain.Principal{}, err
 	}
-	_ = s.store.Q().TouchSession(ctx, sess.ID)
+	return who, nil
+}
+
+func ownerPrincipal(acc *store.Account) domain.Principal {
 	return domain.Principal{
 		Username:  acc.Username,
 		Actor:     domain.Actor{Kind: domain.ActorUser, ID: acc.Username, Label: acc.Username},
 		CanWrite:  true,
-		SessionID: sess.ID,
 		TwoFactor: acc.TOTPEnabledAt != nil,
-	}, nil
+	}
 }
 
-func (s *Service) AuthenticateBearer(ctx context.Context, rawToken string) (domain.Principal, error) {
-	if rawToken == "" {
-		return domain.Principal{}, domain.ErrUnauthorized
-	}
-	if strings.HasPrefix(rawToken, "arz_s_") {
-		return s.AuthenticateSession(ctx, rawToken)
-	}
-	tok, err := s.store.Q().GetAPITokenByHash(ctx, auth.HashToken(rawToken))
-	if err != nil {
-		return domain.Principal{}, domain.ErrUnauthorized
-	}
-	acc, err := s.store.Q().GetAccount(ctx)
-	if err != nil {
-		return domain.Principal{}, domain.ErrUnauthorized
-	}
-	_ = s.store.Q().TouchAPIToken(ctx, tok.ID)
+func clientPrincipal(acc *store.Account, tok *store.APIToken) domain.Principal {
 	return domain.Principal{
 		Username: acc.Username,
 		Actor:    domain.Actor{Kind: domain.ActorClient, ID: tok.ID.String(), Label: tok.Name},
 		CanWrite: tok.Scope == "write",
-	}, nil
+	}
 }
 
 func (s *Service) SignOut(ctx context.Context) error {
-	p, err := principal(ctx)
+	who, err := access.Asker(ctx)
+	if err != nil || who.SessionID == uuid.Nil {
+		return err
+	}
+	return s.library.Server(ctx, func(tx *store.Admin) error { return tx.RevokeSession(ctx, who.SessionID) })
+}
+
+func (s *Service) checkPassword(ctx context.Context, field, password string) error {
+	if _, err := access.Owner(ctx); err != nil {
+		return err
+	}
+	acc, err := s.account(ctx)
 	if err != nil {
 		return err
 	}
-	if p.SessionID != uuid.Nil {
-		return s.store.Q().RevokeSession(ctx, p.SessionID)
+	if !auth.VerifyPassword(password, acc.PasswordHash) {
+		return domain.Invalid(field, "%s is incorrect", strings.ReplaceAll(field, "_", " "))
 	}
 	return nil
 }
 
 func (s *Service) ChangePassword(ctx context.Context, current, next string) error {
-	p, err := owner(ctx)
-	if err != nil {
+	if err := s.checkPassword(ctx, "current_password", current); err != nil {
 		return err
-	}
-	acc, err := s.store.Q().GetAccount(ctx)
-	if err != nil {
-		return err
-	}
-	if !auth.VerifyPassword(current, acc.PasswordHash) {
-		return domain.Invalid("current_password", "current password is incorrect")
 	}
 	h, err := auth.HashPassword(next)
 	if err != nil {
 		return domain.Invalid("new_password", "%s", err.Error())
 	}
-	return s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.UpdateAccountPassword(ctx, h); err != nil {
+	return s.library.Owner(ctx, func(tx *store.Admin) error {
+		if err := tx.UpdateAccountPassword(ctx, h); err != nil {
 			return err
 		}
-		return q.RevokeOtherSessions(ctx, p.SessionID)
+		return tx.RevokeOtherSessions(ctx, tx.Who().SessionID)
 	})
 }
 
@@ -318,56 +400,51 @@ type SessionInfo struct {
 }
 
 func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
-	p, err := owner(ctx)
+	out := []SessionInfo{}
+	err := s.library.Owner(ctx, func(tx *store.Admin) error {
+		rows, err := tx.ListSessions(ctx)
+		for _, r := range rows {
+			out = append(out, SessionInfo{ID: r.ID, UserAgent: r.UserAgent, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, Current: r.ID == tx.Who().SessionID})
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	rows, err := s.store.Q().ListSessions(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]SessionInfo, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, SessionInfo{ID: r.ID, UserAgent: r.UserAgent, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, Current: r.ID == p.SessionID})
 	}
 	return out, nil
 }
 
 func (s *Service) RevokeSession(ctx context.Context, id uuid.UUID) error {
-	if _, err := owner(ctx); err != nil {
-		return err
-	}
-	return s.store.Q().RevokeSession(ctx, id)
+	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeSession(ctx, id) })
 }
 
 func (s *Service) RevokeOtherSessions(ctx context.Context) error {
-	p, err := owner(ctx)
-	if err != nil {
-		return err
-	}
-	return s.store.Q().RevokeOtherSessions(ctx, p.SessionID)
+	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeOtherSessions(ctx, tx.Who().SessionID) })
 }
 
 func (s *Service) CreatePasswordResetLink(ctx context.Context) (string, error) {
-	if _, err := s.store.Q().GetAccount(ctx); err != nil {
-		return "", err
-	}
 	raw, hash, err := auth.RandomToken("arz_rst_")
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.store.Q().CreateAccountLink(ctx, "password_reset", hash, time.Now().Add(resetLinkTTL)); err != nil {
+	err = s.library.Console(ctx, func(tx *store.Admin) error {
+		if _, err := tx.GetAccount(ctx); err != nil {
+			return err
+		}
+		_, err := tx.CreateAccountLink(ctx, "password_reset", hash, time.Now().Add(resetLinkTTL))
+		return err
+	})
+	if err != nil {
 		return "", err
 	}
 	return raw, nil
 }
 
 func (s *Service) ValidatePasswordReset(ctx context.Context, token string) error {
-	link, err := s.store.Q().GetAccountLink(ctx, "password_reset", auth.HashToken(token))
-	if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-		return ErrResetLinkExpired
-	}
-	return nil
+	return s.library.Server(ctx, func(tx *store.Admin) error {
+		_, err := usableLink(ctx, tx, "password_reset", token, ErrResetLinkExpired)
+		return err
+	})
 }
 
 func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword string) error {
@@ -375,67 +452,65 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 	if err != nil {
 		return domain.Invalid("password", "%s", err.Error())
 	}
-	return s.store.InTx(ctx, func(q *store.Queries) error {
-		link, err := q.GetAccountLink(ctx, "password_reset", auth.HashToken(token))
-		if err != nil || link.UsedAt != nil || time.Now().After(link.ExpiresAt) {
-			return ErrResetLinkExpired
-		}
-		if err := q.UpdateAccountPassword(ctx, pwHash); err != nil {
+	return s.library.Server(ctx, func(tx *store.Admin) error {
+		link, err := usableLink(ctx, tx, "password_reset", token, ErrResetLinkExpired)
+		if err != nil {
 			return err
 		}
-		if err := q.RevokeOtherSessions(ctx, uuid.Nil); err != nil {
+		if err := tx.UpdateAccountPassword(ctx, pwHash); err != nil {
 			return err
 		}
-		return q.UseAccountLink(ctx, link.ID)
+		if err := tx.RevokeOtherSessions(ctx, uuid.Nil); err != nil {
+			return err
+		}
+		return tx.UseAccountLink(ctx, link.ID)
 	})
 }
 
 func (s *Service) CreateAPIToken(ctx context.Context, name, scope string) (string, *store.APIToken, error) {
-	if _, err := owner(ctx); err != nil {
+	if _, err := access.Owner(ctx); err != nil {
 		return "", nil, err
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return "", nil, domain.Invalid("name", "token name is required")
 	}
-	if scope != "read" && scope != "write" {
-		scope = "write"
-	}
-	raw, hash, err := auth.RandomToken("arz_tok_")
-	if err != nil {
-		return "", nil, err
-	}
-	id, err := s.store.Q().CreateAPIToken(ctx, name, scope, hash, nil, nil)
-	if err != nil {
-		return "", nil, err
-	}
-	return raw, &store.APIToken{ID: id, Name: name, Scope: scope, CreatedAt: time.Now().UTC()}, nil
+	return s.newAPIToken(ctx, s.library.Owner, name, scope)
 }
 
 func (s *Service) CreateAPITokenCLI(ctx context.Context, name, scope string) (string, error) {
+	raw, _, err := s.newAPIToken(ctx, s.library.Console, name, scope)
+	return raw, err
+}
+
+func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func(*store.Admin) error) error, name, scope string) (string, *store.APIToken, error) {
 	if scope != "read" && scope != "write" {
 		scope = "write"
 	}
 	raw, hash, err := auth.RandomToken("arz_tok_")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
-	_, err = s.store.Q().CreateAPIToken(ctx, name, scope, hash, nil, nil)
-	return raw, err
+	tok := &store.APIToken{Name: name, Scope: scope, CreatedAt: time.Now().UTC()}
+	if err := by(ctx, func(tx *store.Admin) (err error) {
+		tok.ID, err = tx.CreateAPIToken(ctx, name, scope, hash, nil, nil)
+		return err
+	}); err != nil {
+		return "", nil, err
+	}
+	return raw, tok, nil
 }
 
-func (s *Service) ListAPITokens(ctx context.Context) ([]store.APIToken, error) {
-	if _, err := owner(ctx); err != nil {
-		return nil, err
-	}
-	return s.store.Q().ListAPITokens(ctx)
+func (s *Service) ListAPITokens(ctx context.Context) (list []store.APIToken, err error) {
+	err = s.library.Owner(ctx, func(tx *store.Admin) error {
+		list, err = tx.ListAPITokens(ctx)
+		return err
+	})
+	return list, err
 }
 
 func (s *Service) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
-	if _, err := owner(ctx); err != nil {
-		return err
-	}
-	return s.store.Q().RevokeAPIToken(ctx, id)
+	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeAPIToken(ctx, id) })
 }
 
 func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirectURIs []string) (*store.OAuthClient, error) {
@@ -457,45 +532,56 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 		RedirectURIs: redirectURIs,
 		CreatedAt:    time.Now().UTC(),
 	}
-	if err := s.store.Q().InsertOAuthClient(ctx, c); err != nil {
+	if err := s.library.Server(ctx, func(tx *store.Admin) error { return tx.InsertOAuthClient(ctx, c) }); err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
+func oauthClient(ctx context.Context, tx *store.Admin, id string) (*store.OAuthClient, error) {
+	client, err := tx.GetOAuthClient(ctx, id)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, domain.Invalid("client_id", "unknown client")
+	}
+	return client, err
+}
+
 func (s *Service) OAuthClientName(ctx context.Context, clientID string) (string, error) {
-	if _, err := owner(ctx); err != nil {
-		return "", err
-	}
-	client, err := s.store.Q().GetOAuthClient(ctx, clientID)
-	if err != nil {
-		return "", domain.Invalid("client_id", "unknown client")
-	}
-	return client.Name, nil
+	name := ""
+	err := s.library.Owner(ctx, func(tx *store.Admin) error {
+		client, err := oauthClient(ctx, tx, clientID)
+		if err != nil {
+			return err
+		}
+		name = client.Name
+		return nil
+	})
+	return name, err
 }
 
 func (s *Service) AuthorizeOAuth(ctx context.Context, clientID, redirectURI, scope, codeChallenge string) (string, error) {
-	if _, err := owner(ctx); err != nil {
-		return "", err
-	}
-	client, err := s.store.Q().GetOAuthClient(ctx, clientID)
-	if err != nil {
-		return "", domain.Invalid("client_id", "unknown client")
-	}
-	if !slices.Contains(client.RedirectURIs, redirectURI) {
-		return "", domain.Invalid("redirect_uri", "redirect_uri not registered")
-	}
-	if scope != "read" && scope != "write" {
-		scope = "write"
-	}
-	if codeChallenge == "" {
-		return "", domain.Invalid("code_challenge", "PKCE code_challenge is required")
-	}
 	code, hash, err := auth.RandomToken("arz_code_")
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.store.Q().CreateOAuthGrant(ctx, client.ID, client.Name, scope, redirectURI, hash, codeChallenge, time.Now().Add(oauthCodeTTL)); err != nil {
+	err = s.library.Owner(ctx, func(tx *store.Admin) error {
+		client, err := oauthClient(ctx, tx, clientID)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(client.RedirectURIs, redirectURI) {
+			return domain.Invalid("redirect_uri", "redirect_uri not registered")
+		}
+		if scope != "read" && scope != "write" {
+			scope = "write"
+		}
+		if codeChallenge == "" {
+			return domain.Invalid("code_challenge", "PKCE code_challenge is required")
+		}
+		_, err = tx.CreateOAuthGrant(ctx, client.ID, client.Name, scope, redirectURI, hash, codeChallenge, time.Now().Add(oauthCodeTTL))
+		return err
+	})
+	if err != nil {
 		return "", err
 	}
 	return code, nil
@@ -510,20 +596,35 @@ type OAuthTokenResponse struct {
 }
 
 func (s *Service) ExchangeOAuthCode(ctx context.Context, clientID, code, redirectURI, codeVerifier string) (*OAuthTokenResponse, error) {
-	grant, err := s.store.Q().GetOAuthGrantByCode(ctx, auth.HashToken(code))
-	if err != nil || grant.CodeExpires == nil || time.Now().After(*grant.CodeExpires) {
-		return nil, domain.ErrUnauthorized
-	}
-	if clientID != "" && grant.ClientID != clientID {
-		return nil, domain.ErrUnauthorized
-	}
-	if grant.RedirectURI != redirectURI {
-		return nil, domain.ErrUnauthorized
-	}
-	sum := sha256.Sum256([]byte(codeVerifier))
-	if base64.RawURLEncoding.EncodeToString(sum[:]) != grant.CodeChallenge {
-		return nil, domain.ErrUnauthorized
-	}
+	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error) {
+		grant, err := tx.GetOAuthGrantByCode(ctx, auth.HashToken(code))
+		if err != nil {
+			return nil, unauthorized(err)
+		}
+		sum := sha256.Sum256([]byte(codeVerifier))
+		if grant.CodeExpires == nil || time.Now().After(*grant.CodeExpires) || (clientID != "" && grant.ClientID != clientID) ||
+			grant.RedirectURI != redirectURI || base64.RawURLEncoding.EncodeToString(sum[:]) != grant.CodeChallenge {
+			return nil, domain.ErrUnauthorized
+		}
+		return grant, tx.ConsumeOAuthCode(ctx, grant.ID, refreshHash)
+	})
+}
+
+func (s *Service) RefreshOAuthToken(ctx context.Context, clientID, refreshToken string) (*OAuthTokenResponse, error) {
+	oldHash := auth.HashToken(refreshToken)
+	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error) {
+		grant, err := tx.GetOAuthGrantByRefresh(ctx, oldHash)
+		if err != nil {
+			return nil, unauthorized(err)
+		}
+		if clientID != "" && grant.ClientID != clientID {
+			return nil, domain.ErrUnauthorized
+		}
+		return grant, tx.RotateOAuthRefresh(ctx, grant.ID, oldHash, refreshHash)
+	})
+}
+
+func (s *Service) grantOAuthTokens(ctx context.Context, claim func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error)) (*OAuthTokenResponse, error) {
 	refreshRaw, refreshHash, err := auth.RandomToken("arz_ref_")
 	if err != nil {
 		return nil, err
@@ -532,75 +633,33 @@ func (s *Service) ExchangeOAuthCode(ctx context.Context, clientID, code, redirec
 	if err != nil {
 		return nil, err
 	}
-	exp := time.Now().Add(oauthAccessTTL)
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.ConsumeOAuthCode(ctx, grant.ID, refreshHash); err != nil {
+	res := &OAuthTokenResponse{AccessToken: accessRaw, TokenType: "Bearer", ExpiresIn: int(oauthAccessTTL.Seconds()), RefreshToken: refreshRaw}
+	err = s.library.Server(ctx, func(tx *store.Admin) error {
+		grant, err := claim(tx, refreshHash)
+		if err != nil {
 			return err
 		}
-		_, err := q.CreateAPIToken(ctx, grant.ClientName, grant.Scope, accessHash, &grant.ID, &exp)
+		res.Scope = grant.Scope
+		expires := time.Now().Add(oauthAccessTTL)
+		_, err = tx.CreateAPIToken(ctx, grant.ClientName, grant.Scope, accessHash, &grant.ID, &expires)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &OAuthTokenResponse{
-		AccessToken:  accessRaw,
-		TokenType:    "Bearer",
-		ExpiresIn:    int(oauthAccessTTL.Seconds()),
-		RefreshToken: refreshRaw,
-		Scope:        grant.Scope,
-	}, nil
+	return res, nil
 }
 
-func (s *Service) RefreshOAuthToken(ctx context.Context, clientID, refreshToken string) (*OAuthTokenResponse, error) {
-	oldHash := auth.HashToken(refreshToken)
-	grant, err := s.store.Q().GetOAuthGrantByRefresh(ctx, oldHash)
-	if err != nil {
-		return nil, domain.ErrUnauthorized
-	}
-	if clientID != "" && grant.ClientID != clientID {
-		return nil, domain.ErrUnauthorized
-	}
-	nextRefresh, refreshHash, err := auth.RandomToken("arz_ref_")
-	if err != nil {
-		return nil, err
-	}
-	accessRaw, accessHash, err := auth.RandomToken("arz_oat_")
-	if err != nil {
-		return nil, err
-	}
-	exp := time.Now().Add(oauthAccessTTL)
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.RotateOAuthRefresh(ctx, grant.ID, oldHash, refreshHash); err != nil {
-			return err
-		}
-		_, err := q.CreateAPIToken(ctx, grant.ClientName, grant.Scope, accessHash, &grant.ID, &exp)
+func (s *Service) ListOAuthGrants(ctx context.Context) (list []store.OAuthGrant, err error) {
+	err = s.library.Owner(ctx, func(tx *store.Admin) error {
+		list, err = tx.ListOAuthGrants(ctx)
 		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &OAuthTokenResponse{
-		AccessToken:  accessRaw,
-		TokenType:    "Bearer",
-		ExpiresIn:    int(oauthAccessTTL.Seconds()),
-		RefreshToken: nextRefresh,
-		Scope:        grant.Scope,
-	}, nil
-}
-
-func (s *Service) ListOAuthGrants(ctx context.Context) ([]store.OAuthGrant, error) {
-	if _, err := owner(ctx); err != nil {
-		return nil, err
-	}
-	return s.store.Q().ListOAuthGrants(ctx)
+	return list, err
 }
 
 func (s *Service) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
-	if _, err := owner(ctx); err != nil {
-		return err
-	}
-	return s.store.Q().RevokeOAuthGrant(ctx, id)
+	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeOAuthGrant(ctx, id) })
 }
 
 type TOTPSetup struct {
@@ -609,72 +668,62 @@ type TOTPSetup struct {
 }
 
 func (s *Service) SetupTOTP(ctx context.Context) (*TOTPSetup, error) {
-	if _, err := owner(ctx); err != nil {
-		return nil, err
-	}
-	acc, err := s.store.Q().GetAccount(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if acc.TOTPEnabledAt != nil {
-		return nil, domain.Invalid("totp", "two-factor sign-in is already on; turn it off first")
-	}
 	secret, err := auth.GenerateTOTPSecret()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.Q().SetAccountTOTP(ctx, secret, nil, nil); err != nil {
-		return nil, err
-	}
-	return &TOTPSetup{
-		Secret: secret,
-		URI:    auth.TOTPUri(secret, acc.Username),
-	}, nil
-}
-
-func (s *Service) EnableTOTP(ctx context.Context, code string) ([]string, error) {
-	if _, err := owner(ctx); err != nil {
-		return nil, err
-	}
-	acc, err := s.store.Q().GetAccount(ctx)
+	setup := &TOTPSetup{Secret: secret}
+	err = s.library.Owner(ctx, func(tx *store.Admin) error {
+		acc, err := tx.GetAccount(ctx)
+		if err != nil {
+			return err
+		}
+		if acc.TOTPEnabledAt != nil {
+			return domain.Invalid("totp", "two-factor sign-in is already on; turn it off first")
+		}
+		setup.URI = auth.TOTPUri(secret, acc.Username)
+		return tx.SetAccountTOTP(ctx, secret, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}
-	if acc.TOTPSecret == "" {
-		return nil, domain.Invalid("code", "start authenticator setup first")
-	}
-	step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), 0)
-	if !ok {
-		return nil, domain.Invalid("code", "invalid 6-digit authenticator code")
-	}
+	return setup, nil
+}
+
+func (s *Service) EnableTOTP(ctx context.Context, code string) ([]string, error) {
 	plain, hashes, err := auth.GenerateRecoveryCodes(8)
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
-	if err := s.store.Q().SetAccountTOTP(ctx, acc.TOTPSecret, &now, hashes); err != nil {
+	err = s.library.Owner(ctx, func(tx *store.Admin) error {
+		acc, err := tx.GetAccount(ctx)
+		if err != nil {
+			return err
+		}
+		if acc.TOTPSecret == "" {
+			return domain.Invalid("code", "start authenticator setup first")
+		}
+		step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), acc.TOTPLastStep)
+		if !ok {
+			return domain.Invalid("code", "invalid 6-digit authenticator code")
+		}
+		now := time.Now().UTC()
+		if err := tx.SetAccountTOTP(ctx, acc.TOTPSecret, &now, hashes); err != nil {
+			return err
+		}
+		return tx.SetTOTPLastStep(ctx, step)
+	})
+	if err != nil {
 		return nil, err
 	}
-	_ = s.store.Q().SetTOTPLastStep(ctx, step)
 	return plain, nil
 }
 
 func (s *Service) DisableTOTP(ctx context.Context, password string) error {
-	if _, err := owner(ctx); err != nil {
+	if err := s.checkPassword(ctx, "password", password); err != nil {
 		return err
 	}
-	acc, err := s.store.Q().GetAccount(ctx)
-	if err != nil {
-		return err
-	}
-	if !auth.VerifyPassword(password, acc.PasswordHash) {
-		return domain.Invalid("password", "password is incorrect")
-	}
-	if err := s.store.Q().SetAccountTOTP(ctx, "", nil, nil); err != nil {
-		return err
-	}
-	_ = s.store.Q().SetTOTPLastStep(ctx, 0)
-	return nil
+	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.SetAccountTOTP(ctx, "", nil, nil) })
 }
 
 func checkRedirectURI(raw string) error {

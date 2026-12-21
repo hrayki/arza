@@ -14,6 +14,20 @@ var (
 	ErrForbidden    = errors.New("forbidden")
 )
 
+type HoldsHiddenError struct {
+	Type string
+}
+
+func (e *HoldsHiddenError) Error() string {
+	what := "item"
+	if e.Type == "folder" || e.Type == "file_folder" {
+		what = "folder"
+	}
+	return "this can't be done, because the " + what + " holds something you have no access to"
+}
+
+func (e *HoldsHiddenError) Is(target error) bool { return target == ErrForbidden }
+
 type ConflictError struct {
 	Current int
 }

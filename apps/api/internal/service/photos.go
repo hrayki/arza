@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -65,15 +67,21 @@ type PhotoDuplicateGroup struct {
 }
 
 func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
-	f, err := s.store.Q().BuiltinFolder(ctx, "photos")
+	view, err := s.library.View(ctx)
 	if err != nil {
+		return uuid.Nil, err
+	}
+	f, err := view.BuiltinFolder(ctx, "photos")
+	if errors.Is(err, domain.ErrNotFound) {
 		if err := s.EnsureBuiltins(ctx); err != nil {
 			return uuid.Nil, err
 		}
-		f, err = s.store.Q().BuiltinFolder(ctx, "photos")
-		if err != nil {
-			return uuid.Nil, err
+		if f, err = view.BuiltinFolder(ctx, "photos"); errors.Is(err, domain.ErrNotFound) {
+			return uuid.Nil, nil
 		}
+	}
+	if err != nil {
+		return uuid.Nil, err
 	}
 	return f.ID, nil
 }
@@ -132,18 +140,13 @@ func intMeta(v any) int {
 }
 
 func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rootID, err := s.photosRootID(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if q.AlbumID != nil {
-		if err := s.checkLockedForAI(ctx, p, q.AlbumID); err != nil {
-			return nil, err
-		}
 	}
 	var beforeAt, beforeID string
 	if q.Cursor != "" {
@@ -153,7 +156,7 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 	if limit <= 0 || limit > 500 {
 		limit = 120
 	}
-	rows, total, err := s.store.Q().ListPhotos(ctx, store.PhotoFilter{
+	rows, total, err := view.ListPhotos(ctx, store.PhotoFilter{
 		RootID:        rootID,
 		AlbumID:       q.AlbumID,
 		Loose:         q.Loose,
@@ -161,7 +164,6 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 		Year:          q.Year,
 		BeforeTakenAt: beforeAt,
 		BeforeID:      beforeID,
-		ExcludeLocked: p.IsAI(),
 		Limit:         limit + 1,
 	})
 	if err != nil {
@@ -177,7 +179,7 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 	for _, r := range rows {
 		photos = append(photos, toPhotoItem(r, rootID))
 	}
-	albumRows, err := s.store.Q().PhotoAlbums(ctx, rootID, p.IsAI())
+	albumRows, err := view.PhotoAlbums(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +199,7 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 			CoverVersion: cv,
 		})
 	}
-	years, err := s.store.Q().PhotoYears(ctx, rootID, p.IsAI())
+	years, err := view.PhotoYears(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +214,7 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 }
 
 func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +230,7 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 		loc = parsed
 	}
 	now := time.Now().In(loc)
-	rows, err := s.store.Q().PhotosOnThisDay(ctx, rootID, now.Format("01-02"), now.Year(), p.IsAI())
+	rows, err := view.PhotosOnThisDay(ctx, rootID, now.Format("01-02"), now.Year())
 	if err != nil {
 		return nil, err
 	}
@@ -240,14 +242,10 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 }
 
 func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*PhotoItem, error) {
-	p, err := writer(ctx)
-	if err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
-		return nil, err
-	}
-	e, err := s.store.Q().GetEntity(ctx, id, false)
+	e, err := s.GetEntity(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -312,18 +310,16 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 		delete(md, "preview")
 	}
 
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.SetMetadata(ctx, id, md, "upload"); err != nil {
+	var updated *domain.Entity
+	err = s.library.Change(ctx, func(tx *store.Tx) error {
+		if err := tx.SetMetadata(ctx, id, md, "upload"); err != nil {
 			return err
 		}
-		return q.RecordActivity(ctx, domain.Activity{
-			EntityID:   &id,
-			ActorKind:  p.Actor.Kind,
-			ActorID:    p.Actor.ID,
-			ActorLabel: p.Actor.Label,
-			Action:     domain.ActionUpdated,
-			Changes:    map[string]any{"type": "file", "title": e.Title, "rotated": degrees},
-		})
+		if err := tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{"type": "file", "title": e.Title, "rotated": degrees}); err != nil {
+			return err
+		}
+		updated, err = tx.GetEntity(ctx, id, false)
+		return err
 	})
 	if err != nil {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), newKey)
@@ -341,9 +337,8 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 		}
 	}
 	s.publish("file", id, e.ParentID, domain.ActionUpdated)
-	rootID, _ := s.photosRootID(ctx)
-	updated, err := s.store.Q().GetEntity(ctx, id, false)
-	if err != nil {
+	rootID, err := s.photosRootID(ctx)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return nil, err
 	}
 	takenAt, _ := updated.Metadata["taken_at"].(string)
@@ -365,7 +360,7 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 }
 
 func (s *Service) ListPhotoDuplicates(ctx context.Context) ([]PhotoDuplicateGroup, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +368,7 @@ func (s *Service) ListPhotoDuplicates(ctx context.Context) ([]PhotoDuplicateGrou
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.store.Q().AllPhotoImages(ctx, rootID, p.IsAI())
+	rows, err := view.AllPhotoImages(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +401,11 @@ func (s *Service) ListPhotoDuplicates(ctx context.Context) ([]PhotoDuplicateGrou
 		}
 		if dh := files.ComputeDHash(ctx, data, rows[i].Title); dh != "" {
 			rows[i].Metadata["dhash"] = dh
-			_ = s.store.Q().SetMetadata(ctx, rows[i].ID, rows[i].Metadata, "upload")
+			if err := s.library.Change(access.AsServer(ctx), func(tx *store.Tx) error {
+				return tx.SetMetadata(ctx, rows[i].ID, rows[i].Metadata, "upload")
+			}); err != nil {
+				return nil, err
+			}
 			backfilled++
 		}
 	}

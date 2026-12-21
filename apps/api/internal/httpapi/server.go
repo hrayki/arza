@@ -66,30 +66,8 @@ var signInPaths = map[string]bool{
 	"/api/v1/auth/reset":         true,
 }
 
-var ownerOnlyPaths = []string{
-	"/api/v1/account/",
-	"/api/v1/system/",
-	"/api/v1/export",
-	"/api/v1/import",
-	"/api/v1/push/",
-	"/oauth/authorize",
-}
-
-func ownerOnly(path string) bool {
-	for _, p := range ownerOnlyPaths {
-		if path == p || strings.HasPrefix(path, p) {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(s.attachPrincipal(r))
-	if p, ok := domain.PrincipalFrom(r.Context()); ok && p.IsAI() && ownerOnly(r.URL.Path) {
-		writeErr(w, domain.ErrForbidden)
-		return
-	}
 	if r.Method == http.MethodPost && signInPaths[r.URL.Path] {
 		if !s.allowRate("signin:"+s.clientIP(r), 10) || !s.allowRate("signin", 60) {
 			w.Header().Set("Retry-After", "60")
@@ -192,10 +170,12 @@ func (s *Server) registerRawRoutes() {
 }
 
 func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	events, stop, err := s.svc.Events(r.Context())
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
+	defer stop()
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
@@ -204,8 +184,6 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	ch, cancel := s.svc.Hub().Subscribe()
-	defer cancel()
 	_, _ = w.Write([]byte(": connected\n\n"))
 	flusher.Flush()
 	ping := time.NewTicker(25 * time.Second)
@@ -217,7 +195,7 @@ func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
 		case <-ping.C:
 			_, _ = w.Write([]byte(": ping\n\n"))
 			flusher.Flush()
-		case ev := <-ch:
+		case ev := <-events:
 			b, _ := json.Marshal(ev)
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
 			flusher.Flush()
@@ -355,10 +333,6 @@ func (s *Server) handleFileLinkUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
 	tmp, err := os.CreateTemp("", "arza-export-*.zip")
 	if err != nil {
 		writeErr(w, err)
@@ -387,28 +361,16 @@ func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	tmp, err := os.CreateTemp("", "arza-import-*.zip")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	size, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, service.MaxUpload))
+	n, err := s.svc.ImportZip(r.Context(), http.MaxBytesReader(w, r.Body, service.MaxUpload))
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		writeErrStatus(w, http.StatusRequestEntityTooLarge, "the export is larger than this server accepts")
 		return
 	}
-	if err != nil {
-		writeErrStatus(w, http.StatusBadRequest, "the upload didn't finish")
+	if errors.Is(err, service.ErrUploadCut) {
+		writeErrStatus(w, http.StatusBadRequest, service.ErrUploadCut.Error())
 		return
 	}
-	n, err := s.svc.ImportZip(r.Context(), tmp, size)
 	if err != nil {
 		writeErr(w, err)
 		return

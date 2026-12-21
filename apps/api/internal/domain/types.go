@@ -326,6 +326,20 @@ func (t *EntityType) ApplyProperties(current, patch map[string]any) (map[string]
 	return merged, nil
 }
 
+func RefFields(typ string) []Field {
+	t, err := LookupType(typ)
+	if err != nil {
+		return nil
+	}
+	var refs []Field
+	for _, f := range t.Fields {
+		if f.Kind == KindRef {
+			refs = append(refs, f)
+		}
+	}
+	return refs
+}
+
 func (t *EntityType) KnownProperties(props map[string]any) map[string]any {
 	known := make(map[string]any, len(props))
 	for k, v := range props {

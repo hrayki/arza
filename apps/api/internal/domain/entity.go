@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -21,6 +22,37 @@ type Entity struct {
 	Locked            bool           `json:"locked,omitempty"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+	withheld          map[string]any
+}
+
+func (e *Entity) Withhold(property string) {
+	v, ok := e.Properties[property]
+	if !ok {
+		return
+	}
+	if e.withheld == nil {
+		e.withheld = map[string]any{}
+	}
+	e.withheld[property] = v
+	delete(e.Properties, property)
+}
+
+func (e *Entity) KeepWithheld(props map[string]any) {
+	kept := maps.Clone(props)
+	if kept == nil {
+		return
+	}
+	maps.Copy(kept, e.withheld)
+	e.withheld = kept
+}
+
+func (e *Entity) StoredProperties() map[string]any {
+	if len(e.withheld) == 0 {
+		return e.Properties
+	}
+	all := maps.Clone(e.withheld)
+	maps.Copy(all, e.Properties)
+	return all
 }
 
 type EntitySummary struct {
@@ -56,7 +88,17 @@ type Activity struct {
 	Changes    map[string]any `json:"changes"`
 	UndoneAt   *time.Time     `json:"undone_at,omitempty"`
 	CreatedAt  time.Time      `json:"created_at"`
+	withheld   map[string]any
 }
+
+func (a *Activity) Withhold(property string, value any) {
+	if a.withheld == nil {
+		a.withheld = map[string]any{}
+	}
+	a.withheld[property] = value
+}
+
+func (a *Activity) Withheld() map[string]any { return a.withheld }
 
 const (
 	ActionCreated  = "created"

@@ -36,15 +36,13 @@ func TestPodcastRefreshAddsOnlyNewEpisodes(t *testing.T) {
 
 	body := ""
 	podcast := &domain.Entity{
-		ID: domain.NewID(), Type: "podcast", Title: "Show", Body: &body,
+		Type: "podcast", Title: "Show", Body: &body,
 		Properties: map[string]any{"status": "want"}, Metadata: map[string]any{"feed_url": srv.URL},
 	}
-	if err := svc.Store().Q().InsertEntity(ctx, podcast); err != nil {
-		t.Fatal(err)
-	}
+	insert(t, svc, podcast)
 	episodes := func() []domain.EntitySummary {
 		t.Helper()
-		list, err := svc.Store().Q().ListEntities(ctx, store.ListFilter{Types: []string{"episode"}, ParentID: &podcast.ID, Limit: 100})
+		list, err := everything(svc).ListEntities(ctx, store.ListFilter{Types: []string{"episode"}, ParentID: &podcast.ID, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +61,7 @@ func TestPodcastRefreshAddsOnlyNewEpisodes(t *testing.T) {
 	if added, _ := svc.RefreshPodcast(uctx, podcast.ID); added != 0 {
 		t.Fatalf("a refresh right after another fetched the feed again and added %d", added)
 	}
-	if _, err := svc.Store().DB().ExecContext(ctx, `UPDATE entities SET metadata_fetched_at = '2026-01-01T00:00:00Z' WHERE id = ?`, podcast.ID.String()); err != nil {
+	if _, err := storeOf(svc).DB().ExecContext(ctx, `UPDATE entities SET metadata_fetched_at = '2026-01-01T00:00:00Z' WHERE id = ?`, podcast.ID.String()); err != nil {
 		t.Fatal(err)
 	}
 	if added, err := svc.RefreshPodcast(uctx, podcast.ID); err != nil || added != 1 {

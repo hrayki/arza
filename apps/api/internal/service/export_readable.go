@@ -16,13 +16,17 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 )
 
 func (s *Service) ExportReadableZip(ctx context.Context, w io.Writer) error {
-	if _, err := owner(ctx); err != nil {
+	if _, err := access.Owner(ctx); err != nil {
 		return err
 	}
-	q := s.store.Q()
+	q, err := s.library.View(ctx)
+	if err != nil {
+		return err
+	}
 	entities, err := q.AllEntitiesForExport(ctx)
 	if err != nil {
 		return err
