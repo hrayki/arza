@@ -357,6 +357,7 @@ func (s *Service) SignOut(ctx context.Context) error {
 	if err != nil || who.SessionID == uuid.Nil {
 		return err
 	}
+	defer s.sessionsChanged.ring()
 	return s.library.Server(ctx, func(tx *store.Admin) error { return tx.RevokeSession(ctx, who.SessionID) })
 }
 
@@ -382,6 +383,7 @@ func (s *Service) ChangePassword(ctx context.Context, current, next string) erro
 	if err != nil {
 		return domain.Invalid("new_password", "%s", err.Error())
 	}
+	defer s.sessionsChanged.ring()
 	return s.library.Owner(ctx, func(tx *store.Admin) error {
 		if err := tx.UpdateAccountPassword(ctx, h); err != nil {
 			return err
@@ -414,10 +416,12 @@ func (s *Service) ListSessions(ctx context.Context) ([]SessionInfo, error) {
 }
 
 func (s *Service) RevokeSession(ctx context.Context, id uuid.UUID) error {
+	defer s.sessionsChanged.ring()
 	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeSession(ctx, id) })
 }
 
 func (s *Service) RevokeOtherSessions(ctx context.Context) error {
+	defer s.sessionsChanged.ring()
 	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeOtherSessions(ctx, tx.Who().SessionID) })
 }
 
@@ -451,6 +455,7 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 	if err != nil {
 		return domain.Invalid("password", "%s", err.Error())
 	}
+	defer s.sessionsChanged.ring()
 	return s.library.Server(ctx, func(tx *store.Admin) error {
 		link, err := usableLink(ctx, tx, "password_reset", token, ErrResetLinkExpired)
 		if err != nil {

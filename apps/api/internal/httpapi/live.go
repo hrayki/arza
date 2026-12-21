@@ -14,7 +14,7 @@ func (s *Server) registerLive() {
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	events, stop, err := s.svc.Events(r.Context())
+	events, ended, stop, err := s.svc.Events(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -32,6 +32,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	for open := send(": connected\n\n"); open; {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-ended:
 			return
 		case <-ping.C:
 			open = send(": ping\n\n")

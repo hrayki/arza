@@ -100,8 +100,8 @@ and background workers call into it so validation, activity logging and undo beh
   archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real
   names.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
-  clients over SSE. The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and
-  under the bell.
+  clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. The web refreshes only
+  what the changed kind shows, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail and
   preview never change, so browsers keep them too, except for text files, which an AI can edit: browsers check those

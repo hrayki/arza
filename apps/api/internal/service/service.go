@@ -46,6 +46,7 @@ type Service struct {
 	codeTries       map[string]int
 	leaseLost       atomic.Bool
 	leaseLostHook   func()
+	sessionsChanged bell
 	snapMu          sync.Mutex
 	snapshotChanges int64
 }
@@ -91,14 +92,6 @@ func userAgent(version string) string {
 func (s *Service) Storage() *storage.Manager { return s.storage }
 func (s *Service) Config() config.Config     { return s.cfg }
 func (s *Service) Log() *slog.Logger         { return s.log }
-
-func (s *Service) Events(ctx context.Context) (<-chan live.Event, func(), error) {
-	if _, err := access.Owner(ctx); err != nil {
-		return nil, nil, err
-	}
-	events, stop := s.hub.Subscribe()
-	return events, stop, nil
-}
 
 func (s *Service) StartBackground(ctx context.Context) {
 	if err := s.EnsureBuiltins(ctx); err != nil {

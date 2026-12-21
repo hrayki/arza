@@ -77,6 +77,68 @@ func TestLiveUpdatesReachOnlyTheOwner(t *testing.T) {
 	t.Fatalf("the owner's stream ended without the new note: %v", lines.Err())
 }
 
+func TestLiveUpdatesEndWithTheirSession(t *testing.T) {
+	for how, end := range map[string]func(t *testing.T, o *ownerServer, id string, mine, other []*http.Cookie){
+		"signing out": func(_ *testing.T, o *ownerServer, _ string, mine, _ []*http.Cookie) {
+			o.status(http.MethodPost, "/api/v1/auth/logout", nil, mine, "")
+		},
+		"another session revoking it": func(_ *testing.T, o *ownerServer, id string, _, other []*http.Cookie) {
+			o.status(http.MethodDelete, "/api/v1/account/sessions/"+id, nil, other, "")
+		},
+		"revoking every other session": func(_ *testing.T, o *ownerServer, _ string, _, other []*http.Cookie) {
+			o.status(http.MethodDelete, "/api/v1/account/sessions", nil, other, "")
+		},
+		"a new password": func(_ *testing.T, o *ownerServer, _ string, _, other []*http.Cookie) {
+			o.status(http.MethodPost, "/api/v1/account/password", map[string]string{"current_password": "arza-dev-password", "new_password": "another-password"}, other, "")
+		},
+		"running out": nil,
+	} {
+		t.Run(how, func(t *testing.T) {
+			o, mine := newOwnerServer(t)
+			signIn := o.do(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "dev", "password": "arza-dev-password"}, nil, "")
+			signIn.Body.Close()
+			other := signIn.Cookies()
+			id := scan[string](t, o.svc, `SELECT id FROM sessions ORDER BY created_at LIMIT 1`)
+			if end == nil {
+				if _, err := storeOf(o.svc).DB().Exec(`UPDATE sessions SET expires_at = ? WHERE id = ?`, time.Now().Add(1500*time.Millisecond).UTC().Format(time.RFC3339Nano), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			open := func(as []*http.Cookie) *bufio.Scanner {
+				res := o.do(http.MethodGet, "/api/v1/events", nil, as, "")
+				t.Cleanup(func() { res.Body.Close() })
+				lines := bufio.NewScanner(res.Body)
+				if !lines.Scan() || lines.Text() != ": connected" {
+					t.Fatalf("the stream opened with %d %q", res.StatusCode, lines.Text())
+				}
+				return lines
+			}
+			stream, stays := open(mine), open(other)
+			if end != nil {
+				end(t, o, id, mine, other)
+			}
+			over := make(chan struct{})
+			go func() {
+				defer close(over)
+				for stream.Scan() {
+				}
+			}()
+			select {
+			case <-over:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the stream is still open")
+			}
+			note := add(t, o.svc, service.CreateEntityInput{Type: "note", Title: "Trip"})
+			for stays.Scan() {
+				if strings.Contains(stays.Text(), note.String()) {
+					return
+				}
+			}
+			t.Fatalf("the other session's stream ended too: %v", stays.Err())
+		})
+	}
+}
+
 func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
 	type library struct {
 		svc                 *service.Service
