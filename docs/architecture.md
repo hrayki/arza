@@ -109,4 +109,5 @@ and background workers call into it so validation, activity logging and undo beh
 
 Tests focus on failures that corrupt or lose data, leak it, or only appear in deployment: stored file handling,
 full-text search and document indexing, export/import round-trips, backup/restore, schema upgrades, locks and
-permissions.
+permissions. The web's tests cover dates and repeating events, the series shelf, what stays in the browser, what a live
+update refreshes, and the MCP views inside a host.

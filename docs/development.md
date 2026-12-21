@@ -2,10 +2,12 @@
 
 Requirements: Go, Node and pnpm, plus Java and the Android SDK for Android. `mise.toml` pins their versions:
 [mise](https://mise.jdx.dev) installs them with `mise install`, and CI uses the same ones. The server's tests run
-`ffmpeg`, the `poppler-utils` tools and `heif-convert`. On Ubuntu 24.04:
+`ffmpeg`, the `poppler-utils` tools and `heif-convert`, and the web's tests run Chromium. On Ubuntu 24.04:
 
 ```sh
 sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde265
+pnpm install
+pnpm --filter web exec playwright install --only-shell chromium
 ```
 
 `heif-convert` can't read HEIC without `libheif-plugin-libde265`.
@@ -19,6 +21,7 @@ sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde2
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
 | `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
 | `pnpm check` | Run all checks: `check:server`, `check:web`, `check:android` |
+| `pnpm --filter web exec vitest` | Run the web's tests again on every change |
 | `pnpm test:e2e` | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions) |
 | `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
 | `pnpm format`, `format:check` | Run Prettier, `gofmt`, and `ktfmt` |
@@ -35,6 +38,9 @@ sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde2
 
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
+
+The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
+`apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
 the older compiler API.

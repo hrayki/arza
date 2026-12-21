@@ -11,7 +11,7 @@
     "check": "pnpm check:server && pnpm check:web && pnpm check:android",
     "check:server": "cd apps/api && test -z \"$(gofmt -l .)\" && go vet ./... && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./... && go build ./... && go test -count=1 ./...",
     "test:e2e": "cd apps/api && go test -count=1 -v ./internal/e2e/",
-    "check:web": "prettier --check \"**/*.{js,mjs,ts,tsx,css}\" && oxlint && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && pnpm --filter web exec knip && pnpm --filter web build",
+    "check:web": "prettier --check \"**/*.{js,mjs,ts,tsx,css}\" && oxlint && pnpm --filter web typecheck && node apps/web/scripts/check-design.mjs && pnpm --filter web exec knip && pnpm --filter web exec vitest run && pnpm --filter web build",
     "check:android": "cd apps/android && ./gradlew ktfmtCheck :app:assembleDebug :app:lintDebug :app:testDebugUnitTest",
     "build": "pnpm --filter web build && CGO_ENABLED=0 go -C apps/api build -ldflags \"-X github.com/hrayki/arza/apps/api/internal/httpapi.Version=$(cat VERSION)\" -o ../../.local/bin/arza ./cmd/arza",
     "android": "(adb reverse tcp:7700 tcp:7700 || true) && cd apps/android && ./gradlew -q :app:installDebug",

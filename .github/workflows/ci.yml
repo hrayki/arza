@@ -38,6 +38,7 @@ jobs:
           node-version-file: mise.toml
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web exec playwright install --only-shell chromium
       - run: pnpm check:web
 
   android:
