@@ -1,6 +1,7 @@
 # Development
 
-Requirements: Go 1.27+, Node 24+ with pnpm 12+, and for Android, JDK 17+ and the Android SDK. The server's tests run
+Requirements: Go, Node and pnpm, plus Java and the Android SDK for Android. `mise.toml` pins their versions:
+[mise](https://mise.jdx.dev) installs them with `mise install`, and CI uses the same ones. The server's tests run
 `ffmpeg`, the `poppler-utils` tools and `heif-convert`. On Ubuntu 24.04:
 
 ```sh
