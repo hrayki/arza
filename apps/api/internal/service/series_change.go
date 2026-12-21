@@ -39,51 +39,25 @@ type SeriesChangeResult struct {
 	Notes   []string             `json:"notes,omitempty"`
 }
 
-type seriesSlot struct {
-	id     uuid.UUID
-	title  string
-	pos    float64
-	label  string
-	hidden bool
-}
-
 func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch SeriesChange) (*SeriesChangeResult, error) {
-	p, err := writer(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.checkLockedForAI(ctx, p, &seriesID); err != nil {
-		return nil, err
-	}
 	res := &SeriesChangeResult{ID: seriesID}
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		ser, err := q.GetEntity(ctx, seriesID, false)
-		if err != nil || ser.Type != "series" {
+	err := s.library.Change(ctx, func(tx *store.Tx) error {
+		ser, err := tx.GetEntity(ctx, seriesID, false)
+		if err != nil {
+			return err
+		}
+		if ser.Type != "series" {
 			return domain.ErrNotFound
 		}
 		res.Title = ser.Title
 		kind, _ := ser.Properties["kind"].(string)
 
-		hiddenFrom := func(id uuid.UUID) (bool, error) {
-			if gone, err := q.IsDeleted(ctx, id); err != nil || gone {
-				return gone, err
-			}
-			if !p.IsAI() {
-				return false, nil
-			}
-			return q.IsLockedOrInLockedFolder(ctx, id)
-		}
 		lookup := func(field string, id uuid.UUID) (*domain.Entity, error) {
-			item, err := q.GetEntity(ctx, id, false)
+			item, err := tx.GetEntity(ctx, id, false)
 			if errors.Is(err, domain.ErrNotFound) {
 				return nil, domain.Invalid(field, "item %s not found", id)
 			} else if err != nil {
 				return nil, err
-			}
-			if hidden, err := hiddenFrom(id); err != nil {
-				return nil, err
-			} else if hidden {
-				return nil, domain.Invalid(field, "item %s not found", id)
 			}
 			if item.Type != kind {
 				return nil, domain.Invalid(field, "%q is a %s, expected %s", item.Title, item.Type, kind)
@@ -91,22 +65,14 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 			return item, nil
 		}
 		otherSeries := func(id uuid.UUID) (string, error) {
-			rels, err := q.ListRelations(ctx, id)
+			in, err := tx.SeriesOf(ctx, []uuid.UUID{id})
 			if err != nil {
 				return "", err
 			}
 			var names []string
-			for _, r := range rels {
-				if r.Type != domain.RelationInSeries || r.TargetID != id || r.SourceID == seriesID {
-					continue
-				}
-				if hidden, err := hiddenFrom(r.SourceID); err != nil {
-					return "", err
-				} else if hidden {
-					continue
-				}
-				if other, err := q.GetEntity(ctx, r.SourceID, false); err == nil {
-					names = append(names, strconv.Quote(other.Title))
+			for _, m := range in[id] {
+				if m.SeriesID != seriesID {
+					names = append(names, strconv.Quote(m.Title))
 				}
 			}
 			if len(names) == 0 {
@@ -115,34 +81,16 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 			return "also in series " + strings.Join(names, ", "), nil
 		}
 
-		rels, err := q.ListRelations(ctx, seriesID)
+		old, err := listSlots(ctx, tx, seriesID, domain.RelationInSeries, hiddenOrTrashed)
 		if err != nil {
 			return err
 		}
-		var old []seriesSlot
-		before := make([]map[string]any, 0)
-		for _, r := range rels {
-			if r.Type != domain.RelationInSeries || r.SourceID != seriesID {
-				continue
-			}
-			pos := 0.0
-			if r.Position != nil {
-				pos = *r.Position
-			}
-			before = append(before, map[string]any{"id": r.TargetID.String(), "position": pos, "label": r.Label})
-			hidden, err := hiddenFrom(r.TargetID)
-			if err != nil {
-				return err
-			}
-			title := ""
-			if e, err := q.GetEntity(ctx, r.TargetID, true); err == nil {
-				title = e.Title
-			}
-			old = append(old, seriesSlot{id: r.TargetID, title: title, pos: pos, label: r.Label, hidden: hidden})
+		before := make([]map[string]any, 0, len(old))
+		for _, sl := range old {
+			before = append(before, map[string]any{"id": sl.id.String(), "position": sl.pos, "label": sl.label})
 		}
-		sort.SliceStable(old, func(i, j int) bool { return old[i].pos < old[j].pos })
 
-		var final []seriesSlot
+		var final []slot
 		if ch.ReplaceAll {
 			final, err = replaceSeries(old, ch.Replace, lookup, otherSeries, res)
 		} else {
@@ -151,22 +99,15 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 		if err != nil {
 			return err
 		}
-
-		targets := make([]store.LabeledTarget, 0, len(final))
 		for _, sl := range final {
-			targets = append(targets, store.LabeledTarget{TargetID: sl.id, Position: sl.pos, Label: sl.label})
 			if !sl.hidden {
 				res.Members++
 			}
 		}
-		if err := q.ReplaceLabeledRelations(ctx, seriesID, domain.RelationInSeries, targets); err != nil {
+		if err := storeSlots(ctx, tx, seriesID, domain.RelationInSeries, final); err != nil {
 			return err
 		}
-		return q.RecordActivity(ctx, domain.Activity{
-			EntityID: &seriesID, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
-			Action:  domain.ActionUpdated,
-			Changes: map[string]any{"type": ser.Type, "title": ser.Title, "series_before": before},
-		})
+		return tx.Record(ctx, &seriesID, domain.ActionUpdated, map[string]any{"type": ser.Type, "title": ser.Title, "series_before": before})
 	})
 	if err != nil {
 		return nil, err
@@ -177,10 +118,10 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 
 type seriesLookup func(field string, id uuid.UUID) (*domain.Entity, error)
 
-func replaceSeries(old []seriesSlot, entries []SeriesEntryInput, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]seriesSlot, error) {
+func replaceSeries(old []slot, entries []SeriesEntryInput, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]slot, error) {
 	explicit := false
 	seen := map[uuid.UUID]bool{}
-	var vis []seriesSlot
+	var vis []slot
 	for i, entry := range entries {
 		if seen[entry.ID] {
 			continue
@@ -195,57 +136,11 @@ func replaceSeries(old []seriesSlot, entries []SeriesEntryInput, lookup seriesLo
 			pos = *entry.Position
 			explicit = true
 		}
-		vis = append(vis, seriesSlot{id: entry.ID, title: item.Title, pos: pos, label: strings.TrimSpace(entry.Label)})
+		vis = append(vis, slot{id: entry.ID, title: item.Title, pos: pos, label: strings.TrimSpace(entry.Label)})
 	}
-	sort.SliceStable(vis, func(i, j int) bool { return vis[i].pos < vis[j].pos })
+	final := arrange(old, vis, explicit)
 
-	final := append([]seriesSlot{}, vis...)
-	for i, m := range old {
-		if !m.hidden {
-			continue
-		}
-		at := min(i, len(final))
-		final = append(final[:at], append([]seriesSlot{m}, final[at:]...)...)
-	}
-	if len(vis) > 0 && !explicit {
-		for i := range final {
-			final[i].pos = float64(i + 1)
-		}
-	} else if len(vis) > 0 {
-		for i := 0; i < len(final); {
-			if !final[i].hidden {
-				i++
-				continue
-			}
-			j := i
-			for j < len(final) && final[j].hidden {
-				j++
-			}
-			var lo, hi *float64
-			if i > 0 {
-				lo = &final[i-1].pos
-			}
-			if j < len(final) {
-				hi = &final[j].pos
-			}
-			n := j - i
-			for k := 0; k < n; k++ {
-				switch {
-				case lo == nil:
-					final[i+k].pos = *hi - float64(n-k)
-				case hi == nil:
-					final[i+k].pos = *lo + float64(k+1)
-				case *hi > *lo:
-					final[i+k].pos = *lo + (*hi-*lo)*float64(k+1)/float64(n+1)
-				default:
-					final[i+k].pos = *lo
-				}
-			}
-			i = j
-		}
-	}
-
-	was := map[uuid.UUID]seriesSlot{}
+	was := map[uuid.UUID]slot{}
 	for _, m := range old {
 		if !m.hidden {
 			was[m.id] = m
@@ -281,7 +176,7 @@ func replaceSeries(old []seriesSlot, entries []SeriesEntryInput, lookup seriesLo
 	return final, nil
 }
 
-func editSeries(all []seriesSlot, ch SeriesChange, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]seriesSlot, error) {
+func editSeries(all []slot, ch SeriesChange, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]slot, error) {
 	find := func(id uuid.UUID) int {
 		for i, m := range all {
 			if m.id == id && !m.hidden {
@@ -295,7 +190,7 @@ func editSeries(all []seriesSlot, ch SeriesChange, lookup seriesLookup, otherSer
 	}
 	placeAt := func(i int, pos float64) {
 		for j := range all {
-			if j != i && all[j].pos == pos {
+			if j != i && !all[j].locked && all[j].pos == pos {
 				for k := range all {
 					if k != i && all[k].pos >= pos {
 						all[k].pos++
@@ -344,9 +239,11 @@ func editSeries(all []seriesSlot, ch SeriesChange, lookup seriesLookup, otherSer
 		}
 		pos := 1.0
 		for _, m := range all {
-			pos = max(pos, m.pos+1)
+			if !m.locked {
+				pos = max(pos, m.pos+1)
+			}
 		}
-		all = append(all, seriesSlot{id: entry.ID, title: item.Title, pos: pos, label: strings.TrimSpace(entry.Label)})
+		all = append(all, slot{id: entry.ID, title: item.Title, pos: pos, label: strings.TrimSpace(entry.Label)})
 		if entry.Position != nil {
 			placeAt(len(all)-1, *entry.Position)
 		}

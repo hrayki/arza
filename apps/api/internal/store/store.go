@@ -7,6 +7,8 @@ import (
 	"errors"
 	"sync/atomic"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 type DBTX interface {
@@ -27,34 +29,57 @@ func New(db *sql.DB) *Store {
 func (s *Store) QuietChanges() int64 { return s.quiet.Load() }
 
 func (s *Store) DB() *sql.DB { return s.db }
-func (s *Store) Q() *Queries { return &Queries{db: s.db, quiet: s.quiet} }
 
-func (s *Store) InTx(ctx context.Context, fn func(q *Queries) error) error {
+func (s *Store) For(who domain.Principal) *Queries {
+	return &Queries{db: s.db, who: who}
+}
+
+func (s *Store) Change(ctx context.Context, who domain.Principal, fn func(*Tx) error) error {
+	return s.Admin(ctx, who, func(a *Admin) error { return fn(&a.Tx) })
+}
+
+func (s *Store) Admin(ctx context.Context, who domain.Principal, fn func(*Admin) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	q := &Queries{db: tx, quiet: s.quiet}
-	if err := fn(q); err != nil {
-		_ = tx.Rollback()
+	if err := fn(&Admin{Tx{Queries{db: tx, who: who}}, s.quiet}); err != nil {
+		if undo := tx.Rollback(); undo != nil && !errors.Is(undo, sql.ErrTxDone) {
+			return errors.Join(err, undo)
+		}
 		return err
 	}
 	return tx.Commit()
 }
 
 type Queries struct {
-	db    DBTX
+	db  DBTX
+	who domain.Principal
+}
+
+func (q *Queries) Who() domain.Principal { return q.who }
+
+type Tx struct {
+	Queries
+}
+
+type Admin struct {
+	Tx
 	quiet *atomic.Int64
+}
+
+func (a *Admin) As(who domain.Principal) *Tx {
+	return &Tx{Queries{db: a.db, who: who}}
 }
 
 const touchEvery = time.Minute
 
-func (q *Queries) touch(ctx context.Context, query string, args ...any) error {
+func (q *Admin) touch(ctx context.Context, query string, args ...any) error {
 	res, err := q.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err == nil && q.quiet != nil {
+	if n, err := res.RowsAffected(); err == nil {
 		q.quiet.Add(n)
 	}
 	return nil

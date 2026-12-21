@@ -70,10 +70,10 @@ func TestImportCannotWriteOrReadOutsideItsFiles(t *testing.T) {
 			"blobs/snapshots/planted.db": "a snapshot the next boot would restore",
 		})
 
-	if _, err := svc.ImportZip(aiCtx("Some client"), bytes.NewReader(data), int64(len(data))); !errors.Is(err, domain.ErrForbidden) {
+	if _, err := svc.ImportZip(aiCtx("Some client"), bytes.NewReader(data)); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("an AI client could import: %v", err)
 	}
-	n, err := svc.ImportZip(uctx, bytes.NewReader(data), int64(len(data)))
+	n, err := svc.ImportZip(uctx, bytes.NewReader(data))
 	if err != nil || n != 3 {
 		t.Fatalf("import: n=%d err=%v", n, err)
 	}
@@ -129,7 +129,7 @@ func TestExportWithRemovedTypesAndFieldsImportsTheRest(t *testing.T) {
 		"settings":  map[string]any{"currency": "EUR", "weight_unit": "kg", "theme": "dark"},
 	}, map[string]string{"blobs/" + key: "oat milk"})
 
-	n, err := svc.ImportZip(ctx, bytes.NewReader(data), int64(len(data)))
+	n, err := svc.ImportZip(ctx, bytes.NewReader(data))
 	if err != nil || n != 3 {
 		t.Fatalf("imported %d items, want the file, the note and the event: %v", n, err)
 	}

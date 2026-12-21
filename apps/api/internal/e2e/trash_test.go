@@ -14,6 +14,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/store"
 	"github.com/hrayki/arza/apps/api/internal/testtools"
 )
 
@@ -75,7 +76,7 @@ func TestDeletingAFolderTrashesItsContentsUntilPurged(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []uuid.UUID{trips, lisbon, ticket.ID} {
-		if _, err := svc.Store().Q().GetEntity(context.Background(), id, true); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := everything(svc).GetEntity(context.Background(), id, true); !errors.Is(err, domain.ErrNotFound) {
 			t.Fatalf("%s is still in the database after the trash window: %v", id, err)
 		}
 	}
@@ -104,7 +105,7 @@ func TestExpiredUploadIsCleanedUp(t *testing.T) {
 	if _, err := os.Stat(parts); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("an expired upload's parts are still on disk: %v", err)
 	}
-	if _, err := svc.Store().Q().GetUpload(context.Background(), up.ID); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := everything(svc).GetUpload(context.Background(), up.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("an expired upload is still recorded: %v", err)
 	}
 }
@@ -116,7 +117,7 @@ func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := userCtx("owner")
-	music, err := svc.Store().Q().BuiltinFolder(context.Background(), "music")
+	music, err := everything(svc).BuiltinFolder(context.Background(), "music")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,7 @@ func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	tracks, err := svc.Store().Q().TracksOfFile(context.Background(), file.ID, false)
+	tracks, err := everything(svc).TracksOfFile(context.Background(), file.ID, false)
 	if err != nil || len(tracks) != 1 {
 		t.Fatalf("%d tracks for one file: %v", len(tracks), err)
 	}
@@ -154,21 +155,14 @@ func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
 func TestAddingATrashedTitleRestoresIt(t *testing.T) {
 	svc, _ := newTestService(t)
 	uctx := userCtx("owner")
-	q := svc.Store().Q()
 	body := ""
-	show := &domain.Entity{ID: domain.NewID(), Type: "show", Title: "Severance", Body: &body,
+	show := &domain.Entity{Type: "show", Title: "Severance", Body: &body,
 		Properties: map[string]any{"status": "in_progress"}, Metadata: map[string]any{"provider": "tvmaze", "provider_id": "44933"}}
-	if err := q.InsertEntity(context.Background(), show); err != nil {
-		t.Fatal(err)
-	}
-	if err := q.SetExternalID(context.Background(), show.ID, "tvmaze", "44933"); err != nil {
-		t.Fatal(err)
-	}
-	ep := &domain.Entity{ID: domain.NewID(), Type: "episode", Title: "Good News About Hell", Body: &body, ParentID: &show.ID,
-		Properties: map[string]any{"season": 1.0, "number": 1.0, "done": true}, Metadata: map[string]any{}}
-	if err := q.InsertEntity(context.Background(), ep); err != nil {
-		t.Fatal(err)
-	}
+	insert(t, svc, show)
+	asServer(t, svc, func(tx *store.Admin) error { return tx.SetExternalID(context.Background(), show.ID, "tvmaze", "44933") })
+	ep := &domain.Entity{Type: "episode", Title: "Good News About Hell", Body: &body, ParentID: &show.ID,
+		Properties: map[string]any{"season": 1.0, "number": 1.0, "done": true}}
+	insert(t, svc, ep)
 	if err := svc.DeleteEntity(uctx, show.ID); err != nil {
 		t.Fatal(err)
 	}

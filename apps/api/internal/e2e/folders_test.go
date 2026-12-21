@@ -55,7 +55,7 @@ func TestFolderCycleFromOldDataDoesNotHang(t *testing.T) {
 	a := folder(t, svc, ctx, "A", nil)
 	b := folder(t, svc, ctx, "B", &a)
 	inside := folder(t, svc, ctx, "inside", &b)
-	if _, err := svc.Store().DB().Exec(`UPDATE entities SET parent_id = ?, locked = 1 WHERE id = ?`, b.String(), a.String()); err != nil {
+	if _, err := storeOf(svc).DB().Exec(`UPDATE entities SET parent_id = ?, locked = 1 WHERE id = ?`, b.String(), a.String()); err != nil {
 		t.Fatal(err)
 	}
 

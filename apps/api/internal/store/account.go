@@ -22,7 +22,7 @@ type Account struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
-func (q *Queries) GetAccount(ctx context.Context) (*Account, error) {
+func (q *Admin) GetAccount(ctx context.Context) (*Account, error) {
 	var a Account
 	var totpAt sql.NullString
 	var recJSON, created, updated string
@@ -43,13 +43,13 @@ func (q *Queries) GetAccount(ctx context.Context) (*Account, error) {
 	return &a, nil
 }
 
-func (q *Queries) HasAccount(ctx context.Context) (bool, error) {
+func (q *Admin) HasAccount(ctx context.Context) (bool, error) {
 	var n int
 	err := q.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM account WHERE id = 1`).Scan(&n)
 	return n > 0, err
 }
 
-func (q *Queries) CreateAccount(ctx context.Context, username, passwordHash string) error {
+func (q *Admin) CreateAccount(ctx context.Context, username, passwordHash string) error {
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO account (id, username, password_hash, created_at, updated_at) VALUES (1, ?, ?, ?, ?)`,
@@ -57,14 +57,18 @@ func (q *Queries) CreateAccount(ctx context.Context, username, passwordHash stri
 	return err
 }
 
-func (q *Queries) UpdateAccountPassword(ctx context.Context, passwordHash string) error {
+func (q *Admin) UpdateAccountPassword(ctx context.Context, passwordHash string) error {
 	_, err := q.db.ExecContext(ctx,
 		`UPDATE account SET password_hash = ?, updated_at = ? WHERE id = 1`,
 		passwordHash, formatTime(time.Now()))
+	if err != nil {
+		return err
+	}
+	_, err = q.db.ExecContext(ctx, `DELETE FROM login_challenges`)
 	return err
 }
 
-func (q *Queries) SetAccountTOTP(ctx context.Context, secret string, enabledAt *time.Time, recovery []string) error {
+func (q *Admin) SetAccountTOTP(ctx context.Context, secret string, enabledAt *time.Time, recovery []string) error {
 	var at any
 	if enabledAt != nil {
 		at = formatTime(*enabledAt)
@@ -76,7 +80,16 @@ func (q *Queries) SetAccountTOTP(ctx context.Context, secret string, enabledAt *
 	return err
 }
 
-func (q *Queries) SetTOTPLastStep(ctx context.Context, step int64) error {
+func (q *Admin) SetRecoveryCodes(ctx context.Context, hashes []string) error {
+	rec, err := json.Marshal(hashes)
+	if err != nil {
+		return err
+	}
+	_, err = q.db.ExecContext(ctx, `UPDATE account SET recovery_codes_json = ?, updated_at = ? WHERE id = 1`, string(rec), formatTime(time.Now()))
+	return err
+}
+
+func (q *Admin) SetTOTPLastStep(ctx context.Context, step int64) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE account SET totp_last_step = ? WHERE id = 1`, step)
 	return err
 }
@@ -89,7 +102,7 @@ type AccountLink struct {
 	CreatedAt time.Time
 }
 
-func (q *Queries) CreateAccountLink(ctx context.Context, purpose string, tokenHash []byte, expiresAt time.Time) (uuid.UUID, error) {
+func (q *Admin) CreateAccountLink(ctx context.Context, purpose string, tokenHash []byte, expiresAt time.Time) (uuid.UUID, error) {
 	id := domain.NewID()
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO account_links (id, purpose, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -97,7 +110,7 @@ func (q *Queries) CreateAccountLink(ctx context.Context, purpose string, tokenHa
 	return id, err
 }
 
-func (q *Queries) GetAccountLink(ctx context.Context, purpose string, tokenHash []byte) (*AccountLink, error) {
+func (q *Admin) GetAccountLink(ctx context.Context, purpose string, tokenHash []byte) (*AccountLink, error) {
 	var idStr, exp, created string
 	var used sql.NullString
 	err := q.db.QueryRowContext(ctx,
@@ -116,12 +129,12 @@ func (q *Queries) GetAccountLink(ctx context.Context, purpose string, tokenHash 
 	}, nil
 }
 
-func (q *Queries) UseAccountLink(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) UseAccountLink(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE account_links SET used_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
 	return err
 }
 
-func (q *Queries) DropUnusedLinks(ctx context.Context, purpose string) error {
+func (q *Admin) DropUnusedLinks(ctx context.Context, purpose string) error {
 	_, err := q.db.ExecContext(ctx, `DELETE FROM account_links WHERE purpose = ? AND used_at IS NULL`, purpose)
 	return err
 }
@@ -134,7 +147,7 @@ type Session struct {
 	LastSeenAt time.Time `json:"last_seen_at"`
 }
 
-func (q *Queries) CreateSession(ctx context.Context, tokenHash []byte, userAgent string, expiresAt time.Time) (uuid.UUID, error) {
+func (q *Admin) CreateSession(ctx context.Context, tokenHash []byte, userAgent string, expiresAt time.Time) (uuid.UUID, error) {
 	id := domain.NewID()
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
@@ -143,7 +156,7 @@ func (q *Queries) CreateSession(ctx context.Context, tokenHash []byte, userAgent
 	return id, err
 }
 
-func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Session, error) {
+func (q *Admin) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Session, error) {
 	var idStr, ua, created, exp, seen string
 	err := q.db.QueryRowContext(ctx,
 		`SELECT id, user_agent, created_at, expires_at, last_seen_at
@@ -166,24 +179,24 @@ func (q *Queries) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Sess
 	return s, nil
 }
 
-func (q *Queries) TouchSession(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) TouchSession(ctx context.Context, id uuid.UUID) error {
 	now := time.Now()
 	return q.touch(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?`,
 		formatTime(now), id.String(), formatTime(now.Add(-touchEvery)))
 }
 
-func (q *Queries) RevokeSession(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) RevokeSession(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET revoked_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
 	return err
 }
 
-func (q *Queries) RevokeOtherSessions(ctx context.Context, keep uuid.UUID) error {
+func (q *Admin) RevokeOtherSessions(ctx context.Context, keep uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE sessions SET revoked_at = ? WHERE id != ? AND revoked_at IS NULL`,
 		formatTime(time.Now()), keep.String())
 	return err
 }
 
-func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
+func (q *Admin) ListSessions(ctx context.Context) ([]Session, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT id, user_agent, created_at, expires_at, last_seen_at
 		 FROM sessions WHERE revoked_at IS NULL ORDER BY last_seen_at DESC`)
@@ -210,14 +223,14 @@ func (q *Queries) ListSessions(ctx context.Context) ([]Session, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) CreateLoginChallenge(ctx context.Context, tokenHash []byte, expiresAt time.Time) error {
+func (q *Admin) CreateLoginChallenge(ctx context.Context, tokenHash []byte, expiresAt time.Time) error {
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO login_challenges (token_hash, expires_at) VALUES (?, ?)`,
 		tokenHash, formatTime(expiresAt))
 	return err
 }
 
-func (q *Queries) LoginChallengeValid(ctx context.Context, tokenHash []byte) (bool, error) {
+func (q *Admin) LoginChallengeValid(ctx context.Context, tokenHash []byte) (bool, error) {
 	var exp string
 	err := q.db.QueryRowContext(ctx, `SELECT expires_at FROM login_challenges WHERE token_hash = ?`, tokenHash).Scan(&exp)
 	if isNoRows(err) {
@@ -226,14 +239,10 @@ func (q *Queries) LoginChallengeValid(ctx context.Context, tokenHash []byte) (bo
 	if err != nil {
 		return false, err
 	}
-	if !time.Now().Before(parseTime(exp)) {
-		_ = q.DeleteLoginChallenge(ctx, tokenHash)
-		return false, nil
-	}
-	return true, nil
+	return time.Now().Before(parseTime(exp)), nil
 }
 
-func (q *Queries) DeleteLoginChallenge(ctx context.Context, tokenHash []byte) error {
+func (q *Admin) DeleteLoginChallenge(ctx context.Context, tokenHash []byte) error {
 	_, err := q.db.ExecContext(ctx, `DELETE FROM login_challenges WHERE token_hash = ?`, tokenHash)
 	return err
 }
@@ -248,7 +257,7 @@ type APIToken struct {
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 }
 
-func (q *Queries) CreateAPIToken(ctx context.Context, name, scope string, tokenHash []byte, grantID *uuid.UUID, expiresAt *time.Time) (uuid.UUID, error) {
+func (q *Admin) CreateAPIToken(ctx context.Context, name, scope string, tokenHash []byte, grantID *uuid.UUID, expiresAt *time.Time) (uuid.UUID, error) {
 	id := domain.NewID()
 	var gid, exp any
 	if grantID != nil {
@@ -263,41 +272,42 @@ func (q *Queries) CreateAPIToken(ctx context.Context, name, scope string, tokenH
 	return id, err
 }
 
-func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (*APIToken, error) {
-	var idStr, name, scope, created string
-	var gid, lastUsed, exp sql.NullString
+func (q *Admin) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (*APIToken, error) {
+	return q.apiToken(ctx, `token_hash = ?`, tokenHash)
+}
+
+func (q *Admin) GetAPIToken(ctx context.Context, id string) (*APIToken, error) {
+	return q.apiToken(ctx, `id = ?`, id)
+}
+
+func (q *Admin) apiToken(ctx context.Context, where string, arg any) (*APIToken, error) {
+	var t APIToken
+	var created string
+	var grant, lastUsed, expires sql.NullString
 	err := q.db.QueryRowContext(ctx,
 		`SELECT id, name, scope, grant_id, created_at, last_used_at, expires_at
-		 FROM api_tokens WHERE token_hash = ? AND revoked_at IS NULL`, tokenHash).
-		Scan(&idStr, &name, &scope, &gid, &created, &lastUsed, &exp)
+		 FROM api_tokens WHERE `+where+` AND revoked_at IS NULL`, arg).
+		Scan(&t.ID, &t.Name, &t.Scope, &grant, &created, &lastUsed, &expires)
 	if isNoRows(err) {
 		return nil, domain.ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	id, _ := uuid.Parse(idStr)
-	t := &APIToken{
-		ID: id, Name: name, Scope: scope,
-		CreatedAt: parseTime(created), LastUsedAt: parseOptTime(lastUsed), ExpiresAt: parseOptTime(exp),
-	}
-	if gid.Valid && gid.String != "" {
-		g, _ := uuid.Parse(gid.String)
-		t.GrantID = &g
-	}
-	if t.ExpiresAt != nil && time.Now().After(*t.ExpiresAt) {
+	t.GrantID, t.CreatedAt, t.LastUsedAt, t.ExpiresAt = parseOptID(grant), parseTime(created), parseOptTime(lastUsed), parseOptTime(expires)
+	if t.ExpiresAt != nil && !time.Now().Before(*t.ExpiresAt) {
 		return nil, domain.ErrNotFound
 	}
-	return t, nil
+	return &t, nil
 }
 
-func (q *Queries) TouchAPIToken(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) TouchAPIToken(ctx context.Context, id uuid.UUID) error {
 	now := time.Now()
 	return q.touch(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)`,
 		formatTime(now), id.String(), formatTime(now.Add(-touchEvery)))
 }
 
-func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
+func (q *Admin) ListAPITokens(ctx context.Context) ([]APIToken, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT id, name, scope, grant_id, created_at, last_used_at, expires_at
 		 FROM api_tokens WHERE revoked_at IS NULL AND grant_id IS NULL ORDER BY created_at DESC`)
@@ -321,7 +331,7 @@ func (q *Queries) ListAPITokens(ctx context.Context) ([]APIToken, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.ExecContext(ctx, `UPDATE api_tokens SET revoked_at = ? WHERE id = ?`, formatTime(time.Now()), id.String())
 	return err
 }
@@ -333,7 +343,7 @@ type OAuthClient struct {
 	CreatedAt    time.Time
 }
 
-func (q *Queries) InsertOAuthClient(ctx context.Context, c OAuthClient) error {
+func (q *Admin) InsertOAuthClient(ctx context.Context, c OAuthClient) error {
 	b, _ := json.Marshal(c.RedirectURIs)
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO oauth_clients (id, name, redirect_uris_json, created_at) VALUES (?, ?, ?, ?)`,
@@ -341,7 +351,7 @@ func (q *Queries) InsertOAuthClient(ctx context.Context, c OAuthClient) error {
 	return err
 }
 
-func (q *Queries) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
+func (q *Admin) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
 	var name, uris, created string
 	err := q.db.QueryRowContext(ctx,
 		`SELECT name, redirect_uris_json, created_at FROM oauth_clients WHERE id = ?`, id).
@@ -369,7 +379,7 @@ type OAuthGrant struct {
 	LastUsedAt    *time.Time `json:"last_used_at,omitempty"`
 }
 
-func (q *Queries) CreateOAuthGrant(ctx context.Context, clientID, clientName, scope, redirectURI string, codeHash []byte, codeChallenge string, codeExpires time.Time) (uuid.UUID, error) {
+func (q *Admin) CreateOAuthGrant(ctx context.Context, clientID, clientName, scope, redirectURI string, codeHash []byte, codeChallenge string, codeExpires time.Time) (uuid.UUID, error) {
 	id := domain.NewID()
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO oauth_grants (id, client_id, client_name, scope, redirect_uri, code_hash, code_challenge, code_expires, created_at)
@@ -378,7 +388,7 @@ func (q *Queries) CreateOAuthGrant(ctx context.Context, clientID, clientName, sc
 	return id, err
 }
 
-func (q *Queries) GetOAuthGrantByCode(ctx context.Context, codeHash []byte) (*OAuthGrant, error) {
+func (q *Admin) GetOAuthGrantByCode(ctx context.Context, codeHash []byte) (*OAuthGrant, error) {
 	var idStr, cid, cname, scope, ruri, chall, created string
 	var cexp, lastUsed sql.NullString
 	err := q.db.QueryRowContext(ctx,
@@ -398,7 +408,7 @@ func (q *Queries) GetOAuthGrantByCode(ctx context.Context, codeHash []byte) (*OA
 	}, nil
 }
 
-func (q *Queries) ConsumeOAuthCode(ctx context.Context, grantID uuid.UUID, refreshHash []byte) error {
+func (q *Admin) ConsumeOAuthCode(ctx context.Context, grantID uuid.UUID, refreshHash []byte) error {
 	now := formatTime(time.Now())
 	res, err := q.db.ExecContext(ctx,
 		`UPDATE oauth_grants SET code_hash = NULL, code_expires = NULL, refresh_hash = ?, last_used_at = ?
@@ -407,7 +417,7 @@ func (q *Queries) ConsumeOAuthCode(ctx context.Context, grantID uuid.UUID, refre
 	return exactlyOne(res, err)
 }
 
-func (q *Queries) GetOAuthGrantByRefresh(ctx context.Context, refreshHash []byte) (*OAuthGrant, error) {
+func (q *Admin) GetOAuthGrantByRefresh(ctx context.Context, refreshHash []byte) (*OAuthGrant, error) {
 	var idStr, cid, cname, scope, ruri, created string
 	var lastUsed sql.NullString
 	err := q.db.QueryRowContext(ctx,
@@ -427,7 +437,7 @@ func (q *Queries) GetOAuthGrantByRefresh(ctx context.Context, refreshHash []byte
 	}, nil
 }
 
-func (q *Queries) RotateOAuthRefresh(ctx context.Context, grantID uuid.UUID, oldHash, refreshHash []byte) error {
+func (q *Admin) RotateOAuthRefresh(ctx context.Context, grantID uuid.UUID, oldHash, refreshHash []byte) error {
 	res, err := q.db.ExecContext(ctx,
 		`UPDATE oauth_grants SET refresh_hash = ?, last_used_at = ? WHERE id = ? AND refresh_hash = ? AND revoked_at IS NULL`,
 		refreshHash, formatTime(time.Now()), grantID.String(), oldHash)
@@ -448,7 +458,7 @@ func exactlyOne(res sql.Result, err error) error {
 	return nil
 }
 
-func (q *Queries) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {
+func (q *Admin) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT id, client_id, client_name, scope, redirect_uri, created_at, last_used_at
 		 FROM oauth_grants WHERE revoked_at IS NULL AND refresh_hash IS NOT NULL ORDER BY created_at DESC`)
@@ -472,7 +482,7 @@ func (q *Queries) ListOAuthGrants(ctx context.Context) ([]OAuthGrant, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
+func (q *Admin) RevokeOAuthGrant(ctx context.Context, id uuid.UUID) error {
 	now := formatTime(time.Now())
 	if _, err := q.db.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ? WHERE id = ?`, now, id.String()); err != nil {
 		return err
@@ -501,7 +511,7 @@ func (q *Queries) GetSettings(ctx context.Context) (map[string]any, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) SetSetting(ctx context.Context, key string, value any) error {
+func (q *Tx) SetSetting(ctx context.Context, key string, value any) error {
 	if value == nil {
 		_, err := q.db.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, key)
 		return err
@@ -517,7 +527,7 @@ func (q *Queries) SetSetting(ctx context.Context, key string, value any) error {
 	return err
 }
 
-func (q *Queries) UpsertPushDevice(ctx context.Context, token string, sessionID uuid.UUID, name string) error {
+func (q *Admin) UpsertPushDevice(ctx context.Context, token string, sessionID uuid.UUID, name string) error {
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO push_devices (token, session_id, name, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?)
@@ -526,7 +536,7 @@ func (q *Queries) UpsertPushDevice(ctx context.Context, token string, sessionID 
 	return err
 }
 
-func (q *Queries) ListPushTokens(ctx context.Context) ([]string, error) {
+func (q *Admin) ListPushTokens(ctx context.Context) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT d.token, s.expires_at FROM push_devices d JOIN sessions s ON s.id = d.session_id WHERE s.revoked_at IS NULL`)
 	if err != nil {
@@ -547,14 +557,14 @@ func (q *Queries) ListPushTokens(ctx context.Context) ([]string, error) {
 	return out, rows.Err()
 }
 
-func (q *Queries) DeleteSignedOutPushDevices(ctx context.Context) error {
+func (q *Admin) DeleteSignedOutPushDevices(ctx context.Context) error {
 	_, err := q.db.ExecContext(ctx,
 		`DELETE FROM push_devices WHERE session_id IN (SELECT id FROM sessions WHERE revoked_at IS NOT NULL OR expires_at < ?)`,
 		formatTime(time.Now().Add(-time.Minute)))
 	return err
 }
 
-func (q *Queries) DeletePushDevice(ctx context.Context, token string) error {
+func (q *Admin) DeletePushDevice(ctx context.Context, token string) error {
 	_, err := q.db.ExecContext(ctx, `DELETE FROM push_devices WHERE token = ?`, token)
 	return err
 }

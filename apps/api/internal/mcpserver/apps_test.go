@@ -25,7 +25,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-func testService(t *testing.T) *service.Service {
+func testService(t *testing.T) (*service.Service, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	mainDB, err := db.Open(filepath.Join(dir, "arza.db"))
@@ -37,7 +37,8 @@ func testService(t *testing.T) *service.Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return service.New(config.Config{DataDir: dir}, store.New(mainDB), mgr, live.NewHub(), nil)
+	st := store.New(mainDB)
+	return service.New(config.Config{DataDir: dir}, st, mgr, live.NewHub(), nil), st
 }
 
 var owner = domain.WithPrincipal(context.Background(), domain.Principal{
@@ -89,7 +90,7 @@ func lock(t *testing.T, svc *service.Service, e *domain.Entity) {
 }
 
 func TestViewsAreOfferedOnlyToHostsThatRenderThem(t *testing.T) {
-	svc := testService(t)
+	svc, _ := testService(t)
 	ctx := context.Background()
 
 	apps := connect(t, svc, true, true)
@@ -149,11 +150,11 @@ func TestViewsAreOfferedOnlyToHostsThatRenderThem(t *testing.T) {
 }
 
 func TestPickerDataHidesLockedTitlesAndKnowsTheScope(t *testing.T) {
-	svc := testService(t)
+	svc, st := testService(t)
 	kept := create(t, svc, "book", "Kept", map[string]any{"status": "in_progress"})
 	hidden := create(t, svc, "book", "Hidden", nil)
 	for id, ext := range map[*domain.Entity]string{kept: "OL1W", hidden: "OL2W"} {
-		if err := svc.Store().Q().SetExternalID(owner, id.ID, "openlibrary", ext); err != nil {
+		if err := st.Change(owner, domain.Server, func(tx *store.Tx) error { return tx.SetExternalID(owner, id.ID, "openlibrary", ext) }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -161,22 +162,26 @@ func TestPickerDataHidesLockedTitlesAndKnowsTheScope(t *testing.T) {
 	results := []catalog.Result{{Provider: "openlibrary", ID: "OL1W"}, {Provider: "openlibrary", ID: "OL2W"}, {Provider: "openlibrary", ID: "OL3W"}}
 
 	for _, canWrite := range []bool{true, false} {
-		meta := pickerMeta(ai(canWrite), svc, results)[pickerMetaKey].(map[string]any)
-		inLibrary := meta["in_library"].(map[string]any)
+		out, err := pickerMeta(ai(canWrite), svc, results)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := out[pickerMetaKey].(map[string]any)
+		inLibrary := meta["in_library"].(map[string]service.LibraryTitle)
 		if meta["can_add"] != canWrite {
 			t.Fatalf("can_add is %v for a token that can write: %v", meta["can_add"], canWrite)
 		}
 		if _, ok := inLibrary["OL2W"]; ok || len(inLibrary) != 1 {
 			t.Fatalf("view data for an AI: %v", inLibrary)
 		}
-		if got := inLibrary["OL1W"].(map[string]any); got["status"] != "in_progress" || got["id"] != kept.ID {
+		if got := inLibrary["OL1W"]; got.Status != "in_progress" || got.ID != kept.ID {
 			t.Fatalf("kept title: %v", got)
 		}
 	}
 }
 
 func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
-	svc := testService(t)
+	svc, st := testService(t)
 	books := []*domain.Entity{
 		create(t, svc, "book", "One", nil), create(t, svc, "book", "Two", nil), create(t, svc, "book", "Three", nil),
 	}
@@ -189,7 +194,9 @@ func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
 	if err := svc.Storage().Files().Put(owner, keys["s"], buf.Bytes(), "image/jpeg"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.Store().Q().SetMetadata(owner, books[0].ID, map[string]any{"poster": keys}, "test"); err != nil {
+	if err := st.Change(owner, domain.Server, func(tx *store.Tx) error {
+		return tx.SetMetadata(owner, books[0].ID, map[string]any{"poster": keys}, "test")
+	}); err != nil {
 		t.Fatal(err)
 	}
 	ser := create(t, svc, "series", "Trilogy", map[string]any{"kind": "book"})

@@ -4,23 +4,35 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
+	"github.com/hrayki/arza/apps/api/internal/push"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
+func (s *Service) ListNotifications(ctx context.Context) ([]store.Notification, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return view.ListNotifications(ctx, 50)
+}
+
 func (s *Service) MarkNotificationsRead(ctx context.Context, ids []uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
+	err := s.library.Change(ctx, func(tx *store.Tx) error {
+		if len(ids) == 0 {
+			return tx.MarkAllNotificationsRead(ctx)
+		}
+		for _, id := range ids {
+			if err := tx.MarkNotificationRead(ctx, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		if err := s.store.Q().MarkAllNotificationsRead(ctx); err != nil {
-			return err
-		}
-	}
-	for _, id := range ids {
-		if err := s.store.Q().MarkNotificationRead(ctx, id); err != nil {
-			return err
-		}
-	}
 	s.publish("notification", uuid.Nil, nil, "read")
-	s.NotifyRead()
+	s.wakePhones(push.Read)
 	return nil
 }

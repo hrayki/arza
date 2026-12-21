@@ -67,7 +67,12 @@ nothing.
   `schema.sql` to match, so new and existing databases end up the same.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
 - Every MCP tool is listed directly with `readOnly` and `destructive` hints (no catch-all tool wrappers).
-- Locked files and folders are hidden from MCP clients everywhere.
+- AI clients must not be able to tell that a locked item exists
+  ([how access works](architecture.md#inside-the-server)). A new `service` method reads with `s.library.View` and writes
+  with `s.library.Change`; `s.library.Owner` is for what only the owner may do. Inside the function you pass to them use
+  only the `tx` it gets: the database has one connection, so asking `s.library` for another one there never returns.
+- In `internal/store`, a query that returns items ends in `q.sees` or `q.seesID` (`q.seesInScan` is quicker when it
+  reads the whole library), and a write first calls `q.reach` with the items it changes.
 - No code comments unless someone would break something without one; architectural reasons live in
   [architecture.md](architecture.md).
 - Web pages follow [DESIGN.md](../DESIGN.md) and pass `apps/web/scripts/check-design.mjs`.

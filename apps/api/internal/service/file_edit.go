@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
 	"github.com/hrayki/arza/apps/api/internal/netguard"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -91,6 +93,9 @@ func EditableFile(mimeType, name string) bool {
 }
 
 func (s *Service) EditText(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {
+	if _, err := access.Writer(ctx); err != nil {
+		return nil, err
+	}
 	e, err := s.GetEntity(ctx, id)
 	if err != nil {
 		return nil, err
@@ -105,14 +110,10 @@ func (s *Service) EditText(ctx context.Context, id uuid.UUID, in FileEditInput) 
 }
 
 func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {
-	p, err := writer(ctx)
-	if err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
-		return nil, err
-	}
-	e, err := s.store.Q().GetEntity(ctx, id, false)
+	e, err := s.GetEntity(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -170,16 +171,19 @@ func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInp
 	versions, dropped := keepVersions(md["versions"], oldKey)
 	md["versions"] = versions
 	s.indexMu.Lock()
-	err = s.store.InTx(ctx, func(q *store.Queries) error {
-		if err := q.SetFileContent(ctx, id, md, e.Version); err != nil {
+	parentID := e.ParentID
+	err = s.library.Change(ctx, func(tx *store.Tx) error {
+		if err := tx.SetFileContent(ctx, id, md, e.Version); err != nil {
 			return err
 		}
-		return q.RecordActivity(ctx, domain.Activity{
-			EntityID: &id, ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
-			Action: domain.ActionUpdated,
-			Changes: map[string]any{"type": "file", "title": e.Title, "content_before": before,
-				"content_after": map[string]any{"key": newKey, "size": md["size"], "sha256": md["sha256"]}},
-		})
+		if err := tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{
+			"type": "file", "title": e.Title, "content_before": before,
+			"content_after": map[string]any{"key": newKey, "size": md["size"], "sha256": md["sha256"]},
+		}); err != nil {
+			return err
+		}
+		e, err = tx.GetEntity(ctx, id, false)
+		return err
 	})
 	s.indexMu.Unlock()
 	if err != nil {
@@ -190,8 +194,8 @@ func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInp
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), k)
 	}
 	s.nudgeFiles()
-	s.publish("file", id, e.ParentID, domain.ActionUpdated)
-	return s.store.Q().GetEntity(ctx, id, false)
+	s.publish("file", id, parentID, domain.ActionUpdated)
+	return e, nil
 }
 
 func keepVersions(raw any, add ...string) ([]string, []string) {
@@ -213,15 +217,12 @@ func keepVersions(raw any, add ...string) ([]string, []string) {
 	return keys[cut:], keys[:cut]
 }
 
-func (s *Service) undoFileContent(ctx context.Context, q *store.Queries, id uuid.UUID, before map[string]any) error {
-	cur, err := q.GetEntity(ctx, id, false)
+func undoFileContent(ctx context.Context, tx *store.Tx, id uuid.UUID, before map[string]any) error {
+	cur, err := tx.GetEntity(ctx, id, false)
 	if err != nil {
 		return err
 	}
 	key, _ := before["key"].(string)
-	if ok, err := s.storage.Files().Has(ctx, key); err != nil || !ok {
-		return domain.Invalid("id", "that version of the file is no longer kept")
-	}
 	md := make(map[string]any, len(cur.Metadata))
 	for k, v := range cur.Metadata {
 		md[k] = v
@@ -230,6 +231,9 @@ func (s *Service) undoFileContent(ctx context.Context, q *store.Queries, id uuid
 	md["key"], md["size"], md["sha256"] = key, before["size"], before["sha256"]
 	delete(md, "indexed")
 	versions, _ := keepVersions(md["versions"])
+	if !slices.Contains(versions, key) {
+		return errVersionGone
+	}
 	kept := versions[:0]
 	for _, k := range versions {
 		if k != key {
@@ -237,11 +241,11 @@ func (s *Service) undoFileContent(ctx context.Context, q *store.Queries, id uuid
 		}
 	}
 	md["versions"] = append(kept, current)
-	return q.SetFileContent(ctx, id, md, cur.Version)
+	return tx.SetFileContent(ctx, id, md, cur.Version)
 }
 
 func (s *Service) CopyFile(ctx context.Context, id uuid.UUID, name string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	e, err := s.GetEntity(ctx, id)
@@ -286,7 +290,7 @@ type zipEntry struct {
 }
 
 func (s *Service) CreateArchive(ctx context.Context, ids []uuid.UUID, name string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	if len(ids) == 0 {
@@ -489,6 +493,9 @@ func looksLikeHeader(rec []string) bool {
 }
 
 func (s *Service) ReadFileTable(ctx context.Context, id uuid.UUID, spec string) (*FileTable, error) {
+	if _, err := access.Asker(ctx); err != nil {
+		return nil, err
+	}
 	from, to, err := parseRowRange(spec)
 	if err != nil {
 		return nil, err
@@ -584,11 +591,10 @@ func (s *Service) fetchClient() *http.Client {
 }
 
 func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
-	p, err := writer(ctx)
-	if err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
 	}
-	if err := s.checkLockedForAI(ctx, p, folderID); err != nil {
+	if err := s.canUploadTo(ctx, folderID); err != nil {
 		return nil, false, err
 	}
 	u, err := url.Parse(strings.TrimSpace(rawURL))

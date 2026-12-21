@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -21,6 +22,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
 	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -55,11 +57,10 @@ const (
 )
 
 func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
-	p, err := writer(ctx)
-	if err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
 	}
-	if err := s.checkLockedForAI(ctx, p, folderID); err != nil {
+	if err := s.canUploadTo(ctx, folderID); err != nil {
 		return nil, false, err
 	}
 	if size == 0 {
@@ -85,19 +86,37 @@ func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io
 		drop()
 		return nil, false, domain.Invalid("file", "invalid file size")
 	}
-	e, isDup, err := s.recordFile(ctx, p, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, dup)
+	e, isDup, err := s.recordFile(ctx, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, dup)
 	if err != nil || isDup {
 		drop()
 	}
 	return e, isDup, err
 }
 
-func (s *Service) StartUpload(ctx context.Context, name, contentType string, size int64, folderID *uuid.UUID) (*store.Upload, error) {
-	p, err := writer(ctx)
+func uploadFolder(ctx context.Context, view *store.Queries, folderID *uuid.UUID) error {
+	if folderID == nil {
+		return nil
+	}
+	f, err := view.GetEntity(ctx, *folderID, false)
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && f.Type != "file_folder") {
+		return domain.Invalid("folder_id", "folder not found")
+	}
+	return err
+}
+
+func (s *Service) canUploadTo(ctx context.Context, folderID *uuid.UUID) error {
+	view, err := s.library.View(ctx)
 	if err != nil {
+		return err
+	}
+	return uploadFolder(ctx, view, folderID)
+}
+
+func (s *Service) StartUpload(ctx context.Context, name, contentType string, size int64, folderID *uuid.UUID) (*store.Upload, error) {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, folderID); err != nil {
+	if err := s.canUploadTo(ctx, folderID); err != nil {
 		return nil, err
 	}
 	if size <= 0 || size > MaxUpload {
@@ -118,18 +137,33 @@ func (s *Service) StartUpload(ctx context.Context, name, contentType string, siz
 		FolderID: folderID, Key: key, StoreUpload: su, Parts: map[int]string{},
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
-	if err := s.store.Q().InsertUpload(ctx, u); err != nil {
-		_ = s.storage.Files().AbortParts(ctx, key, su)
+	if err := s.library.Change(ctx, func(tx *store.Tx) error {
+		if err := uploadFolder(ctx, &tx.Queries, folderID); err != nil {
+			return err
+		}
+		return tx.InsertUpload(ctx, u)
+	}); err != nil {
+		if err := s.storage.Files().AbortParts(context.WithoutCancel(ctx), key, su); err != nil {
+			s.log.Warn("drop a refused upload's parts", "id", id, "err", err)
+		}
 		return nil, err
 	}
 	return u, nil
 }
 
-func (s *Service) PutUploadPart(ctx context.Context, uploadID uuid.UUID, partNum int, r io.Reader, size int64) error {
-	if _, err := writer(ctx); err != nil {
-		return err
+func (s *Service) upload(ctx context.Context, id uuid.UUID) (*store.Upload, error) {
+	if _, err := access.Writer(ctx); err != nil {
+		return nil, err
 	}
-	u, err := s.store.Q().GetUpload(ctx, uploadID)
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return view.GetUpload(ctx, id)
+}
+
+func (s *Service) PutUploadPart(ctx context.Context, uploadID uuid.UUID, partNum int, r io.Reader, size int64) error {
+	u, err := s.upload(ctx, uploadID)
 	if err != nil {
 		return err
 	}
@@ -140,15 +174,11 @@ func (s *Service) PutUploadPart(ctx context.Context, uploadID uuid.UUID, partNum
 	if err != nil {
 		return err
 	}
-	return s.store.Q().RecordUploadPart(ctx, u.ID, partNum, etag)
+	return s.library.Change(ctx, func(tx *store.Tx) error { return tx.RecordUploadPart(ctx, u.ID, partNum, etag) })
 }
 
 func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain.Entity, bool, error) {
-	p, err := writer(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	u, err := s.store.Q().GetUpload(ctx, uploadID)
+	u, err := s.upload(ctx, uploadID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -168,14 +198,19 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 		return nil, false, err
 	}
 	h := sha256.New()
-	_, _ = io.Copy(h, rc)
+	_, err = io.Copy(h, rc)
 	rc.Close()
-	_ = s.store.Q().DeleteUpload(ctx, u.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := s.library.Change(ctx, func(tx *store.Tx) error { return tx.DeleteUpload(ctx, u.ID) }); err != nil {
+		return nil, false, err
+	}
 	if actualSize != u.Size {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 		return nil, false, domain.Invalid("size", "the file arrived incomplete: %d of %d bytes", actualSize, u.Size)
 	}
-	e, dup, err := s.recordFile(ctx, p, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, dedupeAnywhere)
+	e, dup, err := s.recordFile(ctx, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, dedupeAnywhere)
 	if err != nil || dup {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 	}
@@ -183,87 +218,77 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 }
 
 func (s *Service) AbortUpload(ctx context.Context, uploadID uuid.UUID) error {
-	if _, err := writer(ctx); err != nil {
-		return err
-	}
-	u, err := s.store.Q().GetUpload(ctx, uploadID)
+	u, err := s.upload(ctx, uploadID)
 	if err != nil {
 		return err
 	}
-	_ = s.storage.Files().AbortParts(ctx, u.Key, u.StoreUpload)
-	return s.store.Q().DeleteUpload(ctx, u.ID)
+	if err := s.library.Change(ctx, func(tx *store.Tx) error { return tx.DeleteUpload(ctx, u.ID) }); err != nil {
+		return err
+	}
+	if err := s.storage.Files().AbortParts(ctx, u.Key, u.StoreUpload); err != nil {
+		s.log.Warn("drop an aborted upload's parts", "id", u.ID, "err", err)
+	}
+	return nil
 }
 
-func (s *Service) recordFile(ctx context.Context, p domain.Principal, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
-	findDup := s.store.Q().FileByHash
+func findDuplicate(ctx context.Context, view *store.Queries, hash string, folderID *uuid.UUID, dup dedupe) (uuid.UUID, bool, error) {
 	switch dup {
+	case dedupeAnywhere:
+		return view.FileByHash(ctx, hash)
 	case dedupeInFolder:
-		findDup = func(ctx context.Context, hash string) (uuid.UUID, bool, error) {
-			return s.store.Q().FileByHashIn(ctx, hash, folderID)
-		}
-	case dedupeNever:
-		findDup = func(context.Context, string) (uuid.UUID, bool, error) { return uuid.Nil, false, nil }
+		return view.FileByHashIn(ctx, hash, folderID)
 	}
-	if old, ok, err := findDup(ctx, hash); err != nil {
-		return nil, false, err
-	} else if ok {
-		hidden, err := s.lockedForAI(ctx, p, old)
-		if err != nil {
-			return nil, false, err
-		}
-		if !hidden {
-			e, err := s.store.Q().GetEntity(ctx, old, false)
-			return e, true, err
-		}
-	}
-	empty := ""
-	src := "upload"
-	e := &domain.Entity{
-		ID: id, Type: "file", Title: name, Body: &empty, ParentID: folderID,
-		Properties: map[string]any{},
-		Metadata: map[string]any{
-			"kind": files.KindOf(contentType, name), "mime": contentType, "size": size,
-			"sha256": hash, "key": key, "original_name": name,
-		},
-		MetadataSource: &src,
-	}
-	err := s.store.InTx(ctx, func(q *store.Queries) error {
-		if folderID != nil {
-			parent, err := q.GetEntity(ctx, *folderID, false)
-			if err != nil || parent.Type != "file_folder" {
-				return domain.Invalid("folder_id", "folder not found")
-			}
-		}
-		if err := q.InsertEntity(ctx, e); err != nil {
+	return uuid.Nil, false, nil
+}
+
+func (s *Service) recordFile(ctx context.Context, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
+	var e *domain.Entity
+	existed := false
+	err := s.library.Change(ctx, func(tx *store.Tx) error {
+		if err := uploadFolder(ctx, &tx.Queries, folderID); err != nil {
 			return err
 		}
-		return q.RecordActivity(ctx, domain.Activity{
-			EntityID:   &e.ID,
-			ActorKind:  p.Actor.Kind,
-			ActorID:    p.Actor.ID,
-			ActorLabel: p.Actor.Label,
-			Action:     domain.ActionCreated,
-			Changes:    map[string]any{"type": "file", "title": name},
-		})
+		old, found, err := findDuplicate(ctx, &tx.Queries, hash, folderID, dup)
+		if err != nil {
+			return err
+		}
+		if found {
+			existed = true
+			e, err = tx.GetEntity(ctx, old, false)
+			return err
+		}
+		empty, src := "", "upload"
+		if err := tx.InsertEntity(ctx, &domain.Entity{
+			ID: id, Type: "file", Title: name, Body: &empty, ParentID: folderID,
+			Properties: map[string]any{},
+			Metadata: map[string]any{
+				"kind": files.KindOf(contentType, name), "mime": contentType, "size": size,
+				"sha256": hash, "key": key, "original_name": name,
+			},
+			MetadataSource: &src,
+		}); err != nil {
+			return err
+		}
+		if err := tx.Record(ctx, &id, domain.ActionCreated, map[string]any{"type": "file", "title": name}); err != nil {
+			return err
+		}
+		e, err = tx.GetEntity(ctx, id, false)
+		return err
 	})
-	if err != nil {
-		return nil, false, err
+	if err != nil || existed {
+		return e, existed, err
 	}
 	s.nudgeFiles()
 	s.publish("file", e.ID, e.ParentID, domain.ActionCreated)
-	out, err := s.store.Q().GetEntity(ctx, e.ID, false)
-	return out, false, err
+	return e, false, nil
 }
 
 func (s *Service) FileVariant(ctx context.Context, id uuid.UUID, variant string) (*FileBlob, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
-		return nil, err
-	}
-	e, err := s.store.Q().GetEntity(ctx, id, false)
+	e, err := view.GetEntity(ctx, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -305,14 +330,11 @@ type FileTextPage struct {
 }
 
 func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit int) (*FileTextPage, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &id); err != nil {
-		return nil, err
-	}
-	e, err := s.store.Q().GetEntity(ctx, id, false)
+	e, err := view.GetEntity(ctx, id, false)
 	if err != nil {
 		return nil, err
 	}
@@ -325,13 +347,15 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 			return nil, err
 		}
 	}
-	text, err := s.store.Q().GetFileText(ctx, id)
+	text, err := view.GetFileText(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if indexed, _ := e.Metadata["indexed"].(bool); text == "" && !indexed {
 		s.indexOneFile(ctx, id)
-		text, _ = s.store.Q().GetFileText(ctx, id)
+		if text, err = view.GetFileText(ctx, id); err != nil {
+			return nil, err
+		}
 	}
 	if isText {
 		text = raw
@@ -366,7 +390,13 @@ func (s *Service) runFileIndexer(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {
-		ids, _ := s.store.Q().PendingFileIDs(ctx, 10)
+		var ids []uuid.UUID
+		if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
+			ids, err = tx.PendingFileIDs(ctx, 10)
+			return err
+		}); err != nil && ctx.Err() == nil {
+			s.log.Warn("list files to index", "err", err)
+		}
 		for _, id := range ids {
 			s.indexOneFile(ctx, id)
 		}
@@ -383,9 +413,10 @@ func (s *Service) runFileIndexer(ctx context.Context) {
 }
 
 func (s *Service) indexOneFile(ctx context.Context, id uuid.UUID) {
+	ctx = access.AsServer(ctx)
 	s.indexMu.Lock()
 	defer s.indexMu.Unlock()
-	e, err := s.store.Q().GetEntity(ctx, id, false)
+	e, err := s.GetEntity(ctx, id)
 	if err != nil || e.Type != "file" {
 		return
 	}
@@ -399,10 +430,20 @@ func (s *Service) indexOneFile(ctx context.Context, id uuid.UUID) {
 	if name == "" {
 		name = e.Title
 	}
+	save := func(text string) {
+		md["indexed"] = true
+		if err := s.library.Change(ctx, func(tx *store.Tx) error {
+			if err := tx.SetMetadata(ctx, id, md, "upload"); err != nil || text == "" {
+				return err
+			}
+			return tx.SetFileText(ctx, id, text)
+		}); err != nil {
+			s.log.Warn("index a file", "id", id, "err", err)
+		}
+	}
 	rc, _, err := s.storage.Files().Get(ctx, key)
 	if err != nil {
-		md["indexed"] = true
-		_ = s.store.Q().SetMetadata(ctx, id, md, "upload")
+		save("")
 		return
 	}
 	dir, err := os.MkdirTemp("", "arza-idx-")
@@ -453,36 +494,15 @@ func (s *Service) indexOneFile(ctx context.Context, id uuid.UUID) {
 	if res.DHash != "" {
 		md["dhash"] = res.DHash
 	}
-	md["indexed"] = true
-	_ = s.store.Q().SetMetadata(ctx, id, md, "upload")
-	if res.Text != "" {
-		_ = s.store.Q().SetFileText(ctx, id, res.Text)
-	}
-	if res.Kind == "audio" && s.isInBuiltin(ctx, id, "music") {
-		s.importAudioTrack(ctx, e, res)
+	save(res.Text)
+	if res.Kind == "audio" {
+		if err := s.importAudioTrack(ctx, e, res); err != nil {
+			s.log.Warn("add a music file's track", "id", id, "err", err)
+		}
 	}
 }
 
-func (s *Service) isInBuiltin(ctx context.Context, entityID uuid.UUID, builtin string) bool {
-	target, err := s.store.Q().BuiltinFolder(ctx, builtin)
-	if err != nil {
-		return false
-	}
-	curID := &entityID
-	for depth := 0; curID != nil && depth < 16; depth++ {
-		if *curID == target.ID {
-			return true
-		}
-		e, err := s.store.Q().GetEntity(ctx, *curID, false)
-		if err != nil {
-			return false
-		}
-		curID = e.ParentID
-	}
-	return false
-}
-
-func (s *Service) importAudioTrack(ctx context.Context, fileEntity *domain.Entity, res files.Result) {
+func (s *Service) importAudioTrack(ctx context.Context, fileEntity *domain.Entity, res files.Result) error {
 	title := strings.TrimSpace(res.Tags["title"])
 	if title == "" {
 		title = strings.TrimSuffix(fileEntity.Title, filepath.Ext(fileEntity.Title))
@@ -492,90 +512,103 @@ func (s *Service) importAudioTrack(ctx context.Context, fileEntity *domain.Entit
 		artistName = strings.TrimSpace(res.Tags["artist"])
 	}
 	albumName := strings.TrimSpace(res.Tags["album"])
-
-	var artistID, albumID *uuid.UUID
-	if artistName != "" {
-		if id := s.findOrCreateByTitle(ctx, "artist", artistName, map[string]any{}); id != uuid.Nil {
-			artistID = &id
-		}
-	}
-	if albumName != "" {
-		props := map[string]any{}
-		if artistID != nil {
-			props["artist"] = artistID.String()
-		}
-		if id := s.findOrCreateByTitle(ctx, "album", albumName, props); id != uuid.Nil {
-			albumID = &id
-		}
-	}
-	props := map[string]any{
-		"file":     fileEntity.ID.String(),
-		"duration": res.Duration,
-	}
-	if artistID != nil {
-		props["artist"] = artistID.String()
-	}
-	if albumID != nil {
-		props["album"] = albumID.String()
-	}
-	if tn := parseLeadingInt(res.Tags["track"]); tn > 0 {
-		props["track_number"] = tn
-	}
-	if dn := parseLeadingInt(res.Tags["disc"]); dn > 0 {
-		props["disc_number"] = dn
-	}
-	if yr := parseLeadingInt(res.Tags["date"]); yr >= 1900 && yr <= 2100 {
-		props["year"] = yr
-	}
-	if g := res.Tags["genre"]; g != "" {
-		props["genre"] = g
-	}
 	thumb, _ := fileEntity.Metadata["thumb"].(string)
-	existing, err := s.store.Q().TracksOfFile(ctx, fileEntity.ID, true)
-	if err != nil {
-		return
-	}
-	if len(existing) > 0 {
-		cur, err := s.store.Q().GetEntity(ctx, existing[0], false)
+
+	var id uuid.UUID
+	action := ""
+	err := s.library.Server(ctx, func(tx *store.Admin) error {
+		music, err := tx.BuiltinFolder(ctx, "music")
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if inside, err := tx.IsAncestor(ctx, music.ID, fileEntity.ID); err != nil || !inside {
+			return err
+		}
+		uploader, err := tx.AsMakerOf(ctx, fileEntity.ID)
 		if err != nil {
-			return
+			return err
+		}
+		props := map[string]any{
+			"file":     fileEntity.ID.String(),
+			"duration": res.Duration,
+		}
+		if artistName != "" {
+			artist, err := findOrCreateByTitle(ctx, uploader, "artist", artistName, map[string]any{})
+			if err != nil {
+				return err
+			}
+			props["artist"] = artist.String()
+		}
+		if albumName != "" {
+			albumProps := map[string]any{}
+			if artist, ok := props["artist"]; ok {
+				albumProps["artist"] = artist
+			}
+			album, err := findOrCreateByTitle(ctx, uploader, "album", albumName, albumProps)
+			if err != nil {
+				return err
+			}
+			props["album"] = album.String()
+		}
+		if tn := parseLeadingInt(res.Tags["track"]); tn > 0 {
+			props["track_number"] = tn
+		}
+		if dn := parseLeadingInt(res.Tags["disc"]); dn > 0 {
+			props["disc_number"] = dn
+		}
+		if yr := parseLeadingInt(res.Tags["date"]); yr >= 1900 && yr <= 2100 {
+			props["year"] = yr
+		}
+		if g := res.Tags["genre"]; g != "" {
+			props["genre"] = g
+		}
+		existing, err := tx.TracksOfFile(ctx, fileEntity.ID, true)
+		if err != nil {
+			return err
+		}
+		if len(existing) == 0 {
+			track := &domain.Entity{
+				ID: domain.NewID(), Type: "track", Title: title,
+				Properties: props, Metadata: map[string]any{},
+			}
+			if thumb != "" {
+				track.Metadata["thumb"] = thumb
+			}
+			id, action = track.ID, domain.ActionCreated
+			return tx.InsertEntity(ctx, track)
+		}
+		cur, err := tx.GetEntity(ctx, existing[0], false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		} else if err != nil {
+			return err
 		}
 		cur.Title = title
 		for k, v := range props {
 			cur.Properties[k] = v
 		}
-		if s.store.Q().UpdateEntity(ctx, cur, nil) == nil {
-			if thumb != "" {
-				cur.Metadata["thumb"] = thumb
-				_ = s.store.Q().SetMetadata(ctx, cur.ID, cur.Metadata, "upload")
-			}
-			s.publish("track", cur.ID, nil, domain.ActionUpdated)
+		id, action = cur.ID, domain.ActionUpdated
+		if err := tx.UpdateEntity(ctx, cur, nil); err != nil || thumb == "" {
+			return err
 		}
-		return
+		cur.Metadata["thumb"] = thumb
+		return tx.SetMetadata(ctx, cur.ID, cur.Metadata, "upload")
+	})
+	if err != nil || action == "" {
+		return err
 	}
-	track := &domain.Entity{
-		ID: domain.NewID(), Type: "track", Title: title,
-		Properties: props, Metadata: map[string]any{},
-	}
-	if thumb != "" {
-		track.Metadata["thumb"] = thumb
-	}
-	if s.store.Q().InsertEntity(ctx, track) == nil {
-		s.publish("track", track.ID, nil, domain.ActionCreated)
-	}
+	s.publish("track", id, nil, action)
+	return nil
 }
 
-func (s *Service) findOrCreateByTitle(ctx context.Context, typ, title string, props map[string]any) uuid.UUID {
-	if id, ok, err := s.store.Q().FindByTitle(ctx, typ, title); err != nil {
-		return uuid.Nil
-	} else if ok {
-		return id
+func findOrCreateByTitle(ctx context.Context, tx *store.Tx, typ, title string, props map[string]any) (uuid.UUID, error) {
+	if id, ok, err := tx.FindByTitle(ctx, typ, title); err != nil || ok {
+		return id, err
 	}
 	e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Properties: props, Metadata: map[string]any{}}
-	if s.store.Q().InsertEntity(ctx, e) != nil {
-		return uuid.Nil
-	}
-	return e.ID
+	return e.ID, tx.InsertEntity(ctx, e)
 }
 
 func parseLeadingInt(s string) int {

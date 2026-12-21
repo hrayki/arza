@@ -45,15 +45,32 @@ and background workers call into it so validation, activity logging and undo beh
 - **Single-user model:** A server belongs to one owner account (username and password, created via a first-run setup
   link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited `/oauth/register`)
   and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session. Tokens
-  reach the library only: account settings, tokens, sessions, push devices, export, import and updates need a signed-in
-  session. Over MCP, an AI client can check for an update, and install one only while the owner has **AI clients can
-  install updates** on; no AI client can change that setting or undo the owner's change to it. Sign-in is rate-limited
-  per address.
+  reach the library only: account settings, tokens, sessions, push devices, live updates, export, import and updates
+  need a signed-in session. Over MCP, an AI client can check for an update, and install one only while the owner has
+  **AI clients can install updates** on; no AI client can change that setting or undo the owner's change to it. Sign-in
+  is rate-limited per address. A two-factor or recovery code signs in once, five wrong codes end that sign-in, and so
+  does a new password.
+- **Who may see and change what:** Items, files and folders can be locked, which hides them and everything inside them
+  from AI clients (every token). A track is hidden with its file. For an AI client a locked item answers exactly like
+  one that doesn't exist: in lists, counts, search, links, series, playlists, the schedule, photos, files, the trash,
+  Recent activity and errors. What was logged while an item was locked stays hidden after it is unlocked.
+  - `internal/service/access` is the only way from `service` to the database: `View` reads as the caller, `Change`
+    writes as the caller in one transaction, `Owner` refuses everyone but the owner, `Console` is for the command line
+    and refuses anyone signed in, and `Server` is for sign-in and background work. The queries they hand out know who
+    is asking and leave out what that caller can't see, so a check and the change it guards share a transaction.
+  - When an AI client's delete, restore or undo would take something locked along, all of it is refused and nothing
+    changes.
+  - Changing a series or playlist, or undoing a change to one, keeps the members its changer can't see (trashed ones,
+    and locked ones for an AI) in their place.
+  - An AI client that adds something the owner already has and locked (a catalog title, an artist, a series) gets a
+    second one of its own, because "not added" would give the locked one away.
+  - An item restored after its folder is gone comes back at the top level, and stays locked if that folder was locked.
+  - Links that the owner wrote into an open note are part of its text, so an AI client reads them even when they point
+    at a locked item.
 - **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
   Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
   linked to a game). Same-type media titles can be grouped into ordered series (`in_series` relations with position and
-  optional volume label, optionally collapsed on the shelf). Changing a series keeps the members its changer can't see
-  (trashed ones, and locked ones for an AI) in their place. The server decides Up next for every client: in a started
+  optional volume label, optionally collapsed on the shelf). The server decides Up next for every client: in a started
   series only the first member underway (or else the first one not done) shows, as its next episode or as the title to
   start; the members behind it don't. Adding a catalog title whose source names its series files it there in volume
   order: under the series that already holds its siblings or has the same name, or in a new series once two of its
@@ -67,23 +84,24 @@ and background workers call into it so validation, activity logging and undo beh
   the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search.
   Search also indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a
   track's artist and album and the names of the series it belongs to, and ranks an exact title first, then title, people
-  and body matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over
-  MCP, an AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools
+  and body matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an
+  AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools
   (`create_file`, which also copies, zips and saves from a URL, `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`,
   `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in temp directories
   using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never modified. The one
   exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps the last 10
   versions, so it can be undone. `file_link` gives an AI a one-time URL, valid 10 minutes, that downloads a file or
   uploads one into a folder, for working on it in the AI's own sandbox. Only its hash is stored, it stops working when
-  the token that made it is revoked, it can't be made for a locked file or folder (uploads need a token that may make
-  changes), and making and using it both show in Recent activity. Items, files and folders can be locked, which hides them and everything inside them from
-  AI clients, including in Recent activity. Images get thumbnails, EXIF orientation/dates, and perceptual dHashes for
-  duplicate review; rotating a photo writes fresh versioned storage keys so immutable browser caches stay coherent.
-  Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF and plain text
-  downloads instead of opening. Exports support both a full restorable backup archive and a readable archive
-  (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real names.
-- **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to open web clients over SSE.
-  The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and under the bell.
+  the token that made it expires or is revoked, it can't be made for a locked file or folder (uploads need a token that
+  may make changes), and making and using it both show in Recent activity. Images get thumbnails, EXIF
+  orientation/dates, and perceptual dHashes for duplicate review; rotating a photo writes fresh versioned storage keys
+  so immutable browser caches stay coherent. Stored files are served with a sandboxing CSP, and anything other than
+  images, audio, video, PDF and plain text downloads instead of opening. Exports support both a full restorable backup
+  archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real
+  names.
+- **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
+  clients over SSE. The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and
+  under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail and
   preview never change, so browsers keep them too, except for text files, which an AI can edit: browsers check those

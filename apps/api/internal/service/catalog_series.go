@@ -53,16 +53,15 @@ func (c *catalogSeries) order() (float64, bool) {
 }
 
 func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) (*SeriesChangeResult, error) {
-	p, err := writer(ctx)
-	if err != nil {
-		return nil, err
-	}
 	mine := catalogSeriesOf(e.Metadata)
 	if mine == nil || !slices.Contains(domain.SeriesKinds, e.Type) {
 		return nil, nil
 	}
-	q := s.store.Q()
-	items, err := q.AllOfTypes(ctx, false, e.Type)
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items, err := view.AllOfTypes(ctx, e.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -74,18 +73,18 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 			free = append(free, it)
 		}
 	}
-	all, err := q.AllOfTypes(ctx, false, "series")
+	existing, err := view.AllOfTypes(ctx, "series")
 	if err != nil {
 		return nil, err
 	}
 	var target *domain.EntitySummary
 	var members []domain.Relation
 	best := 0
-	for i, ser := range all {
+	for i, ser := range existing {
 		if kind, _ := ser.Properties["kind"].(string); kind != e.Type {
 			continue
 		}
-		rels, err := q.ListRelations(ctx, ser.ID)
+		rels, err := view.ListRelations(ctx, ser.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -107,24 +106,16 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 			score = 1
 		}
 		if score > best {
-			best, target, members = score, &all[i], in
+			best, target, members = score, &existing[i], in
 		}
 	}
 	label := mine.position
 	if target != nil {
-		if hidden, err := s.lockedForAI(ctx, p, target.ID); err != nil || hidden {
-			return nil, err
-		}
 		return s.ChangeSeries(ctx, target.ID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: placeBefore(mine, members, siblings), Label: label}}})
 	}
 	entries := []SeriesEntryInput{{ID: e.ID, Label: label}}
 	orders := map[uuid.UUID]*catalogSeries{e.ID: mine}
 	for _, it := range free {
-		if hidden, err := s.lockedForAI(ctx, p, it.ID); err != nil {
-			return nil, err
-		} else if hidden {
-			continue
-		}
 		entries = append(entries, SeriesEntryInput{ID: it.ID, Label: siblings[it.ID].position})
 		orders[it.ID] = siblings[it.ID]
 	}

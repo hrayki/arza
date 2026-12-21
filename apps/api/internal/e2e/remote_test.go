@@ -8,7 +8,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/db"
-	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/storage"
@@ -35,7 +34,7 @@ func startDisklessServer(t *testing.T, bucket media.Store) *service.Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { mainDB.Close() })
-	return service.New(config.Config{DataDir: dir, AllowPrivateNetwork: true}, store.New(mainDB), mgr, live.NewHub(), nil)
+	return newService(t, config.Config{DataDir: dir, AllowPrivateNetwork: true}, store.New(mainDB), mgr)
 }
 
 func TestDisklessRestartKeepsTheLastWrite(t *testing.T) {

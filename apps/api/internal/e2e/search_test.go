@@ -10,6 +10,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
@@ -49,14 +50,11 @@ func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
 func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx, actx := userCtx("owner"), aiCtx("Claude")
-	q := svc.Store().Q()
 	insert := func(typ, title string, md map[string]any, locked bool) *domain.Entity {
 		t.Helper()
 		body := ""
-		e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Body: &body, Properties: map[string]any{}, Metadata: md, Locked: locked}
-		if err := q.InsertEntity(context.Background(), e); err != nil {
-			t.Fatal(err)
-		}
+		e := &domain.Entity{Type: typ, Title: title, Body: &body, Metadata: md, Locked: locked}
+		insert(t, svc, e)
 		return e
 	}
 	mort := insert("book", "Mort", map[string]any{"authors": []any{"Terry Pratchett"}, "year": 1987.0}, false)
@@ -122,9 +120,9 @@ func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 		t.Fatalf("the old series name still finds: %v", got)
 	}
 
-	if err := q.SetMetadata(context.Background(), mort.ID, map[string]any{"authors": []any{"Neil Gaiman"}}, "openlibrary"); err != nil {
-		t.Fatal(err)
-	}
+	asServer(t, svc, func(tx *store.Admin) error {
+		return tx.SetMetadata(context.Background(), mort.ID, map[string]any{"authors": []any{"Neil Gaiman"}}, "openlibrary")
+	})
 	if got := ids(ctx, "gaiman"); len(got) != 1 || got[0] != mort.ID {
 		t.Fatalf("new metadata isn't searchable: %v", got)
 	}

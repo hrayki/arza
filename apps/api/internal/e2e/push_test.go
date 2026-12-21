@@ -14,8 +14,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/live"
-	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -46,7 +44,7 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Config{DataDir: dir, AllowPrivateNetwork: true, PushRelay: relay.URL}
-	svc := service.New(cfg, store.New(mainDB), mgr, live.NewHub(), nil)
+	svc := newService(t, cfg, store.New(mainDB), mgr)
 	ctx := context.Background()
 
 	inv, err := svc.CreateSetupInvite(ctx)
@@ -91,7 +89,9 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 		t.Fatalf("an API token registered a phone: %v", err)
 	}
 
-	svc.NotifyRead()
+	if err := svc.MarkNotificationsRead(userCtx("owner"), nil); err != nil {
+		t.Fatal(err)
+	}
 	var got []wakeup
 	for !slices.ContainsFunc(got, func(w wakeup) bool { return w.Token == "last" }) {
 		select {
@@ -104,10 +104,11 @@ func TestWakeupsReachOnlySignedInPhonesAndDropGoneOnes(t *testing.T) {
 	if want := []wakeup{{"live", "read"}, {"uninstalled", "read"}, {"last", "read"}}; !slices.Equal(got, want) {
 		t.Fatalf("the relay was asked to wake %v, want %v", got, want)
 	}
-	tokens, err := svc.Store().Q().ListPushTokens(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	var tokens []string
+	asServer(t, svc, func(tx *store.Admin) (err error) {
+		tokens, err = tx.ListPushTokens(ctx)
+		return err
+	})
 	if !slices.Equal(tokens, []string{"live", "last"}) {
 		t.Fatalf("devices left after the wakeup: %v, want live and last", tokens)
 	}

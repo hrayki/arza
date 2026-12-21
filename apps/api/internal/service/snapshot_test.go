@@ -8,6 +8,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/live"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -36,7 +37,7 @@ func TestSignedInRequestsAreNotChangesWorthASnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	before, err := s.changeCount(ctx)
+	before, err := s.library.Changes(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +50,14 @@ func TestSignedInRequestsAreNotChangesWorthASnapshot(t *testing.T) {
 	if err := mainDB.QueryRow(`SELECT last_seen_at FROM sessions`).Scan(&seen); err != nil || seen == "2026-01-01T00:00:00Z" {
 		t.Fatalf("the session's last use wasn't recorded: %q %v", seen, err)
 	}
-	after, _ := s.changeCount(ctx)
+	after, _ := s.library.Changes(ctx)
 	if after != before {
 		t.Fatalf("signed-in requests count as %d changes to snapshot", after-before)
 	}
-	if err := s.store.Q().SetSetting(ctx, "theme", "dark"); err != nil {
+	if err := s.UpdateSetting(access.AsServer(ctx), "theme", "dark"); err != nil {
 		t.Fatal(err)
 	}
-	if changed, _ := s.changeCount(ctx); changed == after {
+	if changed, _ := s.library.Changes(ctx); changed == after {
 		t.Fatal("a real change isn't counted")
 	}
 }

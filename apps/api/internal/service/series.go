@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -64,18 +65,18 @@ func summaryFromEntity(e *domain.Entity) domain.EntitySummary {
 }
 
 func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if kind != "" && !slices.Contains(domain.SeriesKinds, kind) {
 		return nil, domain.Invalid("kind", "unsupported series kind %q", kind)
 	}
-	list, err := s.ListEntities(ctx, store.ListFilter{Types: []string{"series"}, Limit: 500})
+	list, err := view.ListEntities(ctx, store.ListFilter{Types: []string{"series"}, Limit: 500})
 	if err != nil {
 		return nil, err
 	}
-	rels, err := s.store.Q().ListRelationsByType(ctx, domain.RelationInSeries)
+	rels, err := view.ListRelationsByType(ctx, domain.RelationInSeries)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,10 @@ func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, er
 			continue
 		}
 		collapse, _ := ser.Properties["collapse"].(bool)
-		items, done := s.resolveSeriesItems(ctx, p, bySeries[ser.ID])
+		items, done, err := seriesItems(ctx, view, bySeries[ser.ID])
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, SeriesView{
 			Series:   ser,
 			Kind:     sk,
@@ -108,28 +112,26 @@ func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, er
 }
 
 func (s *Service) GetSeries(ctx context.Context, id uuid.UUID) (*SeriesDetail, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	e, err := s.GetEntity(ctx, id)
+	e, err := view.GetEntity(ctx, id, false)
 	if err != nil {
 		return nil, err
 	}
 	if e.Type != "series" {
 		return nil, domain.ErrNotFound
 	}
-	rels, err := s.store.Q().ListRelations(ctx, id)
+	rels, err := view.ListRelations(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	outgoing := make([]domain.Relation, 0, len(rels))
-	for _, r := range rels {
-		if r.Type == domain.RelationInSeries && r.SourceID == id {
-			outgoing = append(outgoing, r)
-		}
+	rels = slices.DeleteFunc(rels, func(r domain.Relation) bool { return r.Type != domain.RelationInSeries || r.SourceID != id })
+	items, done, err := seriesItems(ctx, view, rels)
+	if err != nil {
+		return nil, err
 	}
-	items, done := s.resolveSeriesItems(ctx, p, outgoing)
 	sk, _ := e.Properties["kind"].(string)
 	collapse, _ := e.Properties["collapse"].(bool)
 	return &SeriesDetail{
@@ -150,14 +152,11 @@ func (s *Service) SetSeriesItems(ctx context.Context, seriesID uuid.UUID, entrie
 }
 
 func (s *Service) EntitySeries(ctx context.Context, itemID uuid.UUID) ([]ItemSeriesContext, error) {
-	p, err := principal(ctx)
+	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkLockedForAI(ctx, p, &itemID); err != nil {
-		return nil, err
-	}
-	rels, err := s.store.Q().ListRelations(ctx, itemID)
+	rels, err := view.ListRelations(ctx, itemID)
 	if err != nil {
 		return nil, err
 	}
@@ -166,12 +165,11 @@ func (s *Service) EntitySeries(ctx context.Context, itemID uuid.UUID) ([]ItemSer
 		if r.Type != domain.RelationInSeries || r.TargetID != itemID {
 			continue
 		}
-		if hidden, err := s.lockedForAI(ctx, p, r.SourceID); err != nil || hidden {
-			continue
-		}
 		detail, err := s.GetSeries(ctx, r.SourceID)
-		if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
 			continue
+		} else if err != nil {
+			return nil, err
 		}
 		idx := -1
 		lbl := ""
@@ -207,26 +205,20 @@ func (s *Service) EntitySeries(ctx context.Context, itemID uuid.UUID) ([]ItemSer
 	return out, nil
 }
 
-func (s *Service) resolveSeriesItems(ctx context.Context, p domain.Principal, rels []domain.Relation) ([]SeriesItem, int) {
-	sorted := slices.Clone(rels)
-	sort.SliceStable(sorted, func(i, j int) bool {
-		pi, pj := 0.0, 0.0
-		if sorted[i].Position != nil {
-			pi = *sorted[i].Position
-		}
-		if sorted[j].Position != nil {
-			pj = *sorted[j].Position
-		}
-		return pi < pj
-	})
-	items := make([]SeriesItem, 0, len(sorted))
+func seriesItems(ctx context.Context, view *store.Queries, rels []domain.Relation) ([]SeriesItem, int, error) {
+	ids := make([]uuid.UUID, 0, len(rels))
+	for _, r := range rels {
+		ids = append(ids, r.TargetID)
+	}
+	live, err := view.SummariesOf(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]SeriesItem, 0, len(rels))
 	done := 0
-	for i, r := range sorted {
-		if hidden, err := s.lockedForAI(ctx, p, r.TargetID); err != nil || hidden {
-			continue
-		}
-		e, err := s.store.Q().GetEntity(ctx, r.TargetID, false)
-		if err != nil {
+	for i, r := range rels {
+		e, ok := live[r.TargetID]
+		if !ok {
 			continue
 		}
 		pos := float64(i + 1)
@@ -236,11 +228,7 @@ func (s *Service) resolveSeriesItems(ctx context.Context, p domain.Principal, re
 		if st, _ := e.Properties["status"].(string); st == "done" {
 			done++
 		}
-		items = append(items, SeriesItem{
-			Item:     summaryFromEntity(e),
-			Position: pos,
-			Label:    r.Label,
-		})
+		items = append(items, SeriesItem{Item: e, Position: pos, Label: r.Label})
 	}
-	return items, done
+	return items, done, nil
 }

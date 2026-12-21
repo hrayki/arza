@@ -56,11 +56,7 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 	list, _ := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "playlist", Title: "Mix"})
 	var tracks []uuid.UUID
 	for _, title := range []string{"One", "Two", "Three"} {
-		tr := &domain.Entity{ID: domain.NewID(), Type: "track", Title: title, Properties: map[string]any{}, Metadata: map[string]any{}}
-		if err := svc.Store().Q().InsertEntity(context.Background(), tr); err != nil {
-			t.Fatal(err)
-		}
-		tracks = append(tracks, tr.ID)
+		tracks = append(tracks, newTrack(t, svc, title))
 	}
 	if err := svc.SetPlaylistTracks(ctx, list.ID, []uuid.UUID{tracks[0], uuid.New()}); !errors.As(err, &ve) {
 		t.Fatalf("a playlist with an unknown track: %v", err)
@@ -74,7 +70,7 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, &list.ID).ID); err != nil {
 		t.Fatal(err)
 	}
-	got, _ := svc.Store().Q().RelationTargets(context.Background(), list.ID, domain.RelationInPlaylist)
+	got := members(t, svc, list.ID)
 	if !slices.Equal(got, []uuid.UUID{tracks[2], tracks[0]}) {
 		t.Fatalf("undo brought back %v", got)
 	}

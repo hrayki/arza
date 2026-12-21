@@ -279,15 +279,11 @@ func runSnapshot(args []string) {
 		os.Exit(1)
 	}
 	defer cleanup()
+	path := ""
 	if len(args) > 0 {
-		if err := db.Snapshot(context.Background(), svc.Store().DB(), args[0]); err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			os.Exit(1)
-		}
-		fmt.Println(args[0])
-		return
+		path = args[0]
 	}
-	out, err := svc.Storage().WriteSnapshot(context.Background(), svc.Store().DB(), "manual")
+	out, err := svc.Snapshot(context.Background(), path)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
@@ -346,7 +342,7 @@ func runStatus() {
 	defer cleanup()
 	ctx := context.Background()
 	has, _ := svc.HasAccount(ctx)
-	counts, _ := svc.Store().Q().EntityCounts(ctx)
+	counts, _ := svc.CountItems(ctx)
 	snaps, _ := svc.Storage().ListSnapshots(ctx)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type UpdateStatusFile struct {
@@ -103,7 +105,7 @@ func newerVersion(latest, current string) bool {
 }
 
 func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
-	if _, err := owner(ctx); err != nil {
+	if _, err := access.Owner(ctx); err != nil {
 		return nil, err
 	}
 	return s.checkUpdate(ctx, currentVersion, refresh)
@@ -117,7 +119,7 @@ type UpdateCheck struct {
 }
 
 func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (*UpdateCheck, error) {
-	if _, err := principal(ctx); err != nil {
+	if _, err := access.Asker(ctx); err != nil {
 		return nil, err
 	}
 	info, err := s.checkUpdate(ctx, currentVersion, false)
@@ -195,8 +197,7 @@ func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refres
 }
 
 func (s *Service) TriggerUpdate(ctx context.Context) error {
-	p, err := owner(ctx)
-	if err != nil {
+	if _, err := access.Owner(ctx); err != nil {
 		return err
 	}
 	to := ""
@@ -205,17 +206,17 @@ func (s *Service) TriggerUpdate(ctx context.Context) error {
 		to = s.updateCache.LatestVersion
 	}
 	s.updateMu.Unlock()
-	return s.startUpdate(ctx, p, "", to)
+	return s.startUpdate(ctx, "", to)
 }
 
 var ErrAIUpdatesOff = errors.New(`installing updates from an AI client is off; the owner can turn on "AI clients can install updates" in Settings → Updates`)
 
 func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
-	p, err := writer(ctx)
+	who, err := access.Writer(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if p.IsAI() && !s.GetSettingBool(ctx, "allow_ai_updates") {
+	if !who.IsOwner() && !s.GetSettingBool(ctx, "allow_ai_updates") {
 		return nil, ErrAIUpdatesOff
 	}
 	if err := s.updateBlocker(); err != nil {
@@ -231,7 +232,7 @@ func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*Upda
 		}
 		return nil, domain.Invalid("update", "no newer release than %s is available", currentVersion)
 	}
-	if err := s.startUpdate(ctx, p, currentVersion, info.LatestVersion); err != nil {
+	if err := s.startUpdate(ctx, currentVersion, info.LatestVersion); err != nil {
 		return nil, err
 	}
 	return info, nil
@@ -249,7 +250,7 @@ func (s *Service) updateBlocker() error {
 	return nil
 }
 
-func (s *Service) startUpdate(ctx context.Context, p domain.Principal, from, to string) error {
+func (s *Service) startUpdate(ctx context.Context, from, to string) error {
 	if err := s.updateBlocker(); err != nil {
 		return err
 	}
@@ -267,10 +268,7 @@ func (s *Service) startUpdate(ctx context.Context, p domain.Principal, from, to 
 	if to != "" {
 		changes["to"] = to
 	}
-	if err := s.store.Q().RecordActivity(ctx, domain.Activity{
-		ActorKind: p.Actor.Kind, ActorID: p.Actor.ID, ActorLabel: p.Actor.Label,
-		Action: "started", Changes: changes,
-	}); err != nil {
+	if err := s.library.Change(ctx, func(tx *store.Tx) error { return tx.Record(ctx, nil, "started", changes) }); err != nil {
 		return err
 	}
 	s.publish("activity", uuid.Nil, nil, "started")

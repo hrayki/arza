@@ -91,9 +91,20 @@ func TestAIEditsATextFileWithoutLosingAChange(t *testing.T) {
 	if _, err := svc.EditText(ai, hidden.ID, service.FileEditInput{Mode: "append", NewText: "x"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("AI edited a file in a locked folder: %v", err)
 	}
-	for _, in := range []service.CreateFileInput{{CopyOf: &hidden.ID}, {ZipOf: []uuid.UUID{locked.ID}}, {Name: "x.txt", Content: "x", FolderID: &locked.ID}} {
-		if _, _, err := svc.CreateFileFromContent(ai, in); !errors.Is(err, domain.ErrNotFound) {
-			t.Fatalf("AI reached a locked folder with %+v: %v", in, err)
+	missing := domain.NewID()
+	for name, reach := range map[string]func(file, folder uuid.UUID) service.CreateFileInput{
+		"copy": func(file, _ uuid.UUID) service.CreateFileInput { return service.CreateFileInput{CopyOf: &file} },
+		"zip": func(_, folder uuid.UUID) service.CreateFileInput {
+			return service.CreateFileInput{ZipOf: []uuid.UUID{folder}}
+		},
+		"create": func(_, folder uuid.UUID) service.CreateFileInput {
+			return service.CreateFileInput{Name: "x.txt", Content: "x", FolderID: &folder}
+		},
+	} {
+		_, _, err := svc.CreateFileFromContent(ai, reach(hidden.ID, locked.ID))
+		_, _, want := svc.CreateFileFromContent(ai, reach(missing, missing))
+		if err == nil || want == nil || err.Error() != want.Error() {
+			t.Fatalf("%s in a locked folder answers %v, and in a missing one %v", name, err, want)
 		}
 	}
 	readOnly := domain.WithPrincipal(context.Background(), domain.Principal{Username: "dev", Actor: domain.Actor{Kind: domain.ActorClient, ID: "ro", Label: "Reader"}})
@@ -229,7 +240,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 	}
 	sum := sha256.Sum256([]byte(strings.TrimPrefix(url, o.ts.URL+"/api/v1/file-links/")))
 	var hashed int
-	if err := o.svc.Store().DB().QueryRow(`SELECT count(*) FROM file_links WHERE token_hash = ?`, sum[:]).Scan(&hashed); err != nil || hashed != 1 {
+	if err := storeOf(o.svc).DB().QueryRow(`SELECT count(*) FROM file_links WHERE token_hash = ?`, sum[:]).Scan(&hashed); err != nil || hashed != 1 {
 		t.Fatalf("the link isn't stored hashed: %d %v", hashed, err)
 	}
 
@@ -275,7 +286,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 	}
 
 	expired, _ := link(ai, map[string]any{"id": doc.ID.String()})
-	if _, err := o.svc.Store().DB().Exec(`UPDATE file_links SET expires_at = '2000-01-01T00:00:00Z'`); err != nil {
+	if _, err := storeOf(o.svc).DB().Exec(`UPDATE file_links SET expires_at = '2000-01-01T00:00:00Z'`); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, _ := get(expired); code != http.StatusGone {

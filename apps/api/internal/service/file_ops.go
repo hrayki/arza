@@ -16,6 +16,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 )
 
 const MaxInlineCreateFile = 10 << 20
@@ -66,7 +67,7 @@ type ArchiveExtractResult struct {
 }
 
 func (s *Service) CreateFileFromContent(ctx context.Context, in CreateFileInput) (*domain.Entity, bool, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
 	}
 	in.URL = strings.TrimSpace(in.URL)
@@ -285,7 +286,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 }
 
 func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	e, p, cleanup, err := s.materializeFile(ctx, id, 250<<20)
@@ -323,7 +324,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 }
 
 func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	if len(ids) < 2 {
@@ -370,7 +371,7 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 }
 
 func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec files.ImageTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	e, p, cleanup, err := s.materializeFile(ctx, id, 100<<20)
@@ -404,7 +405,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 }
 
 func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFolderID *uuid.UUID, subfolder string, onlyPaths []string) (*ArchiveExtractResult, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	e, p, cleanup, err := s.materializeFile(ctx, id, files.MaxArchiveBytes)
@@ -512,7 +513,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 }
 
 func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec files.MediaTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := writer(ctx); err != nil {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
 	e, inPath, cleanupIn, err := s.materializeFile(ctx, id, 500<<20)

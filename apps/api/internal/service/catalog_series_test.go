@@ -12,6 +12,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/live"
+	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -43,7 +44,7 @@ func TestAnAddedTitleIsFiledUnderItsCatalogSeries(t *testing.T) {
 			md["series"], md["series_id"], md["series_position"] = series, seriesID, position
 		}
 		e := &domain.Entity{ID: domain.NewID(), Type: "book", Title: title, Body: &body, Properties: map[string]any{"status": "want"}, Metadata: md}
-		if err := s.store.Q().InsertEntity(context.Background(), e); err != nil {
+		if err := s.library.Change(access.AsServer(ctx), func(tx *store.Tx) error { return tx.InsertEntity(ctx, e) }); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.fileUnderCatalogSeries(ctx, e); err != nil {
@@ -107,7 +108,8 @@ func TestAnAddedTitleIsFiledUnderItsCatalogSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 	added(ai, "Season of Storms", "The Witcher", "OL1L", "0.6")
-	if got := shelf(owner); len(got) != 1 || strings.Contains(got["Sapkowski"], "Season of Storms") {
-		t.Fatalf("an AI's book reached a series hidden from it, or made a second one: %v", got)
+	shelves := shelf(owner)
+	if len(shelves) != 2 || strings.Contains(shelves["Sapkowski"], "Season of Storms") || !strings.Contains(shelves["The Witcher"], "Season of Storms #0.6") {
+		t.Fatalf("an AI's book should make a series of its own, as if the locked one weren't there: %v", shelves)
 	}
 }

@@ -101,17 +101,20 @@ func TestAITokenCannotManageTheAccount(t *testing.T) {
 		t.Fatalf("owner could not create a token: %d", res.StatusCode)
 	}
 
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/api/v1/account/tokens"},
-		{http.MethodGet, "/api/v1/account/tokens"},
-		{http.MethodPost, "/api/v1/account/totp/setup"},
-		{http.MethodPost, "/api/v1/account/password"},
-		{http.MethodGet, "/api/v1/account/sessions"},
-		{http.MethodGet, "/api/v1/export"},
-		{http.MethodPost, "/api/v1/system/update"},
-		{http.MethodPost, "/oauth/authorize"},
+	for _, c := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/api/v1/account/tokens", map[string]string{"name": "x"}},
+		{http.MethodGet, "/api/v1/account/tokens", nil},
+		{http.MethodPost, "/api/v1/account/totp/setup", nil},
+		{http.MethodPost, "/api/v1/account/password", map[string]string{"current_password": "x", "new_password": "x"}},
+		{http.MethodGet, "/api/v1/account/sessions", nil},
+		{http.MethodGet, "/api/v1/export", nil},
+		{http.MethodPost, "/api/v1/system/update", nil},
+		{http.MethodPost, "/oauth/authorize", map[string]string{"name": "x"}},
 	} {
-		if got := o.status(c.method, c.path, map[string]string{"name": "x"}, nil, created.Token); got != http.StatusForbidden {
+		if got := o.status(c.method, c.path, c.body, nil, created.Token); got != http.StatusForbidden {
 			t.Errorf("AI token %s %s: status %d, want 403", c.method, c.path, got)
 		}
 	}
@@ -224,8 +227,8 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 	if len(all) != 1 {
 		t.Fatalf("owner can't see the lock change")
 	}
-	if err := svc.UndoActivity(actx, all[0].ID); !errors.Is(err, domain.ErrForbidden) {
-		t.Fatalf("AI undid the owner's lock: %v", err)
+	if err := svc.UndoActivity(actx, all[0].ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("AI undid the owner's lock, or learned there is something to undo: %v", err)
 	}
 
 	vault, _ := svc.CreateEntity(uctx, service.CreateEntityInput{Type: "folder", Title: "Vault", Locked: true})

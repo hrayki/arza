@@ -13,7 +13,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Queries) InsertEntity(ctx context.Context, e *domain.Entity) error {
+func (q *Tx) InsertEntity(ctx context.Context, e *domain.Entity) error {
 	now := time.Now().UTC()
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = now
@@ -37,26 +37,56 @@ func (q *Queries) InsertEntity(ctx context.Context, e *domain.Entity) error {
 	if e.MetadataFetchedAt != nil {
 		mdAt = formatTime(*e.MetadataFetchedAt)
 	}
-	locked := 0
-	if e.Locked {
-		locked = 1
+	if err := q.mayStore(ctx, e); err != nil {
+		return err
 	}
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO entities (id, type, title, body, properties, metadata, metadata_source, metadata_fetched_at, parent_id, version, locked, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.ID.String(), e.Type, e.Title, body, mustJSON(e.Properties), mustJSON(e.Metadata),
-		mdSrc, mdAt, parentID, e.Version, locked, formatTime(e.CreatedAt), formatTime(e.UpdatedAt))
+		e.ID.String(), e.Type, e.Title, body, mustJSON(e.StoredProperties()), mustJSON(e.Metadata),
+		mdSrc, mdAt, parentID, e.Version, e.Locked, formatTime(e.CreatedAt), formatTime(e.UpdatedAt))
 	if err != nil {
 		return err
 	}
 	return q.SyncFTS(ctx, e.ID)
 }
 
+func (q *Tx) mayStore(ctx context.Context, e *domain.Entity) error {
+	if e.Locked && !q.who.SeesLocked() {
+		return domain.ErrForbidden
+	}
+	if e.ParentID != nil {
+		if err := q.reach(ctx, *e.ParentID); err != nil {
+			return err
+		}
+	}
+	if q.who.SeesLocked() {
+		return nil
+	}
+	for _, f := range domain.RefFields(e.Type) {
+		id, ok := refID(e.Properties[f.Key])
+		if !ok {
+			continue
+		}
+		ph := strings.TrimSuffix(strings.Repeat("?,", len(f.Targets)), ",")
+		args := []any{id.String()}
+		for _, typ := range f.Targets {
+			args = append(args, typ)
+		}
+		if err := q.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM entities e WHERE e.id = ? AND e.type IN (`+ph+`) AND `+q.sees("e")+`)`, args...).Scan(&ok); err != nil {
+			return err
+		} else if !ok {
+			return domain.Invalid(f.Key, "there is no %s with this id", strings.Join(f.Targets, " or "))
+		}
+	}
+	return nil
+}
+
 func (q *Queries) GetEntity(ctx context.Context, id uuid.UUID, includeDeleted bool) (*domain.Entity, error) {
-	query := `SELECT id, type, title, body, properties, metadata, metadata_source, metadata_fetched_at, parent_id, version, locked, created_at, updated_at
-	          FROM entities WHERE id = ?`
+	query := `SELECT e.id, e.type, e.title, e.body, e.properties, e.metadata, e.metadata_source, e.metadata_fetched_at, e.parent_id, e.version, e.locked, e.created_at, e.updated_at
+	          FROM entities e WHERE e.id = ? AND ` + q.sees("e")
 	if !includeDeleted {
-		query += ` AND deleted_at IS NULL`
+		query += ` AND e.deleted_at IS NULL`
 	}
 	var idStr, typ, title, propsJSON, mdJSON, created, updated string
 	var body, mdSrc, mdAt, parentStr sql.NullString
@@ -90,14 +120,18 @@ func (q *Queries) GetEntity(ctx context.Context, id uuid.UUID, includeDeleted bo
 		s := mdSrc.String
 		e.MetadataSource = &s
 	}
-	if parentStr.Valid && parentStr.String != "" {
-		pid, _ := uuid.Parse(parentStr.String)
-		e.ParentID = &pid
+	e.ParentID = parseOptID(parentStr)
+	hidden, err := q.hiddenRefs(ctx, 1, func(int) (string, map[string]any) { return e.Type, e.Properties })
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range hidden(0) {
+		e.Withhold(key)
 	}
 	return e, nil
 }
 
-func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVersion *int) error {
+func (q *Tx) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVersion *int) error {
 	now := time.Now().UTC()
 	var parentID, body any
 	if e.ParentID != nil {
@@ -106,9 +140,11 @@ func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVe
 	if e.Body != nil {
 		body = *e.Body
 	}
-	locked := 0
-	if e.Locked {
-		locked = 1
+	if err := q.mayStore(ctx, e); err != nil {
+		return err
+	}
+	if err := q.reach(ctx, e.ID); err != nil {
+		return err
 	}
 	var res sql.Result
 	var err error
@@ -116,12 +152,12 @@ func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVe
 		res, err = q.db.ExecContext(ctx,
 			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?
 			 WHERE id = ? AND version = ? AND deleted_at IS NULL`,
-			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), e.ID.String(), *expectedVersion)
+			e.Title, body, mustJSON(e.StoredProperties()), parentID, e.Locked, formatTime(now), e.ID.String(), *expectedVersion)
 	} else {
 		res, err = q.db.ExecContext(ctx,
 			`UPDATE entities SET title = ?, body = ?, properties = ?, parent_id = ?, locked = ?, version = version + 1, updated_at = ?
 			 WHERE id = ? AND deleted_at IS NULL`,
-			e.Title, body, mustJSON(e.Properties), parentID, locked, formatTime(now), e.ID.String())
+			e.Title, body, mustJSON(e.StoredProperties()), parentID, e.Locked, formatTime(now), e.ID.String())
 	}
 	if err != nil {
 		return err
@@ -141,7 +177,10 @@ func (q *Queries) UpdateEntity(ctx context.Context, e *domain.Entity, expectedVe
 	return q.SyncFTS(ctx, e.ID)
 }
 
-func (q *Queries) SetMetadata(ctx context.Context, id uuid.UUID, md map[string]any, source string) error {
+func (q *Tx) SetMetadata(ctx context.Context, id uuid.UUID, md map[string]any, source string) error {
+	if err := q.reach(ctx, id); err != nil {
+		return err
+	}
 	now := formatTime(time.Now())
 	_, err := q.db.ExecContext(ctx,
 		`UPDATE entities SET metadata = ?, metadata_source = ?, metadata_fetched_at = ?, updated_at = ? WHERE id = ?`,
@@ -152,35 +191,7 @@ func (q *Queries) SetMetadata(ctx context.Context, id uuid.UUID, md map[string]a
 	return q.SyncFTS(ctx, id)
 }
 
-func (q *Queries) SoftDeleteEntity(ctx context.Context, id uuid.UUID) error {
-	now := formatTime(time.Now())
-	res, err := q.db.ExecContext(ctx,
-		`UPDATE entities SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
-		now, now, id.String())
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrNotFound
-	}
-	return q.SyncFTS(ctx, id)
-}
-
-func (q *Queries) RestoreEntity(ctx context.Context, id uuid.UUID) error {
-	now := formatTime(time.Now())
-	res, err := q.db.ExecContext(ctx,
-		`UPDATE entities SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL`,
-		now, id.String())
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return domain.ErrNotFound
-	}
-	return q.SyncFTS(ctx, id)
-}
-
-func (q *Queries) SyncFTS(ctx context.Context, id uuid.UUID) error {
+func (q *Tx) SyncFTS(ctx context.Context, id uuid.UUID) error {
 	typ, err := q.syncFTS(ctx, id)
 	if err != nil {
 		return err
@@ -188,7 +199,7 @@ func (q *Queries) SyncFTS(ctx context.Context, id uuid.UUID) error {
 	return q.syncNamedBy(ctx, id, typ)
 }
 
-func (q *Queries) syncFTS(ctx context.Context, id uuid.UUID) (string, error) {
+func (q *Tx) syncFTS(ctx context.Context, id uuid.UUID) (string, error) {
 	idStr := id.String()
 	_, _ = q.db.ExecContext(ctx, `DELETE FROM entities_fts WHERE entity_id = ?`, idStr)
 	_, _ = q.db.ExecContext(ctx, `DELETE FROM entities_trgm WHERE entity_id = ?`, idStr)
@@ -220,7 +231,7 @@ func (q *Queries) syncFTS(ctx context.Context, id uuid.UUID) (string, error) {
 	return typ, nil
 }
 
-func (q *Queries) syncNamedBy(ctx context.Context, id uuid.UUID, typ string) error {
+func (q *Tx) syncNamedBy(ctx context.Context, id uuid.UUID, typ string) error {
 	var ids []uuid.UUID
 	var err error
 	switch typ {
@@ -245,9 +256,14 @@ func (q *Queries) syncNamedBy(ctx context.Context, id uuid.UUID, typ string) err
 	return nil
 }
 
-func (q *Queries) SetFileText(ctx context.Context, id uuid.UUID, text string) error {
+func (q *Tx) SetFileText(ctx context.Context, id uuid.UUID, text string) error {
+	if err := q.reach(ctx, id); err != nil {
+		return err
+	}
 	if text == "" {
-		_, _ = q.db.ExecContext(ctx, `DELETE FROM file_texts WHERE entity_id = ?`, id.String())
+		if _, err := q.db.ExecContext(ctx, `DELETE FROM file_texts WHERE entity_id = ?`, id.String()); err != nil {
+			return err
+		}
 	} else {
 		_, err := q.db.ExecContext(ctx,
 			`INSERT INTO file_texts (entity_id, text, indexed_at) VALUES (?, ?, ?)
@@ -262,7 +278,7 @@ func (q *Queries) SetFileText(ctx context.Context, id uuid.UUID, text string) er
 
 func (q *Queries) GetFileText(ctx context.Context, id uuid.UUID) (string, error) {
 	var text string
-	err := q.db.QueryRowContext(ctx, `SELECT text FROM file_texts WHERE entity_id = ?`, id.String()).Scan(&text)
+	err := q.db.QueryRowContext(ctx, `SELECT text FROM file_texts WHERE entity_id = ? AND `+q.seesID("entity_id"), id.String()).Scan(&text)
 	if isNoRows(err) {
 		return "", nil
 	}
@@ -270,134 +286,118 @@ func (q *Queries) GetFileText(ctx context.Context, id uuid.UUID) (string, error)
 }
 
 type ListFilter struct {
-	Types          []string
-	ParentID       *uuid.UUID
-	RootOnly       bool
-	ExcludeLocked  bool
-	IncludeDeleted bool
-	Limit          int
-	Offset         int
+	Types    []string
+	ParentID *uuid.UUID
+	RootOnly bool
+	Limit    int
+	Offset   int
 }
 
-func (q *Queries) ChildEpisodeKeys(ctx context.Context, parentID uuid.UUID) (map[string]bool, int, error) {
+type EpisodeKeys struct {
+	Provider map[string]bool
+	Live     map[string]bool
+	Numbered map[[2]int]bool
+	Highest  int
+}
+
+func (q *Queries) EpisodeKeys(ctx context.Context, parentID uuid.UUID) (*EpisodeKeys, error) {
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT COALESCE(json_extract(metadata, '$.provider_id'), ''), COALESCE(json_extract(properties, '$.number'), 0)
-		 FROM entities WHERE parent_id = ? AND type = 'episode'`, parentID.String())
+		`SELECT COALESCE(json_extract(e.metadata, '$.provider_id'), ''), COALESCE(json_extract(e.properties, '$.season'), 0),
+			COALESCE(json_extract(e.properties, '$.number'), 0), e.deleted_at IS NULL
+		 FROM entities e WHERE e.parent_id = ? AND e.type = 'episode' AND `+q.seesID("e.parent_id"), parentID.String())
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer rows.Close()
-	keys := map[string]bool{}
-	highest := 0
+	keys := &EpisodeKeys{Provider: map[string]bool{}, Live: map[string]bool{}, Numbered: map[[2]int]bool{}}
 	for rows.Next() {
 		var key string
-		var number float64
-		if err := rows.Scan(&key, &number); err != nil {
-			return nil, 0, err
+		var season, number float64
+		var live bool
+		if err := rows.Scan(&key, &season, &number, &live); err != nil {
+			return nil, err
 		}
 		if key != "" {
-			keys[key] = true
+			keys.Provider[key] = true
 		}
-		highest = max(highest, int(number))
+		if live {
+			keys.Live[key] = key != ""
+			keys.Numbered[[2]int{int(season), int(number)}] = true
+		}
+		keys.Highest = max(keys.Highest, int(number))
 	}
-	return keys, highest, rows.Err()
+	return keys, rows.Err()
 }
 
 func (q *Queries) ListEntities(ctx context.Context, f ListFilter) ([]domain.EntitySummary, error) {
-	var conds []string
-	var args []any
-	if !f.IncludeDeleted {
-		conds = append(conds, "e.deleted_at IS NULL")
-	}
-	if len(f.Types) > 0 {
-		ph := make([]string, len(f.Types))
-		for i, t := range f.Types {
-			ph[i] = "?"
-			args = append(args, t)
-		}
-		conds = append(conds, "e.type IN ("+strings.Join(ph, ",")+")")
+	query := `SELECT ` + summaryColumns + ` FROM entities e WHERE e.deleted_at IS NULL`
+	cond, args := ofTypes(f.Types)
+	query += cond
+	visible := q.sees("e")
+	if len(f.Types) == 0 && f.ParentID == nil {
+		visible = q.seesInScan("e")
 	}
 	if f.ParentID != nil {
-		conds = append(conds, "e.parent_id = ?")
+		query += ` AND e.parent_id = ?`
 		args = append(args, f.ParentID.String())
 	} else if f.RootOnly {
-		conds = append(conds, "e.parent_id IS NULL")
-	}
-	if f.ExcludeLocked {
-		conds = append(conds, "e.id NOT IN (SELECT id FROM locked_tree)")
+		query += ` AND e.parent_id IS NULL`
 	}
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 200
 	}
-	limit = min(limit, 500)
-	query := `SELECT e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at FROM entities e`
-	if f.ExcludeLocked {
-		query = lockedTreeCTE + query
-	}
-	if len(conds) > 0 {
-		query += " WHERE " + strings.Join(conds, " AND ")
-	}
-	query += " ORDER BY e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?"
-	args = append(args, limit, max(0, f.Offset))
+	args = append(args, min(limit, 500), max(0, f.Offset))
+	return q.scanSummaries(ctx, query+` AND `+visible+` ORDER BY e.updated_at DESC, e.id DESC LIMIT ? OFFSET ?`, args...)
+}
+
+func (q *Queries) scanSummaries(ctx context.Context, query string, args ...any) ([]domain.EntitySummary, error) {
 	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	return q.scanSummaries(ctx, rows, false, nil)
-}
-
-func (q *Queries) scanSummaries(ctx context.Context, rows *sql.Rows, excludeLocked bool, lockedFolders map[uuid.UUID]bool) ([]domain.EntitySummary, error) {
 	out := []domain.EntitySummary{}
 	for rows.Next() {
-		var idStr, typ, title, propsJSON, mdJSON, updated string
-		var parentStr sql.NullString
-		var locked int
-		if err := rows.Scan(&idStr, &typ, &title, &parentStr, &propsJSON, &mdJSON, &locked, &updated); err != nil {
+		e, err := scanSummary(rows)
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		id, _ := uuid.Parse(idStr)
-		var pid *uuid.UUID
-		if parentStr.Valid && parentStr.String != "" {
-			p, _ := uuid.Parse(parentStr.String)
-			pid = &p
-		}
-		if excludeLocked && (locked != 0 || (pid != nil && lockedFolders[*pid])) {
-			continue
-		}
-		md := parseJSONMap(mdJSON)
-		builtin, _ := md["builtin"].(string)
-		out = append(out, domain.EntitySummary{
-			ID:         id,
-			Type:       typ,
-			Title:      title,
-			ParentID:   pid,
-			Properties: parseJSONMap(propsJSON),
-			Metadata:   md,
-			Locked:     locked != 0,
-			Builtin:    builtin,
-			UpdatedAt:  parseTime(updated),
-		})
+		out = append(out, e)
 	}
-	err := rows.Err()
 	rows.Close()
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return q.withoutHiddenRefs(ctx, out)
 }
 
-func (q *Queries) IsLockedOrInLockedFolder(ctx context.Context, id uuid.UUID) (bool, error) {
-	var hit int
-	err := q.db.QueryRowContext(ctx, `
-		WITH RECURSIVE ancestors(id, parent_id, locked) AS (
-			SELECT id, parent_id, locked FROM entities WHERE id = ?
-			UNION
-			SELECT e.id, e.parent_id, e.locked FROM entities e JOIN ancestors a ON e.id = a.parent_id
-		)
-		SELECT COUNT(*) FROM ancestors WHERE locked = 1`, id.String()).Scan(&hit)
-	return hit > 0, err
+func scanSummary(rows *sql.Rows, extra ...any) (domain.EntitySummary, error) {
+	var idStr, typ, title, propsJSON, mdJSON, updated string
+	var parentStr sql.NullString
+	var locked int
+	dest := append([]any{&idStr, &typ, &title, &parentStr, &propsJSON, &mdJSON, &locked, &updated}, extra...)
+	if err := rows.Scan(dest...); err != nil {
+		return domain.EntitySummary{}, err
+	}
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		return domain.EntitySummary{}, err
+	}
+	md := parseJSONMap(mdJSON)
+	builtin, _ := md["builtin"].(string)
+	return domain.EntitySummary{
+		ID: id, Type: typ, Title: title, ParentID: parseOptID(parentStr),
+		Properties: parseJSONMap(propsJSON), Metadata: md,
+		Locked: locked != 0, Builtin: builtin, UpdatedAt: parseTime(updated),
+	}, nil
+}
+
+func parseOptID(ns sql.NullString) *uuid.UUID {
+	if id, err := uuid.Parse(ns.String); ns.Valid && err == nil {
+		return &id
+	}
+	return nil
 }
 
 func (q *Queries) IsAncestor(ctx context.Context, ancestor, of uuid.UUID) (bool, error) {
@@ -429,234 +429,77 @@ func sanitizeFTS(raw string) string {
 }
 
 func (q *Queries) FileByHash(ctx context.Context, hash string) (uuid.UUID, bool, error) {
-	return q.fileByHash(ctx, hash, `SELECT id FROM entities WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.sha256') = ? LIMIT 1`)
+	return q.fileByHash(ctx, hash, ``)
 }
 
 func (q *Queries) FileByHashIn(ctx context.Context, hash string, folderID *uuid.UUID) (uuid.UUID, bool, error) {
 	if folderID == nil {
-		return q.fileByHash(ctx, hash, `SELECT id FROM entities WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.sha256') = ? AND parent_id IS NULL LIMIT 1`)
+		return q.fileByHash(ctx, hash, ` AND e.parent_id IS NULL`)
 	}
-	return q.fileByHash(ctx, hash, `SELECT id FROM entities WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.sha256') = ? AND parent_id = ? LIMIT 1`, folderID.String())
+	return q.fileByHash(ctx, hash, ` AND e.parent_id = ?`, folderID.String())
 }
 
-func (q *Queries) fileByHash(ctx context.Context, hash, query string, args ...any) (uuid.UUID, bool, error) {
-	var idStr string
-	err := q.db.QueryRowContext(ctx, query, append([]any{hash}, args...)...).Scan(&idStr)
-	if isNoRows(err) {
-		return uuid.Nil, false, nil
-	}
-	if err != nil {
+func (q *Queries) fileByHash(ctx context.Context, hash, cond string, args ...any) (uuid.UUID, bool, error) {
+	found, err := scanIDs(q.db.QueryContext(ctx,
+		`SELECT e.id FROM entities e WHERE e.type = 'file' AND e.deleted_at IS NULL AND json_extract(e.metadata, '$.sha256') = ?`+cond+
+			` AND `+q.sees("e")+` LIMIT 1`, append([]any{hash}, args...)...))
+	if err != nil || len(found) == 0 {
 		return uuid.Nil, false, err
 	}
-	id, _ := uuid.Parse(idStr)
-	return id, true, nil
+	return found[0], true, nil
 }
 
 func (q *Queries) BuiltinFolder(ctx context.Context, name string) (*domain.Entity, error) {
-	var idStr string
-	err := q.db.QueryRowContext(ctx,
-		`SELECT id FROM entities WHERE type = 'file_folder' AND deleted_at IS NULL AND json_extract(metadata, '$.builtin') = ? LIMIT 1`,
-		name).Scan(&idStr)
-	if isNoRows(err) {
+	found, err := scanIDs(q.db.QueryContext(ctx,
+		`SELECT id FROM entities WHERE type = 'file_folder' AND deleted_at IS NULL AND json_extract(metadata, '$.builtin') = ? LIMIT 1`, name))
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
 		return nil, domain.ErrNotFound
 	}
-	if err != nil {
-		return nil, err
-	}
-	id, _ := uuid.Parse(idStr)
-	return q.GetEntity(ctx, id, false)
+	return q.GetEntity(ctx, found[0], false)
 }
 
-func (q *Queries) UpsertRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string, pos *float64) error {
+func (q *Tx) SetExternalID(ctx context.Context, entityID uuid.UUID, provider, externalID string) error {
+	if err := q.reach(ctx, entityID); err != nil {
+		return err
+	}
 	_, err := q.db.ExecContext(ctx,
-		`INSERT INTO relations (id, source_id, target_id, type, position, label, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)
-		 ON CONFLICT(source_id, target_id, type) DO UPDATE SET position = excluded.position, label = excluded.label`,
-		domain.NewID().String(), sourceID.String(), targetID.String(), relType, pos, label, formatTime(time.Now()))
-	if err != nil || relType != domain.RelationInSeries {
-		return err
-	}
-	_, err = q.syncFTS(ctx, targetID)
-	return err
-}
-
-func (q *Queries) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
-	_, err := q.db.ExecContext(ctx,
-		`DELETE FROM relations WHERE source_id = ? AND target_id = ? AND type = ?`,
-		sourceID.String(), targetID.String(), relType)
-	if err != nil || relType != domain.RelationInSeries {
-		return err
-	}
-	_, err = q.syncFTS(ctx, targetID)
-	return err
-}
-
-func (q *Queries) GetRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (*domain.Relation, error) {
-	var label string
-	var pos sql.NullFloat64
-	err := q.db.QueryRowContext(ctx,
-		`SELECT label, position FROM relations WHERE source_id = ? AND target_id = ? AND type = ?`,
-		sourceID.String(), targetID.String(), relType).Scan(&label, &pos)
-	if isNoRows(err) {
-		return nil, domain.ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	r := &domain.Relation{SourceID: sourceID, TargetID: targetID, Type: relType, Label: label}
-	if pos.Valid {
-		r.Position = &pos.Float64
-	}
-	return r, nil
-}
-
-func (q *Queries) RelationTargets(ctx context.Context, sourceID uuid.UUID, relType string) ([]uuid.UUID, error) {
-	return scanIDs(q.db.QueryContext(ctx,
-		`SELECT target_id FROM relations WHERE source_id = ? AND type = ? ORDER BY COALESCE(position, 0), created_at`,
-		sourceID.String(), relType))
-}
-
-type LabeledTarget struct {
-	TargetID uuid.UUID
-	Position float64
-	Label    string
-}
-
-func (q *Queries) ReplaceLabeledRelations(ctx context.Context, sourceID uuid.UUID, relType string, entries []LabeledTarget) error {
-	old, err := q.RelationTargets(ctx, sourceID, relType)
-	if err != nil {
-		return err
-	}
-	if _, err := q.db.ExecContext(ctx, `DELETE FROM relations WHERE source_id = ? AND type = ?`, sourceID.String(), relType); err != nil {
-		return err
-	}
-	kept := make(map[uuid.UUID]bool, len(entries))
-	for _, entry := range entries {
-		pos := entry.Position
-		if err := q.UpsertRelation(ctx, sourceID, entry.TargetID, relType, entry.Label, &pos); err != nil {
-			return err
-		}
-		kept[entry.TargetID] = true
-	}
-	if relType != domain.RelationInSeries {
-		return nil
-	}
-	for _, id := range old {
-		if !kept[id] {
-			if _, err := q.syncFTS(ctx, id); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func (q *Queries) ListRelationsByType(ctx context.Context, relType string) ([]domain.Relation, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT r.id, r.source_id, r.target_id, r.type, r.position, r.label, r.created_at
-		 FROM relations r
-		 JOIN entities s ON s.id = r.source_id AND s.deleted_at IS NULL
-		 JOIN entities t ON t.id = r.target_id AND t.deleted_at IS NULL
-		 WHERE r.type = ?
-		 ORDER BY COALESCE(r.position, 0), r.created_at`,
-		relType)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Relation{}
-	for rows.Next() {
-		var idStr, srcStr, dstStr, typ, label, created string
-		var pos sql.NullFloat64
-		if err := rows.Scan(&idStr, &srcStr, &dstStr, &typ, &pos, &label, &created); err != nil {
-			return nil, err
-		}
-		id, _ := uuid.Parse(idStr)
-		src, _ := uuid.Parse(srcStr)
-		dst, _ := uuid.Parse(dstStr)
-		var p *float64
-		if pos.Valid {
-			v := pos.Float64
-			p = &v
-		}
-		out = append(out, domain.Relation{
-			ID: id, SourceID: src, TargetID: dst, Type: typ,
-			Position: p, Label: label, CreatedAt: parseTime(created),
-		})
-	}
-	return out, rows.Err()
-}
-
-func (q *Queries) ReplaceRelations(ctx context.Context, sourceID uuid.UUID, relType string, targets []uuid.UUID) error {
-	if _, err := q.db.ExecContext(ctx, `DELETE FROM relations WHERE source_id = ? AND type = ?`, sourceID.String(), relType); err != nil {
-		return err
-	}
-	for i, t := range targets {
-		p := float64(i)
-		if err := q.UpsertRelation(ctx, sourceID, t, relType, "", &p); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (q *Queries) ListRelations(ctx context.Context, entityID uuid.UUID) ([]domain.Relation, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT id, source_id, target_id, type, position, label, created_at
-		 FROM relations WHERE source_id = ? OR target_id = ? ORDER BY COALESCE(position, 0), created_at`,
-		entityID.String(), entityID.String())
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []domain.Relation{}
-	for rows.Next() {
-		var idStr, srcStr, dstStr, typ, label, created string
-		var pos sql.NullFloat64
-		if err := rows.Scan(&idStr, &srcStr, &dstStr, &typ, &pos, &label, &created); err != nil {
-			return nil, err
-		}
-		id, _ := uuid.Parse(idStr)
-		src, _ := uuid.Parse(srcStr)
-		dst, _ := uuid.Parse(dstStr)
-		var p *float64
-		if pos.Valid {
-			v := pos.Float64
-			p = &v
-		}
-		out = append(out, domain.Relation{
-			ID: id, SourceID: src, TargetID: dst, Type: typ,
-			Position: p, Label: label, CreatedAt: parseTime(created),
-		})
-	}
-	return out, rows.Err()
-}
-
-func (q *Queries) SetExternalID(ctx context.Context, entityID uuid.UUID, provider, externalID string) error {
-	_, err := q.db.ExecContext(ctx,
-		`INSERT OR REPLACE INTO external_ids (entity_id, provider, external_id, created_at) VALUES (?, ?, ?, ?)`,
+		`INSERT INTO external_ids (entity_id, provider, external_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		entityID.String(), provider, externalID, formatTime(time.Now()))
 	return err
 }
 
-func (q *Queries) FindByExternalID(ctx context.Context, provider, externalID string) (uuid.UUID, bool, bool, error) {
-	var idStr string
-	var deleted sql.NullString
-	err := q.db.QueryRowContext(ctx,
-		`SELECT e.id, e.deleted_at FROM external_ids x JOIN entities e ON e.id = x.entity_id
-		 WHERE x.provider = ? AND x.external_id = ?`,
-		provider, externalID).Scan(&idStr, &deleted)
-	if isNoRows(err) {
-		return uuid.Nil, false, false, nil
-	}
-	if err != nil {
-		return uuid.Nil, false, false, err
-	}
-	id, _ := uuid.Parse(idStr)
-	return id, true, deleted.Valid, nil
+type KnownTitle struct {
+	ID      uuid.UUID
+	Trashed bool
 }
 
-func (q *Queries) PutArticleCopy(ctx context.Context, entityID uuid.UUID, html string) error {
+func (q *Queries) FindByExternalID(ctx context.Context, provider, externalID string) (*KnownTitle, error) {
+	known, typ, seen := KnownTitle{}, "", false
+	err := q.db.QueryRowContext(ctx,
+		`SELECT e.id, e.deleted_at IS NOT NULL, e.type, `+q.sees("e")+` FROM external_ids x JOIN entities e ON e.id = x.entity_id
+		 WHERE x.provider = ? AND x.external_id = ?`, provider, externalID).Scan(&known.ID, &known.Trashed, &typ, &seen)
+	if err == nil && !seen {
+		err = q.db.QueryRowContext(ctx,
+			`SELECT e.id, e.deleted_at IS NOT NULL FROM entities e WHERE e.type = ? AND json_extract(e.metadata, '$.provider') = ?
+			 AND json_extract(e.metadata, '$.provider_id') = ? AND `+q.sees("e")+` ORDER BY e.deleted_at IS NOT NULL, e.created_at LIMIT 1`,
+			typ, provider, externalID).Scan(&known.ID, &known.Trashed)
+	}
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &known, nil
+}
+
+func (q *Tx) PutArticleCopy(ctx context.Context, entityID uuid.UUID, html string) error {
+	if err := q.reach(ctx, entityID); err != nil {
+		return err
+	}
 	_, err := q.db.ExecContext(ctx,
 		`INSERT OR REPLACE INTO article_copies (entity_id, html, fetched_at) VALUES (?, ?, ?)`,
 		entityID.String(), html, formatTime(time.Now()))
@@ -665,35 +508,20 @@ func (q *Queries) PutArticleCopy(ctx context.Context, entityID uuid.UUID, html s
 
 func (q *Queries) GetArticleCopy(ctx context.Context, entityID uuid.UUID) (string, error) {
 	var html string
-	err := q.db.QueryRowContext(ctx, `SELECT html FROM article_copies WHERE entity_id = ?`, entityID.String()).Scan(&html)
+	err := q.db.QueryRowContext(ctx, `SELECT html FROM article_copies WHERE entity_id = ? AND `+q.seesID("entity_id"), entityID.String()).Scan(&html)
 	if isNoRows(err) {
 		return "", domain.ErrNotFound
 	}
 	return html, err
 }
 
-func (q *Queries) PendingFileIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT id FROM entities WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL LIMIT ?`,
-		limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var s string
-		if rows.Scan(&s) == nil {
-			if id, err := uuid.Parse(s); err == nil {
-				out = append(out, id)
-			}
-		}
-	}
-	return out, rows.Err()
+func (q *Admin) PendingFileIDs(ctx context.Context, limit int) ([]uuid.UUID, error) {
+	return scanIDs(q.db.QueryContext(ctx,
+		`SELECT id FROM entities WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL LIMIT ?`, limit))
 }
 
 func (q *Queries) EntityCounts(ctx context.Context) (map[string]int, error) {
-	rows, err := q.db.QueryContext(ctx, `SELECT type, COUNT(*) FROM entities WHERE deleted_at IS NULL GROUP BY type`)
+	rows, err := q.db.QueryContext(ctx, `SELECT e.type, COUNT(*) FROM entities e WHERE e.deleted_at IS NULL AND `+q.sees("e")+` GROUP BY e.type`)
 	if err != nil {
 		return nil, err
 	}
@@ -711,23 +539,11 @@ func (q *Queries) EntityCounts(ctx context.Context) (map[string]int, error) {
 }
 
 func (q *Queries) AllEntitiesForExport(ctx context.Context) ([]domain.Entity, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT id FROM entities WHERE deleted_at IS NULL ORDER BY created_at ASC, id ASC`)
+	ids, err := scanIDs(q.db.QueryContext(ctx,
+		`SELECT e.id FROM entities e WHERE e.deleted_at IS NULL AND `+q.sees("e")+` ORDER BY e.created_at ASC, e.id ASC`))
 	if err != nil {
 		return nil, err
 	}
-	var ids []uuid.UUID
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if id, err := uuid.Parse(s); err == nil {
-			ids = append(ids, id)
-		}
-	}
-	rows.Close()
 	out := make([]domain.Entity, 0, len(ids))
 	for _, id := range ids {
 		e, err := q.GetEntity(ctx, id, false)
@@ -754,7 +570,7 @@ func idArgs(ids []uuid.UUID) (string, []any) {
 	return "?" + strings.Repeat(",?", len(ids)-1), args
 }
 
-func (q *Queries) SeriesOf(ctx context.Context, ids []uuid.UUID, excludeLocked bool) (map[uuid.UUID][]SeriesMembership, error) {
+func (q *Queries) SeriesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]SeriesMembership, error) {
 	out := map[uuid.UUID][]SeriesMembership{}
 	if len(ids) == 0 {
 		return out, nil
@@ -762,10 +578,7 @@ func (q *Queries) SeriesOf(ctx context.Context, ids []uuid.UUID, excludeLocked b
 	ph, args := idArgs(ids)
 	query := `SELECT r.target_id, s.id, s.title, COALESCE(r.position, 0), r.label FROM relations r
 		JOIN entities s ON s.id = r.source_id AND s.deleted_at IS NULL
-		WHERE r.type = 'in_series' AND r.target_id IN (` + ph + `)`
-	if excludeLocked {
-		query += ` AND s.locked = 0`
-	}
+		WHERE r.type = 'in_series' AND r.target_id IN (` + ph + `) AND ` + q.sees("s")
 	rows, err := q.db.QueryContext(ctx, query+` ORDER BY s.title`, args...)
 	if err != nil {
 		return nil, err
@@ -790,7 +603,7 @@ func (q *Queries) TitlesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 		return out, nil
 	}
 	ph, args := idArgs(ids)
-	rows, err := q.db.QueryContext(ctx, `SELECT id, title FROM entities WHERE deleted_at IS NULL AND id IN (`+ph+`)`, args...)
+	rows, err := q.db.QueryContext(ctx, `SELECT e.id, e.title FROM entities e WHERE e.deleted_at IS NULL AND e.id IN (`+ph+`) AND `+q.sees("e"), args...)
 	if err != nil {
 		return nil, err
 	}
