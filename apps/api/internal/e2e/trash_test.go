@@ -13,8 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/files"
 	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/testtools"
 )
 
 func gone(t *testing.T, svc *service.Service, ctx context.Context, ids ...uuid.UUID) {
@@ -110,9 +110,7 @@ func TestExpiredUploadIsCleanedUp(t *testing.T) {
 }
 
 func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
-	if !files.Have("ffmpeg") || !files.Have("ffprobe") {
-		t.Skip("needs ffmpeg")
-	}
+	testtools.Need(t, "ffmpeg", "ffprobe")
 	svc, dir := newTestService(t)
 	if err := svc.EnsureBuiltins(context.Background()); err != nil {
 		t.Fatal(err)

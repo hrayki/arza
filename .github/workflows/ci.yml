@@ -22,6 +22,10 @@ jobs:
         with:
           go-version-file: apps/api/go.mod
           cache-dependency-path: apps/api/go.sum
+      - name: Install the tools the tests run
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libheif-examples libheif-plugin-libde265
       - run: pnpm check:server
 
   web:

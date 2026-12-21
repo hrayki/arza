@@ -1,7 +1,13 @@
 # Development
 
-Requirements: Go 1.27+, Node 24+ with pnpm 12+, and `ffmpeg` (optional `poppler-utils` and `libheif` for PDF/HEIC
-helpers). For Android, JDK 17+ and the Android SDK.
+Requirements: Go 1.27+, Node 24+ with pnpm 12+, and for Android, JDK 17+ and the Android SDK. The server's tests run
+`ffmpeg`, the `poppler-utils` tools and `heif-convert`. On Ubuntu 24.04:
+
+```sh
+sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde265
+```
+
+`heif-convert` can't read HEIC without `libheif-plugin-libde265`.
 
 `pnpm dev` starts the Go server on `:7700` and the Vite web dev server on `http://localhost:5173`, storing data in
 `.local/`. On first run it creates the dev account `dev` (password `arza-dev-password`).

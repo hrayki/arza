@@ -20,9 +20,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/files"
 	"github.com/hrayki/arza/apps/api/internal/mcpserver"
 	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/testtools"
 )
 
 func buildMinimalPDF(pages []string) []byte {
@@ -87,6 +87,7 @@ func buildTestWAV(seconds float64) []byte {
 }
 
 func TestMCPFileOperationsTier1And2(t *testing.T) {
+	testtools.Need(t, "pdfinfo", "pdftoppm", "pdfseparate", "pdfunite", "ffmpeg", "ffprobe")
 	ctx := context.Background()
 	h, _ := newOwnerServer(t)
 	uCtx := userCtx("dev")
@@ -256,72 +257,68 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		t.Fatalf("expected 2 safe files extracted (skipping traversal), got %d", extOut.Count)
 	}
 
-	if files.Have("pdfinfo") && files.Have("pdftoppm") && files.Have("pdfseparate") && files.Have("pdfunite") {
-		pdf1Bytes := buildMinimalPDF([]string{"Page One", "Page Two"})
-		pdf2Bytes := buildMinimalPDF([]string{"Appendix"})
-		pdf1, _, err := h.svc.UploadFile(uCtx, "doc1.pdf", "application/pdf", bytes.NewReader(pdf1Bytes), int64(len(pdf1Bytes)), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pdf2, _, err := h.svc.UploadFile(uCtx, "doc2.pdf", "application/pdf", bytes.NewReader(pdf2Bytes), int64(len(pdf2Bytes)), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		renderRes := callRaw("pdf_render_pages", map[string]any{
-			"id":    pdf1.ID.String(),
-			"pages": "1-2",
-			"dpi":   96,
-		})
-		if countImages(renderRes) != 2 {
-			t.Fatalf("expected 2 rendered PDF page images, got %d", countImages(renderRes))
-		}
-
-		extractRes := callRaw("pdf_extract_pages", map[string]any{
-			"id":    pdf1.ID.String(),
-			"pages": "2",
-			"name":  "only-page-2.pdf",
-		})
-		var extractedPDF domain.Entity
-		_ = json.Unmarshal([]byte(callText(extractRes)), &extractedPDF)
-		if extractedPDF.Title != "only-page-2.pdf" {
-			t.Fatalf("unexpected extracted PDF: %+v", extractedPDF)
-		}
-
-		mergeRes := callRaw("pdf_merge", map[string]any{
-			"ids":  []string{pdf1.ID.String(), pdf2.ID.String()},
-			"name": "combined.pdf",
-		})
-		var mergedPDF domain.Entity
-		_ = json.Unmarshal([]byte(callText(mergeRes)), &mergedPDF)
-		mergedInsp := callRaw("inspect_file", map[string]any{"id": mergedPDF.ID.String()})
-		var mergedInfo service.FileInspection
-		_ = json.Unmarshal([]byte(callText(mergedInsp)), &mergedInfo)
-		if mergedInfo.Pages != 3 {
-			t.Fatalf("expected merged PDF to have 3 pages, got %d", mergedInfo.Pages)
-		}
+	pdf1Bytes := buildMinimalPDF([]string{"Page One", "Page Two"})
+	pdf2Bytes := buildMinimalPDF([]string{"Appendix"})
+	pdf1, _, err := h.svc.UploadFile(uCtx, "doc1.pdf", "application/pdf", bytes.NewReader(pdf1Bytes), int64(len(pdf1Bytes)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf2, _, err := h.svc.UploadFile(uCtx, "doc2.pdf", "application/pdf", bytes.NewReader(pdf2Bytes), int64(len(pdf2Bytes)), nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if files.Have("ffmpeg") {
-		wavBytes := buildTestWAV(2.0)
-		wav, _, err := h.svc.UploadFile(uCtx, "tone.wav", "audio/wav", bytes.NewReader(wavBytes), int64(len(wavBytes)), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mediaRes := callRaw("media_transform", map[string]any{
-			"id":       wav.ID.String(),
-			"format":   "mp3",
-			"start":    0.25,
-			"duration": 1.0,
-			"name":     "tone-clip.mp3",
-		})
-		var mp3File struct {
-			Title string `json:"title"`
-			Mime  string `json:"mime"`
-		}
-		_ = json.Unmarshal([]byte(callText(mediaRes)), &mp3File)
-		if mp3File.Title != "tone-clip.mp3" || mp3File.Mime != "audio/mpeg" {
-			t.Fatalf("unexpected transformed audio: %+v", mp3File)
-		}
+	renderRes := callRaw("pdf_render_pages", map[string]any{
+		"id":    pdf1.ID.String(),
+		"pages": "1-2",
+		"dpi":   96,
+	})
+	if countImages(renderRes) != 2 {
+		t.Fatalf("expected 2 rendered PDF page images, got %d", countImages(renderRes))
+	}
+
+	extractRes := callRaw("pdf_extract_pages", map[string]any{
+		"id":    pdf1.ID.String(),
+		"pages": "2",
+		"name":  "only-page-2.pdf",
+	})
+	var extractedPDF domain.Entity
+	_ = json.Unmarshal([]byte(callText(extractRes)), &extractedPDF)
+	if extractedPDF.Title != "only-page-2.pdf" {
+		t.Fatalf("unexpected extracted PDF: %+v", extractedPDF)
+	}
+
+	mergeRes := callRaw("pdf_merge", map[string]any{
+		"ids":  []string{pdf1.ID.String(), pdf2.ID.String()},
+		"name": "combined.pdf",
+	})
+	var mergedPDF domain.Entity
+	_ = json.Unmarshal([]byte(callText(mergeRes)), &mergedPDF)
+	mergedInsp := callRaw("inspect_file", map[string]any{"id": mergedPDF.ID.String()})
+	var mergedInfo service.FileInspection
+	_ = json.Unmarshal([]byte(callText(mergedInsp)), &mergedInfo)
+	if mergedInfo.Pages != 3 {
+		t.Fatalf("expected merged PDF to have 3 pages, got %d", mergedInfo.Pages)
+	}
+
+	wavBytes := buildTestWAV(2.0)
+	wav, _, err := h.svc.UploadFile(uCtx, "tone.wav", "audio/wav", bytes.NewReader(wavBytes), int64(len(wavBytes)), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaRes := callRaw("media_transform", map[string]any{
+		"id":       wav.ID.String(),
+		"format":   "mp3",
+		"start":    0.25,
+		"duration": 1.0,
+		"name":     "tone-clip.mp3",
+	})
+	var mp3File struct {
+		Title string `json:"title"`
+		Mime  string `json:"mime"`
+	}
+	_ = json.Unmarshal([]byte(callText(mediaRes)), &mp3File)
+	if mp3File.Title != "tone-clip.mp3" || mp3File.Mime != "audio/mpeg" {
+		t.Fatalf("unexpected transformed audio: %+v", mp3File)
 	}
 }
