@@ -167,8 +167,8 @@ function CopyBlock({ label, value }: { label: string; value: string }) {
         </pre>
         <button
           className="absolute top-1.5 right-1.5 rounded-[3px] p-1 hover:bg-accent"
-          onClick={() => {
-            navigator.clipboard.writeText(value)
+          onClick={async () => {
+            await navigator.clipboard.writeText(value)
             setCopied(true)
             setTimeout(() => setCopied(false), 1500)
           }}

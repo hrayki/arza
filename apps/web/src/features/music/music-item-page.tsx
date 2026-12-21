@@ -47,8 +47,7 @@ type MusicList = {
 
 const str = (v: unknown) => (typeof v === "string" ? v : "")
 
-const songKey = (t: string) =>
-  [...t.toLowerCase()].filter((c) => (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c.charCodeAt(0) > 127).join("")
+const songKey = (t: string) => t.toLowerCase().replace(/[^a-z0-9\u0080-\uffff]/g, "")
 
 async function musicItem(id: string, qc: ReturnType<typeof useQueryClient>): Promise<MusicList> {
   const [{ entity: e }, lib] = await Promise.all([

@@ -51,7 +51,7 @@ jobs:
         run: go build ./...
       - if: matrix.language == 'java-kotlin'
         working-directory: apps/android
-        run: ./gradlew --no-daemon --no-build-cache :app:assembleDebug
+        run: ./gradlew --no-daemon --no-build-cache :app:compileDebugKotlin :app:compileDebugJavaWithJavac
       - uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

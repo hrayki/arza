@@ -55,7 +55,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
             if (stale) return location.reload()
             queries.reset()
             reset()
-            router.invalidate()
+            void router.invalidate()
           }}
         >
           <RotateCw className="size-3.5" /> Try again

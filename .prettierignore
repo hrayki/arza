@@ -4,5 +4,4 @@ pnpm-lock.yaml
 **/dist
 **/node_modules
 apps/android
-apps/api
 .local

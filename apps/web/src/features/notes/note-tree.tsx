@@ -250,7 +250,7 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
                     className="rounded-[3px] p-0.5 hover:bg-background/70"
                     onClick={(e) => {
                       e.stopPropagation()
-                      newNote(node.id)
+                      void newNote(node.id)
                     }}
                   >
                     <Plus className="size-3.5" />

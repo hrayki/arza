@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,6 +15,19 @@ import (
 func testManager(t *testing.T, bucket media.Store, id string) *Manager {
 	t.Helper()
 	return &Manager{dataDir: t.TempDir(), files: bucket, remote: true, id: id, poll: 10 * time.Millisecond, ttl: time.Minute}
+}
+
+type watchedBucket struct {
+	media.Store
+	reads chan struct{}
+}
+
+func (b watchedBucket) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+	select {
+	case b.reads <- struct{}{}:
+	default:
+	}
+	return b.Store.Get(ctx, key)
 }
 
 func countNotes(t *testing.T, path string) int {
@@ -34,7 +48,8 @@ func TestNextServerWaitsForFinalSnapshot(t *testing.T) {
 	ctx := context.Background()
 	bucket := media.Dir(t.TempDir())
 	old := testManager(t, bucket, "old")
-	next := testManager(t, bucket, "next")
+	reads := make(chan struct{}, 1)
+	next := testManager(t, watchedBucket{bucket, reads}, "next")
 
 	if err := old.AcquireLease(ctx, time.Second, nil); err != nil {
 		t.Fatalf("old acquire: %v", err)
@@ -69,11 +84,12 @@ func TestNextServerWaitsForFinalSnapshot(t *testing.T) {
 	}
 
 	add("b")
-	time.Sleep(50 * time.Millisecond)
-	select {
-	case err := <-acquired:
-		t.Fatalf("next server acquired before the old one let go: %v", err)
-	default:
+	for range 4 {
+		select {
+		case <-reads:
+		case err := <-acquired:
+			t.Fatalf("next server acquired before the old one let go: %v", err)
+		}
 	}
 	if _, err := old.WriteSnapshot(ctx, oldDB, "shutdown"); err != nil {
 		t.Fatalf("final snapshot: %v", err)

@@ -117,7 +117,7 @@ export function EntityNotes({ entity, placeholder }: { entity: Entity; placehold
           ),
         )
     }
-  }, [entity.id])
+  }, [entity.id, qc])
 
   useEffect(() => {
     if (entity.version <= version.current || pending.current !== null || inFlight.current) return

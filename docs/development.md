@@ -1,7 +1,16 @@
 # Development
 
-Requirements: Go 1.27+, Node 24+ with pnpm 12+, and `ffmpeg` (optional `poppler-utils` and `libheif` for PDF/HEIC
-helpers). For Android, JDK 17+ and the Android SDK.
+Requirements: Go, Node and pnpm, plus Java and the Android SDK for Android. `mise.toml` pins their versions:
+[mise](https://mise.jdx.dev) installs them with `mise install`, and CI uses the same ones. The server's tests run
+`ffmpeg`, the `poppler-utils` tools and `heif-convert`, and the web's tests run Chromium. On Ubuntu 24.04:
+
+```sh
+sudo apt-get install ffmpeg poppler-utils libheif-examples libheif-plugin-libde265
+pnpm install
+pnpm --filter web exec playwright install --only-shell chromium
+```
+
+`heif-convert` can't read HEIC without `libheif-plugin-libde265`.
 
 `pnpm dev` starts the Go server on `:7700` and the Vite web dev server on `http://localhost:5173`, storing data in
 `.local/`. On first run it creates the dev account `dev` (password `arza-dev-password`).
@@ -11,7 +20,9 @@ helpers). For Android, JDK 17+ and the Android SDK.
 | `pnpm dev` | Run server (:7700) and web (:5173) |
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
 | `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
-| `pnpm check` | Run all checks: `check:server`, `check:web`, `check:android` |
+| `pnpm check` | Run every check at the same time and list the ones that failed |
+| `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does |
+| `pnpm --filter web exec vitest` | Run the web's tests again on every change |
 | `pnpm test:e2e` | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions) |
 | `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
 | `pnpm format`, `format:check` | Run Prettier, `gofmt`, and `ktfmt` |
@@ -23,6 +34,28 @@ helpers). For Android, JDK 17+ and the Android SDK.
 - **MCP:** Point an MCP client at `http://localhost:5173/mcp` (or `http://127.0.0.1:7700/mcp`).
 - **Web:** Sign in as `dev` / `arza-dev-password` and check at desktop (`1280px`) and phone (`390px`) widths.
 - **Android:** `pnpm android` installs `app.arza.dev`; sign in at `http://localhost:7700` as `dev`.
+
+## Checks
+
+`scripts/check.mjs` lists the checks. These need something from you when they fail:
+
+- **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
+- **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
+- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, TypeScript casts that turn checking off,
+  direct browser storage, Kotlin `!!` and code comments, and compares each count with its number in
+  `scripts/guard.json`. When a count goes up, the check names the new places and what to write instead. When it goes
+  down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
+- **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
+  `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
+
+The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
+`apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
+
+The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
+the older compiler API.
+
+CodeQL reads Kotlin while it compiles, so `codeql.yml` turns Gradle's build cache off: from a cached compile it reads
+nothing.
 
 ## Conventions
 
