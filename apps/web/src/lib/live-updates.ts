@@ -30,13 +30,6 @@ const byType: Record<string, QueryKey[]> = {
   music_listen: music,
   file: files,
   file_folder: files,
-  workout: [["training"], ["exercise-history"], ["entities", "workout"]],
-  routine: [["training"]],
-  measurement: [["body"]],
-  health_day: [["body"]],
-  money_account: [["money"]],
-  transaction: [["money"]],
-  budget: [["money"]],
 }
 
 const everything = [

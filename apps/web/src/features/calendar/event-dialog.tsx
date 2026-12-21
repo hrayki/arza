@@ -28,48 +28,9 @@ type Form = {
   repeat: "" | "daily" | "weekly" | "monthly" | "yearly"
   repeatEvery: number
   repeatUntil: string
-  cost: string
-  currency: string
-  subscription: boolean
 }
 
 const unit = { daily: "day", weekly: "week", monthly: "month", yearly: "year" } as const
-
-const CURRENCY_KEY = "arza.currency"
-
-function defaultCurrency(): string {
-  try {
-    const saved = localStorage.getItem(CURRENCY_KEY)
-    if (saved) return saved
-  } catch {
-    /* storage unavailable */
-  }
-  const region = new Intl.Locale(navigator.language).maximize().region ?? ""
-  const euro = ["AT", "BE", "CY", "DE", "EE", "ES", "FI", "FR", "GR", "HR", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PT", "SI", "SK"]
-  const byRegion: Record<string, string> = {
-    GB: "GBP",
-    CA: "CAD",
-    AU: "AUD",
-    JP: "JPY",
-    CH: "CHF",
-    IN: "INR",
-    BR: "BRL",
-    MX: "MXN",
-    SE: "SEK",
-    NO: "NOK",
-    DK: "DKK",
-    PL: "PLN",
-  }
-  return euro.includes(region) ? "EUR" : (byRegion[region] ?? "USD")
-}
-
-function rememberCurrency(c: string) {
-  try {
-    localStorage.setItem(CURRENCY_KEY, c)
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")
@@ -89,9 +50,6 @@ function blankForm(day: Date, start?: Date): Form {
     repeat: "",
     repeatEvery: 1,
     repeatUntil: "",
-    cost: "",
-    currency: defaultCurrency(),
-    subscription: false,
   }
 }
 
@@ -111,20 +69,10 @@ function formFromEntity(entity: Entity): Form {
     repeat: (entity.properties.repeat as Form["repeat"]) ?? "",
     repeatEvery: (entity.properties.repeat_every as number) ?? 1,
     repeatUntil: (entity.properties.repeat_until as string) ?? "",
-    cost: typeof entity.properties.cost === "number" ? String(entity.properties.cost) : "",
-    currency: (entity.properties.currency as string) ?? defaultCurrency(),
-    subscription: entity.properties.subscription === true,
   }
 }
 
 function toProperties(f: Form): Record<string, unknown> {
-  const cost = f.cost.trim() === "" ? null : Number(f.cost.replace(",", "."))
-  if (cost !== null && (!Number.isFinite(cost) || cost < 0)) throw new Error("The cost should be a number")
-  const money = {
-    cost,
-    currency: cost !== null ? f.currency.trim().toUpperCase() || null : null,
-    subscription: f.subscription || null,
-  }
   const location = f.location.trim() || null
   const repeat = f.repeat
     ? { repeat: f.repeat, repeat_every: Math.max(1, Math.round(f.repeatEvery || 1)), repeat_until: f.repeatUntil || null }
@@ -136,13 +84,12 @@ function toProperties(f: Form): Record<string, unknown> {
       end_date: f.endDate < f.startDate ? f.startDate : f.endDate,
       location,
       ...repeat,
-      ...money,
     }
   }
   const start = parseISO(`${f.startDate}T${f.startTime}`)
   let end = parseISO(`${f.endDate}T${f.endTime}`)
   if (end < start) end = addHours(start, 1)
-  return { all_day: false, start: formatISO(start), end: formatISO(end), location, ...repeat, ...money }
+  return { all_day: false, start: formatISO(start), end: formatISO(end), location, ...repeat }
 }
 
 export function EventDialog({ target, onClose }: { target: EventTarget | null; onClose: () => void }) {
@@ -183,7 +130,6 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
     setError(null)
     try {
       const properties = toProperties(f)
-      if (properties.currency) rememberCurrency(properties.currency as string)
       if (entity) {
         await update.mutateAsync({ id: entity.id, title: f.title, body: f.notes, properties })
       } else {
@@ -294,34 +240,6 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
 
       <Input placeholder="Location" value={f.location} onChange={(e) => set("location", e.target.value)} />
 
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="w-12 text-muted-foreground">Cost</span>
-        <Input inputMode="decimal" placeholder="—" className="w-24" value={f.cost} onChange={(e) => set("cost", e.target.value)} />
-        <Input
-          aria-label="Currency"
-          maxLength={3}
-          className="w-16 uppercase"
-          value={f.currency}
-          onChange={(e) => set("currency", e.target.value.toUpperCase())}
-        />
-        <div className="ml-auto flex items-center gap-2">
-          <Switch
-            id="subscription"
-            checked={f.subscription}
-            onCheckedChange={(v) =>
-              setF((p) => ({
-                ...p,
-                subscription: v,
-                repeat: v && !p.repeat ? "monthly" : p.repeat,
-                allDay: v && !entity ? true : p.allDay,
-              }))
-            }
-          />
-          <Label htmlFor="subscription" className="font-normal">
-            Subscription
-          </Label>
-        </div>
-      </div>
       <Textarea placeholder="Notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
 
       {error && <p className="text-sm text-destructive">{error}</p>}

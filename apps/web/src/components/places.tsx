@@ -5,7 +5,6 @@ import {
   Clapperboard,
   FolderOpen,
   Gamepad2,
-  HeartPulse,
   Image,
   Library,
   Mic,
@@ -13,14 +12,13 @@ import {
   Newspaper,
   NotebookPen,
   Tv,
-  Wallet,
   type LucideIcon,
 } from "lucide-react"
 import { useEffect, useSyncExternalStore } from "react"
 
-export type PlaceId = "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos" | "money" | "health"
+export type PlaceId = "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos"
 
-export type Door = { label: string; to: string; view?: string; exact?: boolean; icon: LucideIcon; color: string }
+export type Door = { label: string; to: string; exact?: boolean; icon: LucideIcon; color: string }
 
 export type Place = { id: PlaceId; label: string; to: string; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
 
@@ -31,8 +29,6 @@ const MEDIA = "var(--indigo)"
 const MUSIC = "var(--verdigris)"
 const FILES = "var(--ochre)"
 const PHOTOS = "var(--sap)"
-const MONEY = "var(--chart-2)"
-const BODY = "var(--chart-5)"
 
 const under = (path: string, root: string) => path === root || path.startsWith(root + "/")
 
@@ -60,30 +56,6 @@ const places: Place[] = [
   { id: "music", label: "Music", to: "/music", icon: Music, color: MUSIC, roots: ["/music"], doors: [] },
   { id: "files", label: "Files", to: "/files", icon: FolderOpen, color: FILES, roots: ["/files"], doors: [] },
   { id: "photos", label: "Photos", to: "/photos", icon: Image, color: PHOTOS, roots: ["/photos"], doors: [] },
-  {
-    id: "money",
-    label: "Money",
-    to: "/money",
-    icon: Wallet,
-    color: MONEY,
-    roots: ["/money"],
-    doors: [
-      { label: "Overview", to: "/money", icon: Wallet, color: MONEY },
-      { label: "Transactions", to: "/money", view: "transactions", icon: Wallet, color: MONEY },
-    ],
-  },
-  {
-    id: "health",
-    label: "Health",
-    to: "/health",
-    icon: HeartPulse,
-    color: BODY,
-    roots: ["/health"],
-    doors: [
-      { label: "Today", to: "/health", icon: HeartPulse, color: BODY },
-      { label: "Workouts", to: "/health", view: "workouts", icon: HeartPulse, color: BODY },
-    ],
-  },
 ]
 
 /** Arza's pages, in the order every list of them is drawn. */
@@ -116,12 +88,9 @@ function useHerePath() {
 /** Where the person is: the page, its tabs, and the one that's open. */
 export function usePlace(): { place: PlaceId | null; doors: Door[]; active?: Door } {
   const path = useHerePath()
-  const view = useRouterState({ select: (s) => (s.location.search as { view?: string }).view })
   const here = places.find((p) => p.roots.some((r) => under(path, r)))
   const doors = here?.doors ?? []
-  const active = doors.find(
-    (d) => (d.exact ? path === d.to : under(path, d.to)) && d.view === (doors.some((x) => x.view === view) ? view : undefined),
-  )
+  const active = doors.find((d) => (d.exact ? path === d.to : under(path, d.to)))
   return { place: here?.id ?? null, doors, active }
 }
 

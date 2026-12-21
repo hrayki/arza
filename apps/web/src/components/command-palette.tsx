@@ -13,7 +13,7 @@ import { useOpenEntity } from "@/lib/open-entity"
 import { toggleTheme } from "@/lib/theme"
 import { typeColor, typeIcon, typeName } from "@/lib/type-icon"
 
-const latelyTypes = "note,task,event,file,movie,show,book,game,podcast,article,series,album,playlist,workout,routine,transaction"
+const latelyTypes = "note,task,event,file,movie,show,book,game,podcast,article,series,album,playlist"
 
 type Action = { key: string; label: string; icon: LucideIcon; hint?: string; run: () => void }
 
@@ -60,8 +60,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const named = (label: string) => words.every((w) => label.toLowerCase().includes(w))
 
   const pages: Action[] = [
-    ...places.map((p) => ({ key: p.id, label: p.label, icon: p.icon, run: () => navigate({ to: p.to as "/money" }) })),
-    ...mediaDoors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to as "/money" }) })),
+    ...places.map((p) => ({ key: p.id, label: p.label, icon: p.icon, run: () => navigate({ to: p.to as "/library" }) })),
+    ...mediaDoors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to as "/library" }) })),
     { key: "/settings", label: "Settings", icon: Settings, run: () => navigate({ to: "/settings" }) },
     { key: "/activity", label: "Recent activity", icon: History, run: () => navigate({ to: "/activity" }) },
   ]

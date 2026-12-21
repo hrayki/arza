@@ -95,8 +95,8 @@
 }
 
 /* Paper and ink. The pigments are the fresco's hues, each one thing's colour everywhere: vermilion is today and what
-   needs you, azurite time, earth money, madder the body, ochre files, slate articles, indigo media, verdigris music,
-   sap photos, tyrian and gold Arza's own hand. */
+   needs you, azurite time, ochre files, slate articles, indigo media, verdigris music, sap photos, tyrian and gold
+   Arza's own hand. */
 :root {
   --radius: 0.5rem;
   --background: #faf6ee;
@@ -121,7 +121,6 @@
   --sidebar-foreground: #463e35;
   --sidebar-accent: #e9e0cd;
   --sidebar-border: #e6dece;
-  --ink-2: #463e35;
   --faint: #a89f90;
   --pencil: #8c8273;
   --rule-2: #d6ccb8;
@@ -132,9 +131,6 @@
   --ochre: #a87a1f;
   --ochre-soft: #f6ebd0;
   --earth: #567753;
-  --earth-soft: #e4ecde;
-  --madder: #a8506a;
-  --madder-soft: #f4e1e6;
   --tyrian: #66023c;
   --tyrian-soft: #f0dfe8;
   --slate: #5d6a78;
@@ -151,18 +147,13 @@
   --event-soft: #e2eaf3;
   --today: #b93e27;
   --lift: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 28px rgb(60 40 20 / 0.1);
-  /* Charts: the pigments as categorical slots in a fixed order (azurite, earth, tyrian, ochre, madder), stepped so
-     neighbours stay apart for colour-blind readers, light and dark; a de-emphasis grey and status colours that never
-     stand in for a series. */
+  /* The pigments as categorical slots in a fixed order (azurite, earth, tyrian, ochre, madder), stepped so neighbours
+     stay apart for colour-blind readers, light and dark. */
   --chart-1: #2b65a2;
   --chart-2: #3b8349;
   --chart-3: #803764;
   --chart-4: #ba8335;
   --chart-5: #a95265;
-  --chart-muted: #d6ccb8;
-  --status-good: #0ca30c;
-  --status-warning: #fab219;
-  --status-critical: #d03b3b;
 }
 
 .dark {
@@ -189,7 +180,6 @@
   --sidebar-foreground: #d6ccbb;
   --sidebar-accent: #27211b;
   --sidebar-border: #2a241e;
-  --ink-2: #d6ccbb;
   --faint: #74695b;
   --pencil: #93887a;
   --rule-2: #3b332b;
@@ -200,9 +190,6 @@
   --ochre: #e0b050;
   --ochre-soft: #33290f;
   --earth: #8fb48a;
-  --earth-soft: #1c2a1b;
-  --madder: #dc8aa2;
-  --madder-soft: #361c24;
   --tyrian: #d98bb4;
   --tyrian-soft: #2e1322;
   --slate: #a3b0be;
@@ -221,7 +208,6 @@
   --chart-3: #a95c8a;
   --chart-4: #bd8638;
   --chart-5: #a54f62;
-  --chart-muted: #4a4137;
 }
 
 @theme inline {
@@ -230,10 +216,6 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --color-chart-muted: var(--chart-muted);
-  --color-status-good: var(--status-good);
-  --color-status-warning: var(--status-warning);
-  --color-status-critical: var(--status-critical);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -260,7 +242,6 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
-  --color-ink-2: var(--ink-2);
   --color-faint: var(--faint);
   --color-pencil: var(--pencil);
   --color-rule-2: var(--rule-2);
@@ -271,9 +252,6 @@
   --color-ochre: var(--ochre);
   --color-ochre-soft: var(--ochre-soft);
   --color-earth: var(--earth);
-  --color-earth-soft: var(--earth-soft);
-  --color-madder: var(--madder);
-  --color-madder-soft: var(--madder-soft);
   --color-tyrian: var(--tyrian);
   --color-tyrian-soft: var(--tyrian-soft);
   --color-gold: var(--gold);
@@ -604,39 +582,6 @@
     .chat-transcript[data-streaming] .chat-outputs > * {
       opacity: 0;
     }
-  }
-}
-
-/* An exercise's drawings in turn: each shows for a third of the loop, fading in and out. */
-.ex-frames > span {
-  opacity: 0;
-  animation: ex-frame 3.6s infinite;
-}
-.ex-frames > span:nth-child(2) {
-  animation-delay: -2.4s;
-}
-.ex-frames > span:nth-child(3) {
-  animation-delay: -1.2s;
-}
-@keyframes ex-frame {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  4%,
-  31% {
-    opacity: 1;
-  }
-  36% {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ex-frames > span {
-    animation: none;
-  }
-  .ex-frames > span:first-child {
-    opacity: 1;
   }
 }
 

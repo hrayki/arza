@@ -22,8 +22,6 @@ const typeLabel: Record<string, string> = {
   article: "Article",
   task: "Task",
   event: "Event",
-  transaction: "Transaction",
-  workout: "Workout",
   album: "Album",
   artist: "Artist",
 }
