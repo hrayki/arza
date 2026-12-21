@@ -2,22 +2,15 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"mime"
-	"mime/multipart"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
-	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -51,7 +44,16 @@ func New(svc *service.Service) *Server {
 	cfg.SchemasPath = "/api/schemas"
 	s.api = humago.New(s.mux, cfg)
 
-	s.registerRoutes()
+	s.registerAccount()
+	s.registerSystem()
+	s.registerItems()
+	s.registerHistory()
+	s.registerFiles()
+	s.registerSchedule()
+	s.registerMedia()
+	s.registerSeries()
+	s.registerMusic()
+	s.registerPhotos()
 	s.registerOAuth()
 	s.registerRawRoutes()
 	return s
@@ -169,222 +171,6 @@ func (s *Server) registerRawRoutes() {
 	s.mux.Handle("/", newStaticSite(webui.FS()))
 }
 
-func (s *Server) handleSSE(w http.ResponseWriter, r *http.Request) {
-	events, stop, err := s.svc.Events(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	defer stop()
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	_, _ = w.Write([]byte(": connected\n\n"))
-	flusher.Flush()
-	ping := time.NewTicker(25 * time.Second)
-	defer ping.Stop()
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case <-ping.C:
-			_, _ = w.Write([]byte(": ping\n\n"))
-			flusher.Flush()
-		case ev := <-events:
-			b, _ := json.Marshal(ev)
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", b)
-			flusher.Flush()
-		}
-	}
-}
-
-func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		http.Error(w, "invalid multipart form", http.StatusBadRequest)
-		return
-	}
-	f, header, err := r.FormFile("file")
-	if err != nil {
-		http.Error(w, "missing file", http.StatusBadRequest)
-		return
-	}
-	defer f.Close()
-	folderID, err := domain.ParseOptionalID("folder_id", r.FormValue("folder_id"))
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	ent, dup, err := s.svc.UploadFile(r.Context(), header.Filename, header.Header.Get("Content-Type"), f, header.Size, folderID)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"entity": ent, "duplicate": dup})
-}
-
-func (s *Server) handleUploadPart(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	id, err := domain.ParseID("id", r.PathValue("id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	var part int
-	if _, err := fmt.Sscanf(r.PathValue("part"), "%d", &part); err != nil || part < 1 {
-		http.Error(w, "invalid part number", http.StatusBadRequest)
-		return
-	}
-	if err := s.svc.PutUploadPart(r.Context(), id, part, r.Body, r.ContentLength); err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *Server) handleFileDownload(w http.ResponseWriter, r *http.Request, variant string) {
-	id, err := uuid.Parse(r.PathValue("id"))
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	blob, err := s.svc.FileVariant(r.Context(), id, variant)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	defer blob.Body.Close()
-	if service.EditableFile(blob.Mime, blob.Name) {
-		w.Header().Set("Cache-Control", "private, no-cache")
-	} else {
-		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	}
-	w.Header().Set("ETag", `"`+blob.Key+`"`)
-	serveBlob(w, r, blob, r.URL.Query().Get("download") == "1")
-}
-
-func serveBlob(w http.ResponseWriter, r *http.Request, blob *service.FileBlob, download bool) {
-	w.Header().Set("Content-Type", blob.Mime)
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if !isPDF(blob.Mime) {
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
-	}
-	if download || !servesInline(blob.Mime) {
-		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
-	}
-	http.ServeContent(w, r, blob.Name, blob.Body.ModTime(), blob.Body)
-}
-
-func (s *Server) handleFileLinkDownload(w http.ResponseWriter, r *http.Request) {
-	blob, err := s.svc.OpenFileLink(r.Context(), r.PathValue("token"), r.Method == http.MethodGet)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	defer blob.Body.Close()
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
-	serveBlob(w, r, blob, true)
-}
-
-func (s *Server) handleFileLinkUpload(w http.ResponseWriter, r *http.Request) {
-	if r.ContentLength > service.MaxLinkUpload {
-		writeErrStatus(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d MB", service.MaxLinkUpload>>20))
-		return
-	}
-	var body io.Reader = http.MaxBytesReader(w, r.Body, service.MaxLinkUpload)
-	size := r.ContentLength
-	if mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err == nil && mt == "multipart/form-data" {
-		mr := multipart.NewReader(body, params["boundary"])
-		part, err := mr.NextPart()
-		for err == nil && part.FormName() != "file" {
-			part, err = mr.NextPart()
-		}
-		if err != nil {
-			writeErrStatus(w, http.StatusBadRequest, "send the file as the request body, or as the form field \"file\"")
-			return
-		}
-		body, size = part, -1
-	}
-	e, err := s.svc.UseUploadLink(r.Context(), r.PathValue("token"), body, size)
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		writeErrStatus(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the file is larger than %d MB", service.MaxLinkUpload>>20))
-		return
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"id": e.ID, "title": e.Title, "size": e.Metadata["size"]})
-}
-
-func (s *Server) handleExportZip(w http.ResponseWriter, r *http.Request) {
-	tmp, err := os.CreateTemp("", "arza-export-*.zip")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	defer os.Remove(tmp.Name())
-	defer tmp.Close()
-	readable := r.URL.Query().Get("format") == "readable"
-	if readable {
-		err = s.svc.ExportReadableZip(r.Context(), tmp)
-	} else {
-		err = s.svc.ExportZip(r.Context(), tmp)
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	prefix := "arza-export"
-	if readable {
-		prefix = "arza-readable"
-	}
-	name := fmt.Sprintf("%s-%s.zip", prefix, time.Now().UTC().Format("2006-01-02"))
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
-	http.ServeContent(w, r, name, time.Now(), tmp)
-}
-
-func (s *Server) handleImportZip(w http.ResponseWriter, r *http.Request) {
-	n, err := s.svc.ImportZip(r.Context(), http.MaxBytesReader(w, r.Body, service.MaxUpload))
-	var tooBig *http.MaxBytesError
-	if errors.As(err, &tooBig) {
-		writeErrStatus(w, http.StatusRequestEntityTooLarge, "the export is larger than this server accepts")
-		return
-	}
-	if errors.Is(err, service.ErrUploadCut) {
-		writeErrStatus(w, http.StatusBadRequest, service.ErrUploadCut.Error())
-		return
-	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"imported": n})
-}
-
-func writeErrStatus(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
-}
-
 func (s *Server) publicBase(r *http.Request) string {
 	if u := s.svc.Config().PublicURL; u != "" {
 		return u
@@ -394,75 +180,4 @@ func (s *Server) publicBase(r *http.Request) string {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-	switch {
-	case errors.Is(err, domain.ErrUnauthorized):
-		status = http.StatusUnauthorized
-	case errors.Is(err, domain.ErrForbidden):
-		status = http.StatusForbidden
-	case errors.Is(err, domain.ErrNotFound):
-		status = http.StatusNotFound
-	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired), errors.Is(err, service.ErrFileLinkGone):
-		status = http.StatusGone
-	default:
-		var ve *domain.ValidationError
-		var ce *domain.ConflictError
-		if errors.As(err, &ve) {
-			status = http.StatusUnprocessableEntity
-		} else if errors.As(err, &ce) {
-			status = http.StatusConflict
-		}
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-}
-
-func writeProblem(w http.ResponseWriter, status int, detail string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"title": http.StatusText(status), "status": status, "detail": detail})
-}
-
-func mapErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	switch {
-	case errors.Is(err, domain.ErrUnauthorized):
-		return huma.Error401Unauthorized(err.Error())
-	case errors.Is(err, domain.ErrForbidden):
-		return huma.Error403Forbidden(err.Error())
-	case errors.Is(err, domain.ErrNotFound):
-		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, service.ErrLinkExpired), errors.Is(err, service.ErrResetLinkExpired):
-		return huma.Error410Gone(err.Error())
-	}
-	var ve *domain.ValidationError
-	if errors.As(err, &ve) {
-		return huma.Error422UnprocessableEntity(err.Error())
-	}
-	var ce *domain.ConflictError
-	if errors.As(err, &ce) {
-		return huma.Error409Conflict(err.Error())
-	}
-	return huma.Error500InternalServerError(err.Error())
-}
-
-func isPDF(mime string) bool {
-	return strings.EqualFold(strings.TrimSpace(strings.Split(mime, ";")[0]), "application/pdf")
-}
-
-func servesInline(mime string) bool {
-	m := strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
-	switch {
-	case m == "application/pdf", m == "text/plain":
-		return true
-	case strings.HasPrefix(m, "image/"), strings.HasPrefix(m, "audio/"), strings.HasPrefix(m, "video/"):
-		return true
-	}
-	return false
 }
