@@ -41,7 +41,7 @@ func albumsWithSongs(tx *sql.Tx) ([]storedAlbum, error) {
 		LEFT JOIN entities aa ON aa.id = json_extract(a.properties, '$.artist')
 		LEFT JOIN entities ea ON ea.id = json_extract(e.properties, '$.artist')
 		LEFT JOIN entities f ON f.id = json_extract(e.properties, '$.file')
-		WHERE e.type = 'track'
+		WHERE e.type = 'track' AND NOT EXISTS (SELECT 1 FROM activity x WHERE x.entity_id = a.id AND x.action = 'updated')
 		ORDER BY a.id, e.created_at, e.id`)
 	if err != nil {
 		return nil, err

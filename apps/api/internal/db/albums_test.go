@@ -56,6 +56,10 @@ func TestUpgradeSplitsAlbumsThatOnlyShareATitle(t *testing.T) {
 	album("catalog", "Gold", "Queen", map[string]any{"provider": "musicbrainz"}, false, false)
 	album("renamed", "Live", "Freddie", nil, false, false)
 	album("binned", "Demos", "Queen", nil, false, true)
+	album("corrected", "Duets", "Queen", nil, false, false)
+	if _, err := old.Exec(`INSERT INTO activity (id, entity_id, actor_kind, actor_id, action, changes_json, created_at) VALUES ('fix', 'corrected', 'user', 'me', 'updated', '{}', '2026-01-02T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
 
 	songs := []song{
 		{id: "q1", album: "locked", artist: "Queen", albumArtist: "queen", number: 1},
@@ -78,6 +82,8 @@ func TestUpgradeSplitsAlbumsThatOnlyShareATitle(t *testing.T) {
 		{id: "r3", album: "renamed", artist: "Queen", albumArtist: "Queen", number: 2},
 		{id: "d1", album: "binned", artist: "Queen", albumArtist: "Queen", number: 1},
 		{id: "d2", album: "binned", artist: "ABBA", albumArtist: "ABBA", number: 1},
+		{id: "e1", album: "corrected", artist: "Queen", albumArtist: "Queen", number: 1},
+		{id: "e2", album: "corrected", artist: "Nena", albumArtist: "Nena", number: 2},
 	}
 	for i, s := range songs {
 		artist(s.artist)
@@ -121,12 +127,14 @@ func TestUpgradeSplitsAlbumsThatOnlyShareATitle(t *testing.T) {
 		"r3 | renamed | Live | Freddie | 0 | 0",
 		"d1 | binned | Demos | Queen | 0 | 1",
 		"d2 | new | Demos | ABBA | 0 | 1",
+		"e1 | corrected | Duets | Queen | 0 | 0",
+		"e2 | corrected | Duets | Queen | 0 | 0",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tracks after the upgrade: %q, want %q", got, want)
 	}
 	for _, c := range []struct{ what, query, want string }{
-		{"albums", `SELECT count(*) FROM entities WHERE type = 'album'`, "12"},
+		{"albums", `SELECT count(*) FROM entities WHERE type = 'album'`, "13"},
 		{"when the new album of two tracks was made", `SELECT created_at FROM entities WHERE type = 'album' AND title = 'Best Of' AND id != 'flat'`, "2026-01-01T00:06:00.000000000Z"},
 	} {
 		if got := rowsOf(t, d, c.query); !slices.Equal(got, []string{c.want}) {
