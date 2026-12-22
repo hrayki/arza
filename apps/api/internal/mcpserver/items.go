@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func registerItems(s *mcp.Server, svc *service.Service) {
@@ -89,7 +88,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		found, err := svc.ListEntities(ctx, store.ListFilter{Types: in.Types, ParentID: pid, Limit: limit + 1, Offset: offset})
+		found, err := svc.ListEntities(ctx, domain.ListFilter{Types: in.Types, ParentID: pid, Limit: limit + 1, Offset: offset})
 		if err != nil {
 			return nil, err
 		}

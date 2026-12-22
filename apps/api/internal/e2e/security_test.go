@@ -18,7 +18,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type ownerServer struct {
@@ -242,7 +241,7 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 			t.Fatalf("create public: %v", err)
 		}
 	}
-	page, err := svc.ListEntities(actx, store.ListFilter{Types: []string{"note"}, Limit: 2})
+	page, err := svc.ListEntities(actx, domain.ListFilter{Types: []string{"note"}, Limit: 2})
 	if err != nil {
 		t.Fatalf("AI list: %v", err)
 	}

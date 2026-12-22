@@ -30,6 +30,10 @@ func testKeys(t *testing.T) *SigningKeys {
 	return &SigningKeys{Ed25519: ed, MLDSA: pq}
 }
 
+func (k *SigningKeys) Public() *ReleaseKeys {
+	return &ReleaseKeys{Ed25519: k.Ed25519.Public().(ed25519.PublicKey), MLDSA: k.MLDSA.PublicKey()}
+}
+
 func sign(t *testing.T, k *SigningKeys, data []byte) Signatures {
 	t.Helper()
 	sigs, err := k.Sign(data)

@@ -86,16 +86,26 @@ CREATE TABLE IF NOT EXISTS entities (
 );
 
 CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type, updated_at DESC, id DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_recent ON entities(updated_at DESC, id DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_parent ON entities(parent_id) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_deleted ON entities(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_file_hash ON entities(json_extract(metadata, '$.sha256')) WHERE type = 'file';
-CREATE INDEX IF NOT EXISTS idx_entities_file_dhash ON entities(json_extract(metadata, '$.dhash')) WHERE type = 'file' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_favourites ON entities(COALESCE(NULLIF(json_extract(metadata, '$.taken_at'), ''), created_at), id, parent_id)
+	WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video') AND json_extract(properties, '$.favourite') = 1;
+CREATE INDEX IF NOT EXISTS idx_entities_file_unread ON entities(json_extract(metadata, '$.index_after'))
+    WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_photos ON entities(COALESCE(NULLIF(json_extract(metadata, '$.taken_at'), ''), created_at), id, parent_id)
+    WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video');
 CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
 
 CREATE TABLE IF NOT EXISTS file_texts (
-    entity_id  TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
-    text       TEXT NOT NULL,
-    indexed_at TEXT NOT NULL
+    entity_id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    text      TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS search_rows (
+    id        INTEGER PRIMARY KEY,
+    entity_id TEXT NOT NULL UNIQUE REFERENCES entities(id) ON DELETE CASCADE
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
@@ -132,15 +142,13 @@ CREATE TABLE IF NOT EXISTS external_ids (
     entity_id   TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
     provider    TEXT NOT NULL,
     external_id TEXT NOT NULL,
-    created_at  TEXT NOT NULL,
     PRIMARY KEY (entity_id, provider),
     UNIQUE (provider, external_id)
 );
 
 CREATE TABLE IF NOT EXISTS article_copies (
-    entity_id  TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
-    html       TEXT NOT NULL,
-    fetched_at TEXT NOT NULL
+    entity_id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    html      TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS activity (
@@ -169,10 +177,16 @@ CREATE TABLE IF NOT EXISTS uploads (
     store_upload TEXT NOT NULL,
     parts_json   TEXT NOT NULL DEFAULT '{}',
     created_at   TEXT NOT NULL,
-    expires_at   TEXT NOT NULL
+    expires_at   TEXT NOT NULL,
+    file_id      TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_uploads_expiry ON uploads(expires_at);
+
+CREATE TABLE IF NOT EXISTS stray_blobs (
+    key      TEXT PRIMARY KEY,
+    found_at TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS notifications (
     id         TEXT PRIMARY KEY,
@@ -181,12 +195,10 @@ CREATE TABLE IF NOT EXISTS notifications (
     body       TEXT NOT NULL DEFAULT '',
     entity_id  TEXT,
     created_at TEXT NOT NULL,
-    read_at    TEXT,
-    pushed_at  TEXT
+    read_at    TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_notifications_time ON notifications(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_notifications_unsent ON notifications(created_at) WHERE read_at IS NULL AND pushed_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS push_devices (
     token        TEXT PRIMARY KEY,
@@ -198,8 +210,7 @@ CREATE TABLE IF NOT EXISTS push_devices (
 
 CREATE TABLE IF NOT EXISTS settings (
     key        TEXT PRIMARY KEY,
-    value_json TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    value_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS music_listens (

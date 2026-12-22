@@ -81,6 +81,13 @@ func (l *Library) Owner(ctx context.Context, fn func(tx *store.Admin) error) err
 	return l.store.Admin(ctx, who, fn)
 }
 
+func (l *Library) Frozen(ctx context.Context, read func(*store.Whole) error) error {
+	if _, err := Owner(ctx); err != nil {
+		return err
+	}
+	return l.store.Frozen(ctx, read)
+}
+
 func (l *Library) Console(ctx context.Context, fn func(tx *store.Admin) error) error {
 	if err := Console(ctx); err != nil {
 		return err

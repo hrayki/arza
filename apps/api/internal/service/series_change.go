@@ -46,80 +46,72 @@ type SeriesChangeResult struct {
 }
 
 func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch SeriesChange) (*SeriesChangeResult, error) {
-	res := &SeriesChangeResult{ID: seriesID}
-	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		ser, err := tx.GetEntity(ctx, seriesID, false)
-		if err != nil {
-			return err
-		}
-		if ser.Type != "series" {
-			return domain.Invalid("id", "not a series")
-		}
-		res.Title = ser.Title
-		kind, _ := ser.Properties["kind"].(string)
-
-		lookup := func(field string, id uuid.UUID) (*domain.Entity, error) {
-			item, err := tx.GetEntity(ctx, id, false)
-			if errors.Is(err, domain.ErrNotFound) {
-				return nil, domain.Invalid(field, "item %s not found", id)
-			} else if err != nil {
-				return nil, err
-			}
-			if item.Type != kind {
-				return nil, domain.Invalid(field, "%q is a %s, expected %s", item.Title, item.Type, kind)
-			}
-			return item, nil
-		}
-		otherSeries := func(id uuid.UUID) (string, error) {
-			in, err := tx.SeriesOf(ctx, []uuid.UUID{id})
-			if err != nil {
-				return "", err
-			}
-			var names []string
-			for _, m := range in[id] {
-				if m.SeriesID != seriesID {
-					names = append(names, strconv.Quote(m.Title))
-				}
-			}
-			if len(names) == 0 {
-				return "", nil
-			}
-			return "also in series " + strings.Join(names, ", "), nil
-		}
-
-		old, err := listSlots(ctx, tx, seriesID, domain.RelationInSeries, hiddenOrTrashed)
-		if err != nil {
-			return err
-		}
-		before := make([]map[string]any, 0, len(old))
-		for _, sl := range old {
-			before = append(before, map[string]any{"id": sl.id.String(), "position": sl.pos, "label": sl.label})
-		}
-
-		var final []slot
-		if ch.ReplaceAll {
-			final, err = replaceSeries(old, ch.Replace, lookup, otherSeries, res)
-		} else {
-			final, err = editSeries(old, ch, lookup, otherSeries, res)
-		}
-		if err != nil {
-			return err
-		}
-		for _, sl := range final {
-			if !sl.hidden {
-				res.Members++
-			}
-		}
-		if err := storeSlots(ctx, tx, seriesID, domain.RelationInSeries, final); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &seriesID, domain.ActionUpdated, map[string]any{"type": ser.Type, "title": ser.Title, "series_before": before})
+	var res *SeriesChangeResult
+	err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		res, err = changeSeries(ctx, tx, seriesID, ch)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	s.publish("series", seriesID, nil, domain.ActionUpdated)
 	return res, nil
+}
+
+func changeSeries(ctx context.Context, tx *store.Tx, seriesID uuid.UUID, ch SeriesChange) (*SeriesChangeResult, error) {
+	res := &SeriesChangeResult{ID: seriesID}
+	ser, err := tx.GetEntity(ctx, seriesID, false)
+	if err != nil {
+		return nil, err
+	}
+	if ser.Type != "series" {
+		return nil, domain.Invalid("id", "not a series")
+	}
+	res.Title = ser.Title
+	kind, _ := ser.Properties["kind"].(string)
+
+	lookup := func(field string, id uuid.UUID) (*domain.Entity, error) {
+		item, err := tx.GetEntity(ctx, id, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.Invalid(field, "item %s not found", id)
+		} else if err != nil {
+			return nil, err
+		}
+		if item.Type != kind {
+			return nil, domain.Invalid(field, "%q is a %s, expected %s", item.Title, item.Type, kind)
+		}
+		return item, nil
+	}
+	otherSeries := func(id uuid.UUID) (string, error) {
+		in, err := tx.SeriesOf(ctx, []uuid.UUID{id})
+		if err != nil {
+			return "", err
+		}
+		var names []string
+		for _, m := range in[id] {
+			if m.SeriesID != seriesID {
+				names = append(names, strconv.Quote(m.Title))
+			}
+		}
+		if len(names) == 0 {
+			return "", nil
+		}
+		return "also in series " + strings.Join(names, ", "), nil
+	}
+
+	return res, changeMembers(ctx, tx, ser, titlesOf, func(old []slot) (final []slot, err error) {
+		if ch.ReplaceAll {
+			final, err = replaceSeries(old, ch.Replace, lookup, otherSeries, res)
+		} else {
+			final, err = editSeries(old, ch, lookup, otherSeries, res)
+		}
+		for _, sl := range final {
+			if !sl.hidden {
+				res.Members++
+			}
+		}
+		return final, err
+	})
 }
 
 type seriesLookup func(field string, id uuid.UUID) (*domain.Entity, error)

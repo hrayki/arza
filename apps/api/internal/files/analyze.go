@@ -15,7 +15,6 @@ import (
 	"image/png"
 	"io"
 	"math"
-	"math/bits"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,7 +23,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/rwcarlsen/goexif/exif"
 	_ "golang.org/x/image/bmp"
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
@@ -86,24 +84,22 @@ func KindOf(mime, name string) string {
 	return "other"
 }
 
-func Analyze(ctx context.Context, path, mime, name string) Result {
+func Analyze(ctx context.Context, path, mime, name string, ownersZone *time.Location) (Result, error) {
 	r := Result{Kind: KindOf(mime, name)}
+	var err error
 	switch r.Kind {
 	case "image":
-		data, err := readHead(path, maxImage+1)
-		if err != nil || len(data) > maxImage {
-			return r
+		var data []byte
+		if data, err = readHead(path, maxImage+1); err == nil && len(data) <= maxImage {
+			err = analyzeImage(ctx, data, name, ownersZone, &r)
 		}
-		analyzeImage(ctx, data, name, &r)
 	case "pdf":
-		analyzePDF(ctx, path, &r)
+		err = analyzePDF(ctx, path, &r)
 	case "video", "audio":
-		analyzeMedia(ctx, path, &r)
+		err = analyzeMedia(ctx, path, &r)
 	case "document":
-		ext := strings.ToLower(filepath.Ext(name))
 		var text string
-		var err error
-		if ext == ".epub" {
+		if strings.EqualFold(filepath.Ext(name), ".epub") {
 			text, err = epubText(path)
 		} else {
 			text, err = officeText(path)
@@ -112,7 +108,8 @@ func Analyze(ctx context.Context, path, mime, name string) Result {
 			r.Text = clipText(text)
 		}
 	case "text":
-		data, _ := readHead(path, 4*MaxText)
+		var data []byte
+		data, err = readHead(path, 4*MaxText)
 		for i := 0; i < 3 && len(data) > 0 && !utf8.Valid(data); i++ {
 			data = data[:len(data)-1]
 		}
@@ -120,7 +117,7 @@ func Analyze(ctx context.Context, path, mime, name string) Result {
 			r.Text = clipText(string(data))
 		}
 	}
-	return r
+	return r, err
 }
 
 func readHead(path string, n int64) ([]byte, error) {
@@ -132,20 +129,20 @@ func readHead(path string, n int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, n))
 }
 
-func analyzeImage(ctx context.Context, data []byte, name string, r *Result) {
+func analyzeImage(ctx context.Context, data []byte, name string, ownersZone *time.Location, r *Result) error {
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext == ".svg" {
 		analyzeSVG(data, r)
-		return
+		return nil
 	}
 	decodable, err := withoutHEIC(ctx, data, ext)
 	if err != nil {
-		return
+		return err
 	}
-	readEXIF(decodable, r)
+	r.TakenAt = takenAt(decodable, ownersZone)
 	img, err := decodeImage(decodable)
 	if err != nil {
-		return
+		return err
 	}
 	img = orient(img, exifOrientation(decodable))
 	b := img.Bounds()
@@ -153,6 +150,7 @@ func analyzeImage(ctx context.Context, data []byte, name string, r *Result) {
 	r.Thumb = thumbnail(img, ThumbWidth)
 	r.Preview = preview(img, ext)
 	r.DHash = dHash(img)
+	return nil
 }
 
 type RotatedImage struct {
@@ -171,9 +169,10 @@ func RotateImage(ctx context.Context, data []byte, name string, degrees int) (*R
 	if ext == ".svg" {
 		return nil, errors.New("SVG images cannot be rotated")
 	}
-	norm := ((degrees % 360) + 360) % 360
 	var orientCode int
-	switch norm {
+	switch degrees {
+	case 0:
+		orientCode = 1
 	case 90:
 		orientCode = 6
 	case 180:
@@ -181,7 +180,7 @@ func RotateImage(ctx context.Context, data []byte, name string, degrees int) (*R
 	case 270:
 		orientCode = 8
 	default:
-		return nil, fmt.Errorf("rotation must be 90, 180, or 270 degrees, got %d", degrees)
+		return nil, fmt.Errorf("rotation must be 0, 90, 180, or 270 degrees, got %d", degrees)
 	}
 	decodable, err := withoutHEIC(ctx, data, ext)
 	if err != nil {
@@ -193,49 +192,27 @@ func RotateImage(ctx context.Context, data []byte, name string, degrees int) (*R
 	}
 	img = orient(img, exifOrientation(decodable))
 	img = orient(img, orientCode)
-	b := img.Bounds()
-	var buf bytes.Buffer
-	outMime, outExt := "image/jpeg", ".jpg"
-	if ext == ".png" {
-		outMime, outExt = "image/png", ".png"
-		if err := png.Encode(&buf, img); err != nil {
-			return nil, err
-		}
-	} else {
-		flat := image.NewRGBA(b)
-		draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
-		draw.Draw(flat, flat.Bounds(), img, b.Min, draw.Over)
-		if err := jpeg.Encode(&buf, flat, &jpeg.Options{Quality: 92}); err != nil {
+	turned := &RotatedImage{Data: data, Ext: ext, Width: img.Bounds().Dx(), Height: img.Bounds().Dy(), Thumb: thumbnail(img, ThumbWidth), DHash: dHash(img)}
+	if degrees != 0 {
+		if turned.Data, turned.Mime, turned.Ext, err = encode(img, ext); err != nil {
 			return nil, err
 		}
 	}
-	return &RotatedImage{
-		Data:    buf.Bytes(),
-		Mime:    outMime,
-		Ext:     outExt,
-		Width:   b.Dx(),
-		Height:  b.Dy(),
-		Thumb:   thumbnail(img, ThumbWidth),
-		Preview: preview(img, outExt),
-		DHash:   dHash(img),
-	}, nil
+	turned.Preview = preview(img, turned.Ext)
+	return turned, nil
 }
 
-func ComputeDHash(ctx context.Context, data []byte, name string) string {
-	ext := strings.ToLower(filepath.Ext(name))
-	if ext == ".svg" {
-		return ""
+func encode(img image.Image, ext string) (data []byte, mime, newExt string, err error) {
+	var out bytes.Buffer
+	if ext == ".png" {
+		err = png.Encode(&out, img)
+		return out.Bytes(), "image/png", ".png", err
 	}
-	decodable, err := withoutHEIC(ctx, data, ext)
-	if err != nil {
-		return ""
-	}
-	img, err := decodeImage(decodable)
-	if err != nil {
-		return ""
-	}
-	img = orient(img, exifOrientation(decodable))
-	return dHash(img)
+	flat := image.NewRGBA(img.Bounds())
+	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), img, img.Bounds().Min, draw.Over)
+	err = jpeg.Encode(&out, flat, &jpeg.Options{Quality: 92})
+	return out.Bytes(), "image/jpeg", ".jpg", err
 }
 
 func dHash(img image.Image) string {
@@ -261,18 +238,6 @@ func luma(c interface {
 }) uint32 {
 	r, g, b, _ := c.RGBA()
 	return (299*r + 587*g + 114*b) / 1000
-}
-
-func DHashDistance(a, b string) int {
-	if len(a) != 16 || len(b) != 16 {
-		return 64
-	}
-	ua, err1 := strconv.ParseUint(a, 16, 64)
-	ub, err2 := strconv.ParseUint(b, 16, 64)
-	if err1 != nil || err2 != nil {
-		return 64
-	}
-	return bits.OnesCount64(ua ^ ub)
 }
 
 func analyzeSVG(data []byte, r *Result) {
@@ -339,32 +304,6 @@ func preview(img image.Image, ext string) []byte {
 	return thumbnail(img, 2400)
 }
 
-func readEXIF(data []byte, r *Result) {
-	x, err := exif.Decode(bytes.NewReader(data))
-	if err != nil {
-		return
-	}
-	if t, err := x.DateTime(); err == nil && t.Year() > 1900 {
-		r.TakenAt = &t
-	}
-}
-
-func exifOrientation(data []byte) int {
-	x, err := exif.Decode(bytes.NewReader(data))
-	if err != nil {
-		return 1
-	}
-	tag, err := x.Get(exif.Orientation)
-	if err != nil {
-		return 1
-	}
-	v, err := tag.Int(0)
-	if err != nil {
-		return 1
-	}
-	return v
-}
-
 func orient(img image.Image, o int) image.Image {
 	if o <= 1 || o > 8 {
 		return img
@@ -425,90 +364,111 @@ func thumbnail(img image.Image, width int) []byte {
 	return buf.Bytes()
 }
 
-func analyzePDF(ctx context.Context, path string, r *Result) {
+func analyzePDF(ctx context.Context, path string, r *Result) error {
+	var failed []error
 	if Have("pdfinfo") {
-		if out, err := run(ctx, analyzeLimit, "pdfinfo", path); err == nil {
-			if m := regexp.MustCompile(`(?m)^Pages:\s+(\d+)`).FindSubmatch(out); m != nil {
-				r.Pages, _ = strconv.Atoi(string(m[1]))
-			}
+		out, err := run(ctx, analyzeLimit, "pdfinfo", path)
+		if m := pdfPages.FindSubmatch(out); err == nil && m != nil {
+			r.Pages, err = strconv.Atoi(string(m[1]))
 		}
+		failed = append(failed, err)
 	}
 	if Have("pdftotext") {
-		if out, err := run(ctx, analyzeLimit, "pdftotext", "-layout", "-enc", "UTF-8", path, "-"); err == nil {
+		out, err := run(ctx, analyzeLimit, "pdftotext", "-layout", "-enc", "UTF-8", path, "-")
+		if err == nil {
 			r.Text = clipText(strings.TrimSpace(string(out)))
 		}
+		failed = append(failed, err)
 	}
 	if Have("pdftoppm") {
-		if png, err := made(ctx, analyzeLimit, ".png", "pdftoppm", func(out string) []string {
+		var err error
+		r.Thumb, err = drawn(ctx, ".png", ThumbWidth, "pdftoppm", func(out string) []string {
 			return []string{"-png", "-f", "1", "-l", "1", "-scale-to", strconv.Itoa(ThumbWidth * 2), "-singlefile", path, strings.TrimSuffix(out, ".png")}
-		}); err == nil {
-			if img, err := decodeImage(png); err == nil {
-				r.Thumb = thumbnail(img, ThumbWidth)
-			}
-		}
+		})
+		failed = append(failed, err)
 	}
+	return errors.Join(failed...)
 }
 
-func analyzeMedia(ctx context.Context, path string, r *Result) {
+var pdfPages = regexp.MustCompile(`(?m)^Pages:\s+(\d+)`)
+
+func drawn(ctx context.Context, ext string, width int, program string, args func(out string) []string) ([]byte, error) {
+	picture, err := made(ctx, analyzeLimit, ext, program, args)
+	if err != nil {
+		return nil, err
+	}
+	img, err := decodeImage(picture)
+	if err != nil {
+		return nil, err
+	}
+	return thumbnail(img, width), nil
+}
+
+func analyzeMedia(ctx context.Context, path string, r *Result) error {
+	var failed []error
 	if Have("ffprobe") {
-		if out, err := run(ctx, analyzeLimit, "ffprobe", "-v", "error", "-show_entries",
-			"format=duration:format_tags:stream=codec_type,width,height:stream_tags", "-of", "json", path); err == nil {
-			var probe struct {
-				Format struct {
-					Duration string            `json:"duration"`
-					Tags     map[string]string `json:"tags"`
-				} `json:"format"`
-				Streams []struct {
-					CodecType string            `json:"codec_type"`
-					Width     int               `json:"width"`
-					Height    int               `json:"height"`
-					Tags      map[string]string `json:"tags"`
-				} `json:"streams"`
-			}
-			if json.Unmarshal(out, &probe) == nil {
-				r.Duration, _ = strconv.ParseFloat(probe.Format.Duration, 64)
-				for _, st := range probe.Streams {
-					if st.Width > 0 && r.Width == 0 && st.CodecType == "video" {
-						r.Width, r.Height = st.Width, st.Height
-					}
-				}
-				if r.Kind == "audio" {
-					addTags(r, probe.Format.Tags)
-					for _, st := range probe.Streams {
-						if st.CodecType == "audio" {
-							addTags(r, st.Tags)
-						}
-					}
-				}
-			}
+		failed = append(failed, probeMedia(ctx, path, r))
+	}
+	if !Have("ffmpeg") {
+		return errors.Join(failed...)
+	}
+	width, args := CoverWidth, []string{"-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1"}
+	if r.Kind == "video" {
+		at := "1"
+		if r.Duration > 0 && r.Duration < 2 {
+			at = "0"
+		}
+		width, args = ThumbWidth, []string{"-v", "error", "-ss", at, "-i", path, "-frames:v", "1"}
+	}
+	thumb, err := drawn(ctx, ".jpg", width, "ffmpeg", func(out string) []string {
+		return append(args, "-vf", "scale="+strconv.Itoa(width)+":-2", "-y", out)
+	})
+	r.Thumb = thumb
+	if r.Kind == "audio" && !MayPass(err) {
+		err = nil
+	}
+	return errors.Join(append(failed, err)...)
+}
+
+func probeMedia(ctx context.Context, path string, r *Result) error {
+	out, err := run(ctx, analyzeLimit, "ffprobe", "-v", "error", "-show_entries",
+		"format=duration:format_tags:stream=codec_type,width,height:stream_tags", "-of", "json", path)
+	if err != nil {
+		return err
+	}
+	var probe struct {
+		Format struct {
+			Duration string            `json:"duration"`
+			Tags     map[string]string `json:"tags"`
+		} `json:"format"`
+		Streams []struct {
+			CodecType string            `json:"codec_type"`
+			Width     int               `json:"width"`
+			Height    int               `json:"height"`
+			Tags      map[string]string `json:"tags"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &probe); err != nil {
+		return err
+	}
+	if seconds, err := strconv.ParseFloat(probe.Format.Duration, 64); err == nil && seconds > 0 && !math.IsInf(seconds, 0) {
+		r.Duration = seconds
+	}
+	for _, st := range probe.Streams {
+		if st.Width > 0 && r.Width == 0 && st.CodecType == "video" {
+			r.Width, r.Height = st.Width, st.Height
 		}
 	}
-	if r.Kind == "audio" {
-		if Have("ffmpeg") {
-			if jpg, err := made(ctx, analyzeLimit, ".jpg", "ffmpeg", func(out string) []string {
-				return []string{"-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=" + strconv.Itoa(CoverWidth) + ":-2", "-y", out}
-			}); err == nil {
-				if img, err := decodeImage(jpg); err == nil {
-					r.Thumb = thumbnail(img, CoverWidth)
-				}
-			}
-		}
-		return
+	if r.Kind != "audio" {
+		return nil
 	}
-	if r.Kind != "video" || !Have("ffmpeg") {
-		return
-	}
-	at := "1"
-	if r.Duration > 0 && r.Duration < 2 {
-		at = "0"
-	}
-	if jpg, err := made(ctx, analyzeLimit, ".jpg", "ffmpeg", func(out string) []string {
-		return []string{"-v", "error", "-ss", at, "-i", path, "-frames:v", "1", "-vf", "scale=" + strconv.Itoa(ThumbWidth) + ":-2", "-y", out}
-	}); err == nil {
-		if img, err := decodeImage(jpg); err == nil {
-			r.Thumb = thumbnail(img, ThumbWidth)
+	addTags(r, probe.Format.Tags)
+	for _, st := range probe.Streams {
+		if st.CodecType == "audio" {
+			addTags(r, st.Tags)
 		}
 	}
+	return nil
 }
 
 func addTags(r *Result, tags map[string]string) {

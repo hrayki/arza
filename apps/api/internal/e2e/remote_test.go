@@ -207,7 +207,7 @@ func TestAChangeByAnotherProcessIsSavedToTheBucket(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := other.Exec(`INSERT INTO settings (key, value_json, updated_at) VALUES ('theme', '"dark"', '2026-01-01T00:00:00Z')`); err != nil {
+		if _, err := other.Exec(`INSERT INTO settings (key, value_json) VALUES ('theme', '"dark"')`); err != nil {
 			t.Fatal(err)
 		}
 		other.Close()

@@ -100,7 +100,7 @@ func (s *Service) ValidateSetupInvite(ctx context.Context, token string) error {
 	})
 }
 
-func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, password, userAgent string) (string, *store.Account, error) {
+func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, password, userAgent string) (string, *domain.Account, error) {
 	u, err := auth.NormalizeUsername(username)
 	if err != nil {
 		return "", nil, domain.Invalid("username", "%s", err.Error())
@@ -110,7 +110,7 @@ func (s *Service) AcceptSetupInvite(ctx context.Context, token, username, passwo
 		return "", nil, domain.Invalid("password", "%s", err.Error())
 	}
 	rawSession := ""
-	var acc *store.Account
+	var acc *domain.Account
 	err = s.library.Server(ctx, func(tx *store.Admin) error {
 		link, err := setupLink(ctx, tx, token)
 		if err != nil {
@@ -178,7 +178,7 @@ type SignInResult struct {
 	Username       string `json:"username,omitempty"`
 }
 
-func (s *Service) account(ctx context.Context) (acc *store.Account, err error) {
+func (s *Service) account(ctx context.Context) (acc *domain.Account, err error) {
 	err = s.library.Server(ctx, func(tx *store.Admin) error {
 		acc, err = tx.GetAccount(ctx)
 		return err
@@ -228,13 +228,13 @@ func unauthorized(err error) error {
 	return err
 }
 
-func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgent string) (string, *store.Account, error) {
+func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgent string) (string, *domain.Account, error) {
 	hash := auth.HashToken(challenge)
 	key := hex.EncodeToString(hash)
 	s.codeMu.Lock()
 	defer s.codeMu.Unlock()
 	session := ""
-	var acc *store.Account
+	var acc *domain.Account
 	verified, tries := false, s.codeTries[key]+1
 	err := s.library.Server(ctx, func(tx *store.Admin) error {
 		if ok, err := tx.LoginChallengeValid(ctx, hash); err != nil {
@@ -274,7 +274,7 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgen
 	return session, acc, nil
 }
 
-func useLoginCode(ctx context.Context, tx *store.Admin, acc *store.Account, code string) (bool, error) {
+func useLoginCode(ctx context.Context, tx *store.Admin, acc *domain.Account, code string) (bool, error) {
 	if step, ok := auth.VerifyTOTP(acc.TOTPSecret, code, time.Now(), acc.TOTPLastStep); ok {
 		return true, tx.SetTOTPLastStep(ctx, step)
 	}
@@ -335,7 +335,7 @@ func (s *Service) AuthenticateBearer(ctx context.Context, rawToken string) (doma
 	return who, nil
 }
 
-func ownerPrincipal(acc *store.Account) domain.Principal {
+func ownerPrincipal(acc *domain.Account) domain.Principal {
 	return domain.Principal{
 		Username:  acc.Username,
 		Actor:     domain.Actor{Kind: domain.ActorUser, ID: acc.Username, Label: acc.Username},
@@ -344,7 +344,7 @@ func ownerPrincipal(acc *store.Account) domain.Principal {
 	}
 }
 
-func clientPrincipal(acc *store.Account, tok *store.APIToken) domain.Principal {
+func clientPrincipal(acc *domain.Account, tok *domain.APIToken) domain.Principal {
 	return domain.Principal{
 		Username: acc.Username,
 		Actor:    domain.Actor{Kind: domain.ActorClient, ID: tok.ID.String(), Label: tok.Name},
@@ -471,7 +471,7 @@ func (s *Service) AcceptPasswordReset(ctx context.Context, token, newPassword st
 	})
 }
 
-func (s *Service) CreateAPIToken(ctx context.Context, name, scope string) (string, *store.APIToken, error) {
+func (s *Service) CreateAPIToken(ctx context.Context, name, scope string) (string, *domain.APIToken, error) {
 	if _, err := access.Owner(ctx); err != nil {
 		return "", nil, err
 	}
@@ -487,7 +487,7 @@ func (s *Service) CreateAPITokenCLI(ctx context.Context, name, scope string) (st
 	return raw, err
 }
 
-func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func(*store.Admin) error) error, name, scope string) (string, *store.APIToken, error) {
+func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func(*store.Admin) error) error, name, scope string) (string, *domain.APIToken, error) {
 	if scope != "read" && scope != "write" {
 		scope = "write"
 	}
@@ -495,7 +495,7 @@ func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func
 	if err != nil {
 		return "", nil, err
 	}
-	tok := &store.APIToken{Name: name, Scope: scope, CreatedAt: time.Now().UTC()}
+	tok := &domain.APIToken{Name: name, Scope: scope, CreatedAt: time.Now().UTC()}
 	if err := by(ctx, func(tx *store.Admin) (err error) {
 		tok.ID, err = tx.CreateAPIToken(ctx, name, scope, hash, nil, nil)
 		return err
@@ -505,7 +505,7 @@ func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func
 	return raw, tok, nil
 }
 
-func (s *Service) ListAPITokens(ctx context.Context) (list []store.APIToken, err error) {
+func (s *Service) ListAPITokens(ctx context.Context) (list []domain.APIToken, err error) {
 	err = s.library.Owner(ctx, func(tx *store.Admin) error {
 		list, err = tx.ListAPITokens(ctx)
 		return err
@@ -517,7 +517,7 @@ func (s *Service) RevokeAPIToken(ctx context.Context, id uuid.UUID) error {
 	return s.library.Owner(ctx, func(tx *store.Admin) error { return tx.RevokeAPIToken(ctx, id) })
 }
 
-func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirectURIs []string) (*store.OAuthClient, error) {
+func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirectURIs []string) (*domain.OAuthClient, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = "MCP Client"
@@ -530,7 +530,7 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 			return nil, err
 		}
 	}
-	c := store.OAuthClient{
+	c := domain.OAuthClient{
 		ID:           "arz_cli_" + uuid.NewString(),
 		Name:         name,
 		RedirectURIs: redirectURIs,
@@ -542,7 +542,7 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirect
 	return &c, nil
 }
 
-func oauthClient(ctx context.Context, tx *store.Admin, id string) (*store.OAuthClient, error) {
+func oauthClient(ctx context.Context, tx *store.Admin, id string) (*domain.OAuthClient, error) {
 	client, err := tx.GetOAuthClient(ctx, id)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil, domain.Invalid("client_id", "unknown client")
@@ -600,7 +600,7 @@ type OAuthTokenResponse struct {
 }
 
 func (s *Service) ExchangeOAuthCode(ctx context.Context, clientID, code, redirectURI, codeVerifier string) (*OAuthTokenResponse, error) {
-	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error) {
+	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*domain.OAuthGrant, error) {
 		grant, err := tx.GetOAuthGrantByCode(ctx, auth.HashToken(code))
 		if err != nil {
 			return nil, unauthorized(err)
@@ -616,7 +616,7 @@ func (s *Service) ExchangeOAuthCode(ctx context.Context, clientID, code, redirec
 
 func (s *Service) RefreshOAuthToken(ctx context.Context, clientID, refreshToken string) (*OAuthTokenResponse, error) {
 	oldHash := auth.HashToken(refreshToken)
-	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error) {
+	return s.grantOAuthTokens(ctx, func(tx *store.Admin, refreshHash []byte) (*domain.OAuthGrant, error) {
 		grant, err := tx.GetOAuthGrantByRefresh(ctx, oldHash)
 		if err != nil {
 			return nil, unauthorized(err)
@@ -628,7 +628,7 @@ func (s *Service) RefreshOAuthToken(ctx context.Context, clientID, refreshToken 
 	})
 }
 
-func (s *Service) grantOAuthTokens(ctx context.Context, claim func(tx *store.Admin, refreshHash []byte) (*store.OAuthGrant, error)) (*OAuthTokenResponse, error) {
+func (s *Service) grantOAuthTokens(ctx context.Context, claim func(tx *store.Admin, refreshHash []byte) (*domain.OAuthGrant, error)) (*OAuthTokenResponse, error) {
 	refreshRaw, refreshHash, err := auth.RandomToken("arz_ref_")
 	if err != nil {
 		return nil, err
@@ -654,7 +654,7 @@ func (s *Service) grantOAuthTokens(ctx context.Context, claim func(tx *store.Adm
 	return res, nil
 }
 
-func (s *Service) ListOAuthGrants(ctx context.Context) (list []store.OAuthGrant, err error) {
+func (s *Service) ListOAuthGrants(ctx context.Context) (list []domain.OAuthGrant, err error) {
 	err = s.library.Owner(ctx, func(tx *store.Admin) error {
 		list, err = tx.ListOAuthGrants(ctx)
 		return err

@@ -59,16 +59,36 @@ func linkEntities(ctx context.Context, tx *store.Tx, sourceID, targetID uuid.UUI
 	if err != nil {
 		return nil, err
 	}
-	changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
-	if before, err := tx.GetRelation(ctx, sourceID, targetID, relType); err == nil {
+	return src, setLink(ctx, tx, src, dst, relType, label, nil)
+}
+
+func setLink(ctx context.Context, tx *store.Tx, src, dst *domain.Entity, relType, label string, position *float64) error {
+	changes := map[string]any{"type": src.Type, "title": src.Title, "target": dst.ID, "target_title": dst.Title, "relation": relType, "label": label}
+	if before, err := tx.GetRelation(ctx, src.ID, dst.ID, relType); err == nil {
 		changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
 	} else if !errors.Is(err, domain.ErrNotFound) {
-		return nil, err
+		return err
 	}
-	if err := tx.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
-		return nil, err
+	if err := tx.UpsertRelation(ctx, src.ID, dst.ID, relType, label, position); err != nil {
+		return err
 	}
-	return src, tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
+	return tx.Record(ctx, &src.ID, domain.ActionLinked, changes)
+}
+
+func removeLink(ctx context.Context, tx *store.Tx, src *domain.Entity, target uuid.UUID, relType string) error {
+	before, err := tx.GetRelation(ctx, src.ID, target, relType)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := tx.DeleteRelation(ctx, src.ID, target, relType); err != nil {
+		return err
+	}
+	return tx.Record(ctx, &src.ID, domain.ActionUnlinked, map[string]any{
+		"type": src.Type, "title": src.Title, "target": target, "relation": relType,
+		"label": before.Label, "position": before.Position,
+	})
 }
 
 func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (bool, error) {
@@ -78,8 +98,7 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 		if err != nil {
 			return err
 		}
-		before, err := tx.GetRelation(ctx, sourceID, targetID, relType)
-		if errors.Is(err, domain.ErrNotFound) {
+		if _, err := tx.GetRelation(ctx, sourceID, targetID, relType); errors.Is(err, domain.ErrNotFound) {
 			return nil
 		} else if err != nil {
 			return err
@@ -87,13 +106,7 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 		if src, err = tx.GetEntity(ctx, sourceID, true); err != nil {
 			return err
 		}
-		if err := tx.DeleteRelation(ctx, sourceID, targetID, relType); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &sourceID, domain.ActionUnlinked, map[string]any{
-			"type": src.Type, "title": src.Title, "target": targetID, "relation": relType,
-			"label": before.Label, "position": before.Position,
-		})
+		return removeLink(ctx, tx, src, targetID, relType)
 	})
 	if err != nil || src == nil {
 		return false, err
@@ -102,33 +115,31 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 	return true, nil
 }
 
-func undoLink(ctx context.Context, tx *store.Tx, source uuid.UUID, act *domain.Activity) error {
+func undoLink(ctx context.Context, tx *store.Tx, src *domain.Entity, act *domain.Activity) error {
 	targetStr, _ := act.Changes["target"].(string)
 	target, err := uuid.Parse(targetStr)
 	if err != nil {
-		return domain.Invalid("id", "activity cannot be undone")
+		return errCannotUndo
 	}
 	relType, _ := act.Changes["relation"].(string)
-	restore := func(label any, position any) error {
-		if _, err := tx.GetEntity(ctx, target, true); errors.Is(err, domain.ErrNotFound) {
-			return domain.Invalid("id", "the linked item no longer exists")
-		} else if err != nil {
-			return err
-		}
-		l, _ := label.(string)
-		var pos *float64
-		if f, ok := position.(float64); ok {
-			pos = &f
-		}
-		return tx.UpsertRelation(ctx, source, target, relType, l, pos)
-	}
-	if act.Action == domain.ActionUnlinked {
-		return restore(act.Changes["label"], act.Changes["position"])
-	}
+	was, existed := act.Changes, act.Action == domain.ActionUnlinked
 	if before, ok := act.Changes["before"].(map[string]any); ok {
-		return restore(before["label"], before["position"])
+		was, existed = before, true
 	}
-	return tx.DeleteRelation(ctx, source, target, relType)
+	if !existed {
+		return removeLink(ctx, tx, src, target, relType)
+	}
+	dst, err := tx.GetEntity(ctx, target, true)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Invalid("id", "the linked item no longer exists")
+	} else if err != nil {
+		return err
+	}
+	var position *float64
+	if p, ok := was["position"].(float64); ok {
+		position = &p
+	}
+	return setLink(ctx, tx, src, dst, relType, metaString(was, "label"), position)
 }
 
 func (s *Service) ListRelations(ctx context.Context, entityID uuid.UUID) ([]domain.Relation, error) {
@@ -160,22 +171,30 @@ func (s *Service) EntityLinks(ctx context.Context, entityID uuid.UUID) (*EntityL
 	if err != nil {
 		return nil, err
 	}
+	rels = slices.DeleteFunc(rels, func(r domain.Relation) bool {
+		return r.Type == domain.RelationInPlaylist || r.Type == domain.RelationInSeries
+	})
+	otherEnd := func(r domain.Relation) (uuid.UUID, string) {
+		if r.TargetID == entityID {
+			return r.SourceID, "in"
+		}
+		return r.TargetID, "out"
+	}
+	var ends []uuid.UUID
+	for _, r := range rels {
+		id, _ := otherEnd(r)
+		ends = append(ends, id)
+	}
+	known, err := view.SummariesOf(ctx, ends)
+	if err != nil {
+		return nil, err
+	}
 	linked := make([]LinkedItem, 0, len(rels))
 	for _, r := range rels {
-		if r.Type == domain.RelationInPlaylist || r.Type == domain.RelationInSeries {
-			continue
+		id, dir := otherEnd(r)
+		if other, ok := known[id]; ok {
+			linked = append(linked, LinkedItem{RelationType: r.Type, Direction: dir, Label: r.Label, Item: other})
 		}
-		otherID, dir := r.TargetID, "out"
-		if r.TargetID == entityID {
-			otherID, dir = r.SourceID, "in"
-		}
-		other, err := view.GetEntity(ctx, otherID, false)
-		if errors.Is(err, domain.ErrNotFound) {
-			continue
-		} else if err != nil {
-			return nil, err
-		}
-		linked = append(linked, LinkedItem{RelationType: r.Type, Direction: dir, Label: r.Label, Item: summaryFromEntity(other)})
 	}
 	backlinks, err := view.ListBacklinks(ctx, entityID)
 	if err != nil {

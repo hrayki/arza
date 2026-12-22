@@ -2,8 +2,7 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"fmt"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -12,304 +11,209 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
+const photoTaken = `COALESCE(NULLIF(json_extract(e.metadata, '$.taken_at'), ''), e.created_at)`
+
+const isPhoto = `e.type = 'file' AND e.deleted_at IS NULL AND json_extract(e.metadata, '$.kind') IN ('image', 'video')`
+
+const inFolders = ` WHERE ` + isPhoto + ` AND e.parent_id IN (SELECT value FROM json_each(?)) AND `
+
+const fromPhotos = ` FROM entities e INDEXED BY idx_entities_photos` + inFolders
+
+const photoColumns = `SELECT ` + entityColumns + `, ` + photoTaken
+
+type Photo struct {
+	domain.Entity
+	TakenAt string
+}
+
 type PhotoFilter struct {
-	RootID        uuid.UUID
-	AlbumID       *uuid.UUID
-	Loose         bool
-	Favourite     bool
-	Year          int
-	BeforeTakenAt string
-	BeforeID      string
-	Limit         int
+	Folders   []uuid.UUID
+	Favourite bool
+	Taken     Span
+	Before    string
+	BeforeID  string
+	Limit     int
 }
 
-type PhotoRow struct {
-	ID         uuid.UUID
-	Title      string
-	ParentID   *uuid.UUID
-	Properties map[string]any
-	Metadata   map[string]any
-	Locked     bool
-	TakenAt    string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+type Span struct{ From, To time.Time }
+
+func (s Span) MarshalJSON() ([]byte, error) {
+	return json.Marshal([]string{domain.Timestamp(s.From), domain.Timestamp(s.To)})
 }
 
-type PhotoAlbumRow struct {
-	ID       uuid.UUID
-	Title    string
-	ParentID *uuid.UUID
-	Count    int
-	CoverID  *uuid.UUID
-	CoverKey string
+func jsonList[T any](list []T) (string, error) {
+	if list == nil {
+		list = []T{}
+	}
+	b, err := json.Marshal(list)
+	return string(b), err
 }
 
-const photoTakenExpr = `COALESCE(NULLIF(json_extract(e.metadata, '$.taken_at'), ''), e.created_at)`
-
-const photoTreeCTE = `WITH RECURSIVE photo_folders(id) AS (
-	SELECT ?
-	UNION
-	SELECT f.id FROM entities f JOIN photo_folders pf ON f.parent_id = pf.id
-	WHERE f.type = 'file_folder' AND f.deleted_at IS NULL
-) `
-
-func (q *Queries) ListPhotos(ctx context.Context, f PhotoFilter) ([]PhotoRow, int, error) {
-	baseFolder := f.RootID
-	if f.AlbumID != nil {
-		baseFolder = *f.AlbumID
+func (q *Queries) chosenPhotos(f PhotoFilter) (string, []any, error) {
+	folders, err := jsonList(f.Folders)
+	query, args := fromPhotos+q.sees("e"), []any{folders}
+	if f.Favourite {
+		query = ` FROM entities e INDEXED BY idx_entities_favourites` + inFolders + q.sees("e") + ` AND json_extract(e.properties, '$.favourite') = 1`
 	}
-	limit := f.Limit
-	if limit <= 0 || limit > 500 {
-		limit = 120
+	if !f.Taken.From.IsZero() {
+		query += ` AND ` + photoTaken + ` >= ? AND ` + photoTaken + ` < ?`
+		args = append(args, domain.Timestamp(f.Taken.From), domain.Timestamp(f.Taken.To))
 	}
-	buildWhere := func(withCursor bool) (string, []any) {
-		args := []any{baseFolder.String()}
-		conds := []string{
-			`e.type = 'file'`,
-			`e.deleted_at IS NULL`,
-			`json_extract(e.metadata, '$.kind') IN ('image', 'video')`,
-			q.sees("e"),
-		}
-		if f.Loose {
-			conds = append(conds, `e.parent_id = ?`)
-			args = append(args, baseFolder.String())
-		} else {
-			conds = append(conds, `e.parent_id IN (SELECT id FROM photo_folders)`)
-		}
-		if f.Favourite {
-			conds = append(conds, `json_extract(e.properties, '$.favourite') = 1`)
-		}
-		if f.Year > 0 {
-			conds = append(conds, fmt.Sprintf(`substr(%s, 1, 4) = ?`, photoTakenExpr))
-			args = append(args, fmt.Sprintf("%04d", f.Year))
-		}
-		if withCursor && f.BeforeTakenAt != "" {
-			if f.BeforeID != "" {
-				conds = append(conds, fmt.Sprintf(`(%s < ? OR (%s = ? AND e.id < ?))`, photoTakenExpr, photoTakenExpr))
-				args = append(args, f.BeforeTakenAt, f.BeforeTakenAt, f.BeforeID)
-			} else {
-				conds = append(conds, fmt.Sprintf(`%s < ?`, photoTakenExpr))
-				args = append(args, f.BeforeTakenAt)
-			}
-		}
-		return " WHERE " + strings.Join(conds, " AND "), args
-	}
-
-	countWhere, countArgs := buildWhere(false)
-	var total int
-	if err := q.db.QueryRowContext(ctx, photoTreeCTE+`SELECT COUNT(*) FROM entities e`+countWhere, countArgs...).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-
-	pageWhere, pageArgs := buildWhere(true)
-	pageArgs = append(pageArgs, limit)
-	query := photoTreeCTE +
-		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
-		 FROM entities e` + pageWhere + ` ORDER BY taken_at DESC, e.id DESC LIMIT ?`
-	rows, err := q.db.QueryContext(ctx, query, pageArgs...)
-	if err != nil {
-		return nil, 0, err
-	}
-	items, err := scanPhotoRows(rows)
-	return items, total, err
+	return query, args, err
 }
 
-func (q *Queries) PhotosOnThisDay(ctx context.Context, rootID uuid.UUID, monthDay string, beforeYear int) ([]PhotoRow, error) {
-	query := photoTreeCTE +
-		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
-		 FROM entities e
-		 WHERE e.type = 'file' AND e.deleted_at IS NULL
-		   AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
-		   AND e.parent_id IN (SELECT id FROM photo_folders)
-		   AND substr(` + photoTakenExpr + `, 6, 5) = ?
-		   AND CAST(substr(` + photoTakenExpr + `, 1, 4) AS INTEGER) < ?
-		   AND ` + q.sees("e") + ` ORDER BY taken_at DESC, e.id DESC LIMIT 60`
-	rows, err := q.db.QueryContext(ctx, query, rootID.String(), monthDay, beforeYear)
+func (q *Queries) Photos(ctx context.Context, f PhotoFilter) ([]Photo, error) {
+	query, args, err := q.chosenPhotos(f)
 	if err != nil {
 		return nil, err
 	}
-	return scanPhotoRows(rows)
+	if f.Before != "" {
+		query += ` AND (` + photoTaken + `, e.id) < (?, ?)`
+		args = append(args, f.Before, f.BeforeID)
+	}
+	return q.photos(ctx, photoColumns+query+` ORDER BY `+photoTaken+` DESC, e.id DESC LIMIT ?`, append(args, f.Limit)...)
 }
 
-func (q *Queries) PhotoYears(ctx context.Context, rootID uuid.UUID) ([]int, error) {
-	query := photoTreeCTE +
-		`SELECT DISTINCT CAST(substr(` + photoTakenExpr + `, 1, 4) AS INTEGER) AS yr
-		 FROM entities e
-		 WHERE e.type = 'file' AND e.deleted_at IS NULL
-		   AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
-		   AND e.parent_id IN (SELECT id FROM photo_folders)
-		   AND ` + q.sees("e") + ` ORDER BY yr DESC`
-	rows, err := q.db.QueryContext(ctx, query, rootID.String())
+func (q *Queries) CountPhotos(ctx context.Context, f PhotoFilter) (n int, err error) {
+	query, args, err := q.chosenPhotos(f)
+	if err != nil {
+		return 0, err
+	}
+	err = q.db.QueryRowContext(ctx, `SELECT COUNT(*)`+query, args...).Scan(&n)
+	return n, err
+}
+
+func (q *Queries) PhotosTakenIn(ctx context.Context, folders []uuid.UUID, spans []Span, atMost int) ([]Photo, error) {
+	in, err := jsonList(folders)
+	if err != nil {
+		return nil, err
+	}
+	when, err := jsonList(spans)
+	if err != nil {
+		return nil, err
+	}
+	return q.photos(ctx, photoColumns+` FROM json_each(?) d CROSS JOIN entities e INDEXED BY idx_entities_photos
+		WHERE `+isPhoto+` AND `+photoTaken+` >= json_extract(d.value, '$[0]') AND `+photoTaken+` < json_extract(d.value, '$[1]')
+		AND e.parent_id IN (SELECT value FROM json_each(?)) AND `+q.sees("e")+` ORDER BY `+photoTaken+` DESC, e.id DESC LIMIT ?`, when, in, atMost)
+}
+
+func (q *Queries) SpansWithPhotos(ctx context.Context, folders []uuid.UUID, spans []Span) ([]int, error) {
+	in, err := jsonList(folders)
+	if err != nil {
+		return nil, err
+	}
+	when, err := jsonList(spans)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.db.QueryContext(ctx, `SELECT d.key FROM json_each(?) d WHERE EXISTS (SELECT 1`+fromPhotos+q.sees("e")+`
+		AND `+photoTaken+` >= json_extract(d.value, '$[0]') AND `+photoTaken+` < json_extract(d.value, '$[1]')) ORDER BY d.key`, when, in)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []int{}
+	var found []int
 	for rows.Next() {
-		var y int
-		if err := rows.Scan(&y); err != nil {
+		var i int
+		if err := rows.Scan(&i); err != nil {
 			return nil, err
 		}
-		if y > 1900 {
-			out = append(out, y)
+		found = append(found, i)
+	}
+	return found, rows.Err()
+}
+
+type FolderPhotos struct {
+	Count  int
+	Newest string
+}
+
+func (f FolderPhotos) NewestID() (uuid.UUID, bool) {
+	_, id, _ := strings.Cut(f.Newest, "|")
+	return refID(id)
+}
+
+func (q *Queries) PhotosByFolder(ctx context.Context) (map[uuid.UUID]FolderPhotos, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT e.parent_id, COUNT(*), MAX(`+photoTaken+` || '|' || e.id)
+		FROM entities e INDEXED BY idx_entities_photos WHERE `+isPhoto+` AND e.parent_id IS NOT NULL AND `+q.seesInScan("e")+` GROUP BY e.parent_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]FolderPhotos{}
+	for rows.Next() {
+		var folder uuid.UUID
+		var f FolderPhotos
+		if err := rows.Scan(&folder, &f.Count, &f.Newest); err != nil {
+			return nil, err
 		}
+		out[folder] = f
 	}
 	return out, rows.Err()
 }
 
-func (q *Queries) PhotoAlbums(ctx context.Context, rootID uuid.UUID) ([]PhotoAlbumRow, error) {
-	folderQuery := photoTreeCTE + `SELECT e.id, e.title, e.parent_id FROM entities e
-		WHERE e.id IN (SELECT id FROM photo_folders) AND e.id != ? AND e.deleted_at IS NULL
-		  AND ` + q.sees("e") + ` ORDER BY lower(e.title), e.id`
-	rows, err := q.db.QueryContext(ctx, folderQuery, rootID.String(), rootID.String())
+type PhotoPrint struct {
+	ID          uuid.UUID
+	Hash, Looks string
+}
+
+func (q *Queries) PhotoPrints(ctx context.Context, folders []uuid.UUID) ([]PhotoPrint, error) {
+	in, err := jsonList(folders)
 	if err != nil {
 		return nil, err
 	}
-	type folder struct {
-		id       uuid.UUID
-		title    string
-		parentID *uuid.UUID
+	rows, err := q.db.QueryContext(ctx, `SELECT e.id, COALESCE(json_extract(e.metadata, '$.sha256'), ''), COALESCE(json_extract(e.metadata, '$.dhash'), '')`+
+		fromPhotos+`json_extract(e.metadata, '$.kind') = 'image' AND `+q.seesInScan("e")+` ORDER BY `+photoTaken+` DESC, e.id DESC`, in)
+	if err != nil {
+		return nil, err
 	}
-	var folders []folder
+	defer rows.Close()
+	var out []PhotoPrint
 	for rows.Next() {
-		var idStr, title string
-		var parentStr sql.NullString
-		if err := rows.Scan(&idStr, &title, &parentStr); err != nil {
-			rows.Close()
+		var p PhotoPrint
+		if err := rows.Scan(&p.ID, &p.Hash, &p.Looks); err != nil {
 			return nil, err
 		}
-		id, _ := uuid.Parse(idStr)
-		var pid *uuid.UUID
-		if parentStr.Valid && parentStr.String != "" {
-			p, _ := uuid.Parse(parentStr.String)
-			pid = &p
-		}
-		folders = append(folders, folder{id: id, title: title, parentID: pid})
+		out = append(out, p)
 	}
-	rows.Close()
+	return out, rows.Err()
+}
 
-	out := make([]PhotoAlbumRow, 0, len(folders))
-	for _, f := range folders {
-		var cnt int
-		var coverIDStr, coverThumb sql.NullString
-		sub := photoTreeCTE + `
-			SELECT COUNT(*),
-			       (SELECT e2.id FROM entities e2
-			        WHERE e2.type = 'file' AND e2.deleted_at IS NULL
-			          AND json_extract(e2.metadata, '$.kind') IN ('image', 'video')
-			          AND e2.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e2") + `
-			        ORDER BY COALESCE(NULLIF(json_extract(e2.metadata, '$.taken_at'), ''), e2.created_at) DESC, e2.id DESC LIMIT 1),
-			       (SELECT COALESCE(json_extract(e2.metadata, '$.thumb'), '') FROM entities e2
-			        WHERE e2.type = 'file' AND e2.deleted_at IS NULL
-			          AND json_extract(e2.metadata, '$.kind') IN ('image', 'video')
-			          AND e2.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e2") + `
-			        ORDER BY COALESCE(NULLIF(json_extract(e2.metadata, '$.taken_at'), ''), e2.created_at) DESC, e2.id DESC LIMIT 1)
-			FROM entities e
-			WHERE e.type = 'file' AND e.deleted_at IS NULL
-			  AND json_extract(e.metadata, '$.kind') IN ('image', 'video')
-			  AND e.parent_id IN (SELECT id FROM photo_folders) AND ` + q.sees("e")
-		if err := q.db.QueryRowContext(ctx, sub, f.id.String()).Scan(&cnt, &coverIDStr, &coverThumb); err != nil {
-			return nil, err
-		}
-		row := PhotoAlbumRow{ID: f.id, Title: f.title, ParentID: f.parentID, Count: cnt, CoverKey: coverThumb.String}
-		if coverIDStr.Valid && coverIDStr.String != "" {
-			if cid, err := uuid.Parse(coverIDStr.String); err == nil {
-				row.CoverID = &cid
-			}
-		}
-		out = append(out, row)
+func (q *Queries) PhotosOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Photo, error) {
+	in, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	list, err := q.photos(ctx, photoColumns+` FROM entities e WHERE e.id IN (SELECT value FROM json_each(?)) AND `+isPhoto+` AND `+q.sees("e"), in)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]Photo, len(list))
+	for _, p := range list {
+		out[p.ID] = p
 	}
 	return out, nil
 }
 
-func (q *Queries) AllPhotoImages(ctx context.Context, rootID uuid.UUID) ([]PhotoRow, error) {
-	query := photoTreeCTE +
-		`SELECT e.id, e.title, e.parent_id, e.properties, e.metadata, e.locked, ` + photoTakenExpr + ` AS taken_at, e.created_at, e.updated_at
-		 FROM entities e
-		 WHERE e.type = 'file' AND e.deleted_at IS NULL
-		   AND json_extract(e.metadata, '$.kind') = 'image'
-		   AND e.parent_id IN (SELECT id FROM photo_folders)
-		   AND ` + q.sees("e") + ` ORDER BY taken_at DESC, e.id DESC`
-	rows, err := q.db.QueryContext(ctx, query, rootID.String())
+func (q *Queries) photos(ctx context.Context, query string, args ...any) ([]Photo, error) {
+	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	return scanPhotoRows(rows)
-}
-
-func scanPhotoRows(rows *sql.Rows) ([]PhotoRow, error) {
 	defer rows.Close()
-	out := []PhotoRow{}
+	out := []Photo{}
 	for rows.Next() {
-		var idStr, title, propsJSON, mdJSON, takenAt, created, updated string
-		var parentStr sql.NullString
-		var locked int
-		if err := rows.Scan(&idStr, &title, &parentStr, &propsJSON, &mdJSON, &locked, &takenAt, &created, &updated); err != nil {
-			return nil, err
-		}
-		id, _ := uuid.Parse(idStr)
-		var pid *uuid.UUID
-		if parentStr.Valid && parentStr.String != "" {
-			p, _ := uuid.Parse(parentStr.String)
-			pid = &p
-		}
-		out = append(out, PhotoRow{
-			ID:         id,
-			Title:      title,
-			ParentID:   pid,
-			Properties: parseJSONMap(propsJSON),
-			Metadata:   parseJSONMap(mdJSON),
-			Locked:     locked != 0,
-			TakenAt:    takenAt,
-			CreatedAt:  parseTime(created),
-			UpdatedAt:  parseTime(updated),
-		})
-	}
-	return out, rows.Err()
-}
-
-func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {
-	return q.queryEntities(ctx, entityQuery{
-		cond: `e.id != ? AND e.body LIKE ?`,
-		args: []any{targetID.String(), "%arza:" + targetID.String() + "%"},
-	})
-}
-
-func (q *Queries) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
-	if limit <= 0 {
-		limit = 50
-	}
-	cond, args := ofTypes(types)
-	args = append(args, min(limit, 200), max(0, offset))
-	return q.scanSummaries(ctx, `SELECT `+summaryColumns+` FROM entities e WHERE e.deleted_at IS NOT NULL`+cond+` AND `+q.sees("e")+
-		` ORDER BY e.deleted_at DESC, e.id DESC LIMIT ? OFFSET ?`, args...)
-}
-
-func (q *Queries) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
-	summaries, err := q.queryEntities(ctx, entityQuery{
-		types: []string{"note"},
-		cond:  `json_extract(e.properties, '$.pinned') = 1`,
-		limit: 100,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.Entity, 0, len(summaries))
-	for _, s := range summaries {
-		e, err := q.GetEntity(ctx, s.ID, false)
+		var p Photo
+		e, err := scanEntity(rows, &p.TakenAt)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, *e)
+		p.Entity = *e
+		out = append(out, p)
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
-func (q *Queries) ChildEpisodes(ctx context.Context, parentID uuid.UUID) ([]domain.EntitySummary, error) {
-	return q.queryEntities(ctx, entityQuery{
-		types:   []string{"episode"},
-		cond:    `e.parent_id = ?`,
-		args:    []any{parentID.String()},
-		orderBy: `COALESCE(json_extract(e.properties, '$.season'), 0) ASC, COALESCE(json_extract(e.properties, '$.number'), 0) ASC, e.created_at ASC`,
-	})
+func (q *Queries) FileFolders(ctx context.Context) ([]domain.EntitySummary, error) {
+	return q.queryEntities(ctx, entityQuery{types: []string{"file_folder"}, orderBy: `lower(e.title), e.id`})
 }

@@ -69,7 +69,7 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	registerSeries(s, svc)
 	registerMusic(s, svc)
 	registerSystem(s, svc, version)
-	registerApps(s, svc)
+	registerApps(s)
 	s.AddReceivingMiddleware(hideAppsFromOtherHosts, actAsCaller)
 	return s
 }

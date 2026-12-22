@@ -1,13 +1,17 @@
 package service
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"sort"
+	"maps"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +19,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -61,11 +66,6 @@ type PhotosQuery struct {
 	Limit     int
 }
 
-type PhotoDuplicateGroup struct {
-	Reason string      `json:"reason"`
-	Photos []PhotoItem `json:"photos"`
-}
-
 func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
@@ -86,42 +86,24 @@ func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
 	return f.ID, nil
 }
 
-func toPhotoItem(r store.PhotoRow, rootID uuid.UUID) PhotoItem {
-	kind, _ := r.Metadata["kind"].(string)
-	width := intMeta(r.Metadata["width"])
-	height := intMeta(r.Metadata["height"])
-	dur, _ := r.Metadata["duration"].(float64)
-	thumbKey, _ := r.Metadata["thumb"].(string)
-	key, _ := r.Metadata["key"].(string)
-	fav, _ := r.Properties["favourite"].(bool)
-	var albumID *uuid.UUID
-	if r.ParentID != nil && *r.ParentID != rootID {
-		albumID = r.ParentID
+func toPhotoItem(p store.Photo, rootID uuid.UUID) PhotoItem {
+	item := PhotoItem{
+		ID: p.ID, Title: p.Title, TakenAt: p.TakenAt, Locked: p.Locked,
+		Kind: metaString(p.Metadata, "kind"), Width: intMeta(p.Metadata["width"]), Height: intMeta(p.Metadata["height"]),
+		Thumb: metaString(p.Metadata, "thumb") != "", Version: pictureVersion(p.Entity),
 	}
-	ver := photoVersionToken(thumbKey, key, r.UpdatedAt)
-	return PhotoItem{
-		ID:        r.ID,
-		Title:     r.Title,
-		Kind:      kind,
-		TakenAt:   r.TakenAt,
-		Width:     width,
-		Height:    height,
-		Duration:  dur,
-		AlbumID:   albumID,
-		Favourite: fav,
-		Thumb:     thumbKey != "",
-		Version:   ver,
-		Locked:    r.Locked,
+	item.Duration, _ = p.Metadata["duration"].(float64)
+	item.Favourite, _ = p.Properties["favourite"].(bool)
+	if p.ParentID != nil && *p.ParentID != rootID {
+		item.AlbumID = p.ParentID
 	}
+	return item
 }
 
-func photoVersionToken(thumbKey, key string, updatedAt time.Time) string {
-	src := thumbKey
+func pictureVersion(e domain.Entity) string {
+	src := cmp.Or(metaString(e.Metadata, "thumb"), metaString(e.Metadata, "key"))
 	if src == "" {
-		src = key
-	}
-	if src == "" {
-		return fmt.Sprintf("%d", updatedAt.Unix())
+		return fmt.Sprintf("%d", e.UpdatedAt.Unix())
 	}
 	sum := sha256.Sum256([]byte(src))
 	return hex.EncodeToString(sum[:4])
@@ -148,69 +130,126 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 	if err != nil {
 		return nil, err
 	}
-	var beforeAt, beforeID string
-	if q.Cursor != "" {
-		beforeAt, beforeID, _ = strings.Cut(q.Cursor, "|")
+	folders, err := view.FileFolders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	albums, err := photoAlbums(ctx, view, rootID, folders)
+	if err != nil {
+		return nil, err
 	}
 	limit := q.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 120
 	}
-	rows, total, err := view.ListPhotos(ctx, store.PhotoFilter{
-		RootID:        rootID,
-		AlbumID:       q.AlbumID,
-		Loose:         q.Loose,
-		Favourite:     q.Favourite,
-		Year:          q.Year,
-		BeforeTakenAt: beforeAt,
-		BeforeID:      beforeID,
-		Limit:         limit + 1,
-	})
+	f := store.PhotoFilter{Folders: chosenFolders(q, rootID, folders), Favourite: q.Favourite}
+	zone := s.ownersZone(ctx)
+	if q.Year > 0 {
+		f.Taken = yearIn(zone, q.Year)
+	}
+	total, err := view.CountPhotos(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	nextCursor := ""
+	f.Before, f.BeforeID, _ = strings.Cut(q.Cursor, "|")
+	f.Limit = limit + 1
+	rows, err := view.Photos(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	page := &PhotosPage{RootID: rootID, Photos: []PhotoItem{}, Albums: albums, Total: total, Years: []int{}}
 	if len(rows) > limit {
 		rows = rows[:limit]
-		last := rows[len(rows)-1]
-		nextCursor = last.TakenAt + "|" + last.ID.String()
+		page.NextCursor = rows[limit-1].TakenAt + "|" + rows[limit-1].ID.String()
 	}
-	photos := make([]PhotoItem, 0, len(rows))
 	for _, r := range rows {
-		photos = append(photos, toPhotoItem(r, rootID))
+		page.Photos = append(page.Photos, toPhotoItem(r, rootID))
 	}
-	albumRows, err := view.PhotoAlbums(ctx, rootID)
+	thisYear := time.Now().In(zone).Year()
+	var spans []store.Span
+	for year := thisYear + 1; year > firstPhotoYear; year-- {
+		spans = append(spans, yearIn(zone, year))
+	}
+	found, err := view.SpansWithPhotos(ctx, insideOf(rootID, folders), spans)
 	if err != nil {
 		return nil, err
 	}
-	albums := make([]PhotoAlbum, 0, len(albumRows))
-	for _, a := range albumRows {
-		cv := ""
-		if a.CoverKey != "" {
-			sum := sha256.Sum256([]byte(a.CoverKey))
-			cv = hex.EncodeToString(sum[:4])
+	for _, i := range found {
+		page.Years = append(page.Years, thisYear+1-i)
+	}
+	return page, nil
+}
+
+const firstPhotoYear = 1900
+
+func yearIn(zone *time.Location, year int) store.Span {
+	return store.Span{From: time.Date(year, 1, 1, 0, 0, 0, 0, zone), To: time.Date(year+1, 1, 1, 0, 0, 0, 0, zone)}
+}
+
+func insideOf(root uuid.UUID, folders []domain.EntitySummary) []uuid.UUID {
+	inside := map[uuid.UUID]bool{root: true}
+	for grew := true; grew; {
+		grew = false
+		for _, f := range folders {
+			if f.ParentID != nil && inside[*f.ParentID] && !inside[f.ID] {
+				inside[f.ID], grew = true, true
+			}
 		}
-		albums = append(albums, PhotoAlbum{
-			ID:           a.ID,
-			Title:        a.Title,
-			ParentID:     a.ParentID,
-			Count:        a.Count,
-			CoverID:      a.CoverID,
-			CoverVersion: cv,
-		})
 	}
-	years, err := view.PhotoYears(ctx, rootID)
+	return slices.Collect(maps.Keys(inside))
+}
+
+func chosenFolders(q PhotosQuery, root uuid.UUID, folders []domain.EntitySummary) []uuid.UUID {
+	switch {
+	case q.AlbumID != nil:
+		return insideOf(*q.AlbumID, folders)
+	case q.Loose:
+		return []uuid.UUID{root}
+	}
+	return insideOf(root, folders)
+}
+
+func photoAlbums(ctx context.Context, view *store.Queries, root uuid.UUID, folders []domain.EntitySummary) ([]PhotoAlbum, error) {
+	inEach, err := view.PhotosByFolder(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &PhotosPage{
-		RootID:     rootID,
-		Photos:     photos,
-		Albums:     albums,
-		Years:      years,
-		Total:      total,
-		NextCursor: nextCursor,
-	}, nil
+	parentOf := map[uuid.UUID]*uuid.UUID{}
+	for _, f := range folders {
+		parentOf[f.ID] = f.ParentID
+	}
+	withSubfolders := map[uuid.UUID]store.FolderPhotos{}
+	for folder, in := range inEach {
+		seen := map[uuid.UUID]bool{}
+		for at := &folder; at != nil && !seen[*at]; at = parentOf[*at] {
+			seen[*at] = true
+			sum := withSubfolders[*at]
+			withSubfolders[*at] = store.FolderPhotos{Count: sum.Count + in.Count, Newest: max(sum.Newest, in.Newest)}
+		}
+	}
+	inside := insideOf(root, folders)
+	albums := []PhotoAlbum{}
+	var covers []uuid.UUID
+	for _, f := range folders {
+		if f.ID == root || !slices.Contains(inside, f.ID) {
+			continue
+		}
+		album := PhotoAlbum{ID: f.ID, Title: f.Title, ParentID: f.ParentID, Count: withSubfolders[f.ID].Count}
+		if newest, ok := withSubfolders[f.ID].NewestID(); ok {
+			album.CoverID, covers = &newest, append(covers, newest)
+		}
+		albums = append(albums, album)
+	}
+	pictures, err := view.PhotosOf(ctx, covers)
+	if err != nil {
+		return nil, err
+	}
+	for i, a := range albums {
+		if a.CoverID != nil {
+			albums[i].CoverVersion = pictureVersion(pictures[*a.CoverID].Entity)
+		}
+	}
+	return albums, nil
 }
 
 func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, error) {
@@ -218,19 +257,19 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	if err != nil {
 		return nil, err
 	}
+	zone, err := s.zoneFor(ctx, tz)
+	if err != nil {
+		return nil, err
+	}
 	rootID, err := s.photosRootID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	loc := time.UTC
-	if tz == "" {
-		tz = s.GetSettingString(ctx, "time_zone", "UTC")
+	folders, err := view.FileFolders(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if parsed, err := time.LoadLocation(tz); err == nil {
-		loc = parsed
-	}
-	now := time.Now().In(loc)
-	rows, err := view.PhotosOnThisDay(ctx, rootID, now.Format("01-02"), now.Year())
+	rows, err := view.PhotosTakenIn(ctx, insideOf(rootID, folders), thisDayInEarlierYears(time.Now().In(zone)), maxOnThisDay)
 	if err != nil {
 		return nil, err
 	}
@@ -241,8 +280,47 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	return out, nil
 }
 
+const maxOnThisDay = 60
+
+func thisDayInEarlierYears(now time.Time) []store.Span {
+	var days []store.Span
+	for year := now.Year() - 1; year > firstPhotoYear; year-- {
+		if day := time.Date(year, now.Month(), now.Day(), 0, 0, 0, 0, now.Location()); day.Day() == now.Day() {
+			days = append(days, store.Span{From: day, To: day.AddDate(0, 0, 1)})
+		}
+	}
+	return days
+}
+
 func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*PhotoItem, error) {
+	e, err := s.rotate(ctx, id, degrees, nil)
+	if err != nil {
+		return nil, err
+	}
+	rootID, err := s.photosRootID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	taken := cmp.Or(metaString(e.Metadata, "taken_at"), domain.Timestamp(e.CreatedAt))
+	item := toPhotoItem(store.Photo{Entity: *e, TakenAt: taken}, rootID)
+	return &item, nil
+}
+
+const maxRotated = 100 << 20
+
+func (s *Service) rotate(ctx context.Context, id uuid.UUID, degrees int, also func(tx *store.Tx) error) (*domain.Entity, error) {
 	if _, err := access.Writer(ctx); err != nil {
+		return nil, err
+	}
+	release, err := s.oneFile.take(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if _, err := s.GetEntity(ctx, id); err != nil {
+		return nil, err
+	}
+	if err := s.readFileAlone(access.AsServer(ctx), id); err != nil {
 		return nil, err
 	}
 	e, err := s.GetEntity(ctx, id)
@@ -252,257 +330,118 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 	if e.Type != "file" {
 		return nil, domain.Invalid("id", "not a file")
 	}
-	if kind, _ := e.Metadata["kind"].(string); kind != "image" {
+	if metaString(e.Metadata, "kind") != "image" {
 		return nil, domain.Invalid("id", "only images can be rotated")
 	}
-	oldKey, _ := e.Metadata["key"].(string)
-	oldThumb, _ := e.Metadata["thumb"].(string)
-	oldPreview, _ := e.Metadata["preview"].(string)
-	if oldKey == "" {
-		return nil, domain.ErrNotFound
+	if degrees%90 != 0 || degrees%360 == 0 {
+		return nil, domain.Invalid("degrees", "rotation must be 90, 180, or 270 degrees, got %d", degrees)
 	}
-	rc, _, err := s.storage.Files().Get(ctx, oldKey)
+	oldKey := metaString(e.Metadata, "key")
+	from := uploadedPicture(e.Metadata)
+	turned := ((from.turned+degrees)%360 + 360) % 360
+	rot, err := s.rotated(ctx, from.key, turned)
 	if err != nil {
-		return nil, fmt.Errorf("read photo: %w", err)
+		return nil, err
 	}
-	raw, err := io.ReadAll(io.LimitReader(rc, (100<<20)+1))
-	rc.Close()
-	if err != nil {
-		return nil, fmt.Errorf("read photo: %w", err)
+	if turned == 0 {
+		rot.Mime = from.mime
 	}
-	rot, err := files.RotateImage(ctx, raw, e.Title, degrees)
-	if err != nil {
-		return nil, domain.Invalid("degrees", "%s", err.Error())
+	made := s.blobs.begin()
+	defer made.settle(ctx)
+	tag, keys := versionTag(), map[string]string{}
+	for _, b := range []struct {
+		variant, ext, mime string
+		data               []byte
+	}{
+		{"original", rot.Ext, rot.Mime, rot.Data},
+		{"thumb", ".jpg", "image/jpeg", rot.Thumb},
+		{"preview", ".jpg", "image/jpeg", rot.Preview},
+	} {
+		if len(b.data) == 0 || (turned == 0 && b.variant == "original") {
+			continue
+		}
+		key := fileKey(id, b.variant+"-"+tag, b.ext)
+		if err := made.put(ctx, key, bytes.NewReader(b.data), b.mime); err != nil {
+			return nil, fmt.Errorf("store the rotated photo: %w", err)
+		}
+		keys[b.variant] = key
 	}
-
-	tag := versionTag()
-	newKey := fileKey(id, "original-"+tag, rot.Ext)
-	if err := s.storage.Files().Put(ctx, newKey, rot.Data, rot.Mime); err != nil {
-		return nil, fmt.Errorf("store rotated photo: %w", err)
+	if turned == 0 {
+		keys["original"] = from.key
 	}
 	sum := sha256.Sum256(rot.Data)
-	md := make(map[string]any, len(e.Metadata)+4)
-	for k, v := range e.Metadata {
-		md[k] = v
-	}
-	md["key"] = newKey
-	md["mime"] = rot.Mime
-	md["size"] = int64(len(rot.Data))
-	md["sha256"] = hex.EncodeToString(sum[:])
-	md["width"] = rot.Width
-	md["height"] = rot.Height
-	if rot.DHash != "" {
-		md["dhash"] = rot.DHash
-	}
-	var newThumb, newPreview string
-	if len(rot.Thumb) > 0 {
-		newThumb = fileKey(id, "thumb-"+tag, ".jpg")
-		if err := s.storage.Files().Put(ctx, newThumb, rot.Thumb, "image/jpeg"); err == nil {
-			md["thumb"] = newThumb
-		}
-	}
-	if len(rot.Preview) > 0 {
-		newPreview = fileKey(id, "preview-"+tag, ".jpg")
-		if err := s.storage.Files().Put(ctx, newPreview, rot.Preview, "image/jpeg"); err == nil {
-			md["preview"] = newPreview
-		}
-	} else {
-		delete(md, "preview")
-	}
-
 	var updated *domain.Entity
-	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := tx.SetMetadata(ctx, id, md, "upload"); err != nil {
+	if err := s.library.Change(ctx, func(tx *store.Tx) error {
+		if err := tx.ChangeContent(ctx, id, oldKey, func(md map[string]any) error {
+			made.replaces(oldKey, metaString(md, "thumb"), metaString(md, "preview"))
+			md["key"], md["mime"], md["size"], md["sha256"] = keys["original"], rot.Mime, len(rot.Data), hex.EncodeToString(sum[:])
+			md["width"], md["height"], md["dhash"] = rot.Width, rot.Height, rot.DHash
+			if delete(md, "turned"); turned == 0 {
+				delete(md, "versions")
+			} else {
+				md["turned"], md["versions"] = map[string]any{"degrees": turned, "mime": from.mime}, []string{from.key}
+			}
+			for _, variant := range []string{"thumb", "preview"} {
+				if delete(md, variant); keys[variant] != "" {
+					md[variant] = keys[variant]
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 		if err := tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{"type": "file", "title": e.Title, "rotated": degrees}); err != nil {
 			return err
 		}
+		if also != nil {
+			if err := also(tx); err != nil {
+				return err
+			}
+		}
 		updated, err = tx.GetEntity(ctx, id, false)
 		return err
-	})
-	if err != nil {
-		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), newKey)
-		if newThumb != "" {
-			_ = s.storage.Files().Delete(context.WithoutCancel(ctx), newThumb)
-		}
-		if newPreview != "" {
-			_ = s.storage.Files().Delete(context.WithoutCancel(ctx), newPreview)
-		}
+	}); err != nil {
 		return nil, err
-	}
-	for _, k := range []string{oldKey, oldThumb, oldPreview} {
-		if k != "" {
-			_ = s.storage.Files().Delete(context.WithoutCancel(ctx), k)
-		}
 	}
 	s.publish("file", id, e.ParentID, domain.ActionUpdated)
-	rootID, err := s.photosRootID(ctx)
-	if err != nil && !errors.Is(err, domain.ErrNotFound) {
-		return nil, err
-	}
-	takenAt, _ := updated.Metadata["taken_at"].(string)
-	if takenAt == "" {
-		takenAt = updated.CreatedAt.UTC().Format(time.RFC3339)
-	}
-	item := toPhotoItem(store.PhotoRow{
-		ID:         updated.ID,
-		Title:      updated.Title,
-		ParentID:   updated.ParentID,
-		Properties: updated.Properties,
-		Metadata:   updated.Metadata,
-		Locked:     updated.Locked,
-		TakenAt:    takenAt,
-		CreatedAt:  updated.CreatedAt,
-		UpdatedAt:  updated.UpdatedAt,
-	}, rootID)
-	return &item, nil
+	return updated, nil
 }
 
-func (s *Service) ListPhotoDuplicates(ctx context.Context) ([]PhotoDuplicateGroup, error) {
-	view, err := s.library.View(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rootID, err := s.photosRootID(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := view.AllPhotoImages(ctx, rootID)
-	if err != nil {
-		return nil, err
-	}
-	if len(rows) < 2 {
-		return []PhotoDuplicateGroup{}, nil
-	}
-	backfilled := 0
-	for i := range rows {
-		if dh, _ := rows[i].Metadata["dhash"].(string); dh != "" {
-			continue
-		}
-		if backfilled >= 150 {
-			break
-		}
-		key, _ := rows[i].Metadata["thumb"].(string)
-		if key == "" {
-			key, _ = rows[i].Metadata["key"].(string)
-		}
-		if key == "" {
-			continue
-		}
-		rc, _, err := s.storage.Files().Get(ctx, key)
-		if err != nil {
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(rc, 20<<20))
-		rc.Close()
-		if err != nil {
-			continue
-		}
-		if dh := files.ComputeDHash(ctx, data, rows[i].Title); dh != "" {
-			rows[i].Metadata["dhash"] = dh
-			if err := s.library.Change(access.AsServer(ctx), func(tx *store.Tx) error {
-				return tx.SetMetadata(ctx, rows[i].ID, rows[i].Metadata, "upload")
-			}); err != nil {
-				return nil, err
-			}
-			backfilled++
-		}
-	}
+type uploaded struct {
+	key, mime string
+	turned    int
+}
 
-	parent := make([]int, len(rows))
-	for i := range parent {
-		parent[i] = i
-	}
-	find := func(x int) int {
-		for parent[x] != x {
-			parent[x] = parent[parent[x]]
-			x = parent[x]
-		}
-		return x
-	}
-	union := func(a, b int) {
-		ra, rb := find(a), find(b)
-		if ra != rb {
-			parent[rb] = ra
+func uploadedPicture(md map[string]any) uploaded {
+	turned, _ := md["turned"].(map[string]any)
+	versions, _ := md["versions"].([]any)
+	if turned != nil && len(versions) == 1 {
+		if key, ok := versions[0].(string); ok {
+			return uploaded{key, metaString(turned, "mime"), intMeta(turned["degrees"])}
 		}
 	}
+	return uploaded{metaString(md, "key"), metaString(md, "mime"), 0}
+}
 
-	exactGroups := map[string][]int{}
-	dhashes := make([]string, len(rows))
-	for i, r := range rows {
-		if h, _ := r.Metadata["sha256"].(string); h != "" {
-			exactGroups[h] = append(exactGroups[h], i)
-		}
-		dhashes[i], _ = r.Metadata["dhash"].(string)
+func (s *Service) rotated(ctx context.Context, key string, degrees int) (*files.RotatedImage, error) {
+	rc, size, err := s.storage.Files().Get(ctx, key)
+	if errors.Is(err, media.ErrNotFound) {
+		return nil, domain.ErrNotFound
 	}
-	exactPair := map[int]bool{}
-	for _, idxs := range exactGroups {
-		if len(idxs) > 1 {
-			for _, j := range idxs[1:] {
-				union(idxs[0], j)
-				exactPair[idxs[0]] = true
-				exactPair[j] = true
-			}
-		}
+	if err != nil {
+		return nil, fmt.Errorf("read photo: %w", err)
 	}
-	const maxHamming = 5
-	for i := 0; i < len(rows); i++ {
-		if dhashes[i] == "" {
-			continue
-		}
-		for j := i + 1; j < len(rows); j++ {
-			if dhashes[j] == "" {
-				continue
-			}
-			if files.DHashDistance(dhashes[i], dhashes[j]) <= maxHamming {
-				union(i, j)
-			}
-		}
+	defer rc.Close()
+	if size > maxRotated {
+		return nil, domain.Invalid("id", "only images up to %d MB can be rotated", maxRotated>>20)
 	}
-
-	clusters := map[int][]int{}
-	for i := range rows {
-		root := find(i)
-		clusters[root] = append(clusters[root], i)
+	raw, err := io.ReadAll(rc)
+	if err != nil {
+		return nil, fmt.Errorf("read photo: %w", err)
 	}
-	groups := []PhotoDuplicateGroup{}
-	for _, idxs := range clusters {
-		if len(idxs) < 2 {
-			continue
-		}
-		allExact := true
-		firstHash, _ := rows[idxs[0]].Metadata["sha256"].(string)
-		items := make([]PhotoItem, 0, len(idxs))
-		for _, idx := range idxs {
-			h, _ := rows[idx].Metadata["sha256"].(string)
-			if firstHash == "" || h != firstHash {
-				allExact = false
-			}
-			items = append(items, toPhotoItem(rows[idx], rootID))
-		}
-		sort.Slice(items, func(a, b int) bool {
-			if items[a].Favourite != items[b].Favourite {
-				return items[a].Favourite
-			}
-			pa := items[a].Width * items[a].Height
-			pb := items[b].Width * items[b].Height
-			if pa != pb {
-				return pa > pb
-			}
-			return items[a].TakenAt < items[b].TakenAt
-		})
-		reason := "similar"
-		if allExact {
-			reason = "exact"
-		}
-		groups = append(groups, PhotoDuplicateGroup{Reason: reason, Photos: items})
+	rot, err := files.RotateImage(ctx, raw, path.Base(key), degrees)
+	if err != nil && !files.MayPass(err) {
+		return nil, domain.Invalid("id", "%s", err)
 	}
-	sort.Slice(groups, func(i, j int) bool {
-		if groups[i].Reason != groups[j].Reason {
-			return groups[i].Reason == "exact"
-		}
-		return len(groups[i].Photos) > len(groups[j].Photos)
-	})
-	return groups, nil
+	return rot, err
 }

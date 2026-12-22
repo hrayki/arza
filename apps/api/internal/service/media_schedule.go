@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/push"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
@@ -66,12 +68,44 @@ func (s *Service) AddTitle(ctx context.Context, kind catalog.Kind, providerID, s
 	return e, outcome == TitleExisting, err
 }
 
-func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, string, error) {
-	if _, err := access.Writer(ctx); err != nil {
+func knownTitle(ctx context.Context, tx *store.Tx, provider, providerID, status string) (*domain.Entity, string, error) {
+	known, err := tx.FindByExternalID(ctx, provider, providerID)
+	if err != nil || known == nil {
 		return nil, "", err
 	}
-	view, err := s.library.View(ctx)
+	if !known.Trashed {
+		e, err := tx.GetEntity(ctx, known.ID, false)
+		return e, TitleExisting, err
+	}
+	e, err := restoreLast(ctx, tx, known.ID)
 	if err != nil {
+		return nil, "", err
+	}
+	if status != "" && status != e.Properties["status"] {
+		e, err = updateEntity(ctx, tx, known.ID, UpdateEntityInput{Properties: map[string]any{"status": status}})
+	}
+	return e, TitleRestored, err
+}
+
+func (s *Service) keepPicture(ctx context.Context, made *batch, md map[string]any, picture string) error {
+	if picture == "" {
+		return nil
+	}
+	for _, key := range media.Keys(picture) {
+		if err := made.hold(ctx, key); err != nil {
+			return err
+		}
+	}
+	if keys, err := s.cacher.Cache(ctx, picture); err == nil {
+		md["poster"], md["poster_url"] = keys, nil
+	} else {
+		md["poster_url"] = picture
+	}
+	return nil
+}
+
+func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, providerID, status string) (*domain.Entity, string, error) {
+	if _, err := access.Writer(ctx); err != nil {
 		return nil, "", err
 	}
 	prov := s.providerFor(kind)
@@ -91,25 +125,17 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 			return nil, "", err
 		}
 	}
-	known, err := view.FindByExternalID(ctx, prov.Name(), providerID)
-	if err != nil {
+	var e *domain.Entity
+	outcome := TitleAdded
+	if err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		e, outcome, err = knownTitle(ctx, tx, prov.Name(), providerID, status)
+		return err
+	}); err != nil {
 		return nil, "", err
 	}
-	if known != nil {
-		if !known.Trashed {
-			e, err := view.GetEntity(ctx, known.ID, false)
-			return e, TitleExisting, err
-		}
-		e, err := s.RestoreEntity(ctx, known.ID)
-		if err != nil {
-			return nil, "", err
-		}
-		if cur, _ := e.Properties["status"].(string); status != "" && status != cur {
-			if e, err = s.UpdateEntity(ctx, known.ID, UpdateEntityInput{Properties: map[string]any{"status": status}}); err != nil {
-				return nil, "", err
-			}
-		}
-		return e, TitleRestored, nil
+	if e != nil {
+		s.publishTitle(e, outcome)
+		return e, outcome, nil
 	}
 	if kind == catalog.KindArticle {
 		if err := s.noteFetch(ctx, providerID); err != nil {
@@ -138,57 +164,70 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 	for k, v := range t.Extra {
 		md[k] = v
 	}
-	if t.Poster != "" {
-		if keys, err := s.cacher.Cache(ctx, t.Poster); err == nil {
-			md["poster"] = keys
-		} else {
-			md["poster_url"] = t.Poster
-		}
+	made := s.blobs.begin()
+	defer made.settle(ctx)
+	if err := s.keepPicture(ctx, made, md, t.Poster); err != nil {
+		return nil, "", err
 	}
+	maps.DeleteFunc(md, func(_ string, v any) bool { return v == nil })
 	empty := ""
 	src := prov.Name()
 	now := time.Now().UTC()
-	e := &domain.Entity{
+	added := &domain.Entity{
 		ID: domain.NewID(), Type: string(kind), Title: t.Title, Body: &empty,
 		Properties: props, Metadata: md, MetadataSource: &src, MetadataFetchedAt: &now,
 	}
-	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := tx.InsertEntity(ctx, e); err != nil {
+	err = s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		if e, outcome, err = knownTitle(ctx, tx, prov.Name(), t.ID, status); err != nil || e != nil {
 			return err
 		}
-		if err := tx.SetExternalID(ctx, e.ID, prov.Name(), t.ID); err != nil {
+		outcome = TitleAdded
+		if err := tx.InsertEntity(ctx, added); err != nil {
+			return err
+		}
+		if err := tx.SetExternalID(ctx, added.ID, prov.Name(), t.ID); err != nil {
 			return err
 		}
 		if t.Copy != nil && t.Copy.HTML != "" {
-			if err := tx.PutArticleCopy(ctx, e.ID, t.Copy.HTML); err != nil {
+			if err := tx.PutArticleCopy(ctx, added.ID, t.Copy.HTML); err != nil {
 				return err
 			}
-			if t.Copy.Text != "" {
-				if err := tx.SetFileText(ctx, e.ID, t.Copy.Text); err != nil {
-					return err
-				}
+			if err := tx.SetFileText(ctx, added.ID, t.Copy.Text); err != nil {
+				return err
 			}
 		}
 		for i, ep := range t.Episodes {
-			number := ep.Number
-			if number <= 0 {
-				number = i + 1
-			}
-			if err := tx.InsertEntity(ctx, episodeEntity(e.ID, ep, number)); err != nil {
+			if err := tx.InsertEntity(ctx, episodeEntity(added.ID, ep, numberOf(ep, i))); err != nil {
 				return err
 			}
 		}
-		if err := tx.Record(ctx, &e.ID, domain.ActionCreated, map[string]any{"type": e.Type, "title": e.Title}); err != nil {
+		if err := tx.Record(ctx, &added.ID, domain.ActionCreated, map[string]any{"type": added.Type, "title": added.Title}); err != nil {
 			return err
 		}
-		e, err = tx.GetEntity(ctx, e.ID, false)
+		e, err = tx.GetEntity(ctx, added.ID, false)
 		return err
 	})
 	if err != nil {
 		return nil, "", err
 	}
-	s.publish(e.Type, e.ID, nil, domain.ActionCreated)
-	return e, TitleAdded, nil
+	s.publishTitle(e, outcome)
+	return e, outcome, nil
+}
+
+func (s *Service) publishTitle(e *domain.Entity, outcome string) {
+	switch outcome {
+	case TitleAdded:
+		s.publish(e.Type, e.ID, nil, domain.ActionCreated)
+	case TitleRestored:
+		s.publish(e.Type, e.ID, nil, domain.ActionUpdated)
+	}
+}
+
+func numberOf(ep catalog.Episode, index int) int {
+	if ep.Number > 0 {
+		return ep.Number
+	}
+	return index + 1
 }
 
 type LibraryTitle struct {
@@ -283,6 +322,9 @@ func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) 
 	}
 	added := 0
 	err = s.library.Change(ctx, func(tx *store.Tx) error {
+		if live, err := tx.IsLive(ctx, id); err != nil || !live {
+			return cmp.Or(err, domain.ErrNotFound)
+		}
 		have, err := tx.EpisodeKeys(ctx, id)
 		if err != nil {
 			return err
@@ -297,11 +339,7 @@ func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) 
 			}
 			added++
 		}
-		source := ""
-		if e.MetadataSource != nil {
-			source = *e.MetadataSource
-		}
-		return tx.SetMetadata(ctx, id, e.Metadata, source)
+		return fetchedEpisodes(ctx, tx, id, s.providerFor(catalog.KindPodcast).Name(), added)
 	})
 	if err != nil {
 		return 0, err
@@ -310,6 +348,13 @@ func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) 
 		s.publish("episode", uuid.Nil, &id, domain.ActionCreated)
 	}
 	return added, nil
+}
+
+func fetchedEpisodes(ctx context.Context, tx *store.Tx, id uuid.UUID, source string, added int) error {
+	if err := tx.FetchedFrom(ctx, id, source); err != nil || added == 0 {
+		return err
+	}
+	return tx.Touch(ctx, id)
 }
 
 type RefreshResult struct {
@@ -345,48 +390,43 @@ func (s *Service) RefreshTitle(ctx context.Context, id uuid.UUID, force bool) (*
 		if err != nil {
 			return nil, outside(err)
 		}
-		md := make(map[string]any, len(e.Metadata)+4)
-		for k, v := range e.Metadata {
-			md[k] = v
-		}
-		if t.AirStatus != "" {
-			md["air_status"] = t.AirStatus
-		}
-		if t.Overview != "" {
-			md["overview"] = t.Overview
-		}
-		if t.Runtime > 0 {
-			md["runtime"] = t.Runtime
-		}
-		if t.Network != "" {
-			md["network"] = t.Network
-		}
-		if len(t.Genres) > 0 {
-			md["genres"] = t.Genres
-		}
 		added := 0
 		err = s.library.Change(ctx, func(tx *store.Tx) error {
+			if live, err := tx.IsLive(ctx, id); err != nil || !live {
+				return cmp.Or(err, domain.ErrNotFound)
+			}
 			have, err := tx.EpisodeKeys(ctx, id)
 			if err != nil {
 				return err
 			}
 			for i, ep := range t.Episodes {
-				num := ep.Number
-				if num <= 0 {
-					num = i + 1
-				}
-				at := [2]int{ep.Season, num}
-				if (ep.ID != "" && have.Live[ep.ID]) || have.Numbered[at] {
+				at := [2]int{ep.Season, numberOf(ep, i)}
+				if have.Provider[ep.ID] || have.Numbered[at] {
 					continue
 				}
-				if err := tx.InsertEntity(ctx, episodeEntity(id, ep, num)); err != nil {
+				if err := tx.InsertEntity(ctx, episodeEntity(id, ep, at[1])); err != nil {
 					return err
 				}
-				have.Live[ep.ID] = true
-				have.Numbered[at] = true
+				have.Provider[ep.ID], have.Numbered[at] = ep.ID != "", true
 				added++
 			}
-			return tx.SetMetadata(ctx, id, md, prov.Name())
+			if err := tx.ChangeMetadata(ctx, id, func(md map[string]any) error {
+				for field, value := range map[string]string{"air_status": t.AirStatus, "overview": t.Overview, "network": t.Network} {
+					if value != "" {
+						md[field] = value
+					}
+				}
+				if t.Runtime > 0 {
+					md["runtime"] = t.Runtime
+				}
+				if len(t.Genres) > 0 {
+					md["genres"] = t.Genres
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			return fetchedEpisodes(ctx, tx, id, prov.Name(), added)
 		})
 		if err != nil {
 			return nil, err
@@ -510,58 +550,42 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	today := time.Now().UTC().Format("2006-01-02")
-	episodes := []UpNextItem{}
-	watched := map[uuid.UUID]int{}
+	items = slices.DeleteFunc(items, finished)
+	ids := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
-		st, _ := it.Properties["status"].(string)
-		if st == "dropped" || st == "done" {
+		ids = append(ids, it.ID)
+	}
+	progress, err := view.ProgressOf(ctx, ids, time.Now().In(s.ownersZone(ctx)).Format(time.DateOnly))
+	if err != nil {
+		return nil, err
+	}
+	next := map[uuid.UUID]uuid.UUID{}
+	for _, it := range items {
+		p := progress[it.ID]
+		if it.Properties["status"] != "in_progress" && p.Watched == 0 {
 			continue
 		}
-		eps, err := view.ChildEpisodes(ctx, it.ID)
-		if err != nil {
-			return nil, err
+		if pick := cmp.Or(p.NextOut, p.Next); pick != nil {
+			next[it.ID] = *pick
 		}
-		if len(eps) == 0 {
+	}
+	picked, err := view.SummariesOf(ctx, slices.Collect(maps.Values(next)))
+	if err != nil {
+		return nil, err
+	}
+	episodes := []UpNextItem{}
+	for _, it := range items {
+		ep, ok := picked[next[it.ID]]
+		if !ok {
 			continue
 		}
-		seen := 0
-		var nextAired, nextAny *domain.EntitySummary
-		for i := range eps {
-			if done, _ := eps[i].Properties["done"].(bool); done {
-				seen++
-				continue
-			}
-			if nextAny == nil {
-				nextAny = &eps[i]
-			}
-			aired, _ := eps[i].Metadata["aired"].(string)
-			if nextAired == nil && (aired == "" || aired <= today) {
-				nextAired = &eps[i]
-			}
-		}
-		watched[it.ID] = seen
-		if st != "in_progress" && seen == 0 {
-			continue
-		}
-		pick := nextAired
-		if pick == nil {
-			pick = nextAny
-		}
-		if pick == nil {
-			continue
-		}
-		aired, _ := pick.Metadata["aired"].(string)
+		p := progress[it.ID]
 		episodes = append(episodes, UpNextItem{
-			Item:        it,
-			NextEpisode: pick,
-			Watched:     seen,
-			Total:       len(eps),
-			Remaining:   len(eps) - seen,
-			Aired:       aired,
+			Item: it, NextEpisode: &ep, Watched: p.Watched, Total: p.Total, Remaining: p.Total - p.Watched,
+			Aired: metaString(ep.Metadata, "aired"),
 		})
 	}
-	return inSeriesOrder(ctx, view, episodes, watched)
+	return inSeriesOrder(ctx, view, episodes, progress)
 }
 
 type upNextEntry struct {
@@ -569,7 +593,11 @@ type upNextEntry struct {
 	at time.Time
 }
 
-func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextItem, watched map[uuid.UUID]int) ([]UpNextItem, error) {
+func finished(it domain.EntitySummary) bool {
+	return it.Properties["status"] == "done" || it.Properties["status"] == "dropped"
+}
+
+func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextItem, progress map[uuid.UUID]store.Progress) ([]UpNextItem, error) {
 	allSeries, err := view.AllOfTypes(ctx, "series")
 	if err != nil {
 		return nil, err
@@ -592,33 +620,11 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextIt
 	for i, u := range episodes {
 		entryOf[u.Item.ID] = i
 	}
-	finished := func(it domain.EntitySummary) bool {
-		st, _ := it.Properties["status"].(string)
-		return st == "done" || st == "dropped"
-	}
-	watchedOf := func(it domain.EntitySummary) int {
-		if n, ok := watched[it.ID]; ok || (it.Type != "show" && it.Type != "podcast") {
-			return n
-		}
-		eps, err := view.ChildEpisodes(ctx, it.ID)
-		if err != nil {
-			return 0
-		}
-		n := 0
-		for _, ep := range eps {
-			if done, _ := ep.Properties["done"].(bool); done {
-				n++
-			}
-		}
-		watched[it.ID] = n
-		return n
-	}
 	active := func(it domain.EntitySummary) bool {
 		if _, ok := entryOf[it.ID]; ok {
 			return true
 		}
-		st, _ := it.Properties["status"].(string)
-		return st == "in_progress" || (!finished(it) && watchedOf(it) > 0)
+		return it.Properties["status"] == "in_progress" || (!finished(it) && progress[it.ID].Watched > 0)
 	}
 	type member struct {
 		item     domain.EntitySummary
@@ -699,6 +705,14 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextIt
 	return res, nil
 }
 
+func (s *Service) CountShows(ctx context.Context) ([]domain.ShowCount, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return view.CountShows(ctx, time.Now().In(s.ownersZone(ctx)).Format(time.DateOnly))
+}
+
 func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgressSummary, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
@@ -758,7 +772,7 @@ func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]cat
 		return nil, domain.Invalid("id", "not a book")
 	}
 	workID, _ := e.Metadata["provider_id"].(string)
-	ol, ok := s.providerFor(catalog.KindBook).(*catalog.OpenLibrary)
+	ol, ok := s.providerFor(catalog.KindBook).(catalog.EditionProvider)
 	if workID == "" || !ok {
 		return nil, errNoCatalog
 	}
@@ -777,7 +791,8 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	if e.Type != "book" {
 		return nil, domain.Invalid("id", "not a book")
 	}
-	ol, ok := s.providerFor(catalog.KindBook).(*catalog.OpenLibrary)
+	books := s.providerFor(catalog.KindBook)
+	ol, ok := books.(catalog.EditionProvider)
 	if !ok {
 		return nil, domain.Invalid("edition_id", "book catalog unavailable")
 	}
@@ -785,48 +800,38 @@ func (s *Service) SetBookEdition(ctx context.Context, bookID uuid.UUID, editionI
 	if err != nil {
 		return nil, outside(err)
 	}
-	md := make(map[string]any, len(e.Metadata)+6)
-	for k, v := range e.Metadata {
-		md[k] = v
-	}
+	fields := map[string]any{}
 	if ed.Pages > 0 {
-		md["pages"] = ed.Pages
+		fields["pages"] = ed.Pages
 	}
-	if ed.ISBN != "" {
-		md["isbn"] = ed.ISBN
-	}
-	if ed.Publisher != "" {
-		md["publisher"] = ed.Publisher
-	}
-	if ed.Published != "" {
-		md["published"] = ed.Published
-		if y := editionYear.FindString(ed.Published); y != "" {
-			md["year"], _ = strconv.Atoi(y)
+	for field, value := range map[string]string{
+		"isbn": ed.ISBN, "publisher": ed.Publisher, "published": ed.Published, "edition_format": ed.Format, "edition_title": ed.Title,
+	} {
+		if value != "" {
+			fields[field] = value
 		}
 	}
-	if ed.Format != "" {
-		md["edition_format"] = ed.Format
+	if y := editionYear.FindString(ed.Published); y != "" {
+		fields["year"], _ = strconv.Atoi(y)
 	}
-	if ed.Title != "" {
-		md["edition_title"] = ed.Title
-	}
-	if ed.Cover != "" {
-		if keys, err := s.cacher.Cache(ctx, ed.Cover); err == nil {
-			md["poster"] = keys
-			delete(md, "poster_url")
-		} else {
-			md["poster_url"] = ed.Cover
-		}
+	made := s.blobs.begin()
+	defer made.settle(ctx)
+	if err := s.keepPicture(ctx, made, fields, ed.Cover); err != nil {
+		return nil, err
 	}
 	in := UpdateEntityInput{Properties: map[string]any{"edition_id": ed.ID}}
 	if title := strings.TrimSpace(ed.Title); title != "" {
 		in.Title = &title
 	}
 	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
-		if err := tx.SetMetadata(ctx, bookID, md, ol.Name()); err != nil {
+		was, err := patchMetadata(ctx, tx, bookID, fields)
+		if err != nil {
 			return nil, err
 		}
-		return updateEntity(ctx, tx, bookID, in)
+		if err := tx.FetchedFrom(ctx, bookID, books.Name()); err != nil {
+			return nil, err
+		}
+		return updateRecording(ctx, tx, bookID, in, map[string]any{metadataBefore: was})
 	})
 }
 
@@ -871,18 +876,7 @@ func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, t
 			chosen = slices.DeleteFunc(chosen, func(sl slot) bool { return sl.id == id })
 			chosen = append(chosen, slot{id: id, title: t.Title, pos: float64(i + 1)})
 		}
-		old, err := listSlots(ctx, tx, playlistID, domain.RelationInPlaylist, hiddenOrTrashed)
-		if err != nil {
-			return err
-		}
-		before := make([]uuid.UUID, 0, len(old))
-		for _, sl := range old {
-			before = append(before, sl.id)
-		}
-		if err := storeSlots(ctx, tx, playlistID, domain.RelationInPlaylist, arrange(old, chosen, false)); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &playlistID, domain.ActionUpdated, map[string]any{"type": e.Type, "title": e.Title, "tracks_before": before})
+		return changeMembers(ctx, tx, e, tracksOf, func(old []slot) ([]slot, error) { return arrange(old, chosen, false), nil })
 	})
 	if err != nil {
 		return err
@@ -913,21 +907,17 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 	if err != nil {
 		return nil, err
 	}
-	var loc *time.Location
-	if timeZone == "" {
-		if loc, err = time.LoadLocation(s.GetSettingString(ctx, "time_zone", "UTC")); err != nil {
-			loc = time.UTC
-		}
-	} else if loc, err = time.LoadLocation(timeZone); err != nil {
-		return nil, domain.Invalid("tz", "unknown time zone %q", timeZone)
+	loc, err := s.zoneFor(ctx, timeZone)
+	if err != nil {
+		return nil, err
 	}
-	fromT, toT, err := scheduleRange(fromDate, toDate, time.Now().UTC())
+	fromT, toT, err := scheduleRange(fromDate, toDate, time.Now().In(loc))
 	if err != nil {
 		return nil, err
 	}
 	fromDate, toDate = fromT.Format(time.DateOnly), toT.Format(time.DateOnly)
 
-	items, err := view.ScheduleCandidates(ctx, fromDate, toDate)
+	items, err := view.ScheduleCandidates(ctx, fromDate, toDate, store.Span{From: fromT.AddDate(0, 0, -2), To: toT.AddDate(0, 0, 2)})
 	if err != nil {
 		return nil, err
 	}
@@ -939,12 +929,10 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 			dueTime, _ := it.Properties["due_time"].(string)
 			prio, _ := it.Properties["priority"].(string)
 			rep, _ := it.Properties["repeat"].(string)
-			if due == "" || (due >= fromDate && due <= toDate) || (!done && due < fromDate) {
-				out = append(out, ScheduleItem{
-					ID: it.ID, Kind: "task", Title: it.Title, Date: due, DueTime: dueTime,
-					Done: done, Priority: prio, Repeat: rep, Properties: it.Properties,
-				})
-			}
+			out = append(out, ScheduleItem{
+				ID: it.ID, Kind: "task", Title: it.Title, Date: due, DueTime: dueTime,
+				Done: done, Priority: prio, Repeat: rep, Properties: it.Properties,
+			})
 			continue
 		}
 		out = append(out, expandEvent(it, fromT, toT, loc)...)
@@ -1083,7 +1071,7 @@ func expandEvent(it domain.EntitySummary, fromT, toT time.Time, loc *time.Locati
 	}
 	var out []ScheduleItem
 	for i := first; i < first+800; i++ {
-		cur := occurrenceDate(baseDate, rep, every, i)
+		cur := occurrenceDate(baseDate, baseDate.Day(), rep, every, i)
 		if cur.After(toT) || (!untilT.IsZero() && cur.After(untilT)) {
 			break
 		}
@@ -1098,132 +1086,140 @@ func dateOf(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-func addMonths(d time.Time, months int) time.Time {
+func addMonths(d time.Time, months, day int) time.Time {
 	first := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, months, 0)
 	lastDay := first.AddDate(0, 1, -1).Day()
-	return first.AddDate(0, 0, min(d.Day(), lastDay)-1)
+	return first.AddDate(0, 0, min(day, lastDay)-1)
 }
 
-func occurrenceDate(base time.Time, rep string, every, i int) time.Time {
+func occurrenceDate(base time.Time, day int, rep string, every, i int) time.Time {
 	switch rep {
 	case "daily":
 		return base.AddDate(0, 0, every*i)
 	case "weekly":
 		return base.AddDate(0, 0, 7*every*i)
 	case "monthly":
-		return addMonths(base, every*i)
+		return addMonths(base, every*i, day)
 	case "yearly":
-		return addMonths(base, 12*every*i)
+		return addMonths(base, 12*every*i, day)
 	default:
 		return base.AddDate(100*i, 0, 0)
 	}
 }
 
-func advanceDate(d time.Time, rep string, every int) time.Time {
-	return occurrenceDate(d, rep, every, 1)
-}
-
-func (s *Service) CompleteTask(ctx context.Context, id uuid.UUID, done bool) (*domain.Entity, error) {
-	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
-	}
-	cur, err := s.GetEntity(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if cur.Type != "task" {
-		return nil, domain.Invalid("id", "not a task")
-	}
-	if !done {
-		return s.UpdateEntity(ctx, id, UpdateEntityInput{
-			Properties: map[string]any{"done": false, "completed_at": nil},
-		})
-	}
-	if rep, ok := cur.Properties["repeat"].(string); ok && rep != "" {
-		dueStr, _ := cur.Properties["due_date"].(string)
-		if d, err := time.Parse("2006-01-02", dueStr); err == nil {
-			everyF, _ := cur.Properties["repeat_every"].(float64)
-			next := advanceDate(d, rep, max(1, int(everyF)))
-			untilStr, _ := cur.Properties["repeat_until"].(string)
-			if untilStr == "" || next.Format("2006-01-02") <= untilStr {
-				return s.UpdateEntity(ctx, id, UpdateEntityInput{
-					Properties: map[string]any{"due_date": next.Format("2006-01-02"), "done": false},
-				})
-			}
+func (s *Service) CompleteTask(ctx context.Context, id uuid.UUID, done bool, due string) (*domain.Entity, error) {
+	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
+		cur, err := tx.GetEntity(ctx, id, false)
+		if err != nil {
+			return nil, err
 		}
-	}
-	return s.UpdateEntity(ctx, id, UpdateEntityInput{
-		Properties: map[string]any{
-			"done":         true,
-			"completed_at": time.Now().UTC().Format(time.RFC3339),
-		},
+		if cur.Type != "task" {
+			return nil, domain.Invalid("id", "not a task")
+		}
+		if done && due != "" && due != metaString(cur.Properties, "due_date") {
+			return cur, nil
+		}
+		if !done {
+			return updateEntity(ctx, tx, id, UpdateEntityInput{Properties: map[string]any{"done": false, "completed_at": nil}})
+		}
+		next, day, repeats := nextDue(cur)
+		if !repeats {
+			return updateEntity(ctx, tx, id, UpdateEntityInput{Properties: map[string]any{"done": true, "completed_at": time.Now().UTC().Format(time.RFC3339)}})
+		}
+		moved, err := updateEntity(ctx, tx, id, UpdateEntityInput{Properties: map[string]any{"due_date": next.Format(time.DateOnly), "done": false}})
+		if err != nil || next.Day() >= day {
+			return moved, err
+		}
+		if err := tx.ChangeMetadata(ctx, id, func(md map[string]any) error { md[repeatDay] = day; return nil }); err != nil {
+			return nil, err
+		}
+		return tx.GetEntity(ctx, id, false)
 	})
 }
+
+const repeatDay = "repeat_day"
+
+func nextDue(task *domain.Entity) (next time.Time, day int, repeats bool) {
+	due, err := time.Parse(time.DateOnly, metaString(task.Properties, "due_date"))
+	repeat, until := metaString(task.Properties, "repeat"), metaString(task.Properties, "repeat_until")
+	if err != nil || repeat == "" {
+		return next, 0, false
+	}
+	if day = due.Day(); repeat == "monthly" || repeat == "yearly" {
+		day = max(day, intMeta(task.Metadata[repeatDay]))
+	}
+	next = occurrenceDate(due, day, repeat, max(1, intMeta(task.Properties["repeat_every"])), 1)
+	if repeat != "monthly" && repeat != "yearly" {
+		day = next.Day()
+	}
+	return next, day, until == "" || next.Format(time.DateOnly) <= until
+}
+
+const (
+	remindedLateFor = 24 * time.Hour
+	remindedWithin  = 10 * time.Minute
+)
 
 func (s *Service) runReminders(ctx context.Context) {
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
-	fired := map[string]bool{}
 	for {
+		if err := s.remind(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			s.log.Warn("check the reminders; trying again in a minute", "err", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.checkDueReminders(ctx, fired)
 		}
 	}
 }
 
-func (s *Service) checkDueReminders(ctx context.Context, fired map[string]bool) {
+func (s *Service) remind(ctx context.Context, now time.Time) error {
 	view, err := s.library.View(access.AsServer(ctx))
 	if err != nil {
-		return
+		return err
 	}
-	tasks, err := view.OpenTasksDueSince(ctx, time.Now().UTC().AddDate(0, 0, -2).Format("2006-01-02"))
+	tasks, err := view.OpenTasksDueSince(ctx, now.UTC().AddDate(0, 0, -2).Format(time.DateOnly))
 	if err != nil {
-		return
+		return err
 	}
-	defaultTZ := s.GetSettingString(ctx, "time_zone", "UTC")
-	now := time.Now().UTC()
+	zone := s.ownersZone(ctx)
 	for _, t := range tasks {
-		if done, _ := t.Properties["done"].(bool); done {
+		due, ok := dueAt(t.Properties, zone)
+		late := now.Sub(due)
+		if !ok || late < 0 || late >= remindedLateFor || (late >= remindedWithin && t.UpdatedAt.After(due)) {
 			continue
 		}
-		dueDate, _ := t.Properties["due_date"].(string)
-		dueTime, _ := t.Properties["due_time"].(string)
-		if dueDate == "" || dueTime == "" {
-			continue
+		stored := false
+		if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
+			stored, err = tx.NotifyOnce(ctx, domain.Notification{
+				Kind: "reminder", Title: t.Title, EntityID: &t.ID,
+				Body: fmt.Sprintf("Due %s %s", t.Properties["due_date"], t.Properties["due_time"]),
+			})
+			return err
+		}); err != nil {
+			return err
 		}
-		tzName, _ := t.Properties["time_zone"].(string)
-		if tzName == "" {
-			tzName = defaultTZ
-		}
-		loc, err := time.LoadLocation(tzName)
-		if err != nil {
-			loc = time.UTC
-		}
-		dueAt, err := time.ParseInLocation("2006-01-02 15:04", dueDate+" "+dueTime, loc)
-		if err != nil {
-			continue
-		}
-		key := fmt.Sprintf("%s@%s %s", t.ID, dueDate, dueTime)
-		if fired[key] {
-			continue
-		}
-		if now.After(dueAt) && now.Sub(dueAt) < 10*time.Minute {
-			fired[key] = true
-			id := t.ID
-			if err := s.library.Server(ctx, func(tx *store.Admin) error {
-				return tx.InsertNotification(ctx, store.Notification{
-					Kind: "reminder", Title: t.Title, Body: fmt.Sprintf("Due %s %s", dueDate, dueTime), EntityID: &id,
-				})
-			}); err != nil {
-				s.log.Warn("store a reminder", "err", err)
-			}
-			s.publish("notification", id, nil, "created")
+		if stored {
+			s.publish("notification", t.ID, nil, "created")
 			s.wakePhones(push.New)
 		}
 	}
+	return nil
+}
+
+func taskZone(task map[string]any, owners *time.Location) *time.Location {
+	name := metaString(task, "time_zone")
+	if own, err := time.LoadLocation(name); err == nil && name != "" {
+		return own
+	}
+	return owners
+}
+
+func dueAt(task map[string]any, owners *time.Location) (time.Time, bool) {
+	at, err := time.ParseInLocation("2006-01-02 15:04", metaString(task, "due_date")+" "+metaString(task, "due_time"), taskZone(task, owners))
+	return at, err == nil
 }
 
 type TitleRequest struct {

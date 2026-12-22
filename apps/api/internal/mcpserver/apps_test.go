@@ -196,7 +196,10 @@ func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := st.Change(owner, domain.Server, func(tx *store.Tx) error {
-		return tx.SetMetadata(owner, books[0].ID, map[string]any{"poster": keys}, "test")
+		return tx.ChangeMetadata(owner, books[0].ID, func(md map[string]any) error {
+			md["poster"] = keys
+			return nil
+		})
 	}); err != nil {
 		t.Fatal(err)
 	}

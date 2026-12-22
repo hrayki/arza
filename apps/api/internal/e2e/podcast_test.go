@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func feedWith(titles ...string) string {
@@ -42,7 +41,7 @@ func TestPodcastRefreshAddsOnlyNewEpisodes(t *testing.T) {
 	insert(t, svc, podcast)
 	episodes := func() []domain.EntitySummary {
 		t.Helper()
-		list, err := everything(svc).ListEntities(ctx, store.ListFilter{Types: []string{"episode"}, ParentID: &podcast.ID, Limit: 100})
+		list, err := everything(svc).ListEntities(ctx, domain.ListFilter{Types: []string{"episode"}, ParentID: &podcast.ID, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}

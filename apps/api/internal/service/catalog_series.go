@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type catalogSeries struct {
@@ -57,11 +58,19 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 	if mine == nil || !slices.Contains(domain.SeriesKinds, e.Type) {
 		return nil, nil
 	}
-	view, err := s.library.View(ctx)
-	if err != nil {
+	var res *SeriesChangeResult
+	if err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		res, err = fileUnderSeries(ctx, tx, e, mine)
+		return err
+	}); err != nil || res == nil {
 		return nil, err
 	}
-	items, err := view.AllOfTypes(ctx, e.Type)
+	s.publish("series", res.ID, nil, domain.ActionUpdated)
+	return res, nil
+}
+
+func fileUnderSeries(ctx context.Context, tx *store.Tx, e *domain.Entity, mine *catalogSeries) (*SeriesChangeResult, error) {
+	items, err := tx.AllOfTypes(ctx, e.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -73,9 +82,17 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 			free = append(free, it)
 		}
 	}
-	existing, err := view.AllOfTypes(ctx, "series")
+	existing, err := tx.AllOfTypes(ctx, "series")
 	if err != nil {
 		return nil, err
+	}
+	rels, err := tx.ListRelationsByType(ctx, domain.RelationInSeries)
+	if err != nil {
+		return nil, err
+	}
+	membersOf := map[uuid.UUID][]domain.Relation{}
+	for _, r := range rels {
+		membersOf[r.SourceID] = append(membersOf[r.SourceID], r)
 	}
 	var target *domain.EntitySummary
 	var members []domain.Relation
@@ -84,20 +101,11 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 		if kind, _ := ser.Properties["kind"].(string); kind != e.Type {
 			continue
 		}
-		rels, err := view.ListRelations(ctx, ser.ID)
-		if err != nil {
-			return nil, err
-		}
-		var in []domain.Relation
-		score := 0
-		for _, r := range rels {
-			if r.Type != domain.RelationInSeries || r.SourceID != ser.ID {
-				continue
-			}
+		in, score := membersOf[ser.ID], 0
+		for _, r := range in {
 			if r.TargetID == e.ID {
 				return nil, nil
 			}
-			in = append(in, r)
 			if _, ok := siblings[r.TargetID]; ok {
 				score += 2
 			}
@@ -111,7 +119,7 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 	}
 	label := mine.position
 	if target != nil {
-		return s.ChangeSeries(ctx, target.ID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: placeBefore(mine, members, siblings), Label: label}}})
+		return changeSeries(ctx, tx, target.ID, SeriesChange{Add: []SeriesEntryInput{{ID: e.ID, Position: placeBefore(mine, members, siblings), Label: label}}})
 	}
 	entries := []SeriesEntryInput{{ID: e.ID, Label: label}}
 	orders := map[uuid.UUID]*catalogSeries{e.ID: mine}
@@ -130,11 +138,11 @@ func (s *Service) fileUnderCatalogSeries(ctx context.Context, e *domain.Entity) 
 		}
 		return aok && a < b
 	})
-	ser, err := s.CreateEntity(ctx, CreateEntityInput{Type: "series", Title: mine.name, Properties: map[string]any{"kind": e.Type}})
+	ser, err := createEntity(ctx, tx, CreateEntityInput{Type: "series", Title: mine.name, Properties: map[string]any{"kind": e.Type}})
 	if err != nil {
 		return nil, err
 	}
-	return s.ChangeSeries(ctx, ser.ID, SeriesChange{Replace: entries, ReplaceAll: true})
+	return changeSeries(ctx, tx, ser.ID, SeriesChange{Replace: entries, ReplaceAll: true})
 }
 
 func placeBefore(mine *catalogSeries, members []domain.Relation, siblings map[uuid.UUID]*catalogSeries) *float64 {

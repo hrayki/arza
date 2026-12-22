@@ -22,6 +22,7 @@ type Entity struct {
 	Locked            bool           `json:"locked,omitempty"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+	DeletedAt         *time.Time     `json:"deleted_at,omitempty"`
 	withheld          map[string]any
 }
 
@@ -62,10 +63,38 @@ type EntitySummary struct {
 	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
 	Properties map[string]any `json:"properties"`
 	Metadata   map[string]any `json:"metadata,omitempty"`
+	Version    int            `json:"version"`
 	UpdatedAt  time.Time      `json:"updated_at"`
 	Snippet    string         `json:"snippet,omitempty"`
 	Locked     bool           `json:"locked,omitempty"`
 	Builtin    string         `json:"builtin,omitempty"`
+}
+
+type ListFilter struct {
+	Types    []string
+	ParentID *uuid.UUID
+	RootOnly bool
+	Kind     string
+	Newest   bool
+	Limit    int
+	Offset   int
+}
+
+type FolderContents struct {
+	ID       uuid.UUID `json:"id"`
+	Files    int       `json:"files"`
+	Pictures []Picture `json:"pictures"`
+}
+
+type Picture struct {
+	ID      uuid.UUID `json:"id"`
+	Version int64     `json:"version"`
+}
+
+type ShowCount struct {
+	ID      uuid.UUID `json:"id"`
+	Aired   int       `json:"aired"`
+	Watched int       `json:"watched"`
 }
 
 type Relation struct {
@@ -89,6 +118,16 @@ type Activity struct {
 	UndoneAt   *time.Time     `json:"undone_at,omitempty"`
 	CreatedAt  time.Time      `json:"created_at"`
 	withheld   map[string]any
+}
+
+type Notification struct {
+	ID        uuid.UUID  `json:"id"`
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title"`
+	Body      string     `json:"body"`
+	EntityID  *uuid.UUID `json:"entity_id,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	ReadAt    *time.Time `json:"read_at,omitempty"`
 }
 
 func (a *Activity) Withhold(property string, value any) {

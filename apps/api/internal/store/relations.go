@@ -23,12 +23,11 @@ func (q *Tx) putRelation(ctx context.Context, sourceID, targetID uuid.UUID, relT
 		`INSERT INTO relations (id, source_id, target_id, type, position, label, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(source_id, target_id, type) DO UPDATE SET position = excluded.position, label = excluded.label`,
-		domain.NewID().String(), sourceID.String(), targetID.String(), relType, pos, label, formatTime(time.Now()))
+		domain.NewID().String(), sourceID.String(), targetID.String(), relType, pos, label, domain.Timestamp(time.Now()))
 	if err != nil || relType != domain.RelationInSeries {
 		return err
 	}
-	_, err = q.syncFTS(ctx, targetID)
-	return err
+	return q.syncSearch(ctx, targetID)
 }
 
 func (q *Tx) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
@@ -41,13 +40,26 @@ func (q *Tx) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UUID, r
 	if err != nil || relType != domain.RelationInSeries {
 		return err
 	}
-	_, err = q.syncFTS(ctx, targetID)
-	return err
+	return q.syncSearch(ctx, targetID)
+}
+
+const relationColumns = `SELECT r.id, r.source_id, r.target_id, r.type, r.position, r.label, r.created_at`
+
+func scanRelation(rows *sql.Rows, r *domain.Relation) error {
+	var position sql.NullFloat64
+	var created string
+	if err := rows.Scan(&r.ID, &r.SourceID, &r.TargetID, &r.Type, &position, &r.Label, &created); err != nil {
+		return err
+	}
+	if position.Valid {
+		r.Position = &position.Float64
+	}
+	r.CreatedAt = parseTime(created)
+	return nil
 }
 
 func (q *Queries) relations(ctx context.Context, where string, args ...any) ([]domain.Relation, error) {
-	rows, err := q.db.QueryContext(ctx,
-		`SELECT r.id, r.source_id, r.target_id, r.type, r.position, r.label, r.created_at
+	rows, err := q.db.QueryContext(ctx, relationColumns+`
 		 FROM relations r JOIN entities s ON s.id = r.source_id JOIN entities t ON t.id = r.target_id
 		 WHERE `+where+` AND `+q.sees("s")+` AND `+q.sees("t")+` ORDER BY COALESCE(r.position, 0), r.created_at`, args...)
 	if err != nil {
@@ -57,15 +69,9 @@ func (q *Queries) relations(ctx context.Context, where string, args ...any) ([]d
 	out := []domain.Relation{}
 	for rows.Next() {
 		var r domain.Relation
-		var pos sql.NullFloat64
-		var created string
-		if err := rows.Scan(&r.ID, &r.SourceID, &r.TargetID, &r.Type, &pos, &r.Label, &created); err != nil {
+		if err := scanRelation(rows, &r); err != nil {
 			return nil, err
 		}
-		if pos.Valid {
-			r.Position = &pos.Float64
-		}
-		r.CreatedAt = parseTime(created)
 		out = append(out, r)
 	}
 	return out, rows.Err()

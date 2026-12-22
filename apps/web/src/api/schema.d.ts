@@ -484,6 +484,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listFileFolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["countShows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/media/up-next": {
         parameters: {
             query?: never;
@@ -1073,6 +1105,8 @@ export interface components {
              */
             readonly $schema?: string;
             done: boolean;
+            /** @description The due date being completed. When a repeating task has already moved on from it, nothing changes. */
+            due_date?: string;
         };
         CreateEntityInput: {
             /**
@@ -1161,6 +1195,8 @@ export interface components {
             body?: string;
             /** Format: date-time */
             created_at: string;
+            /** Format: date-time */
+            deleted_at?: string;
             id: string;
             locked?: boolean;
             metadata: {
@@ -1206,6 +1242,8 @@ export interface components {
             type: string;
             /** Format: date-time */
             updated_at: string;
+            /** Format: int64 */
+            version: number;
         };
         EntityType: {
             description: string;
@@ -1282,6 +1320,12 @@ export interface components {
             readonly $schema?: string;
             duplicate: boolean;
             entity: components["schemas"]["Entity"];
+        };
+        FolderContents: {
+            /** Format: int64 */
+            files: number;
+            id: string;
+            pictures: components["schemas"]["Picture"][] | null;
         };
         GetArticleCopyResponse: {
             /**
@@ -1443,6 +1487,11 @@ export interface components {
             /** Format: int64 */
             total: number;
             years: number[] | null;
+        };
+        Picture: {
+            id: string;
+            /** Format: int64 */
+            version: number;
         };
         ReadNotificationsRequest: {
             /**
@@ -1645,6 +1694,13 @@ export interface components {
              */
             readonly $schema?: string;
             items: components["schemas"]["Item"][] | null;
+        };
+        ShowCount: {
+            /** Format: int64 */
+            aired: number;
+            id: string;
+            /** Format: int64 */
+            watched: number;
         };
         ShowProgressSummary: {
             /**
@@ -2726,6 +2782,10 @@ export interface operations {
                 type?: string;
                 parent_id?: string;
                 root_only?: boolean;
+                /** @description Only files of this kind: image, pdf, document, text, video, audio or other. */
+                kind?: string;
+                /** @description List the newest first, not the last changed. */
+                newest?: boolean;
                 limit?: number;
                 offset?: number;
             };
@@ -2967,6 +3027,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Entity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listFileFolders: {
+        parameters: {
+            query?: {
+                parent_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderContents"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    countShows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCount"][] | null;
                 };
             };
             /** @description Error */

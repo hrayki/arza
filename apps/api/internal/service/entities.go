@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -32,10 +32,18 @@ type UpdateEntityInput struct {
 }
 
 func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*domain.Entity, error) {
-	who, err := access.Writer(ctx)
-	if err != nil {
+	var e *domain.Entity
+	if err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		e, err = createEntity(ctx, tx, in)
+		return err
+	}); err != nil {
 		return nil, err
 	}
+	s.publish(e.Type, e.ID, e.ParentID, domain.ActionCreated)
+	return e, nil
+}
+
+func createEntity(ctx context.Context, tx *store.Tx, in CreateEntityInput) (*domain.Entity, error) {
 	t, err := domain.LookupType(in.Type)
 	if err != nil {
 		return nil, err
@@ -43,7 +51,7 @@ func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*doma
 	if t.Managed {
 		return nil, domain.Invalid("type", "%s items are managed automatically", t.Name)
 	}
-	if in.Locked && !who.SeesLocked() {
+	if in.Locked && !tx.Who().SeesLocked() {
 		return nil, domain.ErrForbidden
 	}
 	props, err := t.ApplyProperties(map[string]any{}, in.Properties)
@@ -71,32 +79,24 @@ func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*doma
 		Metadata:   map[string]any{},
 		Locked:     in.Locked,
 	}
-	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		if in.ParentID != nil {
-			parent, err := tx.GetEntity(ctx, *in.ParentID, false)
-			if errors.Is(err, domain.ErrNotFound) {
-				return domain.Invalid("parent_id", "parent not found")
-			} else if err != nil {
-				return err
-			}
-			if !t.AllowsParent(parent.Type) {
-				return domain.Invalid("parent_id", "%s cannot be placed inside %s", t.Name, parent.Type)
-			}
+	if in.ParentID != nil {
+		parent, err := tx.GetEntity(ctx, *in.ParentID, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.Invalid("parent_id", "parent not found")
+		} else if err != nil {
+			return nil, err
 		}
-		if err := tx.InsertEntity(ctx, e); err != nil {
-			return err
+		if !t.AllowsParent(parent.Type) {
+			return nil, domain.Invalid("parent_id", "%s cannot be placed inside %s", t.Name, parent.Type)
 		}
-		if err := tx.Record(ctx, &e.ID, domain.ActionCreated, map[string]any{"type": e.Type, "title": e.Title}); err != nil {
-			return err
-		}
-		e, err = tx.GetEntity(ctx, e.ID, false)
-		return err
-	})
-	if err != nil {
+	}
+	if err := tx.InsertEntity(ctx, e); err != nil {
 		return nil, err
 	}
-	s.publish(e.Type, e.ID, e.ParentID, domain.ActionCreated)
-	return e, nil
+	if err := tx.Record(ctx, &e.ID, domain.ActionCreated, map[string]any{"type": e.Type, "title": e.Title}); err != nil {
+		return nil, err
+	}
+	return tx.GetEntity(ctx, e.ID, false)
 }
 
 func (s *Service) GetEntity(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
@@ -125,6 +125,10 @@ func (s *Service) changeEntity(ctx context.Context, change func(tx *store.Tx) (*
 }
 
 func updateEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateEntityInput) (*domain.Entity, error) {
+	return updateRecording(ctx, tx, id, in, nil)
+}
+
+func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateEntityInput, also map[string]any) (*domain.Entity, error) {
 	if in.Locked != nil && !tx.Who().SeesLocked() {
 		return nil, domain.ErrForbidden
 	}
@@ -183,7 +187,14 @@ func updateEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateEnti
 	if err := tx.UpdateEntity(ctx, cur, in.ExpectedVersion); err != nil {
 		return nil, err
 	}
-	if err := tx.Record(ctx, &cur.ID, domain.ActionUpdated, map[string]any{"type": cur.Type, "title": cur.Title, "before": before}); err != nil {
+	if cur.Metadata[repeatDay] != nil && (before.Properties["due_date"] != cur.Properties["due_date"] || before.Properties["repeat"] != cur.Properties["repeat"]) {
+		if err := tx.ChangeMetadata(ctx, id, func(md map[string]any) error { delete(md, repeatDay); return nil }); err != nil {
+			return nil, err
+		}
+	}
+	changes := map[string]any{"type": cur.Type, "title": cur.Title, "before": before}
+	maps.Copy(changes, also)
+	if err := tx.Record(ctx, &cur.ID, domain.ActionUpdated, changes); err != nil {
 		return nil, err
 	}
 	return tx.GetEntity(ctx, id, false)
@@ -198,15 +209,7 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 		if e.Type == "file_folder" && e.Metadata["builtin"] != nil {
 			return domain.Invalid("id", "built-in folders cannot be deleted")
 		}
-		along, err := tx.Trash(ctx, id)
-		if err != nil {
-			return err
-		}
-		changes := map[string]any{"type": e.Type, "title": e.Title}
-		if len(along) > 0 {
-			changes["cascade"] = along
-		}
-		return tx.Record(ctx, &id, domain.ActionDeleted, changes)
+		return trash(ctx, tx, e)
 	})
 	if err != nil {
 		return err
@@ -215,7 +218,33 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (s *Service) ListEntities(ctx context.Context, f store.ListFilter) ([]domain.EntitySummary, error) {
+func trash(ctx context.Context, tx *store.Tx, e *domain.Entity) error {
+	along, err := tx.Trash(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	changes := map[string]any{"type": e.Type, "title": e.Title}
+	if len(along) > 0 {
+		changes["cascade"] = along
+	}
+	return tx.Record(ctx, &e.ID, domain.ActionDeleted, changes)
+}
+
+func restore(ctx context.Context, tx *store.Tx, id uuid.UUID, deletion *uuid.UUID) (*domain.Entity, error) {
+	if err := tx.Restore(ctx, id, deletion); err != nil {
+		if live, _ := tx.IsLive(ctx, id); errors.Is(err, domain.ErrNotFound) && live {
+			return nil, domain.Invalid("id", "it is not in the trash")
+		}
+		return nil, err
+	}
+	e, err := tx.GetEntity(ctx, id, false)
+	if err != nil {
+		return nil, err
+	}
+	return e, tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{"type": e.Type, "title": e.Title, "restored": true})
+}
+
+func (s *Service) ListEntities(ctx context.Context, f domain.ListFilter) ([]domain.EntitySummary, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
@@ -286,28 +315,21 @@ func (s *Service) ListTrash(ctx context.Context, types []string, limit, offset i
 }
 
 func (s *Service) RestoreEntity(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
-	var e *domain.Entity
-	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		deletion, err := tx.LastDeletion(ctx, id)
-		if err != nil {
-			return err
-		}
-		if err := tx.Restore(ctx, id, deletion); err != nil {
-			if _, live := tx.GetEntity(ctx, id, false); errors.Is(err, domain.ErrNotFound) && live == nil {
-				return domain.Invalid("id", "it is not in the trash")
-			}
-			return err
-		}
-		if e, err = tx.GetEntity(ctx, id, false); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{"type": e.Type, "title": e.Title, "restored": true})
+	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
+		return restoreLast(ctx, tx, id)
 	})
+}
+
+func restoreLast(ctx context.Context, tx *store.Tx, id uuid.UUID) (*domain.Entity, error) {
+	deletion, err := tx.LastDeletion(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	s.publish(e.Type, id, nil, domain.ActionUpdated)
-	return e, nil
+	e, err := restore(ctx, tx, id, deletion)
+	if err != nil || deletion == nil {
+		return e, err
+	}
+	return e, tx.MarkActivityUndone(ctx, *deletion)
 }
 
 func (s *Service) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {

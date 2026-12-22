@@ -9,7 +9,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-const summaryColumns = `e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.updated_at`
+const summaryColumns = `e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.version, e.updated_at`
 
 type entityQuery struct {
 	types   []string
@@ -20,12 +20,8 @@ type entityQuery struct {
 }
 
 func (q *Queries) queryEntities(ctx context.Context, eq entityQuery) ([]domain.EntitySummary, error) {
-	query, args := `SELECT `+summaryColumns+` FROM entities e WHERE e.deleted_at IS NULL`, []any{}
-	if len(eq.types) > 0 {
-		cond, typeArgs := ofTypes(eq.types)
-		query += cond
-		args = append(args, typeArgs...)
-	}
+	from, args := ofTypes(eq.types)
+	query := `SELECT ` + summaryColumns + from
 	if eq.cond != "" {
 		query += ` AND (` + eq.cond + `)`
 		args = append(args, eq.args...)
@@ -45,7 +41,15 @@ func (q *Queries) queryEntities(ctx context.Context, eq entityQuery) ([]domain.E
 
 func ofTypes(types []string) (string, []any) {
 	if len(types) == 0 {
-		return "", nil
+		return ` FROM entities e WHERE e.deleted_at IS NULL`, nil
+	}
+	only, args := amongTypes(types)
+	return ` FROM entities e INDEXED BY idx_entities_type WHERE e.deleted_at IS NULL` + only, args
+}
+
+func amongTypes(types []string) (string, []any) {
+	if len(types) == 0 {
+		return ``, nil
 	}
 	args := make([]any, len(types))
 	for i, t := range types {
@@ -59,29 +63,31 @@ func (q *Queries) AllOfTypes(ctx context.Context, types ...string) ([]domain.Ent
 }
 
 func (q *Queries) SummariesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.EntitySummary, error) {
-	out := map[uuid.UUID]domain.EntitySummary{}
-	if len(ids) == 0 {
-		return out, nil
-	}
-	ph, args := idArgs(ids)
-	list, err := q.queryEntities(ctx, entityQuery{cond: `e.id IN (` + ph + `)`, args: args})
+	in, err := jsonList(ids)
 	if err != nil {
 		return nil, err
 	}
+	list, err := q.scanSummaries(ctx, `SELECT `+summaryColumns+` FROM entities e WHERE e.id IN (SELECT value FROM json_each(?)) AND e.deleted_at IS NULL AND `+q.sees("e"), in)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]domain.EntitySummary, len(list))
 	for _, it := range list {
 		out[it.ID] = it
 	}
 	return out, nil
 }
 
-func (q *Queries) ScheduleCandidates(ctx context.Context, from, to string) ([]domain.EntitySummary, error) {
+func (q *Queries) ScheduleCandidates(ctx context.Context, from, to string, days Span) ([]domain.EntitySummary, error) {
+	first, last := domain.Timestamp(days.From), domain.Timestamp(days.To)
 	return q.queryEntities(ctx, entityQuery{
 		types: []string{"event", "task"},
-		cond: `e.type = 'event'
-			OR COALESCE(json_extract(e.properties, '$.due_date'), '') = ''
-			OR json_extract(e.properties, '$.due_date') BETWEEN ? AND ?
-			OR (COALESCE(json_extract(e.properties, '$.done'), 0) != 1 AND json_extract(e.properties, '$.due_date') < ?)`,
-		args: []any{from, to, from},
+		cond: `CASE WHEN e.type = 'event' THEN
+				COALESCE(json_extract(e.properties, '$.start'), json_extract(e.properties, '$.start_date')) <= ?
+				AND (json_extract(e.properties, '$.repeat') IS NOT NULL OR COALESCE(json_extract(e.properties, '$.end'), json_extract(e.properties, '$.end_date'), json_extract(e.properties, '$.start')) >= ?)
+			ELSE json_extract(e.properties, '$.due_date') BETWEEN ? AND ?
+				OR (COALESCE(json_extract(e.properties, '$.done'), 0) != 1 AND COALESCE(json_extract(e.properties, '$.due_date'), '') < ?) END`,
+		args: []any{last, first, from, to, from},
 	})
 }
 
@@ -93,4 +99,116 @@ func (q *Queries) OpenTasksDueSince(ctx context.Context, since string) ([]domain
 			AND json_extract(e.properties, '$.due_date') >= ?`,
 		args: []any{since},
 	})
+}
+
+func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {
+	link := "arza:" + targetID.String()
+	return q.queryEntities(ctx, entityQuery{
+		cond: `e.id != ? AND e.id IN (SELECT entity_id FROM entities_fts WHERE entities_fts MATCH ?) AND instr(e.body, ?) > 0`,
+		args: []any{targetID.String(), "body : \"" + strings.NewReplacer(":", " ", "-", " ").Replace(link) + "\"", link},
+	})
+}
+
+func (q *Queries) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	in, err := jsonList(types)
+	if err != nil {
+		return nil, err
+	}
+	return q.scanSummaries(ctx, `SELECT `+summaryColumns+` FROM entities e WHERE e.deleted_at IS NOT NULL
+		AND (json_array_length(?1) = 0 OR e.type IN (SELECT value FROM json_each(?1))) AND `+q.sees("e")+`
+		ORDER BY e.deleted_at DESC, e.id DESC LIMIT ?2 OFFSET ?3`, in, min(limit, 200), max(0, offset))
+}
+
+func (q *Queries) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
+	return q.entities(ctx, `SELECT `+entityColumns+` FROM entities e INDEXED BY idx_entities_type WHERE e.type = 'note' AND e.deleted_at IS NULL
+		AND json_extract(e.properties, '$.pinned') = 1 AND `+q.sees("e")+` ORDER BY e.updated_at DESC, e.id DESC LIMIT 100`)
+}
+
+func (q *Queries) entities(ctx context.Context, query string, args ...any) ([]domain.Entity, error) {
+	rows, err := q.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.Entity{}
+	for rows.Next() {
+		e, err := scanEntity(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *e)
+	}
+	return out, rows.Err()
+}
+
+func (q *Queries) ChildEpisodes(ctx context.Context, parentID uuid.UUID) ([]domain.EntitySummary, error) {
+	return q.queryEntities(ctx, entityQuery{cond: `e.parent_id = ? AND e.type = 'episode'`, args: []any{parentID.String()}, orderBy: episodeOrder})
+}
+
+const episodeOrder = `COALESCE(json_extract(e.properties, '$.season'), 0), COALESCE(json_extract(e.properties, '$.number'), 0), e.created_at`
+
+func (q *Queries) CountShows(ctx context.Context, today string) ([]domain.ShowCount, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT e.parent_id,
+			SUM(COALESCE(json_extract(e.metadata, '$.aired'), '') BETWEEN '0' AND ?), SUM(COALESCE(json_extract(e.properties, '$.done'), 0))
+		FROM entities s JOIN entities e ON e.parent_id = s.id
+		WHERE s.type = 'show' AND s.deleted_at IS NULL AND e.type = 'episode' AND e.deleted_at IS NULL
+			AND json_extract(e.properties, '$.season') > 0 AND `+q.sees("e")+`
+		GROUP BY e.parent_id`, today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []domain.ShowCount{}
+	for rows.Next() {
+		var c domain.ShowCount
+		if err := rows.Scan(&c.ID, &c.Aired, &c.Watched); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+type Progress struct {
+	Total, Watched int
+	Next, NextOut  *uuid.UUID
+}
+
+func (q *Queries) ProgressOf(ctx context.Context, parents []uuid.UUID, today string) (map[uuid.UUID]Progress, error) {
+	in, err := jsonList(parents)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.db.QueryContext(ctx, `SELECT e.parent_id, e.id, COALESCE(json_extract(e.properties, '$.done'), 0),
+			COALESCE(json_extract(e.metadata, '$.aired'), '') <= ?
+		FROM entities e WHERE e.parent_id IN (SELECT value FROM json_each(?)) AND e.type = 'episode' AND e.deleted_at IS NULL AND `+q.sees("e")+`
+		ORDER BY e.parent_id, `+episodeOrder, today, in)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]Progress{}
+	for rows.Next() {
+		var parent, id uuid.UUID
+		var done, isOut bool
+		if err := rows.Scan(&parent, &id, &done, &isOut); err != nil {
+			return nil, err
+		}
+		p := out[parent]
+		p.Total++
+		switch {
+		case done:
+			p.Watched++
+		case p.Next == nil:
+			p.Next = &id
+		}
+		if !done && isOut && p.NextOut == nil {
+			p.NextOut = &id
+		}
+		out[parent] = p
+	}
+	return out, rows.Err()
 }

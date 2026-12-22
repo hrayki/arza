@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"maps"
+	"reflect"
 
 	"github.com/google/uuid"
 
@@ -22,7 +24,10 @@ func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action 
 	return view.ListActivity(ctx, entityID, action, limit, offset)
 }
 
-var errVersionGone = domain.Invalid("id", "that version of the file is no longer kept")
+var (
+	errVersionGone = domain.Invalid("id", "that version of the file is no longer kept")
+	errCannotUndo  = domain.Invalid("id", "activity cannot be undone")
+)
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
 	if _, err := access.Writer(ctx); err != nil {
@@ -32,36 +37,39 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if err != nil {
 		return err
 	}
-	if act, err := view.GetActivity(ctx, activityID); err != nil {
+	act, err := view.GetActivity(ctx, activityID)
+	if err != nil {
 		return err
-	} else if before, ok := act.Changes["content_before"].(map[string]any); ok {
-		s.indexMu.Lock()
-		defer s.indexMu.Unlock()
-		key, _ := before["key"].(string)
-		if kept, err := s.storage.Files().Has(ctx, key); err != nil || !kept {
+	}
+	if act.UndoneAt != nil {
+		return errAlreadyUndone
+	}
+	if degrees := intMeta(act.Changes["rotated"]); degrees != 0 && act.EntityID != nil {
+		_, err := s.rotate(ctx, *act.EntityID, -degrees, func(tx *store.Tx) error {
+			_, err := claimUndo(ctx, tx, activityID)
+			return err
+		})
+		return err
+	}
+	if before, ok := act.Changes["content_before"].(map[string]any); ok {
+		if kept, err := s.storage.Files().Has(ctx, metaString(before, "key")); err != nil {
+			return err
+		} else if !kept {
 			return errVersionGone
 		}
 	}
-	var typ string
-	var eid uuid.UUID
+	typ, id := "settings", uuid.Nil
 	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		act, err := tx.GetActivity(ctx, activityID)
+		act, err := claimUndo(ctx, tx, activityID)
 		if err != nil {
 			return err
-		}
-		if act.UndoneAt != nil {
-			return domain.Invalid("id", "this change is already undone")
 		}
 		if act.EntityID == nil {
-			typ, err = "settings", undoSetting(ctx, tx, act)
-		} else {
-			eid = *act.EntityID
-			typ, err = s.undoEntity(ctx, tx, eid, act)
+			return undoSetting(ctx, tx, act)
 		}
-		if err != nil {
-			return err
-		}
-		return tx.MarkActivityUndone(ctx, activityID)
+		id = *act.EntityID
+		typ, err = undoEntity(ctx, tx, id, act)
+		return err
 	})
 	if err != nil {
 		return err
@@ -69,50 +77,63 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if typ == "file" {
 		s.nudgeFiles()
 	}
-	s.publish(typ, eid, nil, "undone")
+	s.publish(typ, id, nil, "undone")
 	return nil
+}
+
+var errAlreadyUndone = domain.Invalid("id", "this change is already undone")
+
+func claimUndo(ctx context.Context, tx *store.Tx, id uuid.UUID) (*domain.Activity, error) {
+	act, err := tx.GetActivity(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if act.UndoneAt != nil {
+		return nil, errAlreadyUndone
+	}
+	return act, tx.MarkActivityUndone(ctx, id)
 }
 
 func undoSetting(ctx context.Context, tx *store.Tx, act *domain.Activity) error {
 	key, _ := act.Changes["setting"].(string)
 	if !allowedSettings[key] {
-		return domain.Invalid("id", "activity cannot be undone")
+		return errCannotUndo
 	}
-	if ownerOnlySettings[key] && !tx.Who().IsOwner() {
-		return domain.ErrForbidden
-	}
-	return tx.SetSetting(ctx, key, act.Changes["before"])
+	return changeSetting(ctx, tx, key, act.Changes["before"])
 }
 
-func (s *Service) undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Activity) (string, error) {
+func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Activity) (string, error) {
 	cur, err := tx.GetEntity(ctx, id, true)
 	if err != nil {
 		return "", err
 	}
 	switch act.Action {
 	case domain.ActionLinked, domain.ActionUnlinked:
-		return cur.Type, undoLink(ctx, tx, id, act)
+		return cur.Type, undoLink(ctx, tx, cur, act)
 	case domain.ActionCreated:
 		if live, err := tx.IsLive(ctx, id); err != nil || !live {
 			return cur.Type, err
 		}
-		_, err := tx.Trash(ctx, id)
-		return cur.Type, err
+		return cur.Type, trash(ctx, tx, cur)
 	case domain.ActionDeleted:
-		return cur.Type, tx.Restore(ctx, id, &act.ID)
+		_, err := restore(ctx, tx, id, &act.ID)
+		return cur.Type, err
 	case domain.ActionUpdated:
+		if restored, _ := act.Changes["restored"].(bool); restored {
+			return cur.Type, trash(ctx, tx, cur)
+		}
 		if raw, ok := act.Changes["tracks_before"].([]any); ok {
-			return cur.Type, undoMembers(ctx, tx, id, domain.RelationInPlaylist, slotsBefore(raw), false)
+			return cur.Type, undoMembers(ctx, tx, cur, tracksOf, slotsBefore(raw))
 		}
 		if raw, ok := act.Changes["series_before"].([]any); ok {
-			return cur.Type, undoMembers(ctx, tx, id, domain.RelationInSeries, slotsBefore(raw), true)
+			return cur.Type, undoMembers(ctx, tx, cur, titlesOf, slotsBefore(raw))
 		}
 		if before, ok := act.Changes["content_before"].(map[string]any); ok {
-			return cur.Type, undoFileContent(ctx, tx, id, before)
+			return cur.Type, undoFileContent(ctx, tx, cur, before)
 		}
 		return cur.Type, undoEdit(ctx, tx, cur, act)
 	}
-	return cur.Type, nil
+	return cur.Type, errCannotUndo
 }
 
 func slotsBefore(raw []any) []slot {
@@ -138,19 +159,11 @@ func slotsBefore(raw []any) []slot {
 }
 
 func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain.Activity) error {
-	before, ok := act.Changes["before"]
-	if !ok {
-		return domain.Invalid("id", "no prior snapshot to restore")
-	}
-	b, err := json.Marshal(before)
+	t, err := domain.LookupType(cur.Type)
 	if err != nil {
 		return err
 	}
-	var snap entitySnapshot
-	if err := json.Unmarshal(b, &snap); err != nil {
-		return err
-	}
-	t, err := domain.LookupType(cur.Type)
+	snap, err := withoutEdit(ctx, tx, cur, act)
 	if err != nil {
 		return err
 	}
@@ -178,11 +191,88 @@ func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain
 			return domain.Invalid("id", "undoing this would put a folder inside one of its own folders")
 		}
 	}
+	was := snapshotEntity(cur)
 	cur.Title = snap.Title
 	cur.Body = snap.Body
-	cur.Properties = t.KnownProperties(snap.Properties)
+	cur.Properties, _ = t.Accept(snap.Properties)
 	cur.KeepWithheld(t.KnownProperties(act.Withheld()))
 	cur.ParentID = snap.ParentID
 	cur.Locked = snap.Locked
-	return tx.UpdateEntity(ctx, cur, nil)
+	if err := tx.UpdateEntity(ctx, cur, nil); err != nil {
+		return err
+	}
+	changes := map[string]any{"type": cur.Type, "title": cur.Title, "before": was}
+	if fields, ok := act.Changes[metadataBefore].(map[string]any); ok {
+		if changes[metadataBefore], err = patchMetadata(ctx, tx, cur.ID, fields); err != nil {
+			return err
+		}
+	}
+	return tx.Record(ctx, &cur.ID, domain.ActionUpdated, changes)
+}
+
+func withoutEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain.Activity) (entitySnapshot, error) {
+	now := snapshotEntity(cur)
+	now.Properties = cur.Properties
+	before, ok := snapshotIn(act)
+	if !ok {
+		return now, domain.Invalid("id", "no prior snapshot to restore")
+	}
+	after := now
+	next, err := tx.NextEdit(ctx, act)
+	if err != nil {
+		return now, err
+	}
+	if next != nil {
+		if after, ok = snapshotIn(next); !ok {
+			after = now
+		}
+	}
+	if before.Title != after.Title {
+		now.Title = before.Title
+	}
+	if !same(before.Body, after.Body) {
+		now.Body = before.Body
+	}
+	if !same(before.ParentID, after.ParentID) {
+		now.ParentID = before.ParentID
+	}
+	if before.Locked != after.Locked {
+		now.Locked = before.Locked
+	}
+	now.Properties = maps.Clone(now.Properties)
+	for key, was := range before.Properties {
+		if became, kept := after.Properties[key]; !kept || !reflect.DeepEqual(was, became) {
+			now.Properties[key] = was
+		}
+	}
+	for key := range after.Properties {
+		if _, had := before.Properties[key]; !had {
+			delete(now.Properties, key)
+		}
+	}
+	return now, nil
+}
+
+func snapshotIn(act *domain.Activity) (snap entitySnapshot, ok bool) {
+	b, err := json.Marshal(act.Changes["before"])
+	return snap, err == nil && act.Changes["before"] != nil && json.Unmarshal(b, &snap) == nil
+}
+
+func same[T comparable](a, b *T) bool { return a == b || (a != nil && b != nil && *a == *b) }
+
+const metadataBefore = "metadata_before"
+
+func patchMetadata(ctx context.Context, tx *store.Tx, id uuid.UUID, fields map[string]any) (was map[string]any, err error) {
+	was = map[string]any{}
+	return was, tx.ChangeMetadata(ctx, id, func(md map[string]any) error {
+		for key, value := range fields {
+			was[key] = md[key]
+			if value == nil {
+				delete(md, key)
+			} else {
+				md[key] = value
+			}
+		}
+		return nil
+	})
 }

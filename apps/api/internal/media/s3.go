@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -152,9 +152,19 @@ func (s *S3) Put(ctx context.Context, key string, data []byte, contentType strin
 }
 
 func (s *S3) PutStream(ctx context.Context, key string, r io.Reader, contentType string) error {
-	_, err := s.client.PutObject(ctx, s.bucket, key, r, -1,
+	_, err := s.client.PutObject(ctx, s.bucket, key, uncut{r}, -1,
 		minio.PutObjectOptions{ContentType: contentType, PartSize: 16 << 20})
 	return err
+}
+
+type uncut struct{ r io.Reader }
+
+func (u uncut) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		err = fmt.Errorf("the content was cut short: %w", err)
+	}
+	return n, err
 }
 
 func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
@@ -184,24 +194,16 @@ func (s *S3) Has(ctx context.Context, key string) (bool, error) {
 	return true, nil
 }
 
-func (s *S3) List(ctx context.Context, prefix string) ([]string, error) {
-	var keys []string
-	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
-		if obj.Err != nil {
-			return nil, obj.Err
+func (s *S3) List(ctx context.Context, prefix string) iter.Seq2[Stored, error] {
+	return func(yield func(Stored, error) bool) {
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+			if !yield(Stored{obj.Key, obj.LastModified}, obj.Err) || obj.Err != nil {
+				return
+			}
 		}
-		keys = append(keys, obj.Key)
 	}
-	sort.Strings(keys)
-	return keys, nil
-}
-
-func (s *S3) Move(ctx context.Context, from, to string) error {
-	if _, err := s.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: s.bucket, Object: to},
-		minio.CopySrcOptions{Bucket: s.bucket, Object: from}); err != nil {
-		return err
-	}
-	return s.Delete(ctx, from)
 }
 
 func (s *S3) Delete(ctx context.Context, key string) error {
@@ -237,7 +239,7 @@ func (s *S3) StartParts(ctx context.Context, key, contentType string) (string, e
 		minio.PutObjectOptions{ContentType: contentType, CacheControl: "public, max-age=31536000, immutable"})
 }
 
-func (s *S3) PutPart(ctx context.Context, key, upload string, n int, r io.Reader, size int64, _ bool) (string, error) {
+func (s *S3) PutPart(ctx context.Context, key, upload string, n int, r io.Reader, size int64) (string, error) {
 	part, err := minio.Core{Client: s.client}.PutObjectPart(ctx, s.bucket, key, upload, n, r, size, minio.PutObjectPartOptions{})
 	return part.ETag, err
 }
@@ -252,5 +254,22 @@ func (s *S3) FinishParts(ctx context.Context, key, upload string, parts []string
 }
 
 func (s *S3) AbortParts(ctx context.Context, key, upload string) error {
-	return minio.Core{Client: s.client}.AbortMultipartUpload(ctx, s.bucket, key, upload)
+	err := minio.Core{Client: s.client}.AbortMultipartUpload(ctx, s.bucket, key, upload)
+	if answered(err).Code == minio.NoSuchUpload {
+		return nil
+	}
+	return err
+}
+
+func (s *S3) Unfinished(ctx context.Context) ([]Unfinished, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	var out []Unfinished
+	for u := range s.client.ListIncompleteUploads(ctx, s.bucket, "files/", true) {
+		if u.Err != nil {
+			return nil, u.Err
+		}
+		out = append(out, Unfinished{Key: u.Key, Upload: u.UploadID, Started: u.Initiated})
+	}
+	return out, nil
 }

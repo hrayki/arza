@@ -99,7 +99,36 @@ func arrange(old, chosen []slot, explicit bool) []slot {
 	return final
 }
 
-func undoMembers(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType string, before []slot, explicit bool) error {
+type memberList struct {
+	relation, before string
+	explicit         bool
+}
+
+var (
+	tracksOf = memberList{relation: domain.RelationInPlaylist, before: "tracks_before"}
+	titlesOf = memberList{relation: domain.RelationInSeries, before: "series_before", explicit: true}
+)
+
+func changeMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l memberList, change func(old []slot) ([]slot, error)) error {
+	old, err := listSlots(ctx, tx, e.ID, l.relation, hiddenOrTrashed)
+	if err != nil {
+		return err
+	}
+	before := make([]map[string]any, 0, len(old))
+	for _, sl := range old {
+		before = append(before, map[string]any{"id": sl.id.String(), "position": sl.pos, "label": sl.label})
+	}
+	next, err := change(old)
+	if err != nil {
+		return err
+	}
+	if err := storeSlots(ctx, tx, e.ID, l.relation, next); err != nil {
+		return err
+	}
+	return tx.Record(ctx, &e.ID, domain.ActionUpdated, map[string]any{"type": e.Type, "title": e.Title, l.before: before})
+}
+
+func undoMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l memberList, before []slot) error {
 	back := map[uuid.UUID]bool{}
 	var chosen []slot
 	for _, sl := range before {
@@ -111,11 +140,10 @@ func undoMembers(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType st
 		back[sl.id] = true
 		chosen = append(chosen, sl)
 	}
-	old, err := listSlots(ctx, tx, listID, relType, func(m store.Member) bool {
-		return m.Hidden || (m.Trashed && !back[m.ID])
+	return changeMembers(ctx, tx, e, l, func([]slot) ([]slot, error) {
+		old, err := listSlots(ctx, tx, e.ID, l.relation, func(m store.Member) bool {
+			return m.Hidden || (m.Trashed && !back[m.ID])
+		})
+		return arrange(old, chosen, l.explicit), err
 	})
-	if err != nil {
-		return err
-	}
-	return storeSlots(ctx, tx, listID, relType, arrange(old, chosen, explicit))
 }

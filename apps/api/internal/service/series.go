@@ -60,7 +60,7 @@ func summaryFromEntity(e *domain.Entity) domain.EntitySummary {
 	return domain.EntitySummary{
 		ID: e.ID, Type: e.Type, Title: e.Title, ParentID: e.ParentID,
 		Properties: e.Properties, Metadata: e.Metadata, Locked: e.Locked,
-		Builtin: builtin, UpdatedAt: e.UpdatedAt,
+		Builtin: builtin, Version: e.Version, UpdatedAt: e.UpdatedAt,
 	}
 }
 
@@ -72,7 +72,7 @@ func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, er
 	if kind != "" && !slices.Contains(domain.SeriesKinds, kind) {
 		return nil, domain.Invalid("kind", "unsupported series kind %q", kind)
 	}
-	list, err := view.ListEntities(ctx, store.ListFilter{Types: []string{"series"}, Limit: 500})
+	list, err := view.ListEntities(ctx, domain.ListFilter{Types: []string{"series"}, Limit: 500})
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +84,10 @@ func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, er
 	for _, r := range rels {
 		bySeries[r.SourceID] = append(bySeries[r.SourceID], r)
 	}
+	live, err := membersOf(ctx, view, rels)
+	if err != nil {
+		return nil, err
+	}
 
 	out := make([]SeriesView, 0, len(list))
 	for _, ser := range list {
@@ -92,10 +96,7 @@ func (s *Service) ListSeries(ctx context.Context, kind string) ([]SeriesView, er
 			continue
 		}
 		collapse, _ := ser.Properties["collapse"].(bool)
-		items, done, err := seriesItems(ctx, view, bySeries[ser.ID])
-		if err != nil {
-			return nil, err
-		}
+		items, done := seriesItems(live, bySeries[ser.ID])
 		out = append(out, SeriesView{
 			Series:   ser,
 			Kind:     sk,
@@ -128,10 +129,11 @@ func (s *Service) GetSeries(ctx context.Context, id uuid.UUID) (*SeriesDetail, e
 		return nil, err
 	}
 	rels = slices.DeleteFunc(rels, func(r domain.Relation) bool { return r.Type != domain.RelationInSeries || r.SourceID != id })
-	items, done, err := seriesItems(ctx, view, rels)
+	live, err := membersOf(ctx, view, rels)
 	if err != nil {
 		return nil, err
 	}
+	items, done := seriesItems(live, rels)
 	sk, _ := e.Properties["kind"].(string)
 	collapse, _ := e.Properties["collapse"].(bool)
 	return &SeriesDetail{
@@ -205,15 +207,15 @@ func (s *Service) EntitySeries(ctx context.Context, itemID uuid.UUID) ([]ItemSer
 	return out, nil
 }
 
-func seriesItems(ctx context.Context, view *store.Queries, rels []domain.Relation) ([]SeriesItem, int, error) {
+func membersOf(ctx context.Context, view *store.Queries, rels []domain.Relation) (map[uuid.UUID]domain.EntitySummary, error) {
 	ids := make([]uuid.UUID, 0, len(rels))
 	for _, r := range rels {
 		ids = append(ids, r.TargetID)
 	}
-	live, err := view.SummariesOf(ctx, ids)
-	if err != nil {
-		return nil, 0, err
-	}
+	return view.SummariesOf(ctx, ids)
+}
+
+func seriesItems(live map[uuid.UUID]domain.EntitySummary, rels []domain.Relation) ([]SeriesItem, int) {
 	items := make([]SeriesItem, 0, len(rels))
 	done := 0
 	for i, r := range rels {
@@ -230,5 +232,5 @@ func seriesItems(ctx context.Context, view *store.Queries, rels []domain.Relatio
 		}
 		items = append(items, SeriesItem{Item: e, Position: pos, Label: r.Label})
 	}
-	return items, done, nil
+	return items, done
 }

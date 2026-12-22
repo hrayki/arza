@@ -110,7 +110,7 @@ func viewHTML(name, title string) string {
 		read("bridge.js") + "\n" + read(name+".js") + `</script></body></html>`
 }
 
-func registerApps(s *mcp.Server, svc *service.Service) {
+func registerApps(s *mcp.Server) {
 	uiMeta := mcp.Meta{"ui": map[string]any{
 		"csp":           map[string]any{"resourceDomains": coverDomains},
 		"prefersBorder": false,

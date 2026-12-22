@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func (s *Server) registerItems() {
@@ -22,6 +21,8 @@ func (s *Server) registerItems() {
 			Type     string `query:"type"`
 			ParentID string `query:"parent_id"`
 			RootOnly bool   `query:"root_only"`
+			Kind     string `query:"kind" doc:"Only files of this kind: image, pdf, document, text, video, audio or other."`
+			Newest   bool   `query:"newest" doc:"List the newest first, not the last changed."`
 			Limit    int    `query:"limit"`
 			Offset   int    `query:"offset"`
 		}) (*out[[]domain.EntitySummary], error) {
@@ -29,8 +30,8 @@ func (s *Server) registerItems() {
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			res, err := s.svc.ListEntities(ctx, store.ListFilter{
-				Types: commaList(in.Type), ParentID: pid, RootOnly: in.RootOnly, Limit: in.Limit, Offset: in.Offset,
+			res, err := s.svc.ListEntities(ctx, domain.ListFilter{
+				Types: commaList(in.Type), ParentID: pid, RootOnly: in.RootOnly, Kind: in.Kind, Newest: in.Newest, Limit: in.Limit, Offset: in.Offset,
 			})
 			return answer(ctx, s, res, err)
 		})

@@ -97,10 +97,6 @@ func ParseSigningKeys(edBase64, mldsaBase64 string) (*SigningKeys, error) {
 	return &SigningKeys{Ed25519: edKey, MLDSA: pq}, nil
 }
 
-func (k *SigningKeys) Public() *ReleaseKeys {
-	return &ReleaseKeys{Ed25519: k.Ed25519.Public().(ed25519.PublicKey), MLDSA: k.MLDSA.PublicKey()}
-}
-
 func (k *SigningKeys) Sign(data []byte) (Signatures, error) {
 	digest := sha256.Sum256(data)
 	pq, err := k.MLDSA.Sign(nil, data, &mldsa.Options{Context: mldsaContext})

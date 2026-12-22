@@ -112,6 +112,16 @@ export const patterns = {
     find: matches(/\bexec\.Command(Context)?\(/g),
     instead: "use run in internal/files/run.go, which keeps the server's keys from the program and stops it when it hangs",
   },
+  "SQL outside internal/store and internal/db": {
+    in: (path) => /^apps\/api\/internal\/(?!store\/|db\/|testtools\/).*\.go$/.test(path) && !isTest(path),
+    find: matches(/\.((Query|QueryRow|Exec|Prepare)Context|QueryRow|Exec|Prepare)\(/g),
+    instead: "add a method to internal/store, which hides locked items from AI clients and whose test runs every statement",
+  },
+  "internal/store in the HTTP API and MCP server": {
+    in: (path) => /^apps\/api\/internal\/(httpapi|mcpserver)\/.*\.go$/.test(path) && !isTest(path),
+    find: (f) => [...f.text.matchAll(/"[^"\n]*\/internal\/store"/g)].map((m) => m.index),
+    instead: "call internal/service, and put a type both need in internal/domain",
+  },
   "Kotlin comments": { in: (path) => kotlin.test(path), find: prose, instead: "say it in the code, or in docs/" },
 }
 

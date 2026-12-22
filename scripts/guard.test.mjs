@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { compare, count, patterns } from "./guard.mjs"
 
 const places = (name, path, text, ...others) => count([{ path, text }, ...others])[name].map((p) => p.line)
-const [ignored, sleeps, casts, storage, bang, goComments, tsComments, programs, kotlinComments] = Object.keys(patterns)
+const [ignored, sleeps, casts, storage, bang, goComments, tsComments, programs, sql, storeImports, kotlinComments] = Object.keys(patterns)
 
 test("Go results ignored with _ are the ones that drop an error", () => {
   const text = `package a
@@ -51,6 +51,20 @@ test("the server starts programs from one file", () => {
   assert.deepEqual(places(programs, "apps/api/internal/files/run.go", text), [])
   assert.deepEqual(places(programs, "apps/api/cmd/dev/main.go", text), [])
   assert.deepEqual(places(programs, "apps/api/internal/servertest/servertest.go", text), [])
+})
+
+test("SQL runs in the store and nowhere else", () => {
+  const text = "package a\n\nvar r = db.QueryRowContext(ctx, `SELECT 1`)\nvar s = tx.Exec(`DELETE`)\nvar q = u.Query()\n"
+  assert.deepEqual(places(sql, "apps/api/internal/service/a.go", text), [3, 4])
+  assert.deepEqual(places(sql, "apps/api/internal/store/a.go", text), [])
+  assert.deepEqual(places(sql, "apps/api/internal/service/a_test.go", text), [])
+})
+
+test("the HTTP API and MCP server don't import the store", () => {
+  const text = 'package a\n\nimport (\n\t"example.com/arza/internal/storefront"\n\t"example.com/arza/internal/store"\n)\n'
+  assert.deepEqual(places(storeImports, "apps/api/internal/httpapi/a.go", text), [5])
+  assert.deepEqual(places(storeImports, "apps/api/internal/mcpserver/a.go", text), [5])
+  assert.deepEqual(places(storeImports, "apps/api/internal/service/a.go", text), [])
 })
 
 test("casts that turn type checking off are counted, others aren't", () => {

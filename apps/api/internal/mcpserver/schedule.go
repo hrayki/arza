@@ -56,7 +56,7 @@ func registerSchedule(s *mcp.Server, svc *service.Service) {
 		if in.Done != nil {
 			done = *in.Done
 		}
-		res, err := svc.CompleteTask(ctx, id, done)
+		res, err := svc.CompleteTask(ctx, id, done, "")
 		if err != nil {
 			return nil, err
 		}

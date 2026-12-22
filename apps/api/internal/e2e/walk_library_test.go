@@ -366,7 +366,7 @@ func (b *builder) schedule() {
 			id    uuid.UUID
 			title string
 		}{{task, "Dentist"}, {quietTask, "Zanzibar appointment"}, {event, "Party"}, {quietEvent, "Zanzibar party"}} {
-			if err := tx.InsertNotification(context.Background(), store.Notification{ID: domain.NewID(), Kind: "reminder", Title: n.title, Body: "Due", EntityID: &n.id}); err != nil {
+			if err := tx.InsertNotification(context.Background(), domain.Notification{ID: domain.NewID(), CreatedAt: time.Now(), Kind: "reminder", Title: n.title, Body: "Due", EntityID: &n.id}); err != nil {
 				return err
 			}
 		}
@@ -419,7 +419,7 @@ func (b *builder) index() {
 		b.t.Fatalf("%d files weren't indexed", left)
 	}
 	for name, yearsAgo := range map[string]int{"wave": 1, "sunset": 1, "harbour": 3} {
-		run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.taken_at', ?) WHERE id = ?`, time.Now().UTC().AddDate(-yearsAgo, 0, 0).Format(time.RFC3339), b.lib.names[name])
+		run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.taken_at', ?) WHERE id = ?`, domain.Timestamp(time.Now().AddDate(-yearsAgo, 0, 0)), b.lib.names[name])
 	}
 	_, err := b.svc.ListPhotoDuplicates(b.owner)
 	b.ok(err)
@@ -442,7 +442,7 @@ func (b *builder) afterLocking() {
 	for name, folder := range map[string]*uuid.UUID{"upload": &inbox, "secret_upload": &drop} {
 		up, err := b.svc.StartUpload(b.ai, name+".txt", "text/plain", 5, folder)
 		b.ok(err)
-		b.ok(b.svc.PutUploadPart(b.ai, up.ID, 1, strings.NewReader(name[:5]), 5))
+		b.ok(b.svc.PutUploadPart(b.ai, up.ID, 1, strings.NewReader(name[:5])))
 		b.lib.names[name] = up.ID.String()
 	}
 	link := func(info *service.FileLinkInfo, err error) string {

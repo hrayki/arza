@@ -33,7 +33,9 @@ type Service struct {
 	cacher          *media.Cacher
 	push            push.Sender
 	fileNudge       chan struct{}
-	indexMu         sync.Mutex
+	blobs           *blobs
+	oneFile         oneAtATime
+	importing       sync.Mutex
 	httpClient      *http.Client
 	updateMu        sync.Mutex
 	updateCache     *UpdateInfo
@@ -67,6 +69,7 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		codeTries:  map[string]int{},
 		httpClient: httpClient,
 	}
+	s.blobs = newBlobs(mgr.Files(), s.library, log)
 	s.streams, s.endStreams = context.WithCancel(context.Background())
 	if cfg.PushRelay != "" && cfg.PushRelay != "off" {
 		s.push = &push.Relay{URL: cfg.PushRelay}
@@ -100,9 +103,13 @@ func (s *Service) StartBackground(ctx context.Context) {
 	}
 }
 
+type builtinFolder struct{ key, title string }
+
+var builtinFolders = []builtinFolder{{"music", "Music"}, {"photos", "Photos"}}
+
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
 	return s.library.Server(ctx, func(tx *store.Admin) error {
-		for _, b := range []struct{ key, title string }{{"music", "Music"}, {"photos", "Photos"}} {
+		for _, b := range builtinFolders {
 			if _, err := tx.BuiltinFolder(ctx, b.key); err == nil {
 				continue
 			} else if !errors.Is(err, domain.ErrNotFound) {
@@ -185,37 +192,53 @@ func (s *Service) GetSettingString(ctx context.Context, key, fallback string) st
 	return fallback
 }
 
+func (s *Service) ownersZone(ctx context.Context) *time.Location {
+	zone, err := time.LoadLocation(s.GetSettingString(ctx, "time_zone", "UTC"))
+	if err != nil {
+		return time.UTC
+	}
+	return zone
+}
+
+func (s *Service) zoneFor(ctx context.Context, asked string) (*time.Location, error) {
+	if s.GetSettingString(ctx, "time_zone", "") != "" || asked == "" {
+		return s.ownersZone(ctx), nil
+	}
+	zone, err := time.LoadLocation(asked)
+	if err != nil {
+		return nil, domain.Invalid("tz", "unknown time zone %q", asked)
+	}
+	return zone, nil
+}
+
 func (s *Service) UpdateSetting(ctx context.Context, key string, value any) error {
-	who, err := access.Writer(ctx)
-	if err != nil {
-		return err
-	}
-	if !allowedSettings[key] {
-		return domain.Invalid("key", "unknown setting %q", key)
-	}
-	if ownerOnlySettings[key] && !who.IsOwner() {
-		return domain.ErrForbidden
-	}
-	value, err = validSetting(key, value)
-	if err != nil {
-		return err
-	}
-	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		current, err := tx.GetSettings(ctx)
-		if err != nil {
-			return err
-		}
-		if err := tx.SetSetting(ctx, key, value); err != nil {
-			return err
-		}
-		return tx.Record(ctx, nil, domain.ActionUpdated,
-			map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value})
-	})
-	if err != nil {
+	if err := s.library.Change(ctx, func(tx *store.Tx) error { return changeSetting(ctx, tx, key, value) }); err != nil {
 		return err
 	}
 	s.publish("settings", uuid.Nil, nil, "updated")
 	return nil
+}
+
+func changeSetting(ctx context.Context, tx *store.Tx, key string, value any) error {
+	if !allowedSettings[key] {
+		return domain.Invalid("key", "unknown setting %q", key)
+	}
+	if ownerOnlySettings[key] && !tx.Who().IsOwner() {
+		return domain.ErrForbidden
+	}
+	value, err := validSetting(key, value)
+	if err != nil {
+		return err
+	}
+	current, err := tx.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.SetSetting(ctx, key, value); err != nil {
+		return err
+	}
+	return tx.Record(ctx, nil, domain.ActionUpdated,
+		map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value})
 }
 
 var settingLabels = map[string]string{

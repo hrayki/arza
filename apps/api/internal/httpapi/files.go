@@ -22,6 +22,18 @@ import (
 const formInMemory = 32 << 20
 
 func (s *Server) registerFiles() {
+	huma.Register(s.api, huma.Operation{OperationID: "listFileFolders", Method: http.MethodGet, Path: "/api/v1/files/folders"},
+		func(ctx context.Context, in *struct {
+			ParentID string `query:"parent_id"`
+		}) (*out[[]domain.FolderContents], error) {
+			parent, err := domain.ParseOptionalID("parent_id", in.ParentID)
+			if err != nil {
+				return nil, s.refuse(ctx, err)
+			}
+			res, err := s.svc.FoldersIn(ctx, parent)
+			return answer(ctx, s, res, err)
+		})
+
 	huma.Register(s.api, huma.Operation{OperationID: "startUpload", Method: http.MethodPost, Path: "/api/v1/uploads"},
 		func(ctx context.Context, in *struct {
 			Body struct {
@@ -121,11 +133,11 @@ func (s *Server) handleUploadPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	part, err := strconv.Atoi(r.PathValue("part"))
-	if err != nil || part < 1 {
+	if err != nil {
 		s.fail(w, r, domain.Invalid("part", "must be a number from 1"))
 		return
 	}
-	if err := s.svc.PutUploadPart(r.Context(), id, part, upload(w, r, service.DefaultChunkSize), r.ContentLength); err != nil {
+	if err := s.svc.PutUploadPart(r.Context(), id, part, upload(w, r, service.DefaultChunkSize+1)); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -145,10 +157,10 @@ func (s *Server) serveFile(variant string) http.HandlerFunc {
 			return
 		}
 		defer blob.Body.Close()
-		if service.EditableFile(blob.Mime, blob.Name) {
-			w.Header().Set("Cache-Control", "private, no-cache")
-		} else {
+		if r.URL.Query().Has("v") {
 			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "private, no-cache")
 		}
 		w.Header().Set("ETag", `"`+blob.Key+`"`)
 		serveBlob(w, r, blob, r.URL.Query().Get("download") == "1")

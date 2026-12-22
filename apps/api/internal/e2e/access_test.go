@@ -470,13 +470,13 @@ func TestUploadsAreRefusedOnceTheirFolderIsLocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutUploadPart(ai, up.ID, 1, strings.NewReader("hello"), 5); err != nil {
+	if err := svc.PutUploadPart(ai, up.ID, 1, strings.NewReader("hello")); err != nil {
 		t.Fatal(err)
 	}
 	setLock(t, svc, folder, true)
 	missing := domain.NewID()
 	sameAnswer(t, "send a part", up.ID, missing, func(id uuid.UUID) error {
-		return svc.PutUploadPart(ai, id, 1, strings.NewReader("hallo"), 5)
+		return svc.PutUploadPart(ai, id, 1, strings.NewReader("hallo"))
 	})
 	sameAnswer(t, "finish", up.ID, missing, func(id uuid.UUID) error {
 		_, _, err := svc.FinishUpload(ai, id)

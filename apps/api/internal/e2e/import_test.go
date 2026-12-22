@@ -6,14 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
 func importZip(t *testing.T, manifest map[string]any, files map[string]string) []byte {
@@ -37,6 +41,14 @@ func importZip(t *testing.T, manifest map[string]any, files map[string]string) [
 	return buf.Bytes()
 }
 
+func leftOut(res *service.ImportResult) string {
+	var parts []string
+	for _, l := range res.LeftOut {
+		parts = append(parts, fmt.Sprintf("%d %s", l.Count, l.What))
+	}
+	return strings.Join(parts, "; ")
+}
+
 func TestImportCannotWriteOrReadOutsideItsFiles(t *testing.T) {
 	svc, dir := newTestService(t)
 	if err := svc.EnsureDevAccount(context.Background(), "owner", "arza-dev-password"); err != nil {
@@ -58,7 +70,7 @@ func TestImportCannotWriteOrReadOutsideItsFiles(t *testing.T) {
 		}
 	}
 	data := importZip(t,
-		map[string]any{"version": 2, "entities": []any{
+		map[string]any{"version": 3, "entities": []any{
 			file(good, goodKey),
 			file(traversing, "../secret.txt"),
 			file(storeKey, "snapshots/latest.db"),
@@ -73,9 +85,9 @@ func TestImportCannotWriteOrReadOutsideItsFiles(t *testing.T) {
 	if _, err := svc.ImportZip(aiCtx("Some client"), bytes.NewReader(data)); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("an AI client could import: %v", err)
 	}
-	n, err := svc.ImportZip(uctx, bytes.NewReader(data))
-	if err != nil || n != 3 {
-		t.Fatalf("import: n=%d err=%v", n, err)
+	res, err := svc.ImportZip(uctx, bytes.NewReader(data))
+	if err != nil || res.Imported != 3 || leftOut(res) != "2 files without content, because the export doesn't have it" {
+		t.Fatalf("import: %+v err=%v", res, err)
 	}
 
 	for _, p := range []string{filepath.Join(dir, "..", "escaped.txt"), filepath.Join(dir, "escaped.txt"), filepath.Join(dir, "bin", "arza"), filepath.Join(dir, "files", "snapshots", "planted.db")} {
@@ -129,9 +141,13 @@ func TestExportWithRemovedTypesAndFieldsImportsTheRest(t *testing.T) {
 		"settings":  map[string]any{"currency": "EUR", "weight_unit": "kg", "theme": "dark"},
 	}, map[string]string{"blobs/" + key: "oat milk"})
 
-	n, err := svc.ImportZip(ctx, bytes.NewReader(data))
-	if err != nil || n != 3 {
-		t.Fatalf("imported %d items, want the file, the note and the event: %v", n, err)
+	res, err := svc.ImportZip(ctx, bytes.NewReader(data))
+	want := "3 items of a kind this version doesn't have; 3 properties that made no sense; 2 links between items that aren't both here"
+	if err != nil || res.Imported != 3 || leftOut(res) != want {
+		t.Fatalf("imported %+v, want the file, the note and the event: %v", res, err)
+	}
+	if theme, err := svc.GetSettings(ctx); err != nil || theme["theme"] != "dark" {
+		t.Fatalf("the settings: %v %v, want the dark theme", theme, err)
 	}
 	if got := readVariant(t, svc, ctx, receipt, "content"); string(got) != "oat milk" {
 		t.Fatalf("the file attached to a transaction holds %q", got)
@@ -144,8 +160,127 @@ func TestExportWithRemovedTypesAndFieldsImportsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"all_day": true, "start_date": "2026-06-01", "end_date": "2026-06-01", "repeat": "monthly", "repeat_every": 1.0}
-	if !maps.Equal(e.Properties, want) {
-		t.Fatalf("the event holds %v, want %v", e.Properties, want)
+	kept := map[string]any{"all_day": true, "start_date": "2026-06-01", "end_date": "2026-06-01", "repeat": "monthly", "repeat_every": 1.0}
+	if !maps.Equal(e.Properties, kept) {
+		t.Fatalf("the event holds %v, want %v", e.Properties, kept)
+	}
+}
+
+func TestImportDropsOnlyWhatIsWrong(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	ids := map[string]uuid.UUID{}
+	item := func(name, typ string, parent string, props, metadata any) map[string]any {
+		if _, ok := ids[name]; !ok {
+			ids[name] = uuid.New()
+		}
+		e := map[string]any{"id": ids[name], "type": typ, "title": name, "properties": props, "metadata": metadata, "version": 1,
+			"created_at": "2026-06-01T00:00:00Z", "updated_at": "2026-06-01T00:00:00Z"}
+		if parent != "" {
+			if _, ok := ids[parent]; !ok {
+				ids[parent] = uuid.New()
+			}
+			e["parent_id"] = ids[parent]
+		}
+		return e
+	}
+	none := map[string]any{}
+	badDate := item("dated", "note", "", none, none)
+	badDate["created_at"], badDate["body"] = "yesterday", "kept"
+	manifest := map[string]any{"version": 3,
+		"entities": []any{
+			item("short start", "event", "", map[string]any{"start": "now", "repeat": "daily", "repeat_until": "2026-07-01"}, none),
+			item("odd task", "task", "", map[string]any{"due_date": "2026-06-05", "priority": "urgent", "repeat": "daily", "done": "no"}, none),
+			item("book", "book", "", map[string]any{"status": "reading"}, map[string]any{"authors": "Terry Pratchett", "genres": []any{"Fantasy", 7}, "year": map[string]any{}, "overview": "A story", "provider": "openlibrary", "provider_id": "OL1W"}),
+			item("listed", "note", "", []any{"not", "an object"}, "nor this"),
+			item("listed", "note", "", none, none),
+			item("left", "folder", "right", none, none),
+			item("right", "folder", "left", none, none),
+			item("lost", "note", "a folder the export lacks", none, none),
+			item("episode", "episode", "a show the export lacks", none, none),
+			item("saga", "series", "", map[string]any{"kind": "book"}, none),
+			map[string]any{"type": "note", "title": "no id"},
+			badDate,
+		},
+		"relations": []any{
+			map[string]any{"id": uuid.New(), "source_id": ids["saga"], "target_id": ids["book"], "type": "in_series", "position": 2, "created_at": "2026-06-01T00:00:00Z"},
+			map[string]any{"id": uuid.New(), "source_id": ids["saga"], "target_id": ids["dated"], "type": "in_series", "created_at": "2026-06-01T00:00:00Z"},
+		},
+		"settings": map[string]any{"theme": "purple", "storage_mode": "local"},
+	}
+	res, err := svc.ImportZip(ctx, bytes.NewReader(importZip(t, manifest, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "2 damaged items; 1 episodes whose show isn't in the export; 1 items moved to the top and locked, because their folder isn't in the export; " +
+		"3 properties that made no sense; 6 details that made no sense; 1 links between items that aren't both here; 1 settings that made no sense"
+	if res.Imported != 9 || leftOut(res) != want {
+		t.Errorf("imported %d, left out %s\nwant %s", res.Imported, leftOut(res), want)
+	}
+	get := func(name string) *domain.Entity {
+		t.Helper()
+		e, err := svc.GetEntity(ctx, ids[name])
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return e
+	}
+	if task := get("odd task"); !maps.Equal(task.Properties, map[string]any{"due_date": "2026-06-05", "repeat": "daily", "repeat_every": 1.0}) {
+		t.Errorf("the task holds %v", task.Properties)
+	}
+	book := get("book")
+	if book.Properties["status"] != "in_progress" || book.Metadata["authors"] != nil || book.Metadata["genres"] != nil || book.Metadata["year"] != nil || book.Metadata["overview"] != "A story" {
+		t.Errorf("the book holds %v and %v", book.Properties, book.Metadata)
+	}
+	if note := get("dated"); note.Body == nil || *note.Body != "kept" || note.CreatedAt.IsZero() {
+		t.Errorf("a note with a wrong date: %+v", note)
+	}
+	if left, right := get("left"), get("right"); (left.ParentID == nil) == (right.ParentID == nil) {
+		t.Errorf("folders inside each other: %v and %v", left.ParentID, right.ParentID)
+	}
+	if lost := get("lost"); lost.ParentID != nil || !lost.Locked {
+		t.Errorf("an item whose folder is missing: parent %v, locked %v", lost.ParentID, lost.Locked)
+	}
+	if known, err := everything(svc).FindByExternalID(ctx, "openlibrary", "OL1W"); err != nil || known == nil || known.ID != ids["book"] {
+		t.Errorf("the catalogs don't know the book is here: %v %v", known, err)
+	}
+	if _, err := svc.ListSchedule(ctx, "", "", ""); err != nil {
+		t.Errorf("the schedule: %v", err)
+	}
+	fixed := map[string]any{"start": "2026-06-01T10:00:00Z"}
+	if _, err := svc.UpdateEntity(ctx, ids["short start"], service.UpdateEntityInput{Properties: fixed}); err != nil {
+		t.Errorf("an event imported without its start can't be repaired: %v", err)
+	}
+}
+
+func TestExportNamesTheFilesItCouldNotRead(t *testing.T) {
+	svc, dir := newTestService(t)
+	ctx := userCtx("owner")
+	for _, name := range []string{"here.txt", "gone.txt"} {
+		if _, _, err := svc.UploadFile(ctx, name, "text/plain", strings.NewReader(name), int64(len(name)), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := scan[string](t, svc, `SELECT json_extract(metadata, '$.key') FROM entities WHERE title = 'gone.txt'`)
+	if err := os.Remove(filepath.Join(dir, "files", gone)); err != nil {
+		t.Fatal(err)
+	}
+	for name, export := range map[string]func(context.Context, io.Writer) error{"backup": svc.ExportZip, "readable": svc.ExportReadableZip} {
+		var buf bytes.Buffer
+		if err := export(ctx, &buf); err != nil {
+			t.Fatal(err)
+		}
+		zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := zr.Open("MISSING.txt")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		text, _ := io.ReadAll(f)
+		if !strings.Contains(string(text), "gone.txt") || strings.Contains(string(text), "here.txt") {
+			t.Errorf("%s says %q", name, text)
+		}
 	}
 }

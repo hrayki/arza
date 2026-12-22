@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type signedIn[T any] = struct {
@@ -180,13 +179,13 @@ func (s *Server) registerAccount() {
 				Scope string `json:"scope,omitempty"`
 			}
 		}) (*out[struct {
-			Token string          `json:"token"`
-			Item  *store.APIToken `json:"item"`
+			Token string           `json:"token"`
+			Item  *domain.APIToken `json:"item"`
 		}], error) {
 			raw, item, err := s.svc.CreateAPIToken(ctx, in.Body.Name, in.Body.Scope)
 			return answer(ctx, s, struct {
-				Token string          `json:"token"`
-				Item  *store.APIToken `json:"item"`
+				Token string           `json:"token"`
+				Item  *domain.APIToken `json:"item"`
 			}{raw, item}, err)
 		})
 

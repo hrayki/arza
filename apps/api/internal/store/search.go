@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -21,25 +22,22 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	if ftsQuery == "" {
 		return []domain.EntitySummary{}, nil
 	}
-	cond, filterArgs := ofTypes(types)
+	cond, filterArgs := amongTypes(types)
 	cond += ` AND ` + q.seesInScan("e")
-	args := append([]any{ftsQuery}, filterArgs...)
-	args = append(args, strings.TrimSpace(query), "title : ("+ftsQuery+")", "people : ("+ftsQuery+")", limit)
+	args := append([]any{strings.TrimSpace(query), "title : (" + ftsQuery + ")", "people : (" + ftsQuery + ")", ftsQuery}, filterArgs...)
 	rows, err := q.db.QueryContext(ctx,
-		`SELECT `+summaryColumns+`,
-		        CASE WHEN e.type IN ('file', 'article') AND COALESCE(e.body, '') = ''
-		             THEN snippet(entities_fts, 4, '[', ']', '...', 18)
-		             ELSE snippet(entities_fts, 3, '[', ']', '...', 18) END
-		 FROM entities_fts f
-		 JOIN entities e ON e.id = f.entity_id
-		 WHERE entities_fts MATCH ? AND e.deleted_at IS NULL`+cond+`
-		 ORDER BY CASE
-		     WHEN e.title = ? COLLATE NOCASE THEN 0
-		     WHEN f.entity_id IN (SELECT entity_id FROM entities_fts WHERE entities_fts MATCH ?) THEN 1
-		     WHEN f.entity_id IN (SELECT entity_id FROM entities_fts WHERE entities_fts MATCH ?) THEN 2
-		     ELSE 3 END,
-		   bm25(entities_fts, 0.0, 10.0, 5.0, 2.0, 1.0)
-		 LIMIT ?`, args...)
+		`WITH best AS MATERIALIZED (
+			SELECT f.rowid AS id, bm25(entities_fts, 0.0, 10.0, 5.0, 2.0, 1.0) AS rank, CASE
+				WHEN e.title = ? COLLATE NOCASE THEN 0
+				WHEN f.rowid IN (SELECT rowid FROM entities_fts WHERE entities_fts MATCH ?) THEN 1
+				WHEN f.rowid IN (SELECT rowid FROM entities_fts WHERE entities_fts MATCH ?) THEN 2
+				ELSE 3 END AS tier
+			FROM entities_fts f JOIN search_rows s ON s.id = f.rowid JOIN entities e ON e.id = s.entity_id
+			WHERE entities_fts MATCH ? AND e.deleted_at IS NULL`+cond+` ORDER BY tier, rank LIMIT ?)
+		 SELECT `+summaryColumns+`, CASE WHEN e.type IN ('file', 'article') AND COALESCE(e.body, '') = ''
+			THEN snippet(entities_fts, 4, '[', ']', '...', 18) ELSE snippet(entities_fts, 3, '[', ']', '...', 18) END
+		 FROM entities_fts f CROSS JOIN best ON best.id = +f.rowid JOIN entities e ON e.id = f.entity_id
+		 WHERE entities_fts MATCH ? ORDER BY best.tier, best.rank`, append(args, limit, ftsQuery)...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +80,9 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 				out = append(out, e)
 			}
 		}
-		tRows.Close()
+		if err := errors.Join(tRows.Err(), tRows.Close()); err != nil {
+			return nil, err
+		}
 	}
 	if len(out) == 0 {
 		if out, err = q.fuzzySearch(ctx, query, cond, filterArgs, limit); err != nil {

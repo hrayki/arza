@@ -3,15 +3,26 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
+	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func pngBytes(t *testing.T) []byte {
@@ -100,12 +111,12 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 	if err := dst.EnsureBuiltins(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	n, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()))
+	res, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()))
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	if n != 5 {
-		t.Fatalf("imported %d items, want the photo, three notes and folders, and the note left behind", n)
+	if res.Imported != 8 || res.AlreadyHere != 0 {
+		t.Fatalf("imported %+v, want the photo, two notes, three folders and the built-in ones", res)
 	}
 	dstPhotos, _ := everything(dst).BuiltinFolder(context.Background(), "photos")
 	got, err := dst.GetEntity(ctx, photo.ID)
@@ -128,8 +139,61 @@ func TestExportOfARealLibraryImportsWhole(t *testing.T) {
 	}
 
 	again, err := dst.ImportZip(ctx, bytes.NewReader(export.Bytes()))
-	if err != nil || again != 0 {
-		t.Fatalf("importing the same export twice: %d %v", again, err)
+	if err != nil || again.Imported != 0 || again.AlreadyHere != 8 {
+		t.Fatalf("importing the same export twice: %+v %v", again, err)
+	}
+}
+
+func TestALockedPhotosFolderStaysLockedOnAServerThatHasPhotos(t *testing.T) {
+	src, _ := newTestService(t)
+	dst, _ := newTestService(t)
+	ctx := userCtx("owner")
+	for _, svc := range []*service.Service{src, dst} {
+		if err := svc.EnsureBuiltins(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	photos := func(svc *service.Service) uuid.UUID {
+		t.Helper()
+		folders, err := svc.ListEntities(ctx, domain.ListFilter{Types: []string{"file_folder"}, RootOnly: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range folders {
+			if f.Builtin == "photos" {
+				return f.ID
+			}
+		}
+		t.Fatal("no Photos folder")
+		return uuid.Nil
+	}
+	put := func(svc *service.Service, words string) uuid.UUID {
+		t.Helper()
+		folder := photos(svc)
+		e, _, err := svc.UploadFile(ctx, words+".txt", "text/plain", strings.NewReader(words), int64(len(words)), &folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.ID
+	}
+	hidden := put(src, "exported")
+	locked := true
+	if _, err := src.UpdateEntity(ctx, photos(src), service.UpdateEntityInput{Locked: &locked}); err != nil {
+		t.Fatal(err)
+	}
+	put(dst, "already there")
+	var zip bytes.Buffer
+	if err := src.ExportZip(ctx, &zip); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.ImportZip(ctx, &zip); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if _, err := dst.GetEntity(ctx, hidden); err != nil {
+		t.Fatalf("the photo didn't come along: %v", err)
+	}
+	if _, err := dst.GetEntity(aiCtx("Some client"), hidden); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("an AI client can see a photo that was hidden before the export: %v", err)
 	}
 }
 
@@ -162,7 +226,7 @@ func TestOldExportIsReindexed(t *testing.T) {
 	id := uuid.New()
 	key := "files/" + id.String() + "/original.txt"
 	data := importZip(t,
-		map[string]any{"version": 2, "entities": []any{map[string]any{
+		map[string]any{"version": 3, "entities": []any{map[string]any{
 			"id": id, "type": "file", "title": "notes.txt", "properties": map[string]any{}, "version": 1,
 			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
 			"metadata": map[string]any{"key": key, "mime": "text/plain", "indexed": true, "thumb": "files/" + id.String() + "/thumb.jpg"},
@@ -182,4 +246,181 @@ func TestOldExportIsReindexed(t *testing.T) {
 	if err != nil || page.Text != "remember the tickets" {
 		t.Fatalf("text after reindex: %+v %v", page, err)
 	}
+}
+
+func TestPhotosOfAnOldExportKeepTheCamerasClock(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	id := uuid.New()
+	key := "files/" + id.String() + "/original.jpg"
+	data := importZip(t,
+		map[string]any{"version": 3, "settings": map[string]any{"time_zone": "Asia/Tokyo"}, "entities": []any{map[string]any{
+			"id": id, "type": "file", "title": "sea.jpg", "properties": map[string]any{}, "version": 1,
+			"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
+			"metadata": map[string]any{"key": key, "kind": "image", "taken_at": time.Date(2021, 6, 10, 12, 0, 0, 0, time.Local).UTC().Format(time.RFC3339)},
+		}}},
+		map[string]string{"blobs/" + key: "a picture"})
+	if _, err := svc.ImportZip(ctx, bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	e, err := svc.GetEntity(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Metadata["taken_at"] != "2021-06-10T03:00:00.000000000Z" {
+		t.Fatalf("a photo taken at noon in Tokyo came back as %v", e.Metadata["taken_at"])
+	}
+}
+
+var exported = map[string]string{
+	"entities":       "id",
+	"relations":      "id",
+	"external_ids":   "entity_id",
+	"file_texts":     "entity_id",
+	"article_copies": "entity_id",
+	"music_listens":  "id",
+	"activity":       "id",
+	"notifications":  "id",
+	"settings":       "key",
+}
+
+var notExported = []string{
+	"account", "account_links", "sessions", "login_challenges", "api_tokens", "oauth_clients", "oauth_grants", "push_devices",
+	"file_links", "uploads", "stray_blobs", "search_rows", "entities_fts", "entities_trgm",
+}
+
+func rowsIn(t *testing.T, svc *service.Service, table, key string) map[string]string {
+	t.Helper()
+	rows, err := storeOf(svc).DB().Query(`SELECT * FROM ` + table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for rows.Next() {
+		cells := make([]any, len(columns))
+		dest := make([]any, len(columns))
+		for i := range cells {
+			dest[i] = &cells[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			t.Fatal(err)
+		}
+		id, line := "", ""
+		for i, name := range columns {
+			var fields map[string]any
+			if text, ok := cells[i].(string); ok && json.Unmarshal([]byte(text), &fields) == nil {
+				cells[i] = fmt.Sprint(fields)
+			}
+			if name == key {
+				id = fmt.Sprint(cells[i])
+			}
+			line += fmt.Sprintf("%s=%v\n", name, cells[i])
+		}
+		out[id] = line
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func storedBlobs(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	root := os.DirFS(filepath.Join(dir, "files"))
+	if err := fs.WalkDir(root, ".", func(path string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			if e != nil && e.Name() == ".uploads" {
+				return fs.SkipDir
+			}
+			return err
+		}
+		data, err := fs.ReadFile(root, path)
+		out[path] = string(data)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestAnExportGivesTheSameLibraryBackOnAnEmptyServer(t *testing.T) {
+	lib := buildLibrary(t)
+	src := lib.copyOf(t, lib.withSecrets)
+	owner := userCtx("dev")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(name string) uuid.UUID { return uuid.MustParse(lib.names[name]) }
+	must(src.svc.UpdateSetting(owner, "time_zone", "Europe/Lisbon"))
+	must(src.svc.UpdateSetting(owner, "allow_ai_updates", true))
+	_, err := src.svc.EditText(owner, id("map"), service.FileEditInput{Mode: "append", NewText: "and a river"})
+	must(err)
+	_, err = src.svc.ReadFileText(owner, id("map"), 0, 10)
+	must(err)
+	_, err = src.svc.RotatePhoto(owner, id("wave"), 90)
+	must(err)
+	must(src.svc.Storage().Files().Put(owner, lib.cover, pngBytes(t), "image/jpeg"))
+
+	var export bytes.Buffer
+	must(src.svc.ExportZip(owner, &export))
+	dst, dir := newTestService(t)
+	must(dst.EnsureBuiltins(context.Background()))
+	res, err := dst.ImportZip(owner, bytes.NewReader(export.Bytes()))
+	must(err)
+	if len(res.LeftOut) > 0 || res.AlreadyHere > 0 {
+		t.Fatalf("the import left things out: %+v", res)
+	}
+
+	for _, table := range column(t, storeOf(dst).DB(), `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT GLOB 'entities_*_*'`) {
+		key, compared := exported[table]
+		if !compared {
+			if !slices.Contains(notExported, table) {
+				t.Errorf("table %s is in neither list: does an export carry it?", table)
+			}
+			continue
+		}
+		before, after := rowsIn(t, src.svc, table, key), rowsIn(t, dst, table, key)
+		if len(before) == 0 {
+			t.Errorf("the library has no %s to compare", table)
+		}
+		for id, row := range before {
+			if after[id] != row {
+				t.Errorf("%s: was\n%s\nis\n%s", table, row, after[id])
+			}
+			delete(after, id)
+		}
+		for _, row := range after {
+			t.Errorf("%s: new\n%s", table, row)
+		}
+	}
+	before, after := storedBlobs(t, src.svc.Config().DataDir), storedBlobs(t, dir)
+	for key, data := range after {
+		if before[key] != data {
+			t.Errorf("%s holds something else", key)
+		}
+	}
+	for key := range before {
+		if _, ok := after[key]; !ok {
+			t.Errorf("%s didn't come along", key)
+		}
+	}
+	hits, err := dst.Search(owner, "zanzibar passport", nil, 5)
+	if err != nil || len(hits) == 0 || hits[0].ID != id("passport") {
+		t.Errorf("search on the new server finds %+v %v", hits, err)
+	}
+	asServer(t, dst, func(tx *store.Admin) error {
+		if _, wrong, err := tx.RepairSearch(context.Background(), uuid.Nil, 10_000); err != nil || wrong > 0 {
+			t.Errorf("%d items aren't in the search index as they are: %v", wrong, err)
+		}
+		return nil
+	})
 }
