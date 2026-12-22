@@ -34,12 +34,25 @@ How Arza is put together, and why. [Development](development.md) covers running 
     photo gallery and automatic camera roll backup, files, Up Next and article reader, share-in capture, and
     offline music sync and playback.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
-  `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
-  every update, and rolls back automatically if the new binary fails its health check. With a bucket, it keeps each
-  verified update in the bucket so a fresh disk runs it, and it always runs whichever of the image's binary and the
-  updated one is newer. It runs an updated binary only when its Ed25519 and ML-DSA-87 signatures both match the keys
-  built into the image, checked on download, when read back from the bucket and on every start, so the update path holds
-  as long as either signature scheme does. It stops the server with SIGTERM so the last snapshot can upload.
+  `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
+  - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
+    temporary folder, on a free local port and without the bucket's settings. Then it starts for real, with
+    `ARZA_FIRST_START` set: it takes the bucket, upgrades the database and answers `/healthz` with `"ready":true`, but
+    it takes no requests and saves nothing to the bucket until the launcher says `go ahead` on its standard input.
+  - **Before it says so,** the launcher names the update in the bucket's `server-binary/*.json` and renames
+    `bin/pending.json` to `bin/installed.json`. If any step fails or the launcher is killed, `arza.db` and
+    `bucket.json` come back from `bin/before-update/` and the previous version runs. Nobody's change can be lost,
+    because none was taken, and the bucket never goes back to an older snapshot. The launcher holds `arza.lock` the
+    whole time and hands it to the new server, so no command can change the database in between.
+  - **The newest version wins:** at every start the launcher compares the image's binary, the installed update and the
+    one the bucket names, runs the newest, and stores a newer installed one in the bucket. So a fresh disk can always
+    open the newest snapshot. When a server ends with an error, the launcher looks in the bucket again, because another
+    server may have updated in the meantime.
+  - **Signatures:** it runs an updated binary only when its Ed25519 and ML-DSA-87 signatures both match the keys built
+    into the image, checked on download, when read back from the bucket and on every start, so the update path holds as
+    long as either signature scheme does. ML-DSA-87 signs the whole file, so a check holds one copy of the binary in
+    memory. Snapshots and downloads go through files.
+  - It stops the server with SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
   TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless
   `ARZA_PUSH_RELAY=off`. The server sends the relay only the phone's Firebase installation ID and whether something is

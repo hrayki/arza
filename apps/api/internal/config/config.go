@@ -27,6 +27,7 @@ type Config struct {
 	AllowPrivateNetwork bool
 	ReleasesURL         string
 	CanUpdate           bool
+	FirstStart          bool
 	DevAccount          bool
 	Version             string
 	S3                  storage.S3Config
@@ -88,6 +89,7 @@ func Load() (Config, error) {
 		AllowPrivateNetwork: s.onOff("ARZA_ALLOW_PRIVATE_NETWORK"),
 		ReleasesURL:         s.url("ARZA_RELEASES_URL"),
 		CanUpdate:           s.onOff("ARZA_MANAGED") && s.get("ARZA_LAUNCHER_PUBKEY") != "",
+		FirstStart:          s.onOff(updater.FirstStart),
 		DevAccount:          s.onOff("ARZA_DEV_AUTO_ACCOUNT"),
 		S3:                  s.s3(),
 	}

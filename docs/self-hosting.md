@@ -53,9 +53,11 @@ certificate already issued changes at its next renewal.
 
 The container image ships a small launcher around the `arza` binary. When a newer release is out, **Settings → Updates**
 and the foot of the list beside every page show **Update to vX.Y.Z**, which downloads the release and installs it only
-when both of its signatures, Ed25519 and ML-DSA-87, match the keys built into the image. Before starting the new binary,
-the launcher snapshots `arza.db`; if the new version doesn't pass its health check within 20 seconds, it restores the
-snapshot and falls back to the previous binary automatically.
+when both of its signatures, Ed25519 and ML-DSA-87, match the keys built into the image. The launcher first runs the new
+version on a copy of your database, without access to your bucket. If it doesn't answer there or doesn't stop cleanly,
+nothing is changed. Then it starts the new version with the real database, which takes no changes until the update is
+final. If that fails, the version and database from before the update come back. **Settings → Updates** says why an
+update failed.
 
 Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
 newer, the image's binary or one installed from Settings.

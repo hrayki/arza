@@ -15,3 +15,5 @@ func lock(f *os.File) error {
 	}
 	return err
 }
+
+func keepFromChildren(f *os.File) { syscall.CloseOnExec(int(f.Fd())) }

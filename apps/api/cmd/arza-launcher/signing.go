@@ -167,15 +167,11 @@ func readSignatures(path string) (Signatures, error) {
 	return Signatures{Ed25519: ed, MLDSA: pq}, nil
 }
 
-func verifyFile(keys *ReleaseKeys, path string) error {
+func verifyFile(keys *ReleaseKeys, path string, sigs Signatures) error {
 	if keys == nil {
 		return errors.New("this image has no release keys")
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	sigs, err := readSignatures(path)
 	if err != nil {
 		return err
 	}
@@ -191,7 +187,11 @@ func runVerify(paths []string) error {
 		return err
 	}
 	for _, p := range paths {
-		if err := verifyFile(keys, p); err != nil {
+		sigs, err := readSignatures(p)
+		if err == nil {
+			err = verifyFile(keys, p, sigs)
+		}
+		if err != nil {
 			return fmt.Errorf("%s: %w", p, err)
 		}
 		fmt.Printf("%s: both signatures match\n", p)

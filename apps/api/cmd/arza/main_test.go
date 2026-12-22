@@ -8,12 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/hrayki/arza/apps/api/internal/datadir"
 	"github.com/hrayki/arza/apps/api/internal/s3test"
 	"github.com/hrayki/arza/apps/api/internal/servertest"
 	"github.com/hrayki/arza/apps/api/internal/storage"
+	"github.com/hrayki/arza/apps/api/internal/updater"
 )
 
 func TestMain(m *testing.M) {
@@ -139,6 +142,65 @@ func TestAKilledServersBucketIsTakenOver(t *testing.T) {
 	bucket.Advance(storage.LeaseTTL)
 	next.MustHave("saved")
 	next.Stop()
+}
+
+func TestAFirstStartChangesNothingUntilItIsFinal(t *testing.T) {
+	t.Parallel()
+	bucket := s3test.New(t)
+	s3 := bucket.Serve(t)
+	h := newHost(t, s3...)
+	server := h.start()
+	server.CreateAccount()
+	server.MustWrite("before the update")
+	server.Stop()
+	saved := bucket.Keys(t, "snapshots/")
+
+	firstStart := func() (*servertest.Server, io.WriteCloser) {
+		lock, err := datadir.Take(h.dir, datadir.Starting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var in io.WriteCloser
+		port := servertest.FreePort(t)
+		s := servertest.StartWith(t, port, append(h.env, "ARZA_ADDR=127.0.0.1:"+port, updater.FirstStart+"=1"), func(cmd *exec.Cmd) {
+			lock.HandTo(cmd)
+			if in, err = cmd.StdinPipe(); err != nil {
+				t.Fatal(err)
+			}
+		}, os.Args[0], "serve")
+		if err := lock.Release(); err != nil {
+			t.Fatal(err)
+		}
+		s.UntilReady()
+		if s.Write("too early") {
+			t.Fatal("it takes changes before its update is final")
+		}
+		if out, err := h.command("token", "create", "too early"); err == nil || !strings.Contains(out, "starting or stopping") {
+			t.Fatalf("a command beside it: %v %s", err, out)
+		}
+		return s, in
+	}
+	abandoned, in := firstStart()
+	if err := in.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if code := abandoned.Wait(); code != 1 {
+		t.Fatalf("it ended with code %d when its launcher was gone", code)
+	}
+	if now := bucket.Keys(t, "snapshots/"); !slices.Equal(now, saved) {
+		t.Fatalf("it changed the bucket from %v to %v", saved, now)
+	}
+
+	final, in := firstStart()
+	if err := updater.GoAhead(in); err != nil {
+		t.Fatal(err)
+	}
+	final.MustHave("before the update")
+	final.MustWrite("after it")
+	final.Stop()
+	fresh := newHost(t, s3...).start()
+	fresh.MustHave("before the update", "after it")
+	fresh.Stop()
 }
 
 func TestAnOpenPageDoesntDelayADeploy(t *testing.T) {

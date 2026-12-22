@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -51,6 +52,22 @@ func (l *Lock) Say(s State) error {
 
 func (l *Lock) Release() error { return l.file.Close() }
 
+func (l *Lock) HandTo(cmd *exec.Cmd) { cmd.ExtraFiles = []*os.File{l.file} }
+
+func Handed(dir string) (*Lock, error) {
+	const firstExtraFile = 3
+	f := os.NewFile(firstExtraFile, "arza.lock")
+	got, err := f.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("the launcher didn't hand over %s: %w", dir, err)
+	}
+	if want, err := os.Stat(filepath.Join(dir, "arza.lock")); err != nil || !os.SameFile(got, want) {
+		return nil, errors.Join(fmt.Errorf("the launcher handed over another folder than %s", dir), err)
+	}
+	keepFromChildren(f)
+	return &Lock{f}, nil
+}
+
 func StateOf(dir string) (State, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "arza.lock"))
 	return State(strings.TrimSpace(string(b))), err
@@ -90,6 +107,37 @@ func Write(path string, data []byte) error {
 func DB(dir string) string { return filepath.Join(dir, "arza.db") }
 
 func Origin(dir string) string { return filepath.Join(dir, "bucket.json") }
+
+func Keep(dir, in string) error {
+	if err := os.RemoveAll(in); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(in, 0o700); err != nil {
+		return err
+	}
+	return copyDatabase(dir, in)
+}
+
+func PutBack(dir, from string) error {
+	if _, err := os.Stat(from); err != nil {
+		return err
+	}
+	for _, f := range []string{Origin(dir), DB(dir) + "-shm", DB(dir) + "-wal", DB(dir)} {
+		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return copyDatabase(from, dir)
+}
+
+func copyDatabase(from, to string) error {
+	for f, copied := range map[string]string{DB(from): DB(to), DB(from) + "-wal": DB(to) + "-wal", Origin(from): Origin(to)} {
+		if err := Copy(f, copied); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
 
 func SetAside(dir string, now time.Time) (string, error) {
 	var found []string

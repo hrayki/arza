@@ -58,6 +58,7 @@ the older compiler API.
 Tests of the bucket use `internal/s3test`, an S3 server in the test's own process that can go away, ignore or refuse
 writes, lose answers, cut downloads short and move its clock. With `testing/synctest`, a two-minute outage takes no
 time. `internal/servertest` runs the real server or launcher as a process and talks to it over HTTP.
+`apps/api/cmd/arza-launcher/testdata/next` stands in for a later version that upgrades the database and then fails.
 
 CodeQL reads Kotlin while it compiles, so `codeql.yml` turns Gradle's build cache off: from a cached compile it reads
 nothing.

@@ -41,9 +41,9 @@ servers started in the same second could both use the bucket.
 When you open **Settings → Updates**, the server asks GitHub's releases API for the latest release (at most every 10
 minutes unless you press **Check for updates**) and offers only a newer version. In the official container image,
 **Update** has the launcher download the release binary and its two signatures (Ed25519 and ML-DSA-87), check both
-against the public keys built into the image, refuse a release that isn't newer than the one running, and restart into
-it. AI clients can check for updates too, and install one only while **AI clients can install updates** is on in
-**Settings → Updates**.
+against the public keys built into the image, refuse a release that isn't newer than the one running, test it on a copy
+of the database, and restart into it. AI clients can check for updates too, and install one only while **AI clients can
+install updates** is on in **Settings → Updates**.
 
 | Setting | What it is |
 | --- | --- |

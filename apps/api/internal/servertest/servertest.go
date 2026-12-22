@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/updater"
 )
 
 const (
@@ -30,6 +32,7 @@ type Server struct {
 	out    *log
 	done   chan struct{}
 	client *http.Client
+	said   updater.Health
 }
 
 type log struct {
@@ -65,6 +68,11 @@ func FreePort(t *testing.T) string {
 
 func Start(t *testing.T, port string, env []string, program string, args ...string) *Server {
 	t.Helper()
+	return StartWith(t, port, env, func(*exec.Cmd) {}, program, args...)
+}
+
+func StartWith(t *testing.T, port string, env []string, setUp func(*exec.Cmd), program string, args ...string) *Server {
+	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -74,6 +82,7 @@ func Start(t *testing.T, port string, env []string, program string, args ...stri
 	s.cmd.Env = env
 	s.cmd.Stdout, s.cmd.Stderr = s.out, s.out
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setUp(s.cmd)
 	if err := s.cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -160,13 +169,15 @@ func (s *Server) Health() (code int, version string) {
 		return 0, ""
 	}
 	defer res.Body.Close()
-	var said struct {
-		Version string `json:"version"`
-	}
-	if err := json.NewDecoder(res.Body).Decode(&said); err != nil {
+	if err := json.NewDecoder(res.Body).Decode(&s.said); err != nil {
 		return res.StatusCode, ""
 	}
-	return res.StatusCode, said.Version
+	return res.StatusCode, s.said.Version
+}
+
+func (s *Server) UntilReady() {
+	s.t.Helper()
+	s.until("it was ready", func() bool { s.said = updater.Health{}; s.Health(); return s.said.Ready })
 }
 
 func (s *Server) UntilWaiting() {

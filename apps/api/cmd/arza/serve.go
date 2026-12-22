@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -28,7 +29,10 @@ const (
 	previousEnd = 2 * time.Second
 )
 
-type switchHandler struct{ h atomic.Pointer[http.Handler] }
+type switchHandler struct {
+	h     atomic.Pointer[http.Handler]
+	ready atomic.Bool
+}
 
 func (s *switchHandler) set(h http.Handler) { s.h.Store(&h) }
 
@@ -41,7 +45,9 @@ func (s *switchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/healthz" {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_, _ = w.Write([]byte(`{"ok":false,"starting":true,"version":"` + httpapi.Version + `"}`))
+		if err := json.NewEncoder(w).Encode(updater.Health{Starting: true, Ready: s.ready.Load(), Version: httpapi.Version}); err != nil {
+			slog.Debug("answer a health check", "err", err)
+		}
 		return
 	}
 	http.Error(w, "Arza is starting, try again in a few seconds.", http.StatusServiceUnavailable)
@@ -66,7 +72,7 @@ func serveUntil(ctx context.Context) (code int, err error) {
 	for _, u := range cfg.Unused {
 		slog.Warn("a setting isn't used: " + u)
 	}
-	lock, err := lockForServer(ctx, cfg.DataDir)
+	lock, err := lockForServer(ctx, cfg)
 	if err != nil {
 		return 1, err
 	}
@@ -94,6 +100,12 @@ func serveUntil(ctx context.Context) (code int, err error) {
 		return 1, err
 	}
 	svc, closeDB, err := openForServer(ctx, cfg, mgr)
+	if err == nil && cfg.FirstStart {
+		handler.ready.Store(true)
+		if err = updater.WaitForGoAhead(ctx, os.Stdin); err != nil {
+			err = errors.Join(err, closeDB())
+		}
+	}
 	if err != nil {
 		release, cancel := context.WithTimeout(context.Background(), lastSaveFor)
 		defer cancel()
@@ -144,7 +156,11 @@ func serveUntil(ctx context.Context) (code int, err error) {
 	return code, nil
 }
 
-func lockForServer(ctx context.Context, dir string) (*datadir.Lock, error) {
+func lockForServer(ctx context.Context, cfg config.Config) (*datadir.Lock, error) {
+	dir := cfg.DataDir
+	if cfg.FirstStart {
+		return datadir.Handed(dir)
+	}
 	giveUp := time.Now().Add(previousEnd)
 	for {
 		lock, err := datadir.Take(dir, datadir.Starting)
