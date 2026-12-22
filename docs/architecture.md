@@ -99,6 +99,11 @@ and background workers call into it so validation, activity logging and undo beh
   images, audio, video, PDF and plain text downloads instead of opening. Exports support both a full restorable backup
   archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real
   names.
+- **What a browser may do:** Every answer carries a Content-Security-Policy, and only the web app's own page gets one
+  that lets anything run (`internal/httpapi/headers.go`): scripts, requests and frames from this server only, and images
+  from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
+  editor and dialogs add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://`
+  `ARZA_PUBLIC_URL` on the default port, answers to that name also tell the browser to use HTTPS only for a year.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
   clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. The web refreshes only
   what the changed kind shows, and a task's reminder appears as a toast and under the bell.

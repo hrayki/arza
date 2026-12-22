@@ -8,7 +8,7 @@ the server needs before opening its database, or seed a new server on first star
 | Setting | What it is |
 | --- | --- |
 | `ARZA_ADDR` | Listen address. Default `127.0.0.1:7700`, or `0.0.0.0:$PORT` when `PORT` is set. The Docker image sets `ARZA_ADDR=0.0.0.0:8080`. |
-| `ARZA_PUBLIC_URL` | Public URL such as `https://arza.example.com`. Needed for phone access away from home, external MCP clients and the one-time file links AI clients ask for. Marks sign-in cookies secure when `https`. |
+| `ARZA_PUBLIC_URL` | Public URL such as `https://arza.example.com`. Needed for phone access away from home, external MCP clients and the one-time file links AI clients ask for. With `https`, sign-in cookies are marked secure and browsers are told to use HTTPS only. |
 | `ARZA_DATA_DIR` | Directory holding `arza.db`, local `files/`, `snapshots/` and installed updates in `bin/`. Only one server runs per directory. Default `./arza-data`; the Docker image uses `/data`. |
 | `ARZA_CLIENT_IP_HEADER` | Only behind a reverse proxy that every request passes through (for example `X-Forwarded-For`). |
 | `ARZA_ENV_FILE` | Path to a `.env` file. Default `./.env`. |

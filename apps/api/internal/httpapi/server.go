@@ -71,6 +71,7 @@ var signInPaths = map[string]bool{
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.secure(w.Header(), r.Host)
 	if compressesAPI(r) {
 		gz := &gzipResponse{ResponseWriter: w}
 		defer gz.finish()

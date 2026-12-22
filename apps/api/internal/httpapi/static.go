@@ -69,7 +69,9 @@ func (s *staticSite) load(name string) *staticFile {
 			}
 		}
 	}
-	s.files[name] = f
+	if f != nil {
+		s.files[name] = f
+	}
 	return f
 }
 
@@ -111,6 +113,9 @@ func (s *staticSite) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.Set("Content-Type", f.ctype)
+	if strings.HasPrefix(f.ctype, "text/html") {
+		h.Set("Content-Security-Policy", pagePolicy)
+	}
 	h.Set("Cache-Control", policy)
 	h.Set("ETag", `"`+etag+`"`)
 	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, `"`+etag+`"`) {

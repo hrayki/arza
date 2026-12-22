@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"compress/gzip"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -119,4 +120,16 @@ func TestAPICompression(t *testing.T) {
 		t.Fatalf("want 204, got %d", res.StatusCode)
 	}
 	staticGet(t, h, "/api/v1/events", "Accept-Encoding", "gzip")
+}
+
+func TestMadeUpAddressesAreNotRemembered(t *testing.T) {
+	site := newStaticSite(fstest.MapFS{"index.html": {Data: []byte("<p>Arza</p>")}, "assets/app.js": {Data: []byte("run()")}})
+	for i := range 100 {
+		staticGet(t, site, fmt.Sprintf("/made-up/%d", i))
+		staticGet(t, site, fmt.Sprintf("/assets/made-up-%d.js", i))
+	}
+	staticGet(t, site, "/assets/app.js")
+	if len(site.files) != 2 {
+		t.Fatalf("after 200 made-up addresses the server remembers %d files, and there are 2", len(site.files))
+	}
 }

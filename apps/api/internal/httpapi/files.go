@@ -157,8 +157,14 @@ func (s *Server) serveFile(variant string) http.HandlerFunc {
 
 func serveBlob(w http.ResponseWriter, r *http.Request, blob *service.FileBlob, download bool) {
 	w.Header().Set("Content-Type", blob.Mime)
-	if !isPDF(blob.Mime) {
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+	switch kind := bareType(blob.Mime); {
+	case kind == "application/pdf":
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	case playable(kind):
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	default:
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'")
 	}
 	if download || !servesInline(blob.Mime) {
 		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", blob.Name))
@@ -204,17 +210,15 @@ func (s *Server) handleFileLinkUpload(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": e.ID, "title": e.Title, "size": e.Metadata["size"]})
 }
 
-func isPDF(mime string) bool {
-	return strings.EqualFold(strings.TrimSpace(strings.Split(mime, ";")[0]), "application/pdf")
+func bareType(mime string) string {
+	return strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+}
+
+func playable(kind string) bool {
+	return strings.HasPrefix(kind, "audio/") || strings.HasPrefix(kind, "video/")
 }
 
 func servesInline(mime string) bool {
-	m := strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
-	switch {
-	case m == "application/pdf", m == "text/plain":
-		return true
-	case strings.HasPrefix(m, "image/"), strings.HasPrefix(m, "audio/"), strings.HasPrefix(m, "video/"):
-		return true
-	}
-	return false
+	kind := bareType(mime)
+	return kind == "application/pdf" || kind == "text/plain" || strings.HasPrefix(kind, "image/") || playable(kind)
 }
