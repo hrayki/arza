@@ -1,4 +1,4 @@
-import { Link, type LinkProps } from "@tanstack/react-router"
+import { Link, useRouterState, type LinkProps } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { ComponentProps, ComponentType, ReactNode } from "react"
 import { usePageName, usePageNames } from "@/components/places"
@@ -20,11 +20,18 @@ export function Page({
   return (
     <div className="flex h-full flex-col print:block print:h-auto">
       {bar}
-      <div className="min-h-0 flex-1 overflow-y-auto print:overflow-visible" {...scroller}>
+      <div data-page="" className="min-h-0 flex-1 overflow-y-auto print:overflow-visible" {...scroller}>
         <div className={cn("w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10", className)}>{children}</div>
       </div>
     </div>
   )
+}
+
+export function useToTop() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return (to: string) => {
+    if (path === to) document.querySelector("[data-page]")?.scrollTo({ top: 0 })
+  }
 }
 
 export function TopBar({ back, children }: { back?: ReactNode; children?: ReactNode }) {

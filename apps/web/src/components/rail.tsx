@@ -2,6 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
+import { useToTop } from "@/components/page"
 import { sections, usePlace, usePlaces, type Door, type PagePath } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
@@ -130,8 +131,9 @@ export function Mark({ children }: { children: ReactNode }) {
 }
 
 function Row({ to, on, children }: { to: PagePath; on: boolean; children: ReactNode }) {
+  const toTop = useToTop()
   return (
-    <Link to={to} aria-current={on ? "page" : undefined} className={cn(listRow, on && listRowOn)}>
+    <Link to={to} onClick={() => toTop(to)} aria-current={on ? "page" : undefined} className={cn(listRow, on && listRowOn)}>
       {children}
     </Link>
   )

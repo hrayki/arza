@@ -4,6 +4,7 @@ import { ChevronDown, Plus, Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { meQuery } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
+import { useToTop } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
 import { Reminders } from "@/components/reminders"
 import { UpdateButton } from "@/components/update-button"
@@ -214,12 +215,14 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
 function MobileBar() {
   const places = usePlaces()
   const { place } = usePlace()
+  const toTop = useToTop()
   const tab = "flex flex-col items-center gap-0.5 pt-2 text-[11px] font-medium"
   const link = (id: PlaceId) => {
     const p = places.find((x) => x.id === id)!
     return (
       <Link
         to={p.to}
+        onClick={() => toTop(p.to)}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}
       >
