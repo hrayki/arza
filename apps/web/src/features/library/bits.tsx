@@ -15,7 +15,7 @@ import { kindInfo, type StatusOption } from "./kinds"
 
 const soft = ["madder", "azurite", "earth", "ochre", "tyrian", "rubric"]
 
-const pigments = ["#a8506a", "#b8862b", "#3e6a9e", "#5b7a57", "#2a241e", "#b93e27", "#66023c", "#6e4a1e"]
+const pigments = ["#a8506a", "#96691a", "#3e6a9e", "#5b7a57", "#2a241e", "#b93e27", "#66023c", "#6e4a1e"]
 
 function madeCover(title: string) {
   let h = 0
@@ -78,7 +78,7 @@ export function Poster({
             <span className="absolute inset-x-0 top-[20%] h-[26%] bg-black/15" />
           )}
           {kind === "book" && <span className="absolute inset-y-0 left-[4.5%] w-px bg-black/25" />}
-          <span className="relative line-clamp-4 font-serif text-[clamp(9px,12cqw,19px)] leading-[1.05] font-medium text-balance @max-[4rem]:hidden">
+          <span className="relative line-clamp-4 font-serif text-[clamp(9px,12cqw,19px)] leading-[1.05] font-medium pb-[0.25em] -mb-[0.25em] text-balance @max-[4rem]:hidden">
             {title}
           </span>
         </div>
@@ -94,8 +94,21 @@ const statusColor: Record<TitleStatus, string> = {
   dropped: "bg-faint",
 }
 
-export function StatusDot({ status }: { status?: TitleStatus }) {
+function StatusDot({ status }: { status?: TitleStatus }) {
   return <span className={cn("inline-block size-2 shrink-0 rounded-full", status ? statusColor[status] : "bg-border")} />
+}
+
+export function Standing({ status, type, year }: { status?: TitleStatus; type: TitleKind; year?: string | number }) {
+  if (!status) return <span>{year}</span>
+  return (
+    <>
+      <StatusDot status={status} />
+      <span className="truncate">
+        {statusLabel(status, type)}
+        {year && <span className="max-md:hidden"> · {year}</span>}
+      </span>
+    </>
+  )
 }
 
 export function StatusPicker({
@@ -112,7 +125,7 @@ export function StatusPicker({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className={cn("flex h-9 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent", className)}>
+        <button className={cn("flex h-9 items-center gap-2 rounded-md border px-3 text-sm hover:bg-accent max-md:h-11", className)}>
           <StatusDot status={value} />
           {options.find((o) => o.id === value)?.label ?? statusLabel(value)}
           <ChevronDown className="ml-auto size-3.5 opacity-50" />

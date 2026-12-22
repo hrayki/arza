@@ -1,337 +1,309 @@
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
-import { ArrowDown, ArrowUp, Layers, Plus, Trash2, X } from "lucide-react"
-import { useState } from "react"
-import { toast } from "sonner"
+import { ArrowDown, ArrowUp, GripVertical, ListOrdered, MoreHorizontal, Plus, Trash2, X } from "lucide-react"
+import { useMemo, useState } from "react"
 import { ApiError } from "@/api/client"
 import { useUpdateEntity } from "@/api/hooks"
-import type { SeriesKind, SeriesView } from "@/api/schema"
-import { BackLink, Page, Section, TopBar } from "@/components/page"
+import type { SeriesEntry, SeriesView } from "@/api/schema"
+import { BackLink, BarButton, barButton, listed, Page, TopBar } from "@/components/page"
 import { mediaDoors, useBelongsTo } from "@/components/places"
+import { Missing } from "@/components/route-error"
+import { TitleField } from "@/components/saving"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { TitleField } from "@/components/saving"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useRemove } from "@/lib/remove"
-import { coverOf, statusLabel, useLibrary } from "./api"
-import { Poster, Progress, StatusDot } from "./bits"
+import { cn, plural } from "@/lib/utils"
+import { coverOf, useLibrary } from "./api"
+import { Poster, Progress, Standing } from "./bits"
 import { kindInfo } from "./kinds"
-import { useCreateSeries, useSeriesDetail, useSetSeriesItems } from "./series-api"
-
-const seriesKinds: SeriesKind[] = ["book", "movie", "show", "game", "podcast"]
-
-export function CreateSeriesDialog({
-  open,
-  onOpenChange,
-  defaultKind,
-  initialTitle = "",
-  initialItemId,
-  onCreated,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  defaultKind: SeriesKind
-  initialTitle?: string
-  initialItemId?: string
-  onCreated?: (id: string) => void
-}) {
-  const create = useCreateSeries()
-  const setItems = useSetSeriesItems()
-  const [title, setTitle] = useState(initialTitle)
-  const [kind, setKind] = useState<SeriesKind>(defaultKind)
-  const [collapse, setCollapse] = useState(false)
-
-  const submit = async () => {
-    if (!title.trim()) return
-    const created = await create.mutateAsync({ title: title.trim(), kind, collapse: collapse || undefined })
-    if (initialItemId) {
-      await setItems.mutateAsync({ id: created.id, items: [{ id: initialItemId, position: 1 }] })
-    }
-    toast.success(`Created series “${created.title}”`)
-    setTitle("")
-    onOpenChange(false)
-    onCreated?.(created.id)
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>New series</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-4 pt-2">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-muted-foreground">Series name</label>
-            <Input
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="A Song of Ice and Fire, Pirates of the Caribbean…"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submit()
-              }}
-            />
-          </div>
-          {!initialItemId && (
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Media type</label>
-              <div className="flex flex-wrap gap-1.5">
-                {seriesKinds.map((k) => (
-                  <Button key={k} type="button" size="sm" variant={kind === k ? "default" : "outline"} onClick={() => setKind(k)}>
-                    {kindInfo(k).plural}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5">
-            <div>
-              <div className="text-sm font-medium">Collapse on shelf</div>
-              <div className="text-xs text-muted-foreground">Show one stacked card instead of each volume individually.</div>
-            </div>
-            <Switch checked={collapse} onCheckedChange={setCollapse} />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button disabled={!title.trim() || create.isPending || setItems.isPending} onClick={() => void submit()}>
-              Create series
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
+import { useSeriesDetail, useSetSeriesItems } from "./series-api"
 
 export function SeriesPage() {
   const { id } = useParams({ from: "/app/library/series/$id" })
   const { data, error } = useSeriesDetail(id)
   useDocumentTitle(data?.series.title)
-  if (error instanceof ApiError && error.status === 404) {
-    return <div className="p-10 text-sm text-muted-foreground">This series doesn’t exist (or was deleted).</div>
-  }
-  if (!data) return null
-  return <SeriesDetailView key={data.series.id} detail={data} />
+  const bar = <TopBar back={<BackLink to="/library" label="Media" />} />
+  if (error instanceof ApiError && error.status === 404)
+    return (
+      <Page bar={bar}>
+        <Missing what="series" to="/library" place="Media" />
+      </Page>
+    )
+  if (!data) return <Page bar={bar}>{null}</Page>
+  return <Series key={data.series.id} detail={data} />
 }
 
-function SeriesDetailView({ detail }: { detail: SeriesView }) {
-  const update = useUpdateEntity()
+const entriesOf = (detail: SeriesView): SeriesEntry[] => detail.items.map((x, i) => ({ id: x.item.id, label: x.label, position: i + 1 }))
+
+const numbered = (entries: SeriesEntry[]) => entries.map((x, i) => ({ ...x, position: i + 1 }))
+
+function Series({ detail }: { detail: SeriesView }) {
   const remove = useRemove()
-  const setItems = useSetSeriesItems()
   const navigate = useNavigate()
+  const setItems = useSetSeriesItems()
   const info = kindInfo(detail.kind)
-  const backLabel = mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural
+  const [arranging, setArranging] = useState(false)
+  const [adding, setAdding] = useState(false)
   useBelongsTo(info.path)
+  const save = (items: SeriesEntry[]) => setItems.mutate({ id: detail.series.id, items: numbered(items) })
 
-  const { data: candidates = [] } = useLibrary(detail.kind)
-  const [picking, setPicking] = useState(false)
-  const [filter, setFilter] = useState("")
-
-  const memberIds = new Set(detail.items.map((x) => x.item.id))
-  const available = candidates.filter(
-    (c) => !memberIds.has(c.id) && (!filter.trim() || c.title.toLowerCase().includes(filter.trim().toLowerCase())),
+  const bar = (
+    <TopBar back={<BackLink to={info.path} label={mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural} />}>
+      <BarButton icon={<Plus />} label={`Add ${info.noun}`} onClick={() => setAdding(true)} />
+      {detail.total > 0 && !arranging && <BarButton icon={<ListOrdered />} label="Rearrange" onClick={() => setArranging(true)} />}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button className={barButton} title="More" aria-label="More">
+            <MoreHorizontal />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem variant="destructive" onSelect={() => void remove(detail.series, () => void navigate({ to: info.path }))}>
+            <Trash2 />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </TopBar>
   )
 
-  const saveOrder = (next: { id: string; label?: string }[]) => {
-    setItems.mutate({
-      id: detail.series.id,
-      items: next.map((x, idx) => ({ id: x.id, position: idx + 1, label: x.label })),
-    })
-  }
+  return (
+    <Page bar={bar} className="max-w-5xl md:mx-auto">
+      <header className="mb-8 max-md:mb-6">
+        <TitleField item={detail.series} required className="font-serif text-[32px] leading-[1.25] font-medium tracking-tight" />
+        <div className="mt-1 flex items-center gap-3 text-[15px] text-muted-foreground">
+          {plural(detail.total, info.noun)}
+          {detail.total > 0 && (
+            <>
+              <Progress done={detail.done} total={detail.total} className="w-32" />
+              {detail.done === detail.total ? `all ${info.doneVerb.toLowerCase()}` : `${detail.done} ${info.doneVerb.toLowerCase()}`}
+            </>
+          )}
+        </div>
+      </header>
 
-  const move = (idx: number, delta: number) => {
-    const target = idx + delta
-    if (target < 0 || target >= detail.items.length) return
-    const next = detail.items.map((x) => ({ id: x.item.id, label: x.label }))
-    const [picked] = next.splice(idx, 1)
-    next.splice(target, 0, picked)
-    saveOrder(next)
-  }
+      {arranging ? (
+        <Arrange detail={detail} busy={setItems.isPending} onSave={save} onDone={() => setArranging(false)} />
+      ) : (
+        <Volumes detail={detail} />
+      )}
+      {detail.items.length === 0 && (
+        <div className="text-[15px] text-muted-foreground">
+          <p>Nothing in it yet. Put the {info.plural.toLowerCase()} that belong together here, in their order.</p>
+          <Button className="mt-4" onClick={() => setAdding(true)}>
+            <Plus className="size-4" /> Add {info.noun}
+          </Button>
+        </div>
+      )}
 
-  const removeEntry = (idx: number) => {
-    const next = detail.items.filter((_, i) => i !== idx).map((x) => ({ id: x.item.id, label: x.label }))
-    saveOrder(next)
-  }
+      {adding && (
+        <AddDialog
+          detail={detail}
+          onAdd={(id) => {
+            save([...entriesOf(detail), { id, position: 0 }])
+            setAdding(false)
+          }}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </Page>
+  )
+}
 
-  const setLabel = (idx: number, label: string) => {
-    const next = detail.items.map((x, i) => ({ id: x.item.id, label: i === idx ? label : x.label }))
-    saveOrder(next)
-  }
+const finished = (status?: string) => status === "done" || status === "dropped"
 
-  const addEntry = (itemId: string) => {
-    const next = [...detail.items.map((x) => ({ id: x.item.id, label: x.label })), { id: itemId }]
-    saveOrder(next)
-    setPicking(false)
-    setFilter("")
-  }
+function Volumes({ detail }: { detail: SeriesView }) {
+  const next =
+    detail.items.find(({ item }) => item.properties.status === "in_progress") ??
+    detail.items.find(({ item }) => !finished(item.properties.status))
+  return (
+    <ol className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-x-5 gap-y-7 max-md:grid-cols-3 max-md:gap-x-3 max-md:gap-y-5">
+      {detail.items.map((entry, i) => {
+        const { item, label } = entry
+        const { status } = item.properties
+        return (
+          <li key={item.id}>
+            <Link to="/library/$id" params={{ id: item.id }} className="group block">
+              <span className="flex aspect-2/3 items-end">
+                <Poster
+                  src={coverOf(item)}
+                  title={item.title}
+                  kind={item.type}
+                  className={cn(
+                    "w-full shadow-sm transition-transform group-hover:-translate-y-0.5 group-hover:shadow-md",
+                    entry === next && detail.done > 0 && "ring-2 ring-foreground ring-offset-2 ring-offset-background",
+                  )}
+                />
+              </span>
+              <span className="mt-2.5 block text-[14px] leading-5 font-medium group-hover:underline">
+                <span className="mr-1.5 font-normal text-muted-foreground tabular-nums">{label?.trim() || i + 1}</span>
+                {item.title}
+              </span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                <Standing status={status} type={item.type} year={item.metadata.year} />
+              </span>
+            </Link>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
 
-  const toggleCollapse = (on: boolean) => {
-    update.mutate({ id: detail.series.id, properties: { collapse: on } })
+function Arrange({
+  detail,
+  busy,
+  onSave,
+  onDone,
+}: {
+  detail: SeriesView
+  busy: boolean
+  onSave: (items: SeriesEntry[]) => void
+  onDone: () => void
+}) {
+  const update = useUpdateEntity()
+  const info = kindInfo(detail.kind)
+  const entries = entriesOf(detail)
+  const [held, setHeld] = useState<number>()
+  const [over, setOver] = useState<number>()
+  const move = (from: number, to: number) => {
+    if (to < 0 || to >= entries.length || from === to) return
+    const next = [...entries]
+    const [picked] = next.splice(from, 1)
+    next.splice(to, 0, picked)
+    onSave(next)
   }
+  const letGo = () => {
+    setHeld(undefined)
+    setOver(undefined)
+  }
+  const small =
+    "flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30 max-md:size-11"
 
   return (
-    <Page>
-      <TopBar back={<BackLink to={info.path} label={backLabel} />}>
-        <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
-          <Plus className="size-3.5" /> Add {info.noun}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label="Delete series"
-          onClick={() => void remove(detail.series, () => void navigate({ to: info.path }))}
-        >
-          <Trash2 className="size-4 text-muted-foreground" />
-        </Button>
-      </TopBar>
-
-      <div className="mt-4 max-w-3xl space-y-6">
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Layers className="size-3.5" />
-            <span>
-              {info.plural} series · {detail.done} of {detail.total} completed
-            </span>
-          </div>
-          <TitleField item={detail.series} required className="font-serif text-[32px] leading-tight font-medium tracking-tight" />
-          {detail.total > 0 && <Progress done={detail.done} total={detail.total} className="max-w-sm" />}
-          <div className="flex items-center justify-between gap-4 rounded-xl border px-3.5 py-2.5">
-            <div>
-              <div className="text-sm font-medium">Collapse on {info.plural.toLowerCase()} shelf</div>
-              <div className="text-xs text-muted-foreground">
-                Group these entries into one stacked series card on the {info.plural.toLowerCase()} grid.
-              </div>
-            </div>
-            <Switch checked={detail.collapse} onCheckedChange={toggleCollapse} />
-          </div>
-        </div>
-
-        <Section
-          title={`Entries (${detail.total})`}
-          action={
-            <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
-              <Plus className="size-3.5" /> Add {info.noun}
-            </Button>
-          }
-        >
-          {detail.items.length === 0 ? (
-            <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-              No {info.plural.toLowerCase()} in this series yet. Add entries from your {info.plural.toLowerCase()} shelf.
-            </div>
-          ) : (
-            <div className="divide-y rounded-xl border">
-              {detail.items.map((entry, idx) => {
-                const { status } = entry.item.properties
-                return (
-                  <div key={entry.item.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
-                    <span className="w-5 shrink-0 text-right text-xs font-medium text-muted-foreground tabular-nums">{idx + 1}</span>
-                    <Link to="/library/$id" params={{ id: entry.item.id }} className="w-10 shrink-0">
-                      <Poster src={coverOf(entry.item)} title={entry.item.title} kind={entry.item.type} />
-                    </Link>
-                    <div className="min-w-36 flex-1">
-                      <Link to="/library/$id" params={{ id: entry.item.id }} className="block truncate text-sm font-medium hover:underline">
-                        {entry.item.title}
-                      </Link>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        {status && <StatusDot status={status} />}
-                        <span>
-                          {[status && statusLabel(status, entry.item.type), entry.item.metadata.year].filter(Boolean).join(" · ")}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:pl-8">
-                      <input
-                        key={entry.label}
-                        defaultValue={entry.label ?? ""}
-                        placeholder={`#${idx + 1}`}
-                        aria-label={`Volume label for ${entry.item.title}`}
-                        onBlur={(e) => {
-                          const v = e.target.value.trim()
-                          if (v !== (entry.label ?? "")) setLabel(idx, v)
-                        }}
-                        className="w-24 rounded-md border bg-transparent px-2 py-1 text-xs outline-none focus:border-foreground max-sm:w-28"
-                      />
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <button
-                          type="button"
-                          disabled={idx === 0 || setItems.isPending}
-                          onClick={() => move(idx, -1)}
-                          aria-label="Move up"
-                          className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                        >
-                          <ArrowUp className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === detail.items.length - 1 || setItems.isPending}
-                          onClick={() => move(idx, 1)}
-                          aria-label="Move down"
-                          className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-30"
-                        >
-                          <ArrowDown className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={setItems.isPending}
-                          onClick={() => removeEntry(idx)}
-                          aria-label="Remove from series"
-                          className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </Section>
-      </div>
-
-      <Dialog open={picking} onOpenChange={setPicking}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              Add {info.noun} to {detail.series.title}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 pt-1">
+    <div className="max-w-2xl">
+      <ul className="divide-y border-y">
+        {detail.items.map(({ item, label }, i) => (
+          <li
+            key={item.id}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData("text/plain", item.title)
+              setHeld(i)
+            }}
+            onDragOver={(e) => {
+              if (held === undefined) return
+              e.preventDefault()
+              setOver(i)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              if (held !== undefined) move(held, i)
+              letGo()
+            }}
+            onDragEnd={letGo}
+            className={cn("flex items-center gap-3 py-2", over === i && held !== i && "bg-accent", held === i && "opacity-50")}
+          >
+            <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground max-md:hidden" />
+            <Poster src={coverOf(item)} title={item.title} kind={item.type} className="w-9 shrink-0" />
+            <span className="min-w-0 flex-1 text-[15px] leading-5">{item.title}</span>
             <Input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder={`Filter your ${info.plural.toLowerCase()}…`}
-              autoFocus
+              key={label}
+              defaultValue={label ?? ""}
+              placeholder={String(i + 1)}
+              aria-label={`Number of ${item.title}`}
+              title="Its number, or what the series calls it"
+              onBlur={(e) => {
+                const to = e.target.value.trim()
+                if (to !== (label ?? "")) onSave(entries.map((x, at) => (at === i ? { ...x, label: to } : x)))
+              }}
+              className="w-20 shrink-0"
             />
-            <div className="max-h-72 divide-y overflow-y-auto rounded-xl border">
-              {available.length === 0 ? (
-                <div className="p-4 text-center text-sm text-muted-foreground">
-                  No other {info.plural.toLowerCase()} in your library yet.
-                </div>
-              ) : (
-                available.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => addEntry(c.id)}
-                    className="flex w-full items-center gap-3 p-2.5 text-left hover:bg-accent"
-                  >
-                    <Poster src={coverOf(c)} title={c.title} kind={c.type} className="w-8 shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{c.title}</div>
-                      {c.metadata.year && <div className="text-xs text-muted-foreground">{c.metadata.year}</div>}
-                    </div>
-                    <Plus className="size-4 shrink-0 text-muted-foreground" />
-                  </button>
-                ))
-              )}
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </Page>
+            <span className="flex shrink-0">
+              <button disabled={i === 0 || busy} onClick={() => move(i, i - 1)} aria-label={`Move ${item.title} up`} className={small}>
+                <ArrowUp className="size-4" />
+              </button>
+              <button
+                disabled={i === entries.length - 1 || busy}
+                onClick={() => move(i, i + 1)}
+                aria-label={`Move ${item.title} down`}
+                className={small}
+              >
+                <ArrowDown className="size-4" />
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => onSave(entries.filter((_, at) => at !== i))}
+                aria-label={`Take ${item.title} out of the series`}
+                title="Take out of the series"
+                className={small}
+              >
+                <X className="size-4" />
+              </button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <label className="mt-6 flex items-center justify-between gap-4 text-[15px]">
+        <span>
+          Show as one stack on the shelf
+          <span className="block text-[13px] text-muted-foreground">One card for the series, not one for each {info.noun}.</span>
+        </span>
+        <Switch
+          checked={detail.collapse}
+          onCheckedChange={(collapse) => update.mutate({ id: detail.series.id, properties: { collapse } })}
+        />
+      </label>
+      <Button className="mt-6" onClick={onDone}>
+        Done
+      </Button>
+    </div>
+  )
+}
+
+function AddDialog({ detail, onAdd, onClose }: { detail: SeriesView; onAdd: (id: string) => void; onClose: () => void }) {
+  const info = kindInfo(detail.kind)
+  const { data: kept = [] } = useLibrary(detail.kind)
+  const [words, setWords] = useState("")
+  const available = useMemo(() => {
+    const members = new Set(detail.items.map((x) => x.item.id))
+    const looked = words.trim().toLowerCase()
+    return kept.filter((c) => !members.has(c.id) && c.title.toLowerCase().includes(looked))
+  }, [detail, kept, words])
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            Add {info.noun} to {detail.series.title}
+          </DialogTitle>
+        </DialogHeader>
+        <Input
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+          aria-label={`Find a ${info.noun}`}
+          placeholder={`Find one of your ${info.plural.toLowerCase()}`}
+          autoFocus
+        />
+        <div className="max-h-80 overflow-y-auto px-2">
+          {available.length === 0 ? (
+            <p className="py-3 text-sm text-muted-foreground">
+              No other {info.plural.toLowerCase()} {words ? "like that " : ""}in your library.
+            </p>
+          ) : (
+            available.slice(0, 100).map((c) => (
+              <button key={c.id} onClick={() => onAdd(c.id)} className={cn(listed, "w-[calc(100%+1rem)] py-1 text-left")}>
+                <Poster src={coverOf(c)} title={c.title} kind={c.type} className="w-8 shrink-0" />
+                <span className="min-w-0 flex-1 truncate text-[15px]">{c.title}</span>
+                <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{c.metadata.year}</span>
+              </button>
+            ))
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

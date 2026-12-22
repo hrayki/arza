@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest"
 import type { SeriesView, TitleStatus } from "@/api/schema"
 import type { LibraryItem } from "./api"
-import { buildShelf, seriesOnShelf, type ShelfEntry } from "./shelf"
+import { buildShelf, byYearFinished, type ShelfEntry } from "./shelf"
 
-const book = (title: string, status: TitleStatus, more: { year?: number; added?: string } = {}): LibraryItem => ({
+const book = (title: string, status: TitleStatus, more: { year?: number; added?: string; finished?: string } = {}): LibraryItem => ({
   id: title,
   type: "book",
   title,
-  properties: { status },
+  properties: { status, finished_on: more.finished },
   metadata: more.year ? { year: more.year } : {},
   updated_at: "2026-01-01T00:00:00Z",
   version: 1,
@@ -66,8 +66,6 @@ describe("a series that shows as one", () => {
     const open = series("Discworld", [colour, light, rites], { collapse: false })
     expect(names(buildShelf(items, [open], "all", "title"))).toEqual(["Dune", "Equal Rites", "The Colour of Magic", "The Light Fantastic"])
     expect(names(buildShelf([colour, dune], [discworld], "all", "title"))).toEqual(["Dune", "The Colour of Magic"])
-    expect([...seriesOnShelf([open], items)]).toEqual([])
-    expect([...seriesOnShelf([discworld], items)]).toEqual(["Discworld"])
   })
 })
 
@@ -94,4 +92,19 @@ describe("sorting", () => {
   test("under a status, a series sorts by the titles that have it", () => {
     expect(names(buildShelf(items, [set], "want", "year"))).toEqual(["Volume 9", "[Set]", "Volume 10"])
   })
+})
+
+test("what was finished goes by year, the last one first and those without a day at the end", () => {
+  const items = [
+    book("Emma", "done", { finished: "2025-12-31" }),
+    book("Mort", "done"),
+    book("Dune", "want"),
+    book("Sourcery", "done", { finished: "2026-02-01" }),
+    book("Hogfather", "done", { finished: "2026-05-03" }),
+  ]
+  expect(byYearFinished(items).map(({ year, items }) => [year, ...items.map((it) => it.title)])).toEqual([
+    ["2026", "Hogfather", "Sourcery"],
+    ["2025", "Emma"],
+    ["", "Mort"],
+  ])
 })

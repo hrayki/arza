@@ -4,6 +4,7 @@ import type { BookEntity, EpisodeEntity, TitleEntity, TitleStatus, UpNextItem } 
 import { useAct, type Act } from "@/features/home/acting"
 import { withoutUpNext, withUpNext } from "@/features/home/shown"
 import { saveFirst } from "@/lib/editing"
+import { statusLabel } from "./api"
 import { kindInfo } from "./kinds"
 
 const named = ({ title }: { title: string }) => `“${title || "Untitled"}”`
@@ -45,15 +46,15 @@ function watching(u: UpNextItem, episode: EpisodeEntity): Act {
   }
 }
 
-function finishing(item: TitleEntity, u?: UpNextItem): Act {
-  const verb = kindInfo(item.type).doneVerb
+function marking(item: TitleEntity, status: TitleStatus, u?: UpNextItem): Act {
+  const verb = status === "done" ? kindInfo(item.type).doneVerb : statusLabel(status, item.type)
   const to = (status: TitleStatus | null) => async (signal: AbortSignal) => {
     await saveFirst(item.id)
     return [await setStatus(item.id, status, signal)]
   }
   return {
-    guess: [withStatus(item, "done")],
-    ask: to("done"),
+    guess: [withStatus(item, status)],
+    ask: to(status),
     failed: `${named(item)} isn't marked ${verb.toLowerCase()}`,
     said: () => `${verb}: ${named(item)}`,
     undo: () => ({
@@ -102,7 +103,8 @@ export function useTitleActs() {
   return useMemo(
     () => ({
       watched: (u: UpNextItem, episode: EpisodeEntity) => act(watching(u, episode)),
-      finish: (item: TitleEntity, u?: UpNextItem) => act(finishing(item, u)),
+      finish: (item: TitleEntity, u?: UpNextItem) => act(marking(item, "done", u)),
+      mark: (item: TitleEntity, status: TitleStatus) => act(marking(item, status)),
       turnTo: (book: BookEntity, page: number) => act(turning(book, page)),
     }),
     [act],
