@@ -60,6 +60,9 @@ writes, lose answers, cut downloads short and move its clock. With `testing/sync
 time. `internal/servertest` runs the real server or launcher as a process and talks to it over HTTP.
 `apps/api/cmd/arza-launcher/testdata/next` stands in for a later version that upgrades the database and then fails.
 
+CI also builds the container image and runs `node scripts/smoke-image.mjs IMAGE` on it: it creates an account, uploads a
+HEIC picture, a PDF and a recording, checks their thumbnail, text and duration, and stops the container.
+
 CodeQL reads Kotlin while it compiles, so `codeql.yml` turns Gradle's build cache off: from a cached compile it reads
 nothing.
 

@@ -65,6 +65,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         env:
@@ -72,5 +75,8 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: arza-ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - run: node scripts/smoke-image.mjs arza-ci
