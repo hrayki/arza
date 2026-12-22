@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,7 +12,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintf(os.Stderr, "usage: dev [serve|reset|version]\n")
+		fmt.Fprintf(os.Stderr, "usage: dev [serve|reset|seed|version]\n")
 		os.Exit(2)
 	}
 	root := findRoot()
@@ -44,6 +45,13 @@ func main() {
 	case "reset":
 		_ = os.RemoveAll(filepath.Join(localDir, "data"))
 		fmt.Println("reset", filepath.Join(localDir, "data"))
+	case "seed":
+		dir := filepath.Join(localDir, "data")
+		if err := seed(context.Background(), dir); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Println("filled", dir)
 	case "version":
 		if len(os.Args) < 3 {
 			fmt.Fprintf(os.Stderr, "usage: dev version <semver>\n")
