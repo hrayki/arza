@@ -98,6 +98,23 @@ func TestHomeIsAboutTheOwnersDay(t *testing.T) {
 	}
 }
 
+func TestTickingATaskLeavesItWhereItIs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := newLibrary(t)
+		defer l.db.Close()
+		var tasks []uuid.UUID
+		for _, title := range []string{"First", "Second", "Third"} {
+			tasks = append(tasks, l.item("task", title, map[string]any{"due_date": "2000-01-01"}).ID)
+			synctest.Sleep(time.Second)
+		}
+		_, err := l.CompleteTask(owner, tasks[1], true, "")
+		l.ok(err)
+		if got, want := l.home().says(), "2000-01-01: today First, today Second, today Third"; got != want {
+			t.Errorf("%s\nwant\n%s", got, want)
+		}
+	})
+}
+
 func TestHomeHoldsWhatToGoOnWith(t *testing.T) {
 	l := newLibrary(t)
 	titles := func(items []domain.EntitySummary) (out []string) {

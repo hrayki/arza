@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"slices"
@@ -59,7 +60,12 @@ func schedule(ctx context.Context, view *store.Queries, from, to time.Time, zone
 		if (a.Date == "") != (b.Date == "") {
 			return cmp.Compare(b.Date, a.Date)
 		}
-		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.clock(), b.clock()))
+		return cmp.Or(
+			cmp.Compare(a.Date, b.Date),
+			cmp.Compare(a.clock(), b.clock()),
+			a.Item.CreatedAt.Compare(b.Item.CreatedAt),
+			bytes.Compare(a.Item.ID[:], b.Item.ID[:]),
+		)
 	})
 	return out, nil
 }
