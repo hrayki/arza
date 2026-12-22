@@ -334,6 +334,7 @@ func (s *Service) ShowProgress(ctx context.Context, id uuid.UUID) (*ShowProgress
 }
 
 func (s *Service) SetEpisodeDone(ctx context.Context, episodeID uuid.UUID, done bool) (*domain.Entity, error) {
+	today := time.Now().In(s.ownersZone(ctx)).Format(time.DateOnly)
 	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
 		e, err := tx.GetEntity(ctx, episodeID, false)
 		if err != nil {
@@ -342,6 +343,49 @@ func (s *Service) SetEpisodeDone(ctx context.Context, episodeID uuid.UUID, done 
 		if e.Type != domain.TypeEpisode {
 			return nil, domain.Invalid("id", "not an episode")
 		}
-		return updateEntity(ctx, tx, episodeID, UpdateEntityInput{Properties: domain.Patch(e.Properties, func(ep *domain.EpisodeProperties) { ep.Done = done })})
+		e, err = updateEntity(ctx, tx, episodeID, UpdateEntityInput{Properties: domain.Patch(e.Properties, func(ep *domain.EpisodeProperties) { ep.Done = done })})
+		if err != nil || e.ParentID == nil {
+			return e, err
+		}
+		return e, settleShow(ctx, tx, *e.ParentID, today, done)
 	})
+}
+
+func settleShow(ctx context.Context, tx *store.Tx, id uuid.UUID, today string, watching bool) error {
+	show, err := tx.GetEntity(ctx, id, false)
+	if err != nil {
+		return err
+	}
+	episodes, err := tx.ChildEpisodes(ctx, id)
+	if err != nil {
+		return err
+	}
+	out, seen, started := 0, 0, false
+	for _, e := range episodes {
+		ep := domain.Read[domain.EpisodeProperties](e.Properties)
+		started = started || ep.Done
+		aired := string(domain.Read[domain.EpisodeMetadata](e.Metadata).Aired)
+		if (ep.Season == 0 && show.Type == domain.TypeShow) || aired == "" || aired > today {
+			continue
+		}
+		out++
+		if ep.Done {
+			seen++
+		}
+	}
+	status := statusOf(show.Properties)
+	want := status
+	switch {
+	case !started && (status == domain.StatusInProgress || status == domain.StatusDone):
+		want = domain.StatusWant
+	case started && out > 0 && seen == out:
+		want = domain.StatusDone
+	case started && (watching || status == domain.StatusDone):
+		want = domain.StatusInProgress
+	}
+	if want == status {
+		return nil
+	}
+	_, err = updateEntity(ctx, tx, id, UpdateEntityInput{Properties: domain.Patch(show.Properties, func(t *domain.TitleProperties) { t.Status = want })})
+	return err
 }

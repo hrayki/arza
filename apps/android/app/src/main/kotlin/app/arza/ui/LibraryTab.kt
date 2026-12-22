@@ -95,7 +95,6 @@ import app.arza.data.UpNextItem
 import app.arza.data.asA
 import app.arza.data.titleChange
 import app.arza.data.userMessage
-import java.time.LocalDate
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -113,18 +112,8 @@ fun seasonOf(e: EpisodeEntity) = e.properties.season ?: 0
 
 fun aired(e: EpisodeEntity, on: String) = e.metadata.aired?.let { it <= on } ?: false
 
-private suspend fun settleShow(app: ArzaApp, showId: String) {
-    val show = app.api.getItem(showId)
-    if (show !is TitleEntity || (show !is ShowEntity && show !is PodcastEntity)) return
-    val on = LocalDate.now().toString()
-    val out = app.api.listAll<EpisodeEntity>(parentId = showId).filter { seasonOf(it) > 0 && aired(it, on) }
-    val want = if (out.isNotEmpty() && out.all { it.properties.done }) TitleStatus.Done else TitleStatus.InProgress
-    if (show.properties.status != want) setMediaStatus(app, showId, want)
-}
-
-suspend fun markEpisodes(app: ArzaApp, ids: List<String>, done: Boolean, showId: String?): Boolean = runCatching {
+suspend fun markEpisodes(app: ArzaApp, ids: List<String>, done: Boolean): Boolean = runCatching {
     ids.forEach { app.api.setEpisodeDone(it, SetEpisodeDoneRequest(done)) }
-    if (showId != null) settleShow(app, showId)
 }
     .onFailure { app.notify(it.userMessage()) }
     .isSuccess
@@ -279,7 +268,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                                                 if (setMediaStatus(app, entry.item.id, TitleStatus.Done)) {
                                                     app.notify("${doneVerb(entry.item.kind)}: ${entry.item.title}")
                                                 }
-                                            } else if (markEpisodes(app, listOf(ep.id), true, entry.item.id)) {
+                                            } else if (markEpisodes(app, listOf(ep.id), true)) {
                                                 val p = ep.properties
                                                 app.notify(
                                                     if (entry.item is PodcastEntity) "Listened: ${ep.title}"

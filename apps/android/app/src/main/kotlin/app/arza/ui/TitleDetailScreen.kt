@@ -168,7 +168,6 @@ fun TitleDetailScreen(
     var loadError by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var reloads by remember { mutableIntStateOf(0) }
-    var episodeReloads by remember { mutableIntStateOf(0) }
     var refreshing by remember { mutableStateOf(false) }
     var reading by rememberSaveable(entityId) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -188,7 +187,7 @@ fun TitleDetailScreen(
     }
 
     val hasEpisodes = entity is ShowEntity || entity is PodcastEntity
-    LaunchedEffect(entityId, hasEpisodes, episodeReloads, reloads) {
+    LaunchedEffect(entityId, hasEpisodes, reloads) {
         if (!hasEpisodes) return@LaunchedEffect
         runCatching { app.api.listAll<EpisodeEntity>(parentId = entityId) }
             .onSuccess { eps ->
@@ -229,9 +228,9 @@ fun TitleDetailScreen(
         if (ids.isEmpty()) return
         busy = true
         scope.launch {
-            if (markEpisodes(app, ids, done, entityId) && toast != null) app.notify(toast)
+            if (markEpisodes(app, ids, done) && toast != null) app.notify(toast)
             busy = false
-            episodeReloads++
+            reloads++
         }
     }
 
@@ -444,7 +443,7 @@ fun TitleDetailScreen(
                     ShowEpisodes(
                         episodes,
                         episodesError,
-                        { episodeReloads++ },
+                        { reloads++ },
                         busy,
                         onMark = { ids, done, toast -> episodesDone(ids, done, toast) },
                     )
@@ -455,7 +454,7 @@ fun TitleDetailScreen(
                     PodcastEpisodes(
                         episodes,
                         episodesError,
-                        { episodeReloads++ },
+                        { reloads++ },
                         busy,
                         onMark = { ids, done -> episodesDone(ids, done, null) },
                     )
