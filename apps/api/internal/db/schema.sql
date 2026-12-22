@@ -98,6 +98,10 @@ CREATE INDEX IF NOT EXISTS idx_entities_reminding ON entities(id)
     WHERE type = 'event' AND deleted_at IS NULL AND json_extract(properties, '$.remind_minutes_before') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_photos ON entities(COALESCE(NULLIF(json_extract(metadata, '$.taken_at'), ''), created_at), id, parent_id)
     WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video');
+CREATE INDEX IF NOT EXISTS idx_entities_files_added ON entities(id)
+    WHERE type = 'file' AND deleted_at IS NULL AND COALESCE(json_extract(metadata, '$.kind'), '') NOT IN ('image', 'video');
+CREATE INDEX IF NOT EXISTS idx_entities_episodes ON entities(parent_id, COALESCE(json_extract(properties, '$.season'), 0), COALESCE(json_extract(properties, '$.number'), 0), created_at,
+    id, COALESCE(json_extract(properties, '$.done'), 0), COALESCE(json_extract(metadata, '$.aired'), '')) WHERE type = 'episode' AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
 
 CREATE TABLE IF NOT EXISTS file_texts (

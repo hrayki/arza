@@ -93,6 +93,7 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 			_, err := s.ListSchedule(ctx, "2025-01-01", "2026-12-31", "")
 			return err
 		},
+		"home":          func(ctx context.Context) error { _, err := s.Home(ctx, ""); return err },
 		"folders":       func(ctx context.Context) error { _, err := s.FoldersIn(ctx, nil); return err },
 		"count shows":   func(ctx context.Context) error { _, err := s.CountShows(ctx); return err },
 		"up next":       func(ctx context.Context) error { _, err := s.UpNext(ctx); return err },

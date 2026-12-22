@@ -42,7 +42,7 @@ func byLink(calls ...[]call) route {
 }
 
 var afterwards = at("/api/v1/entities?limit=500", "/api/v1/activity?limit=200", "/api/v1/trash", "/api/v1/series", "/api/v1/series/$saga", "/api/v1/entities/$saga",
-	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
+	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/home", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
 	"/api/v1/files", "/api/v1/tasks", "/api/v1/music", "/api/v1/music/songs", "/api/v1/music/songs?playlist_id=$crate_mix")
 
 var walkedRoutes = map[string]route{
@@ -131,6 +131,7 @@ var walkedRoutes = map[string]route{
 	"DELETE /api/v1/uploads/{id}":      tries(at("/api/v1/uploads/$secret_upload", "/api/v1/uploads/$hidden", "/api/v1/uploads/$upload")),
 	"GET /api/v1/files": tries(at("/api/v1/files", "/api/v1/files?limit=3&offset=3", "/api/v1/files?top=true", "/api/v1/files?kind=text", "/api/v1/files?kind=audio&limit=2",
 		"/api/v1/files?folder_id=$hidden", "/api/v1/files?folder_id=$papers", "/api/v1/files?folder_id=$crate")),
+	"GET /api/v1/home":  tries(at("/api/v1/home", "/api/v1/home?tz=Europe/Lisbon")),
 	"GET /api/v1/tasks": tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
 	"GET /api/v1/music": tries(at("/api/v1/music")),
 	"GET /api/v1/music/songs": tries(at("/api/v1/music/songs", "/api/v1/music/songs?limit=2&offset=1", "/api/v1/music/songs?singles=true", "/api/v1/music/songs?ids=$hidden",
@@ -149,6 +150,7 @@ var walkedRoutes = map[string]route{
 	"POST /api/v1/photos/{id}/rotate":    tries(with("/api/v1/photos/$hidden/rotate", `{"degrees":90}`), with("/api/v1/photos/$wave/rotate", `{"degrees":90}`)),
 	"GET /api/v1/schedule":               tries(at("/api/v1/schedule", "/api/v1/schedule?from=2026-01-01&to=2027-12-31", "/api/v1/schedule?tz=Europe/Lisbon")),
 	"POST /api/v1/tasks/{id}/complete":   tries(with("/api/v1/tasks/$hidden/complete", `{"done":true}`), with("/api/v1/tasks/$dentist/complete", `{"done":true}`)),
+	"POST /api/v1/tasks/reschedule":      tries(with("/api/v1/tasks/reschedule", `{"tasks":[{"id":"$hidden","due_date":"2026-03-04"}]}`, `{"tasks":[{"id":"$hidden","due_date":"2026-03-04"},{"id":"$dentist","due_date":"2026-03-04"}]}`)),
 	"GET /api/v1/notifications":          tries(at("/api/v1/notifications")),
 	"POST /api/v1/notifications/read":    tries(with("/api/v1/notifications/read", `{"ids":["$hidden_notification"]}`, `{}`)),
 	"GET /api/v1/catalog/search":         tries(at("/api/v1/catalog/search?kind=article&q=$web/hidden", "/api/v1/catalog/search?kind=article&q=$web/bees")),

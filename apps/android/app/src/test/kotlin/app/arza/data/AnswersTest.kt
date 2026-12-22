@@ -32,6 +32,7 @@ class AnswersTest {
             "getEntity" to { getEntity("id") },
             "getEntityLinks" to { getEntityLinks("id") },
             "getHealth" to { getHealth() },
+            "getHome" to { getHome() },
             "getMusicStats" to { getMusicStats() },
             "getSeries" to { getSeries("id") },
             "getSettings" to { getSettings() },

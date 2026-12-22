@@ -1,7 +1,6 @@
 package service
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -16,13 +15,14 @@ import (
 )
 
 type UpNextItem struct {
-	Item        domain.EntitySummary  `json:"item" of:"title"`
-	NextEpisode *domain.EntitySummary `json:"next_episode,omitempty" of:"episode"`
-	Watched     int                   `json:"watched"`
-	Total       int                   `json:"total"`
-	Remaining   int                   `json:"remaining"`
-	Aired       domain.Date           `json:"aired,omitempty"`
-	Series      *UpNextSeries         `json:"series,omitempty"`
+	Item             domain.EntitySummary  `json:"item" of:"title"`
+	NextEpisode      *domain.EntitySummary `json:"next_episode,omitempty" of:"episode"`
+	FollowingEpisode *domain.EntitySummary `json:"following_episode,omitempty" of:"episode" doc:"The episode that is next once next_episode is done. Missing when no other is out."`
+	Watched          int                   `json:"watched"`
+	Total            int                   `json:"total"`
+	Remaining        int                   `json:"remaining"`
+	Aired            domain.Date           `json:"aired,omitempty"`
+	Series           *UpNextSeries         `json:"series,omitempty"`
 }
 
 type UpNextSeries struct {
@@ -52,33 +52,44 @@ func (s *Service) UpNext(ctx context.Context) ([]UpNextItem, error) {
 	if err != nil {
 		return nil, err
 	}
-	next := map[uuid.UUID]uuid.UUID{}
+	next := map[uuid.UUID][]uuid.UUID{}
 	for _, it := range items {
 		p := progress[it.ID]
-		if statusOf(it.Properties) != domain.StatusInProgress && p.Watched == 0 {
-			continue
-		}
-		if pick := cmp.Or(p.NextOut, p.Next); pick != nil {
-			next[it.ID] = *pick
+		switch {
+		case statusOf(it.Properties) != domain.StatusInProgress && p.Watched == 0:
+		case len(p.Out) > 0:
+			next[it.ID] = p.Out
+		case p.Next != nil:
+			next[it.ID] = []uuid.UUID{*p.Next}
 		}
 	}
-	picked, err := view.SummariesOf(ctx, slices.Collect(maps.Values(next)))
+	picked, err := view.SummariesOf(ctx, slices.Concat(slices.Collect(maps.Values(next))...))
 	if err != nil {
 		return nil, err
 	}
-	episodes := []UpNextItem{}
+	underway := []UpNextItem{}
 	for _, it := range items {
-		ep, ok := picked[next[it.ID]]
-		if !ok {
-			continue
+		p, up := progress[it.ID], UpNextItem{Item: it}
+		for i, id := range next[it.ID] {
+			if ep, ok := picked[id]; ok && i == 0 {
+				up.NextEpisode, up.Aired = &ep, domain.Read[domain.EpisodeMetadata](ep.Metadata).Aired
+			} else if ok {
+				up.FollowingEpisode = &ep
+			}
 		}
-		p := progress[it.ID]
-		episodes = append(episodes, UpNextItem{
-			Item: it, NextEpisode: &ep, Watched: p.Watched, Total: p.Total, Remaining: p.Total - p.Watched,
-			Aired: domain.Read[domain.EpisodeMetadata](ep.Metadata).Aired,
-		})
+		if up.NextEpisode != nil {
+			up.Watched, up.Total, up.Remaining = p.Watched, p.Total, p.Total-p.Watched
+			underway = append(underway, up)
+		}
 	}
-	return inSeriesOrder(ctx, view, episodes, progress)
+	titles, err := view.TitlesInProgress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range titles {
+		underway = append(underway, UpNextItem{Item: it})
+	}
+	return inSeriesOrder(ctx, view, underway, progress)
 }
 
 type upNextEntry struct {
@@ -88,7 +99,7 @@ type upNextEntry struct {
 
 func finished(it domain.EntitySummary) bool { return statusOf(it.Properties).Finished() }
 
-func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextItem, progress map[uuid.UUID]store.Progress) ([]UpNextItem, error) {
+func inSeriesOrder(ctx context.Context, view *store.Queries, underway []UpNextItem, progress map[uuid.UUID]store.Progress) ([]UpNextItem, error) {
 	allSeries, err := view.AllOfTypes(ctx, domain.TypeSeries)
 	if err != nil {
 		return nil, err
@@ -108,7 +119,7 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextIt
 		return nil, err
 	}
 	entryOf := map[uuid.UUID]int{}
-	for i, u := range episodes {
+	for i, u := range underway {
 		entryOf[u.Item.ID] = i
 	}
 	active := func(it domain.EntitySummary) bool {
@@ -169,8 +180,8 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextIt
 			info.Label = m.label
 		}
 		if i, ok := entryOf[m.item.ID]; ok {
-			if episodes[i].Series == nil {
-				episodes[i].Series = info
+			if underway[i].Series == nil {
+				underway[i].Series = info
 			}
 			continue
 		}
@@ -182,7 +193,7 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, episodes []UpNextIt
 		}
 		out = append(out, upNextEntry{UpNextItem: UpNextItem{Item: m.item, Series: info}, at: at})
 	}
-	for _, u := range episodes {
+	for _, u := range underway {
 		if behind[u.Item.ID] && !current[u.Item.ID] {
 			continue
 		}

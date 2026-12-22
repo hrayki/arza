@@ -220,7 +220,8 @@ func (q *Queries) CountShows(ctx context.Context, today string) ([]domain.ShowCo
 
 type Progress struct {
 	Total, Watched int
-	Next, NextOut  *uuid.UUID
+	Next           *uuid.UUID
+	Out            []uuid.UUID
 }
 
 func (q *Queries) ProgressOf(ctx context.Context, parents []uuid.UUID, today string) (map[uuid.UUID]Progress, error) {
@@ -230,7 +231,7 @@ func (q *Queries) ProgressOf(ctx context.Context, parents []uuid.UUID, today str
 	}
 	rows, err := q.db.QueryContext(ctx, `SELECT e.parent_id, e.id, COALESCE(json_extract(e.properties, '$.done'), 0),
 			COALESCE(json_extract(e.metadata, '$.aired'), '') <= ?
-		FROM entities e WHERE e.parent_id IN (SELECT value FROM json_each(?)) AND e.type = 'episode' AND e.deleted_at IS NULL AND `+q.sees("e")+`
+		FROM entities e INDEXED BY idx_entities_episodes WHERE e.parent_id IN (SELECT value FROM json_each(?)) AND e.type = 'episode' AND e.deleted_at IS NULL AND `+q.sees("e")+`
 		ORDER BY e.parent_id, `+episodeOrder, today, in)
 	if err != nil {
 		return nil, err
@@ -251,8 +252,8 @@ func (q *Queries) ProgressOf(ctx context.Context, parents []uuid.UUID, today str
 		case p.Next == nil:
 			p.Next = &id
 		}
-		if !done && isOut && p.NextOut == nil {
-			p.NextOut = &id
+		if !done && isOut && len(p.Out) < 2 {
+			p.Out = append(p.Out, id)
 		}
 		out[parent] = p
 	}
