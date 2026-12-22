@@ -137,8 +137,11 @@ input {
 button {
   cursor: pointer;
 }
-button:disabled {
+[aria-disabled="true"] {
   cursor: default;
+}
+.frame:focus {
+  outline: none;
 }
 :focus-visible {
   outline: 2px solid var(--ring);
@@ -158,16 +161,19 @@ button:disabled {
   background: var(--primary);
   color: var(--primary-foreground);
 }
-.primary:disabled,
-.quiet:disabled {
+.primary[aria-disabled="true"],
+.quiet[aria-disabled="true"] {
   opacity: 0.45;
+}
+.primary:hover:not([aria-disabled="true"]) {
+  opacity: 0.9;
 }
 .quiet {
   border: 1px solid var(--input);
   background: transparent;
   font-weight: 500;
 }
-.quiet:hover:not(:disabled) {
+.quiet:hover:not([aria-disabled="true"]) {
   background: var(--accent);
 }
 .segmented {
@@ -187,6 +193,9 @@ button:disabled {
   color: var(--muted-foreground);
   font-size: 13px;
   white-space: nowrap;
+}
+.segmented button:hover:not([aria-disabled="true"]) {
+  color: var(--foreground);
 }
 .segmented button[aria-pressed="true"] {
   background: var(--card);
@@ -276,4 +285,14 @@ button:disabled {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .primary,
+  .quiet {
+    height: 44px;
+  }
+  .segmented button {
+    height: 40px;
+    padding: 0 11px;
+  }
 }

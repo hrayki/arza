@@ -5,7 +5,6 @@ const host = (() => {
   const pending = new Map()
   const handlers = new Map()
   let capabilities = {}
-  let listMax = 0
 
   const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
 
@@ -22,6 +21,7 @@ const host = (() => {
     }
     if (typeof m.method !== "string") return
     if (m.id !== undefined) {
+      if (m.method === "ui/resource-teardown") giveUp()
       if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} })
       else post({ id: m.id, error: { code: -32601, message: "Method not found" } })
       return
@@ -31,12 +31,27 @@ const host = (() => {
     if (handler) handler(m.params || {})
   })
 
-  function request(method, params) {
+  function request(method, params, seconds) {
     const id = nextId++
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        pending.delete(id)
+        post({ method: "notifications/cancelled", params: { requestId: id, reason: "No answer in time" } })
+        reject(new Error("There was no answer. Look in Arza whether it went through before you try again."))
+      }, seconds * 1000)
+      const settle = (done) => (value) => {
+        clearTimeout(timer)
+        done(value)
+      }
+      pending.set(id, { resolve: settle(resolve), reject: settle(reject) })
       post({ id, method, params })
     })
+  }
+
+  function giveUp() {
+    const waiting = [...pending.values()]
+    pending.clear()
+    for (const { reject } of waiting) reject(new Error("The chat closed this view before Arza answered."))
   }
 
   function applyContext(ctx) {
@@ -52,10 +67,7 @@ const host = (() => {
     const dims = ctx.containerDimensions
     if (dims) {
       const limit = dims.height || dims.maxHeight
-      if (limit) {
-        listMax = limit
-        root.style.setProperty("--frame-max", `${limit}px`)
-      }
+      if (limit) root.style.setProperty("--frame-max", `${limit}px`)
       root.classList.toggle("fixed-height", Boolean(dims.height))
     }
   }
@@ -89,11 +101,11 @@ const host = (() => {
     const dark = window.matchMedia("(prefers-color-scheme: dark)")
     document.documentElement.classList.toggle("dark", dark.matches)
     if (window.parent === window) throw new Error("This view opens inside a chat that shows apps.")
-    const init = await request("ui/initialize", {
-      appInfo: { name, version: "1" },
-      appCapabilities: { availableDisplayModes: ["inline"] },
-      protocolVersion: "2026-01-26",
-    })
+    const init = await request(
+      "ui/initialize",
+      { appInfo: { name, version: "1" }, appCapabilities: { availableDisplayModes: ["inline"] }, protocolVersion: "2026-01-26" },
+      30,
+    )
     capabilities = (init && init.hostCapabilities) || {}
     applyContext((init && init.hostContext) || {})
     post({ method: "ui/notifications/initialized", params: {} })
@@ -102,7 +114,7 @@ const host = (() => {
 
   async function callTool(name, args) {
     if (!capabilities.serverTools) throw new Error("This chat doesn't let apps reach Arza.")
-    const result = await request("tools/call", { name, arguments: args })
+    const result = await request("tools/call", { name, arguments: args }, 180)
     const text = textOf(result)
     if (result && result.isError) throw new Error(text || "Arza couldn't do that.")
     return text
@@ -110,7 +122,7 @@ const host = (() => {
 
   function tellModel(text) {
     if (!capabilities.updateModelContext) return
-    request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => {})
+    request("ui/update-model-context", { content: [{ type: "text", text }] }, 30).catch(() => {})
   }
 
   return {
@@ -118,7 +130,6 @@ const host = (() => {
     callTool,
     tellModel,
     on: (method, handler) => handlers.set(method, handler),
-    listMax: () => listMax,
   }
 })()
 
@@ -153,7 +164,9 @@ function h(tag, props, ...children) {
   const el = document.createElement(tag)
   for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue
-    if (key === "class") el.className = value
+    if (key === "off") el.setAttribute("aria-disabled", "true")
+    else if (key.startsWith("on") && props.off) continue
+    else if (key === "class") el.className = value
     else if (key === "text") el.textContent = value
     else if (key.startsWith("on")) el.addEventListener(key.slice(2), value)
     else if (key in el && key !== "list") el[key] = value
@@ -201,7 +214,10 @@ function cover(src, title, kind) {
   for (const c of title) n = (n * 31 + c.charCodeAt(0)) >>> 0
   const el = h(
     "div",
-    { class: `cover motif-${(n >>> 3) % 3}${kind === "podcast" ? " square" : ""}${kind === "book" ? " book" : ""}` },
+    {
+      class: `cover motif-${(n >>> 3) % 3}${kind === "podcast" ? " square" : ""}${kind === "book" ? " book" : ""}`,
+      "aria-hidden": "true",
+    },
     h("span", { class: "made", text: title }),
   )
   el.style.background = pigments[n % pigments.length]
@@ -229,15 +245,20 @@ function readOnlyText(what) {
 
 function friendly(err, what) {
   const text = err instanceof Error ? err.message : String(err)
-  return /\bforbidden\b/i.test(text) ? readOnlyText(what) : text
+  return /\bforbidden\b/i.test(text) ? readOnlyText(what) : sentence(text)
 }
 
-function keepFocus(root, render) {
+function sentence(text) {
+  const plain = text.replace(/^[a-z_]+(\.[a-z_]+)*: /, "")
+  return plain.charAt(0).toUpperCase() + plain.slice(1)
+}
+
+function redraw(root, render) {
   const active = document.activeElement
   const key = active && root.contains(active) ? active.getAttribute("data-key") : undefined
+  const body = root.querySelector(".body")
+  const scrolled = body ? body.scrollTop : 0
   render()
-  if (key) {
-    const again = root.querySelector(`[data-key="${CSS.escape(key)}"]`)
-    if (again) again.focus()
-  }
+  if (scrolled) root.querySelector(".body").scrollTop = scrolled
+  if (key) (root.querySelector(`[data-key="${CSS.escape(key)}"]`) || root).focus({ preventScroll: true })
 }

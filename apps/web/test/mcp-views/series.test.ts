@@ -1,6 +1,8 @@
 import { expect } from "playwright/test"
 import { test } from "vitest"
-import { openView } from "./host"
+import { openView, silence } from "./host"
+
+import type { Page } from "playwright"
 
 type Member = { id: string; title: string; label?: string; position: number }
 type Saved = { id: string; items: { id: string; label: string; position?: number }[] }
@@ -10,7 +12,7 @@ const light = { id: "l", title: "The Light Fantastic", label: "2", position: 2 }
 const rites = { id: "r", title: "Equal Rites", position: 3.5 }
 
 async function openSeries(members: Member[], canEdit = true) {
-  const library = { members, down: false }
+  const library = { members, down: false, deaf: false }
   const host = await openView("series", {
     series_members: ({ id, offset = 0 }: { id: string; offset?: number }) => {
       if (library.down) throw new Error("the server is restarting")
@@ -25,6 +27,7 @@ async function openSeries(members: Member[], canEdit = true) {
       }
     },
     set_series: ({ items }: Saved) => {
+      if (library.deaf) return silence
       library.members = items.map((item, i) => ({ ...library.members.find((m) => m.id === item.id)!, position: i + 1, ...item }))
       return { members: items.length }
     },
@@ -81,6 +84,74 @@ test("dragging a title moves it", async () => {
   await page.mouse.up()
   await expect(order).toHaveText(["Equal Rites", "The Colour of Magic", "The Light Fantastic"])
   await expect(save).toBeEnabled()
+})
+
+async function frameBottom(page: Page) {
+  const frame = (await page.locator("iframe").boundingBox())!
+  return frame.y + frame.height
+}
+
+test("a drag goes on when an answer arrives, and ends when it is let go outside the view", async () => {
+  const { page, answered, handle, order, row } = await openSeries([colour, light, rites])
+  await handle("The Colour of Magic").hover()
+  await page.mouse.down()
+  const next = (await row("The Light Fantastic").boundingBox())!
+  await page.mouse.move(next.x + 20, next.y + next.height - 4, { steps: 4 })
+  await answered({})
+  await expect(order).toHaveText(["The Light Fantastic", "The Colour of Magic", "Equal Rites"])
+  await page.mouse.move(60, (await frameBottom(page)) + 15, { steps: 8 })
+  await page.mouse.up()
+  await expect(order).toHaveText(["The Light Fantastic", "Equal Rites", "The Colour of Magic"])
+  await page.mouse.move(60, 90, { steps: 4 })
+  await expect(order).toHaveText(["The Light Fantastic", "Equal Rites", "The Colour of Magic"])
+})
+
+test("what the AI does meanwhile doesn't take away unsaved changes", async () => {
+  const { page, view, asked, answered, handle, label, order, save, saved, library } = await openSeries([colour, light])
+  await label("The Light Fantastic").fill("Two")
+  await handle("The Light Fantastic").focus()
+  await page.keyboard.press("Home")
+  library.members = [colour, light, rites]
+  await asked({ id: "discworld" })
+  await answered({})
+  await expect(view.getByRole("status").filter({ hasText: "meanwhile" })).toBeVisible()
+  await expect(order).toHaveText(["The Light Fantastic", "The Colour of Magic"])
+  await expect(label("The Light Fantastic")).toHaveValue("Two")
+
+  await view.getByRole("button", { name: "Undo changes" }).click()
+  await expect(order).toHaveText(["The Colour of Magic", "The Light Fantastic", "Equal Rites"])
+  await expect(save).toBeDisabled()
+  expect(saved()).toEqual([])
+})
+
+test("another series asked for while editing waits, and the edits go to the first", async () => {
+  const { asked, answered, label, save, calls, view } = await openSeries([colour, light])
+  await label("The Light Fantastic").fill("Two")
+  await asked({ id: "other" })
+  await answered({})
+  await save.click()
+  await expect(view.getByText("Saved.")).toBeVisible()
+  expect(calls.filter((c) => c.name === "set_series").map((c) => (c.arguments as Saved).id)).toEqual(["discworld"])
+  await expect.poll(() => (calls.at(-1)!.arguments as { id: string }).id).toBe("other")
+})
+
+test("when the chat closes while saving, it can be saved again and the keyboard stays put", async () => {
+  const { page, view, label, save, library, request } = await openSeries([colour, light])
+  await label("The Light Fantastic").fill("Two")
+  library.deaf = true
+  await save.focus()
+  await page.keyboard.press("Enter")
+  const button = view.getByRole("button", { name: /^Sav/ })
+  await expect(button).toHaveText("Saving…")
+  await expect(button).toBeFocused()
+  await request("ui/resource-teardown")
+  await expect(view.getByRole("alert")).toContainText("Your changes are still here.")
+  await expect(save).toBeEnabled()
+  await expect(save).toBeFocused()
+  library.deaf = false
+  await page.keyboard.press("Enter")
+  await expect(view.getByText("Saved.")).toBeVisible()
+  await expect(save).toBeFocused()
 })
 
 test("changing only a label keeps every title's position", async () => {
@@ -144,7 +215,7 @@ test("when saving fails, the changes stay and it says why", async () => {
   await label("The Light Fantastic").fill("Two")
   library.down = true
   await save.click()
-  await expect(view.getByRole("alert")).toHaveText("Couldn't save: the server is restarting. Your changes are still here.")
+  await expect(view.getByRole("alert")).toHaveText("Couldn't save. The server is restarting. Your changes are still here.")
   await expect(label("The Light Fantastic")).toHaveValue("Two")
   await expect(save).toBeEnabled()
 })

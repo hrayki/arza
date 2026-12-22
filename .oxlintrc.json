@@ -48,15 +48,18 @@
         "friendly": "readonly",
         "h": "readonly",
         "host": "readonly",
-        "keepFocus": "readonly",
         "parseJSON": "readonly",
         "plural": "readonly",
         "readOnlyText": "readonly",
+        "redraw": "readonly",
+        "rowsOf": "readonly",
+        "sentence": "readonly",
         "seriesText": "readonly",
         "statusIds": "readonly",
         "statusLabel": "readonly",
         "str": "readonly",
-        "textOf": "readonly"
+        "textOf": "readonly",
+        "unclear": "readonly"
       }
     }
   ]

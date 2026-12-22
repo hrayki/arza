@@ -13,7 +13,7 @@ const picker = {
   note: { text: "", tone: "" },
 }
 
-const root = h("main", { class: "frame picker" })
+const root = h("main", { class: "frame picker", tabindex: "-1" })
 document.body.append(root)
 
 function pickerKind() {
@@ -43,10 +43,18 @@ function titleCard(r) {
     h("span", { class: "title", text: title }),
     meta && h("span", { class: "meta", text: meta }),
     series && h("span", { class: "series", text: series }),
-    kept && h("span", { class: "badge" }, h("span", { "aria-hidden": "true", text: "✓" }), "In library"),
-    kept && statusLabel(kind, str(kept.status)) && h("span", { class: "kept", text: statusLabel(kind, str(kept.status)) }),
     problem && h("span", { class: "problem", text: problem }),
   )
+  const status = kept && statusLabel(kind, str(kept.status))
+  const badge =
+    kept &&
+    h(
+      "span",
+      { class: "badge" },
+      h("span", { "aria-hidden": "true", text: "✓" }),
+      h("span", { text: "In library" }),
+      status && h("span", { class: "status", text: status }),
+    )
   const art = h(
     "span",
     { class: "art" },
@@ -54,7 +62,7 @@ function titleCard(r) {
     chosen && h("span", { class: "check", "aria-hidden": "true", text: "✓" }),
   )
   if (kept || picker.canAdd === false) {
-    return h("div", { class: `card${kept ? " kept" : ""}`, role: "listitem" }, art, info)
+    return h("div", { class: `card${kept ? " kept" : ""}`, role: "listitem" }, art, info, badge)
   }
   return h(
     "div",
@@ -66,7 +74,7 @@ function titleCard(r) {
         type: "button",
         "aria-pressed": chosen ? "true" : "false",
         "data-key": `t:${id}`,
-        disabled: picker.adding,
+        off: picker.adding,
         onclick: () => toggle(id),
       },
       art,
@@ -85,7 +93,7 @@ function segmented(label, options, current, choose, keyPrefix) {
         text,
         "aria-pressed": value === current ? "true" : "false",
         "data-key": `${keyPrefix}:${value}`,
-        disabled: picker.adding,
+        off: picker.adding,
         onclick: () => choose(value),
       }),
     ),
@@ -93,7 +101,7 @@ function segmented(label, options, current, choose, keyPrefix) {
 }
 
 function footer() {
-  if (picker.results === null || picker.failed) return null
+  if (!picker.results || !picker.results.length || picker.failed) return null
   if (picker.canAdd === false) {
     return h("div", { class: "foot" }, h("p", { class: "note", role: "status", text: readOnlyText("nothing can be added") }))
   }
@@ -109,7 +117,7 @@ function footer() {
         class: "primary",
         type: "button",
         "data-key": "add",
-        disabled: n === 0 || picker.adding,
+        off: n === 0 || picker.adding,
         text: picker.adding ? "Adding…" : n > 1 ? `Add ${n}` : "Add",
         onclick: add,
       }),
@@ -117,7 +125,7 @@ function footer() {
 }
 
 function draw() {
-  keepFocus(root, () => {
+  redraw(root, () => {
     const kind = pickerKind()
     const results = picker.results || []
     const sub = picker.failed
@@ -171,6 +179,12 @@ function draw() {
     else body = h("div", { class: `titles ${picker.layout}`, role: "list" }, results.map(titleCard))
     root.replaceChildren(head, tools || "", h("div", { class: "body" }, body), footer() || "")
   })
+}
+
+function forget() {
+  picker.chosen.clear()
+  picker.problems = {}
+  picker.note = { text: "", tone: "" }
 }
 
 async function addTitles(items) {
@@ -231,22 +245,21 @@ async function add() {
 
 host.on("ui/notifications/tool-input", (p) => {
   const args = p.arguments || {}
-  picker.kind = str(args.kind)
-  picker.query = str(args.query)
+  Object.assign(picker, { kind: str(args.kind), query: str(args.query), results: null, failed: "" })
+  forget()
   draw()
 })
 
 host.on("ui/notifications/tool-result", (p) => {
   const text = textOf(p)
-  if (p.isError) {
-    picker.failed = text || "The search didn't work."
-  } else {
-    const rows = rowsOf(text)
-    if (rows) picker.results = rows.filter((r) => str(r.id))
-    else picker.failed = unclear
+  const rows = p.isError ? null : rowsOf(text)
+  picker.failed = rows ? "" : p.isError ? sentence(text || "The search didn't work.") : unclear
+  if (rows) {
+    picker.results = rows.filter((r) => str(r.id))
     const meta = (p._meta && p._meta["arza/picker"]) || {}
     if (meta.in_library && typeof meta.in_library === "object") picker.kept = meta.in_library
     if (typeof meta.can_add === "boolean") picker.canAdd = meta.can_add
+    if (!picker.adding) forget()
   }
   draw()
 })
