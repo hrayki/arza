@@ -45,6 +45,7 @@ data class BackupNow(
 )
 
 private const val PREFS = "photo_backup"
+private const val COMPARED = "compared"
 private const val AT_ONCE = 2
 private const val PAGE = 500
 
@@ -146,7 +147,11 @@ class Backup(private val context: Context, private val api: Api, private val acc
     private suspend fun sendEverything() {
         takeOverOldList()
         tryUnreadableAgain()
-        if (ledger.isNew) compare()
+        val access = roll.access
+        if (prefs.getString(COMPARED, null) != access.name) {
+            compare()
+            prefs.edit { putString(COMPARED, access.name) }
+        }
         val folder = api.listPhotos(limit = 1).rootId
         while (true) {
             val items = items()

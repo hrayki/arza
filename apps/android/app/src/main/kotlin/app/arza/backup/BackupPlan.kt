@@ -44,9 +44,6 @@ class Ledger(private val file: File) {
     }
         .getOrDefault(linkedSetOf())
 
-    val isNew: Boolean
-        get() = !file.exists()
-
     val done: Set<String>
         get() = synchronized(this) { marks.toSet() }
 

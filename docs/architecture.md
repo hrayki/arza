@@ -211,9 +211,9 @@ and background workers call into it so validation, activity logging and undo beh
   arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only read
   while it is open is copied first.
 - **Camera backup** (`backup/Backup.kt`) sends the photos and videos in the phone's camera folder, or every one it is
-  allowed to see when Android limits it to some. It keeps a list of what the server has. Without one, after a first
-  sign-in, it looks for the phone's photos in the library and the trash by name and size, or name and time taken, so
-  none is sent twice. A new photo starts it, and it looks again every 6 hours.
+  allowed to see when Android limits it to some. It keeps a list of what the server has. The first time, and whenever
+  Android lets it see more or fewer, it looks for the phone's photos in the library and the trash by name and size, or
+  name and time taken, so none is sent twice. A new photo starts it, and it looks again every 6 hours.
 - **The installed web app** keeps `"id": "/today"` in its manifest although it opens `/`: browsers know an installed app
   by its id, and `/today` was the first start page.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly

@@ -3,9 +3,7 @@ package app.arza.backup
 import java.io.File
 import java.io.IOException
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -47,11 +45,9 @@ class BackupPlanTest {
     fun whatWasBackedUpIsStillKnownAfterARestart() {
         val file = File(disk.root, "backup/done.txt")
         val ledger = Ledger(file)
-        assertTrue(ledger.isNew)
         ledger.add(listOf("DCIM/Camera/été 1.jpg:10", "b:2"))
         ledger.add(listOf("b:2", "c:3"))
         val again = Ledger(file)
-        assertFalse(again.isNew)
         assertEquals(setOf("DCIM/Camera/été 1.jpg:10", "b:2", "c:3"), again.done)
         assertEquals(3, file.readLines().size)
     }
