@@ -18,12 +18,13 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 	owner := userCtx("dev")
 	ai := o.mcp(o.token(cookies, "write"))
 	ids := map[string]string{
-		"gone": domain.NewID().String(),
-		"note": add(t, o.svc, service.CreateEntityInput{Type: "note", Title: "Lisbon"}).String(),
-		"task": add(t, o.svc, service.CreateEntityInput{Type: "task", Title: "Water the plants"}).String(),
-		"book": add(t, o.svc, service.CreateEntityInput{Type: "book", Title: "Dune"}).String(),
-		"saga": add(t, o.svc, service.CreateEntityInput{Type: "series", Title: "Dune", Properties: map[string]any{"kind": "book"}}).String(),
-		"list": add(t, o.svc, service.CreateEntityInput{Type: "playlist", Title: "Evening"}).String(),
+		"gone":  domain.NewID().String(),
+		"note":  add(t, o.svc, service.CreateEntityInput{Type: "note", Title: "Lisbon"}).String(),
+		"task":  add(t, o.svc, service.CreateEntityInput{Type: "task", Title: "Water the plants"}).String(),
+		"book":  add(t, o.svc, service.CreateEntityInput{Type: "book", Title: "Dune"}).String(),
+		"saga":  add(t, o.svc, service.CreateEntityInput{Type: "series", Title: "Dune", Properties: map[string]any{"kind": "book"}}).String(),
+		"trips": add(t, o.svc, service.CreateEntityInput{Type: "folder", Title: "Trips"}).String(),
+		"list":  add(t, o.svc, service.CreateEntityInput{Type: "playlist", Title: "Evening"}).String(),
 	}
 	for name, content := range map[string]string{"scores.csv": "name,score\nada,3\n", "blank.pdf": "%PDF-1.4\nnothing", "broken.zip": "PK\x03\x04 broken"} {
 		f, _, err := o.svc.UploadFile(owner, name, "", strings.NewReader(content), int64(len(content)), nil)
@@ -71,7 +72,14 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		{"read_file", `{"id":"$csv","rows":"1-5","offset":10}`, "not both"},
 		{"create_file", `{"copy_of":"$csv","mime":"text/plain"}`, "leave them out"},
 		{"create_file", `{"name":"a.txt","content":"x","label":"notes"}`, "link_to"},
+		{"create_file", `{"name":"a.txt","content":"x","folder_id":"$trips"}`, "a file_folder"},
+		{"upload_link", `{"name":"a.txt","folder_id":"$gone"}`, "no folder"},
 		{"archive_extract", `{"id":"$zip"}`, "zip"},
+		{"view_series", `{"id":"$note"}`, "not a series"},
+		{"set_series", `{"id":"$note","remove":["$book"]}`, "not a series"},
+		{"set_playlist", `{"id":"$note","track_ids":[]}`, "not a playlist"},
+		{"restore_entity", `{"id":"$note"}`, "it is not in the trash"},
+		{"restore_entity", `{"id":"$gone"}`, "not found"},
 	} {
 		body := c.args
 		for name, id := range ids {

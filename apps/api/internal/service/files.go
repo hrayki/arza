@@ -102,10 +102,13 @@ func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io
 func (place FilePlace) check(ctx context.Context, view *store.Queries) error {
 	if place.FolderID != nil {
 		f, err := view.GetEntity(ctx, *place.FolderID, false)
-		if errors.Is(err, domain.ErrNotFound) || (err == nil && f.Type != "file_folder") {
-			return domain.Invalid("folder_id", "folder not found")
-		} else if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrNotFound):
+			return domain.Invalid("folder_id", "there is no folder with this id")
+		case err != nil:
 			return err
+		case f.Type != "file_folder":
+			return domain.Invalid("folder_id", "files only go in a file_folder, and %q is of type %s", f.Title, f.Type)
 		}
 	}
 	if place.LinkTo == nil {

@@ -121,7 +121,7 @@ func (s *Service) GetSeries(ctx context.Context, id uuid.UUID) (*SeriesDetail, e
 		return nil, err
 	}
 	if e.Type != "series" {
-		return nil, domain.ErrNotFound
+		return nil, domain.Invalid("id", "not a series")
 	}
 	rels, err := view.ListRelations(ctx, id)
 	if err != nil {

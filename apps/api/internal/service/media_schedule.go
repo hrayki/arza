@@ -854,7 +854,7 @@ func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, t
 			return err
 		}
 		if e.Type != "playlist" {
-			return domain.ErrNotFound
+			return domain.Invalid("id", "not a playlist")
 		}
 		var chosen []slot
 		for i, id := range trackIDs {

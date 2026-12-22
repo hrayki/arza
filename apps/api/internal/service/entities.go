@@ -293,6 +293,9 @@ func (s *Service) RestoreEntity(ctx context.Context, id uuid.UUID) (*domain.Enti
 			return err
 		}
 		if err := tx.Restore(ctx, id, deletion); err != nil {
+			if _, live := tx.GetEntity(ctx, id, false); errors.Is(err, domain.ErrNotFound) && live == nil {
+				return domain.Invalid("id", "it is not in the trash")
+			}
 			return err
 		}
 		if e, err = tx.GetEntity(ctx, id, false); err != nil {

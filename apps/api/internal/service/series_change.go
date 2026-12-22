@@ -53,7 +53,7 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 			return err
 		}
 		if ser.Type != "series" {
-			return domain.ErrNotFound
+			return domain.Invalid("id", "not a series")
 		}
 		res.Title = ser.Title
 		kind, _ := ser.Properties["kind"].(string)
