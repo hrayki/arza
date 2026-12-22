@@ -40,7 +40,16 @@ export type PagePath =
 
 export type Door = { label: string; to: PagePath; exact?: boolean; icon: LucideIcon; color: string }
 
-export type Place = { id: PlaceId; label: string; to: PagePath; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
+export type Place = {
+  id: PlaceId
+  label: string
+  letter: string
+  to: PagePath
+  icon: LucideIcon
+  color: string
+  roots: string[]
+  doors: Door[]
+}
 
 const HOME = "var(--rubric)"
 const TIME = "var(--event)"
@@ -61,28 +70,36 @@ export const mediaDoors: Door[] = [
   { label: "Podcasts", to: "/library/podcasts", icon: Mic, color: MEDIA },
 ]
 
-const places: Place[] = [
-  { id: "home", label: "Home", to: "/", icon: House, color: HOME, roots: ["/"], doors: [] },
-  { id: "calendar", label: "Calendar", to: "/calendar", icon: CalendarDays, color: TIME, roots: ["/calendar"], doors: [] },
-  { id: "notes", label: "Notes", to: "/notes", icon: NotebookPen, color: NOTES, roots: ["/notes"], doors: [] },
-  { id: "articles", label: "Articles", to: "/library/articles", icon: Newspaper, color: ARTICLES, roots: ["/library/articles"], doors: [] },
+export const places: Place[] = [
+  { id: "home", label: "Home", letter: "H", to: "/", icon: House, color: HOME, roots: ["/"], doors: [] },
+  { id: "calendar", label: "Calendar", letter: "C", to: "/calendar", icon: CalendarDays, color: TIME, roots: ["/calendar"], doors: [] },
+  { id: "notes", label: "Notes", letter: "N", to: "/notes", icon: NotebookPen, color: NOTES, roots: ["/notes"], doors: [] },
+  {
+    id: "articles",
+    label: "Articles",
+    letter: "A",
+    to: "/library/articles",
+    icon: Newspaper,
+    color: ARTICLES,
+    roots: ["/library/articles"],
+    doors: [],
+  },
   {
     id: "media",
     label: "Media",
+    letter: "M",
     to: "/library",
     icon: Library,
     color: MEDIA,
     roots: ["/library"],
-    doors: [{ label: "Media", to: "/library", exact: true, icon: Library, color: MEDIA }, ...mediaDoors],
+    doors: [{ label: "All", to: "/library", exact: true, icon: Library, color: MEDIA }, ...mediaDoors],
   },
-  { id: "music", label: "Music", to: "/music", icon: Music, color: MUSIC, roots: ["/music"], doors: [] },
-  { id: "files", label: "Files", to: "/files", icon: FolderOpen, color: FILES, roots: ["/files"], doors: [] },
-  { id: "photos", label: "Photos", to: "/photos", icon: Image, color: PHOTOS, roots: ["/photos"], doors: [] },
+  { id: "music", label: "Music", letter: "U", to: "/music", icon: Music, color: MUSIC, roots: ["/music"], doors: [] },
+  { id: "files", label: "Files", letter: "F", to: "/files", icon: FolderOpen, color: FILES, roots: ["/files"], doors: [] },
+  { id: "photos", label: "Photos", letter: "P", to: "/photos", icon: Image, color: PHOTOS, roots: ["/photos"], doors: [] },
 ]
 
-export function usePlaces(): Place[] {
-  return places
-}
+export const usePlaces = (): Place[] => places
 
 let belongs: string | null = null
 const listeners = new Set<() => void>()

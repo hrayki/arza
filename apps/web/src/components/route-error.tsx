@@ -1,5 +1,5 @@
 import { useQueryErrorResetBoundary } from "@tanstack/react-query"
-import { Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router"
+import { Link, useRouter, type ErrorComponentProps, type LinkProps } from "@tanstack/react-router"
 import { RotateCw } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
@@ -10,13 +10,31 @@ import { reportError } from "@/lib/report-error"
 
 function Notice({ title, children, action }: { title: string; children: ReactNode; action: ReactNode }) {
   return (
-    <div className="flex h-full items-center justify-center p-10 max-md:p-6">
-      <div className="max-w-sm text-center">
-        <h1 className="font-serif text-[24px] leading-tight font-medium">{title}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{children}</p>
-        <div className="mt-5 flex justify-center">{action}</div>
-      </div>
+    <div className="mx-auto max-w-sm px-6 pt-[min(9rem,18dvh)] pb-10 text-center">
+      <h1 className="font-serif text-[24px] leading-tight font-medium">{title}</h1>
+      <p className="mt-2 text-sm text-muted-foreground">{children}</p>
+      <div className="mt-5 flex justify-center gap-2">{action}</div>
     </div>
+  )
+}
+
+export function Missing({ what, to, place }: { what: string; to: LinkProps["to"]; place: string }) {
+  return (
+    <Notice
+      title={`This ${what} isn't here`}
+      action={
+        <>
+          <Button size="sm" variant="outline" asChild>
+            <Link to="/activity">Recent activity</Link>
+          </Button>
+          <Button size="sm" asChild>
+            <Link to={to}>Go to {place}</Link>
+          </Button>
+        </>
+      }
+    >
+      It may have been deleted. What was deleted lately can be brought back from Recent activity.
+    </Notice>
   )
 }
 

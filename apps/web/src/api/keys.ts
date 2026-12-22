@@ -13,17 +13,19 @@ export const keys = {
   treeFolders: [...tree, "folders"],
   notesIn: (folder: string | undefined) => [...tree, "in", folder ?? "top"],
   notes,
-  recentNotes: [...notes, "recent"],
+  noteCards: (folder: string | undefined) => [...notes, "cards", folder ?? "all"],
   entities: ["entity"],
   entity: (id: string) => ["entity", id],
   links: ["entity-links"],
   search: ["search"],
   lately: ["lately"],
   calendar: ["calendar"],
+  days: ["days"],
   tasks: ["tasks"],
   library,
   titles: (kind: TitleKind) => [...library, "list", kind],
   episodes: [...library, "episodes"],
+  highlights: [...library, "highlights"],
   upNext: [...library, "up-next"],
   series: ["series"],
   music,
@@ -42,22 +44,22 @@ export const keys = {
   sessions: ["account", "sessions"],
 } as const
 
-const title = (kind: TitleKind): readonly QueryKey[] => [keys.titles(kind), keys.upNext, keys.series, keys.home]
-const files = [keys.files, keys.folders, keys.photos, keys.music]
+const title = (kind: TitleKind): readonly QueryKey[] => [keys.titles(kind), keys.upNext, keys.series, keys.home, keys.days]
+const files = [keys.files, keys.folders, keys.photos, keys.days, keys.music]
 const views = [keys.home, keys.tree, keys.notes, keys.calendar, keys.tasks, keys.library, keys.series, ...files]
 const anywhere = [keys.links, keys.search, keys.lately, keys.activity]
 
 const shownIn: Record<LiveTopic, readonly QueryKey[]> = {
-  note: [keys.home, keys.tree, keys.notes, ...anywhere],
+  note: [keys.home, keys.days, keys.tree, keys.notes, ...anywhere],
   folder: [keys.home, keys.tree, keys.notes, keys.entities, ...anywhere],
-  event: [keys.home, keys.calendar, ...anywhere],
-  task: [keys.home, keys.tasks, keys.calendar, ...anywhere],
+  event: [keys.home, keys.days, keys.calendar, ...anywhere],
+  task: [keys.home, keys.days, keys.tasks, keys.calendar, ...anywhere],
   movie: [...title("movie"), ...anywhere],
   show: [...title("show"), keys.episodes, ...anywhere],
   book: [...title("book"), ...anywhere],
   game: [...title("game"), ...anywhere],
   podcast: [...title("podcast"), keys.episodes, ...anywhere],
-  article: [keys.home, keys.titles("article"), ...anywhere],
+  article: [keys.home, keys.days, keys.titles("article"), keys.highlights, ...anywhere],
   series: [keys.home, keys.series, keys.upNext, ...anywhere],
   episode: [keys.home, keys.titles("show"), keys.titles("podcast"), keys.upNext, keys.episodes, keys.series, keys.activity],
   album: [keys.music, ...anywhere],
@@ -73,7 +75,10 @@ const shownIn: Record<LiveTopic, readonly QueryKey[]> = {
   settings: [keys.home, keys.settings, keys.activity],
 }
 
-const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = { note: [keys.home, keys.recentNotes] }
+const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = {
+  note: [keys.home, keys.notes],
+  article: [keys.highlights],
+}
 
 type Topic = LiveTopic | Subject
 type Parts = LiveEvent["fields"]

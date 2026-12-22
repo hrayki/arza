@@ -6,7 +6,7 @@ function scrollerOf(el: HTMLElement): HTMLElement {
   return document.documentElement
 }
 
-function usePlaceInScroller() {
+export function usePlaceInScroller() {
   const box = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<{ scroller: HTMLElement | null; above: number; width: number }>({ scroller: null, above: 0, width: 0 })
   useLayoutEffect(() => {

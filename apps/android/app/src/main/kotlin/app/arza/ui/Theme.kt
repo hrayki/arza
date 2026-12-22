@@ -53,7 +53,7 @@ private val light =
         surface = Color(0xFFFAF6EE),
         onSurface = Color(0xFF1C1814),
         surfaceVariant = Color(0xFFF1EADB),
-        onSurfaceVariant = Color(0xFF756B5D),
+        onSurfaceVariant = Color(0xFF6D6356),
         surfaceContainer = Color(0xFFF3EDE0),
         surfaceContainerLow = Color(0xFFFFFDF8),
         surfaceContainerHigh = Color(0xFFFFFDF8),
@@ -101,7 +101,7 @@ private val dark =
 private val lightExtra =
     ArzaColors(
         isDark = false,
-        mutedText = Color(0xFF756B5D),
+        mutedText = Color(0xFF6D6356),
         subtleText = Color(0xFF938775),
         border = Color(0xFFE6DECE),
         surfaceCard = Color(0xFFFFFDF8),

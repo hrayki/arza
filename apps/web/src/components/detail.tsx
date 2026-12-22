@@ -4,11 +4,13 @@ import { cn } from "@/lib/utils"
 export function Detail({
   picture,
   title,
+  next,
   rail,
   children,
 }: {
   picture?: ReactNode
   title: ReactNode
+  next?: ReactNode
   rail?: ReactNode
   children: ReactNode
 }) {
@@ -17,11 +19,12 @@ export function Detail({
       <div className="mx-auto flex max-w-5xl flex-col gap-5 @3xl:grid @3xl:grid-cols-[14rem_minmax(0,1fr)] @3xl:items-start @3xl:gap-x-10 @3xl:gap-y-0">
         <div className="flex flex-col gap-4 @max-3xl:contents">
           {picture && <div className="@max-3xl:order-1">{picture}</div>}
-          {rail && <div className="flex flex-col gap-3 @max-3xl:order-3 @max-3xl:mx-auto @max-3xl:w-full @max-3xl:max-w-md">{rail}</div>}
+          {rail && <div className="flex flex-col gap-3 @max-3xl:order-4 @max-3xl:flex-row @max-3xl:flex-wrap">{rail}</div>}
         </div>
         <div className="min-w-0 @max-3xl:contents">
           <div className="min-w-0 @max-3xl:order-2">{title}</div>
-          <div className="@container mt-6 min-w-0 @max-3xl:order-4 @max-3xl:mt-1">{children}</div>
+          {next && <div className="mt-6 min-w-0 empty:hidden @max-3xl:order-3 @max-3xl:mt-0">{next}</div>}
+          <div className="@container mt-6 min-w-0 @max-3xl:order-5 @max-3xl:mt-1">{children}</div>
         </div>
       </div>
     </div>
@@ -67,7 +70,10 @@ export function Clamp({ text, className }: { text: string; className?: string })
         {open ? text : text.replace(/\s*\n+\s*/g, " ")}
       </p>
       {(long || open) && (
-        <button onClick={() => setOpen(!open)} className="mt-1 text-xs font-medium text-muted-foreground hover:text-foreground">
+        <button
+          onClick={() => setOpen(!open)}
+          className="relative mt-1 text-[13px] leading-5 font-medium text-muted-foreground before:absolute before:-inset-x-2 before:-inset-y-1 hover:text-foreground max-md:before:-inset-y-3"
+        >
           {open ? "Show less" : "Read more"}
         </button>
       )}

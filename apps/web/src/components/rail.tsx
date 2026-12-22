@@ -31,23 +31,19 @@ export const toggleRail = () => rail.set(rail.get() === "open" ? "folded" : "ope
 const row = "flex items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
 const rowOn = "bg-accent text-foreground"
 
-export const listRow = cn(row, "h-7 w-full gap-2.5 px-2 text-left text-[14px]")
-export const listRowOn = cn(rowOn, "font-medium")
-export const listHeading =
-  "small-caps flex h-7 items-center px-2 font-serif text-[15px] font-medium tracking-[0.12em] text-muted-foreground"
+const listRow = cn(row, "h-7 w-full gap-2.5 px-2 text-left text-[14px]")
+const listRowOn = cn(rowOn, "font-medium")
 
 export function Rail({ onSearch }: { onSearch: () => void }) {
   const places = usePlaces()
   const { place } = usePlace()
-  const path = useRouterState({ select: (s) => s.location.pathname })
-  const settings = path === "/settings" || path.startsWith("/settings/")
   const narrow = !useMedia("(min-width: 1024px)")
-  const isFolded = rail.use() === "folded" || settings || narrow
+  const isFolded = rail.use() === "folded" || narrow
 
   if (isFolded) {
     return (
       <aside className="flex w-14 shrink-0 flex-col items-center border-r py-3 print:hidden" aria-label="Arza">
-        {settings || narrow ? (
+        {narrow ? (
           <Link to="/" title="Arza" aria-label="Arza" className="flex size-9 items-center justify-center">
             <Seal plain className="size-6.5" />
           </Link>
@@ -108,7 +104,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
         >
           <Search className="size-3.5" />
           Search
-          <kbd className="ml-auto font-sans text-[11px] text-faint">Ctrl K</kbd>
+          <kbd className="ml-auto font-sans text-[11px] text-muted-foreground">Ctrl K</kbd>
         </button>
       </div>
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-4" aria-label="Places">
@@ -126,7 +122,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
   )
 }
 
-export function Mark({ children }: { children: ReactNode }) {
+function Mark({ children }: { children: ReactNode }) {
   return <span className="flex w-5 shrink-0 justify-center">{children}</span>
 }
 
@@ -181,7 +177,7 @@ export function YouMenu({ className, full }: { className?: string; full?: boolea
         title="You"
         aria-label={full ? "You: settings, recent activity, sign out" : "You: theme, sign out"}
         className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-full bg-seal font-serif text-[15px] leading-none font-medium text-seal-gold",
+          "relative flex size-8 shrink-0 items-center justify-center rounded-full bg-seal font-serif text-[15px] leading-none font-medium text-seal-gold max-md:before:absolute max-md:before:-inset-[7px]",
           className,
         )}
       >

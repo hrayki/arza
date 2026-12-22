@@ -25,6 +25,17 @@ function serveFirstTheme(): Plugin {
   }
 }
 
+function onlyWoff2(): Plugin {
+  return {
+    name: "arza-only-woff2",
+    enforce: "pre",
+    transform: {
+      filter: { id: /katex.*\.css/ },
+      handler: (css) => css.replace(/,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\([^)]+\)/g, ""),
+    },
+  }
+}
+
 function tidyAndCompress(): Plugin {
   return {
     name: "arza-tidy-and-compress",
@@ -61,7 +72,7 @@ function tidyAndCompress(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serveFirstTheme(), tidyAndCompress()],
+  plugins: [react(), tailwindcss(), serveFirstTheme(), onlyWoff2(), tidyAndCompress()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
@@ -81,6 +92,7 @@ export default defineConfig({
   build: {
     outDir: "../api/internal/webui/dist",
     emptyOutDir: false,
+    assetsInlineLimit: (file) => (file.endsWith(".woff2") ? false : undefined),
     rolldownOptions: {
       input: { app: path.resolve(import.meta.dirname, "index.html") },
       output: {

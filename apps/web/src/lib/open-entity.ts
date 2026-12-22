@@ -17,8 +17,9 @@ function placeOf(e: Entity): NavigateOptions {
     case "book":
     case "podcast":
     case "game":
-    case "article":
       return { to: "/library/$id", params: { id: e.id } }
+    case "article":
+      return { to: "/library/$id/read", params: { id: e.id } }
     case "episode":
       return { to: "/library/$id", params: { id: e.parent_id || e.id } }
     case "series":

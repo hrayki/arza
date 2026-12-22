@@ -13,12 +13,12 @@ import { meQuery } from "@/api/hooks"
 import { AppShell } from "@/components/app-shell"
 import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
-import { SetupPage } from "@/features/auth/setup-pages"
 import { goOn } from "@/features/auth/use-auth-config"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { HomePage } from "@/features/home/home-page"
 import { forgetSession, signedInAs } from "@/lib/session"
-import type { SettingsTab } from "@/features/settings/settings-page"
+import type { PhotosView } from "@/features/photos/photos-page"
+import { isSetting, type SettingId } from "@/features/settings/rows"
 import type { MusicSearch } from "@/features/music/music-page"
 
 async function onlySignedIn({ context, location }: { context: { queryClient: QueryClient }; location: ParsedLocation }) {
@@ -47,7 +47,7 @@ const loginRoute = createRoute({
 const inviteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/join/$token",
-  component: SetupPage,
+  component: lazyRouteComponent(() => import("@/features/auth/setup-pages"), "SetupPage"),
 })
 
 const resetRoute = createRoute({
@@ -62,6 +62,8 @@ const connectRoute = createRoute({
   component: lazyRouteComponent(() => import("@/features/auth/connect-page"), "ConnectPage"),
   beforeLoad: onlySignedIn,
 })
+
+const photosViews: PhotosView[] = ["favourites", "albums", "loose", "duplicates"]
 
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -92,11 +94,15 @@ const notesIndexRoute = createRoute({
   getParentRoute: () => notesRoute,
   path: "/",
   component: lazyRouteComponent(() => import("@/features/notes/notes-page"), "NotesHome"),
-  validateSearch: (s: Record<string, unknown>): { folder?: string } => (typeof s.folder === "string" ? { folder: s.folder } : {}),
+  validateSearch: (s: Record<string, unknown>): { folder?: string; view?: "folders" } => ({
+    folder: typeof s.folder === "string" ? s.folder : undefined,
+    view: s.view === "folders" ? s.view : undefined,
+  }),
 })
 
 const noteRoute = createRoute({
   getParentRoute: () => notesRoute,
+  staticData: { thing: true },
   path: "$noteId",
   component: lazyRouteComponent(() => {
     void preloadEditor()
@@ -106,11 +112,12 @@ const noteRoute = createRoute({
 })
 
 export type CalendarSearch = {
-  view?: "month" | "week" | "day"
+  view?: "month" | "week" | "day" | "tasks"
   date?: string
+  show?: "done"
   event?: string
-  tasks?: "upcoming" | "done"
   task?: string
+  photo?: string
 }
 
 const calendarRoute = createRoute({
@@ -118,11 +125,12 @@ const calendarRoute = createRoute({
   path: "/calendar",
   component: lazyRouteComponent(() => import("@/features/calendar/calendar-page"), "CalendarPage"),
   validateSearch: (s: Record<string, unknown>): CalendarSearch => ({
-    view: s.view === "week" || s.view === "day" || s.view === "month" ? s.view : undefined,
+    view: s.view === "week" || s.view === "day" || s.view === "month" || s.view === "tasks" ? s.view : undefined,
     date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
     event: typeof s.event === "string" ? s.event : undefined,
-    tasks: s.tasks === "done" || s.tasks === "upcoming" ? s.tasks : undefined,
+    show: s.show === "done" ? s.show : undefined,
     task: typeof s.task === "string" ? s.task : undefined,
+    photo: typeof s.photo === "string" ? s.photo : undefined,
   }),
 })
 
@@ -130,20 +138,22 @@ const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
   component: lazyRouteComponent(() => import("@/features/settings/settings-page"), "SettingsPage"),
-  validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } => ({
-    tab: s.tab === "account" || s.tab === "ai" || s.tab === "updates" ? s.tab : undefined,
-  }),
+  validateSearch: (s: Record<string, unknown>): { at?: SettingId } => (isSetting(s.at) ? { at: s.at } : {}),
 })
 
 const filesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/files",
-  validateSearch: (s: Record<string, unknown>): { folder?: string } => (typeof s.folder === "string" ? { folder: s.folder } : {}),
+  validateSearch: (s: Record<string, unknown>): { folder?: string; find?: string } => ({
+    folder: typeof s.folder === "string" ? s.folder : undefined,
+    find: typeof s.find === "string" && s.find ? s.find : undefined,
+  }),
   component: lazyRouteComponent(() => import("@/features/files/files-page"), "FilesPage"),
 })
 
 const fileRoute = createRoute({
   getParentRoute: () => appRoute,
+  staticData: { thing: true },
   path: "/files/$id",
   component: lazyRouteComponent(() => import("@/features/files/file-page"), "FilePage"),
 })
@@ -159,6 +169,7 @@ const ownMusicRoute = createRoute({
 const photosRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/photos",
+  validateSearch: (s: Record<string, unknown>): { show?: PhotosView } => ({ show: photosViews.find((v) => v === s.show) }),
   component: lazyRouteComponent(() => import("@/features/photos/photos-page"), "PhotosPage"),
 })
 
@@ -170,6 +181,7 @@ const photoAlbumRoute = createRoute({
 
 const musicItemRoute = createRoute({
   getParentRoute: () => appRoute,
+  staticData: { thing: true },
   path: "/music/$id",
   component: lazyRouteComponent(() => import("@/features/music/music-item-page"), "MusicItemPage"),
   validateSearch: (s: Record<string, unknown>): { track?: string } => (typeof s.track === "string" ? { track: s.track } : {}),
@@ -202,7 +214,9 @@ const podcastsRoute = createRoute({
 const articlesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/library/articles",
-  component: lazyRouteComponent(() => import("@/features/library/library-page"), "ArticlesPage"),
+  validateSearch: (s: Record<string, unknown>): { show?: "read" | "highlights" } =>
+    s.show === "read" || s.show === "highlights" ? { show: s.show } : {},
+  component: lazyRouteComponent(() => import("@/features/library/articles-page"), "ArticlesPage"),
 })
 
 const libraryRoute = createRoute({
@@ -221,23 +235,29 @@ const activityRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/activity",
   component: lazyRouteComponent(() => import("@/features/history/activity-page"), "ActivityPage"),
+  validateSearch: (s: Record<string, unknown>): { show?: "ai" | "deleted" } =>
+    s.show === "ai" || s.show === "deleted" ? { show: s.show } : {},
 })
 
 const titleRoute = createRoute({
   getParentRoute: () => appRoute,
+  staticData: { thing: true },
   path: "/library/$id",
   component: lazyRouteComponent(() => import("@/features/library/title-page"), "TitlePage"),
 })
 
 const seriesRoute = createRoute({
   getParentRoute: () => appRoute,
+  staticData: { thing: true },
   path: "/library/series/$id",
   component: lazyRouteComponent(() => import("@/features/library/series-page"), "SeriesPage"),
 })
 
 const articleReadRoute = createRoute({
   getParentRoute: () => appRoute,
+  staticData: { thing: true },
   path: "/library/$id/read",
+  validateSearch: (s: Record<string, unknown>): { quote?: number } => (typeof s.quote === "number" ? { quote: s.quote } : {}),
   component: lazyRouteComponent(() => import("@/features/library/article-reader"), "ArticleReader"),
 })
 
@@ -294,5 +314,8 @@ export function makeRouter(queryClient: QueryClient) {
 declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof makeRouter>
+  }
+  interface StaticDataRouteOption {
+    thing?: boolean
   }
 }

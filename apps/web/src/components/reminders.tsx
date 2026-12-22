@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { formatDistanceToNow } from "date-fns"
 import { Bell } from "lucide-react"
 import { useState } from "react"
 import { api, unwrap } from "@/api/client"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { dayName } from "@/lib/dates"
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { keys, refresh } from "@/api/keys"
@@ -44,8 +44,10 @@ export function Reminders({
     >
       <PopoverTrigger asChild>
         <button title={label} aria-label={label} className={cn("relative", className)}>
-          <Bell className="size-4" strokeWidth={1.7} />
-          {unread.length > 0 && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rubric ring-2 ring-background" />}
+          <span className="relative">
+            <Bell className="size-4 max-md:size-5" strokeWidth={1.7} />
+            {unread.length > 0 && <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-rubric ring-2 ring-background" />}
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent align={align} side={side} className="w-80 p-0 max-md:w-[calc(100vw-1.5rem)]">
@@ -58,26 +60,29 @@ export function Reminders({
           </p>
         ) : (
           <ul className="max-h-96 overflow-y-auto py-1">
-            {data.slice(0, 20).map((n) => (
-              <li key={n.id}>
-                <button
-                  onClick={() => {
-                    setOpen(false)
-                    if (unread.length) read.mutate()
-                    if (n.entity_id) void openEntity(n.entity_id)
-                  }}
-                  className="flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-accent/60"
-                >
-                  <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-rubric")} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{n.title || "Untitled"}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      {n.body} · {formatDistanceToNow(new Date(n.created_at), { addSuffix: true })}
+            {data
+              .slice(0, 20)
+              .map((n) => ({ ...n, day: dayName(n.created_at) }))
+              .map(({ day, ...n }) => (
+                <li key={n.id}>
+                  <button
+                    onClick={() => {
+                      setOpen(false)
+                      if (unread.length) read.mutate()
+                      if (n.entity_id) void openEntity(n.entity_id)
+                    }}
+                    className="flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-accent/60"
+                  >
+                    <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-rubric")} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{n.title || "Untitled"}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {[n.body, day !== "Today" && day].filter(Boolean).join(" · ")}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              ))}
           </ul>
         )}
       </PopoverContent>
