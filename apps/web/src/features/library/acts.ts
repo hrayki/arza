@@ -82,18 +82,20 @@ function withStatus(item: TitleEntity, status: TitleStatus): TitleEntity {
   }
 }
 
-const turning = (book: BookEntity, current_page: number): Act => ({
-  guess: [{ ...book, properties: { ...book.properties, current_page } }],
-  ask: async (signal) => {
-    await saveFirst(book.id)
-    return [
-      await unwrap(
-        api.PATCH("/api/v1/entities/{id}", { params: { path: { id: book.id } }, body: { properties: { current_page } }, signal }),
-      ),
-    ]
-  },
-  failed: `The page of ${named(book)} wasn't saved`,
-})
+function turning(book: BookEntity, page: number, back = false): Act {
+  const was = book.properties.current_page ?? 0
+  return {
+    guess: [{ ...book, properties: { ...book.properties, current_page: page } }],
+    ask: async (signal) => {
+      await saveFirst(book.id)
+      const params = { path: { id: book.id } }
+      return [await unwrap(api.PATCH("/api/v1/entities/{id}", { params, body: { properties: { current_page: page } }, signal }))]
+    },
+    failed: `The page of ${named(book)} wasn't saved`,
+    said: back ? undefined : () => `${named(book)}: page ${page}`,
+    undo: back ? undefined : () => turning(book, was, true),
+  }
+}
 
 export function useTitleActs() {
   const act = useAct()
