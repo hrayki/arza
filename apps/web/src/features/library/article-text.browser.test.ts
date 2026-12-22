@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { prepare } from "./article-reader"
+import { prepare } from "./article-text"
 
 test("a picture is asked for over https, and a code sample that shows one stays as written", () => {
   const page = document.createElement("div")
