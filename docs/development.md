@@ -37,7 +37,8 @@ Android apps and what the MCP tools say all come from there.
 
 - **A property or detail** is a field of the type's `Properties` or `Metadata` struct, with its `json` name and one
   sentence of `doc`. Its Go type says what it holds: `Date`, `Instant`, `Ref` with `to:"artist"`, one of the enums, or
-  a plain type, with `min` and `max` if it has limits. `internal:"true"` keeps a detail that only the server uses out of
+  a plain type, with `min` and `max` if it has limits. A `*int` is an optional number, where 0 and not set differ.
+  `internal:"true"` keeps a detail that only the server uses out of
   the API's description.
 - **An enum value** is a constant in `kinds.go`, listed in the enum's `Values`.
 - **A type** is a constant in `kinds.go`, its two structs and an entry in `registry`.
@@ -153,6 +154,9 @@ nothing.
 - The web app reads and writes browser storage only through `apps/web/src/lib/stored.ts`, so signing out can erase all of
   it. `lib/first-theme.js` reads the theme by itself, because it runs before the page is drawn.
 - Web pages follow [DESIGN.md](../DESIGN.md) and pass `apps/web/scripts/check-design.mjs`.
+- On Android, an editor gets its text and state from `app.editing` (`ui/Saving.kt`) and never saves by itself, and what
+  runs for the signed-in account runs inside `account.run`, so signing out stops it. Ask the server inside
+  `attempt { }`: `runCatching` also catches a cancelled coroutine and goes on.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
   needs `apps/android/app/google-services.json`; without it the app builds and runs without push.

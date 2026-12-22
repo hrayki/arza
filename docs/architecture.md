@@ -31,8 +31,8 @@ How Arza is put together, and why. [Development](development.md) covers running 
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
   - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
-    photo gallery and automatic camera roll backup, files, Up Next and article reader, share-in capture, and
-    offline music sync and playback.
+    photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds things,
+    share-in capture, and offline music sync and playback.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
   - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
@@ -106,7 +106,9 @@ and background workers call into it so validation, activity logging and undo beh
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
-  went even when that failed; only you see those entries. An undo takes back only what that change changed, so what was
+  went even when that failed; only you see those entries. When you change only an item's title or text within 10 minutes
+  of the last such change, that entry is renewed, and undoing it goes back to before the first. Every change by an AI
+  client is its own entry. An undo takes back only what that change changed, so what was
   edited later stays. It is recorded too and can be undone. Deletes move items to the trash first; deleting a folder
   takes everything inside it along, and undo or restoring it brings it all back. The answer to a delete says how many
   items were inside. Adding a catalog title that is in the trash restores it. Items stay in the trash for 30 days, then
@@ -115,12 +117,19 @@ and background workers call into it so validation, activity logging and undo beh
 - **Nothing half-written:** New content is stored first, then the row that names it is committed, and only then is the
   old content deleted. A crash or an error in between leaves the old file or the new one, and at most a stored file that
   no row names. An upload remembers the file it became, so finishing it again, after a lost answer, gives the same file.
-  A cleanup runs a minute after the start and every six hours. It empties old trash and drops expired uploads, sessions
-  and sign-in links. It deletes a stored file that no row names only 30 days after it first found it, in case an older
-  snapshot that still names it is restored. It also compares the search index with the items and rebuilds what differs.
+  A cleanup runs a minute after the start and every six hours. It empties old trash and drops expired uploads, sessions,
+  sign-in links and notifications older than 90 days. It deletes a stored file that no row names only 30 days after it
+  first found it, in case an older snapshot that still names it is restored. It also compares the search index with the
+  items and rebuilds what differs.
 - **Time:** Times are stored in UTC. Today, overdue, reminders, Up next, On this day and the calendar file use the
   owner's time zone from Settings. The first browser that signs in sets it. Until then a client's own zone counts, or
   else UTC. A photo's time is what the camera's clock showed, read in the owner's zone.
+- **Reminders:** Once a minute the server looks for tasks that are due and for events, every occurrence of a repeating
+  one, whose reminder is due (`internal/service/reminders.go`). An all-day event counts as starting at 09:00. Each
+  notification keeps the day, time and distance it was for, so nothing is sent twice, while an event that is moved or
+  gets another reminder reminds again. When the server was off, a task still reminds within 24 hours and an event until
+  15 minutes after its start, or an all-day one until its day ends. A reminder more than 10 minutes late isn't sent when
+  the item was written after it was due.
 - **Lists:** `/api/v1/files`, `/api/v1/tasks` and `/api/v1/music/songs` answer one page (`limit`, `offset`) in the
   server's order, with the total of all that match, so a client asks only for the rows it shows. Names sort by Unicode
   collation, ignoring case.
@@ -153,14 +162,14 @@ and background workers call into it so validation, activity logging and undo beh
   downloads instead of opening.
 - **Export and import:** An export is one zip with the library as it was at one moment.
   - **It holds** every item, the trash and locked items included, with links, catalog ids, covers, saved articles, the
-    text and earlier versions of files, listens, notifications, Recent activity and the settings. Files it couldn't read
-    are listed in `MISSING.txt`.
+    text and earlier versions of files, listens, notifications, Recent activity and the settings. Notifications say what
+    they reminded of, so an import doesn't remind again. Files it couldn't read are listed in `MISSING.txt`.
   - **It leaves out** the account, sessions, tokens, connected apps, phones, file links and unfinished uploads, because
     they belong to one server.
   - **Import** checks everything as any other write is checked, drops only what is wrong and answers how much and why.
     Items the server already has are skipped. It reads exports of 0.4.0 and later.
-  - **The readable archive** (`?format=readable`) has Markdown notes, an `.ics` calendar and files under their real
-    names. It can't be imported.
+  - **The readable archive** (`?format=readable`) has Markdown notes, an `.ics` calendar with the events' reminders and
+    files under their real names. It can't be imported.
 - **What a browser may do:** Every answer carries a Content-Security-Policy, and only the web app's own page gets one
   that lets anything run (`internal/httpapi/headers.go`): scripts, requests and frames from this server only, and images
   from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
@@ -169,7 +178,7 @@ and background workers call into it so validation, activity logging and undo beh
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
   clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. Each event names the item,
   its version and the parts that changed. The web refreshes only what shows those parts, skips a version it saved
-  itself, and a task's reminder appears as a toast and under the bell.
+  itself, and a reminder of a task or an event appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. Browsers also keep a file's
   content, thumbnail and preview when the address carries the item's version (`?v=`), and check again each time when it
@@ -177,8 +186,8 @@ and background workers call into it so validation, activity logging and undo beh
   opens. It draws only the part of a long list that is on screen. It keeps what its main pages showed in the browser for
   a week (the first page of a long list, never a file's text) and draws that first, as out of date until it has
   refreshed, then asks the server whether the session still stands.
-- **Saving what you type:** Every editor in the web app saves through `apps/web/src/lib/edits.ts`: a note, a title, a
-  task, a book's page, an article's highlights.
+- **Saving what you type:** Every editor saves through `apps/web/src/lib/edits.ts` on the web and `data/Edits.kt` on
+  Android, which follow the same rules: a note, a title, a task, a book's page, an article's highlights.
   - It saves 600 ms after the last key, or 5 seconds after the first, one save at a time. Newer words wait for the save
     that runs and go next.
   - A save that fails for a passing reason is tried again after 2 seconds, then after twice as long, up to 30 seconds,
@@ -186,14 +195,25 @@ and background workers call into it so validation, activity logging and undo beh
   - When the item changed elsewhere, your change is put on top of the new version. It asks only when both changed the
     same title or text: keep mine, or use theirs.
   - Unsaved words are kept in the browser, one copy per tab, until the server has them. An open tab takes over what a
-    closed one left, and the next visit sends the rest, whichever page it opens.
-  - A new task, note or folder is saved the same way. The browser chooses its id, so asking again never makes it twice.
-  - An event is saved when you press Create or Save. Until then its form is kept in the browser, and the calendar offers
-    it again after a reload.
+    closed one left, and the next visit sends the rest, whichever page it opens. Android keeps them on the phone, and a
+    background job sends them once there is a connection, even when the app is closed.
+  - A new task, note or folder is saved the same way. The app chooses its id, so asking again never makes it twice.
+  - An event is saved when you press Create or Save. Until then its form is kept in the browser or on the phone, and the
+    calendar offers it again after a reload or a restart.
 - **Signing out** saves what is unsaved, then erases everything the browser holds except the theme: cached pages,
   unsaved words and view settings. When words can't be saved within 4 seconds, or an event's form was never saved, it
   asks first and offers them as a download. When the server ends the session, the browser is erased the same way, and
   unsaved words stay only in the open page, which offers to save them after you sign in again. Other tabs follow.
+  - Android erases everything of the account too: uploads, what camera backup knows, downloaded music and notifications.
+    It signs out even when the server can't be reached. When the server ends the session, unsaved words stay on the
+    phone. The sign-in screen names them, and they are saved after you sign in to the same server.
+- **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which parts
+  arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only read
+  while it is open is copied first.
+- **Camera backup** (`backup/Backup.kt`) sends the photos and videos in the phone's camera folder, or every one it is
+  allowed to see when Android limits it to some. It keeps a list of what the server has. Without one, after a first
+  sign-in, it looks for the phone's photos in the library and the trash by name and size, or name and time taken, so
+  none is sent twice. A new photo starts it, and it looks again every 6 hours.
 - **The installed web app** keeps `"id": "/today"` in its manifest although it opens `/`: browsers know an installed app
   by its id, and `/today` was the first start page.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
@@ -217,6 +237,8 @@ and background workers call into it so validation, activity logging and undo beh
 
 Tests focus on failures that corrupt or lose data, leak it, or only appear in deployment: stored file handling,
 full-text search and document indexing, export/import round-trips, backup/restore, schema upgrades, locks and
-permissions. The web's tests cover saving over a slow, failing and changing server, an event's unsaved form, dates and
-repeating events, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, and
-the MCP views inside a host.
+permissions, and what reminds when. The web's tests cover saving over a slow, failing and changing server, an event's
+unsaved form, dates and repeating events, the day changing at midnight, reading a typed task, the series shelf, what
+stays in the browser, what a live update refreshes, and the MCP views inside a host. Android's cover the same saving,
+also in random sessions with failures and a killed app, uploads that break off, which photos are still to back up, and
+reading the server's answers.
