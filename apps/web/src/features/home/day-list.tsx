@@ -106,11 +106,15 @@ function DayRow({ line, first }: { line: Line; first: boolean }) {
   )
 }
 
-function shortened(lines: Line[], all: boolean) {
+function useShortened(lines: Line[], all: boolean) {
+  const [todo] = useState(() => new Set<string>())
+  for (const l of lines) if (l.item.type === "task" && l.state !== "over") todo.add(l.key)
   if (all || lines.length <= most) return { earlier: 0, shown: lines, more: 0 }
-  const left = lines.filter((l) => l.state !== "over")
+  const ticked = (l: Line) => l.state === "over" && todo.has(l.key)
+  const left = lines.filter((l) => l.state !== "over" || ticked(l))
   const kept = left.length > 0 ? left : lines
-  return { earlier: lines.length - kept.length, shown: kept.slice(0, most), more: Math.max(0, kept.length - most) }
+  const room = most + kept.filter(ticked).length
+  return { earlier: lines.length - kept.length, shown: kept.slice(0, room), more: Math.max(0, kept.length - room) }
 }
 
 const More = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => (
@@ -124,7 +128,7 @@ const More = ({ children, onClick }: { children: ReactNode; onClick: () => void 
 export function DaySection({ plan }: { plan: Plan }) {
   const [all, setAll] = useState(false)
   const { lines, overdue, day } = plan
-  const { earlier, shown, more } = shortened(lines, all)
+  const { earlier, shown, more } = useShortened(lines, all)
   const first = lines.filter((l) => l.state === "now" || l.state === "next").slice(0, mostAtFirst)
   const finished = lines.length > 0 && lines.every((l) => l.state === "over")
   return (
@@ -140,7 +144,7 @@ export function DaySection({ plan }: { plan: Plan }) {
       {more > 0 && <More onClick={() => setAll(true)}>Show {more} more</More>}
       {lines.length === 0 && (
         <p className="py-1 font-serif text-[20px] leading-7">
-          Nothing planned today.{overdue.length === 0 && <span className="text-muted-foreground"> The day is yours.</span>}
+          Nothing planned today. {overdue.length === 0 && <span className="inline-block text-muted-foreground">The day is yours.</span>}
         </p>
       )}
       {finished && overdue.length === 0 && (
