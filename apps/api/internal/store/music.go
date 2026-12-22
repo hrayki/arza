@@ -77,3 +77,57 @@ func (q *Queries) RecentListens(ctx context.Context, since time.Time, limit int)
 	}
 	return out, rows.Err()
 }
+
+func (q *Queries) AlbumsTitled(ctx context.Context, title string) ([]domain.Album, error) {
+	ids, err := q.titled(ctx, domain.TypeAlbum, title)
+	if err != nil {
+		return nil, err
+	}
+	in, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	albums, at, err := q.albumsByArtist(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.db.QueryContext(ctx, `SELECT json_extract(e.properties, '$.album'), COALESCE(f.parent_id, ''),
+		COALESCE(json_extract(e.properties, '$.disc_number'), 0), COALESCE(json_extract(e.properties, '$.track_number'), 0),
+		COALESCE(json_extract(f.metadata, '$.tags.compilation'), '') = '1'
+		FROM entities e JOIN entities f ON f.id = json_extract(e.properties, '$.file')
+		WHERE e.type = 'track' AND e.deleted_at IS NULL AND json_extract(e.properties, '$.album') IN (SELECT value FROM json_each(?)) AND `+q.sees("e"), in)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var album domain.Ref
+		var s domain.Song
+		if err := rows.Scan(&album, &s.Folder, &s.Disc, &s.Number, &s.Compilation); err != nil {
+			return nil, err
+		}
+		albums[at[album]].Songs = append(albums[at[album]].Songs, s)
+	}
+	return albums, rows.Err()
+}
+
+func (q *Queries) albumsByArtist(ctx context.Context, ids string) ([]domain.Album, map[domain.Ref]int, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT e.id, COALESCE(a.title, '') FROM json_each(?) asked JOIN entities e ON e.id = asked.value
+		LEFT JOIN entities a ON a.id = json_extract(e.properties, '$.artist') AND `+q.sees("a")+`
+		WHERE `+q.sees("e")+` ORDER BY asked.key`, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var albums []domain.Album
+	at := map[domain.Ref]int{}
+	for rows.Next() {
+		var a domain.Album
+		if err := rows.Scan(&a.ID, &a.Artist); err != nil {
+			return nil, nil, err
+		}
+		at[a.ID] = len(albums)
+		albums = append(albums, a)
+	}
+	return albums, at, rows.Err()
+}

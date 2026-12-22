@@ -219,21 +219,30 @@ func (q *Admin) PurgeExpiredAccess(ctx context.Context, now time.Time) error {
 }
 
 func (q *Queries) FindByTitle(ctx context.Context, typ domain.Type, title string) (uuid.UUID, bool, error) {
+	ids, err := q.titled(ctx, typ, title)
+	if err != nil || len(ids) == 0 {
+		return uuid.Nil, false, err
+	}
+	return ids[0], true, nil
+}
+
+func (q *Queries) titled(ctx context.Context, typ domain.Type, title string) ([]uuid.UUID, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT e.id, e.title FROM entities e WHERE e.type = ? AND e.deleted_at IS NULL AND `+q.sees("e")+` ORDER BY e.created_at, e.id`, typ)
 	if err != nil {
-		return uuid.Nil, false, err
+		return nil, err
 	}
 	defer rows.Close()
+	var out []uuid.UUID
 	for rows.Next() {
-		var idStr, t string
-		if err := rows.Scan(&idStr, &t); err != nil {
-			return uuid.Nil, false, err
+		var id uuid.UUID
+		var t string
+		if err := rows.Scan(&id, &t); err != nil {
+			return nil, err
 		}
 		if strings.EqualFold(t, title) {
-			id, err := uuid.Parse(idStr)
-			return id, err == nil, err
+			out = append(out, id)
 		}
 	}
-	return uuid.Nil, false, rows.Err()
+	return out, rows.Err()
 }
