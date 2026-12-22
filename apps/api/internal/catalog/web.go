@@ -9,32 +9,23 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/hrayki/arza/apps/api/internal/netguard"
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/readable"
 )
 
 type Web struct {
-	AppName string
-	Client  *http.Client
+	source
 }
 
 func (w *Web) Name() string { return "web" }
 
 func (w *Web) Supports(kind Kind) bool { return kind == KindArticle }
 
-func (w *Web) client() *http.Client {
-	if w.Client != nil {
-		return w.Client
-	}
-	return netguard.Client(20 * time.Second)
-}
-
 func CanonicalURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("web: %q is not an http(s) link", raw)
+		return "", domain.Invalid("", "%q is not an http or https address", raw)
 	}
 	u.Fragment = ""
 	u.Host = strings.ToLower(u.Host)
@@ -68,18 +59,18 @@ func (w *Web) read(ctx context.Context, link string) (*page, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; "+w.AppName+")")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; "+w.appName+")")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
-	res, err := w.client().Do(req)
+	res, err := w.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("web: %s answered %d", link, res.StatusCode)
+		return nil, fmt.Errorf("%s answered with status %d", link, res.StatusCode)
 	}
 	if ct := res.Header.Get("Content-Type"); ct != "" && !strings.Contains(ct, "html") {
-		return nil, fmt.Errorf("web: %s is not a web page (%s)", link, ct)
+		return nil, fmt.Errorf("%s is not a web page (%s)", link, ct)
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {

@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -23,8 +26,7 @@ const (
 )
 
 type Wikipedia struct {
-	AppName string
-	Client  *http.Client
+	source
 
 	games       kept[wdGame]
 	seriesNames kept[string]
@@ -34,15 +36,42 @@ func (w *Wikipedia) Name() string { return "wikipedia" }
 
 func (w *Wikipedia) Supports(kind Kind) bool { return kind == KindMovie || kind == KindGame }
 
+type wikiError string
+
+func (e wikiError) Error() string { return string(e) }
+
+const noSuchEntity wikiError = "no-such-entity"
+
+var wikiBusy = []wikiError{"cirrussearch-too-busy-error", "maxlag", "ratelimited", "readonly"}
+
 func (w *Wikipedia) get(ctx context.Context, api string, q url.Values, out any) error {
 	q.Set("format", "json")
 	q.Set("formatversion", "2")
-	raw, err := fetchBody(ctx, w.Client, api+"?"+q.Encode(),
-		http.Header{"Accept": {"application/json"}, "User-Agent": {w.AppName}}, 16<<20)
-	if err != nil {
-		return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
+	for attempt := 0; ; attempt++ {
+		raw, err := fetchBody(ctx, w.client, api+"?"+q.Encode(),
+			http.Header{"Accept": {"application/json"}, "User-Agent": {w.appName}}, 16<<20)
+		if err != nil {
+			return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
+		}
+		var refused struct {
+			Error struct {
+				Code wikiError `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(raw, &refused); err != nil {
+			return fmt.Errorf("wikipedia %s: %w", q.Get("action"), err)
+		}
+		code := refused.Error.Code
+		if code == "" {
+			return json.Unmarshal(raw, out)
+		}
+		if attempt >= retries || !slices.Contains(wikiBusy, code) {
+			return fmt.Errorf("wikipedia %s: %w", q.Get("action"), code)
+		}
+		if err := pause(ctx, retryFirst<<attempt); err != nil {
+			return err
+		}
 	}
-	return json.Unmarshal(raw, out)
 }
 
 var (
@@ -464,10 +493,10 @@ func opening(extract string) string {
 
 func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if !wikidataID.MatchString(id) {
-		return nil, fmt.Errorf("wikipedia: invalid id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not a Wikidata id", id)
 	}
 	ents, err := w.entities(ctx, []string{id}, "labels|descriptions|claims|sitelinks")
-	if err != nil {
+	if err != nil && !errors.Is(err, noSuchEntity) {
 		return nil, err
 	}
 	e, ok := ents[id]
@@ -477,17 +506,17 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 		}
 	}
 	if !ok || (len(e.Claims) == 0 && len(e.Sitelinks) == 0) {
-		return nil, fmt.Errorf("wikipedia: %s not found", id)
+		return nil, domain.Invalid("provider_id", "Wikidata has no item %s", id)
 	}
 	switch kind {
 	case KindGame:
 		if !e.isGame() {
-			return nil, fmt.Errorf("wikipedia: %s is not a video game", id)
+			return nil, domain.Invalid("provider_id", "%s is not a video game", id)
 		}
 	default:
 		kind = KindMovie
 		if !e.isFilm() {
-			return nil, fmt.Errorf("wikipedia: %s is not a film", id)
+			return nil, domain.Invalid("provider_id", "%s is not a film", id)
 		}
 	}
 	t := &Title{

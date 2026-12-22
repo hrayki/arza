@@ -18,8 +18,14 @@ type SeriesChange struct {
 	Replace    []SeriesEntryInput
 	ReplaceAll bool
 	Add        []SeriesEntryInput
-	Move       []SeriesEntryInput
+	Move       []SeriesMove
 	Remove     []uuid.UUID
+}
+
+type SeriesMove struct {
+	ID       uuid.UUID
+	Position *float64
+	Label    *string
 }
 
 type SeriesMemberChange struct {
@@ -47,7 +53,7 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 			return err
 		}
 		if ser.Type != "series" {
-			return domain.ErrNotFound
+			return domain.Invalid("id", "not a series")
 		}
 		res.Title = ser.Title
 		kind, _ := ser.Properties["kind"].(string)
@@ -124,6 +130,7 @@ func replaceSeries(old []slot, entries []SeriesEntryInput, lookup seriesLookup, 
 	var vis []slot
 	for i, entry := range entries {
 		if seen[entry.ID] {
+			res.Notes = append(res.Notes, fmt.Sprintf("%s was given more than once; the first one counts", entry.ID))
 			continue
 		}
 		item, err := lookup("items", entry.ID)
@@ -185,7 +192,9 @@ func editSeries(all []slot, ch SeriesChange, lookup seriesLookup, otherSeries fu
 		}
 		return -1
 	}
+	missing := 0
 	notIn := func(id uuid.UUID) {
+		missing++
 		res.Notes = append(res.Notes, fmt.Sprintf("%s is not in this series", id))
 	}
 	placeAt := func(i int, pos float64) {
@@ -212,6 +221,9 @@ func editSeries(all []slot, ch SeriesChange, lookup seriesLookup, otherSeries fu
 		all = append(all[:i], all[i+1:]...)
 	}
 	for _, entry := range ch.Move {
+		if entry.Position == nil && entry.Label == nil {
+			return nil, domain.Invalid("move", "give %s a position or a label", entry.ID)
+		}
 		i := find(entry.ID)
 		if i < 0 {
 			notIn(entry.ID)
@@ -222,8 +234,8 @@ func editSeries(all []slot, ch SeriesChange, lookup seriesLookup, otherSeries fu
 			placeAt(i, *entry.Position)
 			change = "moved"
 		}
-		if label := strings.TrimSpace(entry.Label); label != "" {
-			all[i].label = label
+		if entry.Label != nil {
+			all[i].label = strings.TrimSpace(*entry.Label)
 		}
 		pos := all[i].pos
 		res.Changes = append(res.Changes, SeriesMemberChange{ID: entry.ID, Title: all[i].title, Change: change, Position: &pos, Label: all[i].label})
@@ -253,6 +265,9 @@ func editSeries(all []slot, ch SeriesChange, lookup seriesLookup, otherSeries fu
 		}
 		p := all[len(all)-1].pos
 		res.Changes = append(res.Changes, SeriesMemberChange{ID: entry.ID, Title: item.Title, Change: "added", Position: &p, Label: all[len(all)-1].label, Note: note})
+	}
+	if missing > 0 && missing == len(ch.Remove)+len(ch.Move)+len(ch.Add) {
+		return nil, domain.Invalid("", "%s", strings.Join(res.Notes, "; "))
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].pos < all[j].pos })
 	return all, nil

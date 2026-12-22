@@ -6,10 +6,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -31,7 +32,6 @@ type CreateFileInput struct {
 	Label    string
 	CopyOf   *uuid.UUID
 	ZipOf    []uuid.UUID
-	URL      string
 }
 
 type FileInspection struct {
@@ -48,7 +48,7 @@ type FileInspection struct {
 	TakenAt        string               `json:"taken_at,omitempty"`
 	Tags           map[string]any       `json:"tags,omitempty"`
 	ArchiveEntries []files.ArchiveEntry `json:"archive_entries,omitempty"`
-	ArchiveTotal   int                  `json:"archive_total,omitempty"`
+	Notes          []string             `json:"notes,omitempty"`
 	ImagePreview   []byte               `json:"-"`
 }
 
@@ -64,44 +64,40 @@ type ArchiveExtractResult struct {
 	FolderID *uuid.UUID      `json:"folder_id,omitempty"`
 	Files    []domain.Entity `json:"files"`
 	Count    int             `json:"count"`
+	Skipped  []string        `json:"skipped,omitempty"`
 }
 
 func (s *Service) CreateFileFromContent(ctx context.Context, in CreateFileInput) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
 	}
-	in.URL = strings.TrimSpace(in.URL)
 	sources := 0
-	for _, given := range []bool{in.Content != "", in.CopyOf != nil, len(in.ZipOf) > 0, in.URL != ""} {
+	for _, given := range []bool{in.Content != "", in.CopyOf != nil, len(in.ZipOf) > 0} {
 		if given {
 			sources++
 		}
 	}
 	if sources > 1 {
-		return nil, false, domain.Invalid("content", "give only one of content, copy_of, zip_of and url")
+		return nil, false, domain.Invalid("content", "give only one of content, copy_of and zip_of")
+	}
+	if in.CopyOf == nil && len(in.ZipOf) == 0 {
+		return s.createFromContent(ctx, in)
+	}
+	if in.Encoding != "" || in.Mime != "" {
+		return nil, false, domain.Invalid("content", "encoding and mime describe content, so leave them out with copy_of or zip_of")
 	}
 	var e *domain.Entity
-	var dup bool
 	var err error
-	switch {
-	case in.CopyOf != nil:
-		e, err = s.CopyFile(ctx, *in.CopyOf, in.Name, in.FolderID)
-	case len(in.ZipOf) > 0:
-		e, err = s.CreateArchive(ctx, in.ZipOf, in.Name, in.FolderID)
-	case in.URL != "":
-		e, dup, err = s.SaveFromURL(ctx, in.URL, in.Name, in.FolderID)
-	default:
-		e, dup, err = s.createFromContent(ctx, in)
+	if in.CopyOf != nil {
+		e, err = s.copyFile(ctx, *in.CopyOf, in.Name, in.place())
+	} else {
+		e, err = s.zipFiles(ctx, in.ZipOf, in.Name, in.place())
 	}
-	if err != nil {
-		return nil, false, err
-	}
-	if in.LinkTo != nil {
-		if err := s.LinkEntities(ctx, e.ID, *in.LinkTo, domain.RelationAttachedTo, in.Label); err != nil {
-			return e, dup, err
-		}
-	}
-	return e, dup, nil
+	return e, false, err
+}
+
+func (in CreateFileInput) place() FilePlace {
+	return FilePlace{FolderID: in.FolderID, LinkTo: in.LinkTo, Label: in.Label}
 }
 
 func (s *Service) createFromContent(ctx context.Context, in CreateFileInput) (*domain.Entity, bool, error) {
@@ -128,7 +124,7 @@ func (s *Service) createFromContent(ctx context.Context, in CreateFileInput) (*d
 	if len(raw) > MaxInlineCreateFile {
 		return nil, false, domain.Invalid("content", "inline file exceeds %d MB limit", MaxInlineCreateFile>>20)
 	}
-	return s.uploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.FolderID, dedupeInFolder)
+	return s.uploadFile(ctx, name, strings.TrimSpace(in.Mime), bytes.NewReader(raw), int64(len(raw)), in.place(), dedupeInFolder)
 }
 
 func (s *Service) materializeFile(ctx context.Context, id uuid.UUID, maxBytes int64) (*domain.Entity, string, func(), error) {
@@ -202,26 +198,25 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 		out.Tags = tags
 	}
 
+	note := func(what string, err error) {
+		_, why := s.Explain(ctx, what, unreadable("", err))
+		out.Notes = append(out.Notes, what+": "+why)
+	}
 	ext := strings.ToLower(filepath.Ext(e.Title))
 	if ext == ".zip" || mimeType == "application/zip" {
-		_, p, cleanup, err := s.materializeFile(ctx, id, files.MaxArchiveBytes)
-		if err == nil {
-			entries, total, zerr := files.ListZip(p, 200)
-			cleanup()
-			if zerr == nil {
-				out.ArchiveEntries = entries
-				out.ArchiveTotal = total
-			}
+		if err := s.withFile(ctx, id, files.MaxArchiveBytes, func(p string) (err error) {
+			out.ArchiveEntries, err = files.ListZip(p)
+			return err
+		}); err != nil {
+			note("couldn't list the archive", err)
 		}
 	}
-
 	if kind == "pdf" && out.Pages == 0 {
-		_, p, cleanup, err := s.materializeFile(ctx, id, 250<<20)
-		if err == nil {
-			if n, perr := files.PDFPageCount(ctx, p); perr == nil {
-				out.Pages = n
-			}
-			cleanup()
+		if err := s.withFile(ctx, id, 250<<20, func(p string) (err error) {
+			out.Pages, err = files.PDFPageCount(ctx, p)
+			return err
+		}); err != nil {
+			note("couldn't count the pages", err)
 		}
 	}
 
@@ -238,21 +233,30 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 			}
 		}
 		if len(out.ImagePreview) == 0 {
-			_, p, cleanup, err := s.materializeFile(ctx, id, 50<<20)
-			if err == nil {
-				raw, rerr := os.ReadFile(p)
-				cleanup()
-				if rerr == nil {
-					if jpg, _, _, terr := files.TransformImage(ctx, raw, e.Title, files.ImageTransformSpec{
-						Format: "jpeg", MaxWidth: 1280, MaxHeight: 1280, Quality: 82,
-					}); terr == nil {
-						out.ImagePreview = jpg
-					}
+			if err := s.withFile(ctx, id, 50<<20, func(p string) error {
+				raw, err := os.ReadFile(p)
+				if err != nil {
+					return err
 				}
+				out.ImagePreview, _, _, err = files.TransformImage(ctx, raw, e.Title, files.ImageTransformSpec{
+					Format: "jpeg", MaxWidth: 1280, MaxHeight: 1280, Quality: 82,
+				})
+				return err
+			}); err != nil {
+				note("couldn't make a preview", err)
 			}
 		}
 	}
 	return out, nil
+}
+
+func (s *Service) withFile(ctx context.Context, id uuid.UUID, maxBytes int64, use func(path string) error) error {
+	_, p, cleanup, err := s.materializeFile(ctx, id, maxBytes)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	return use(p)
 }
 
 func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec string, dpi int) (*PDFRenderResult, error) {
@@ -266,7 +270,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}
 	total, err := files.PDFPageCount(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("id", err)
 	}
 	pages, err := files.ParsePageSpec(pageSpec, total, files.MaxPDFRenderPages)
 	if err != nil {
@@ -274,7 +278,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}
 	imgs, err := files.RenderPDFPages(ctx, p, pages, dpi)
 	if err != nil {
-		return nil, err
+		return nil, unreadable("", err)
 	}
 	return &PDFRenderResult{
 		ID:        e.ID,
@@ -285,29 +289,29 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}, nil
 }
 
-func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
+func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, outName string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	e, p, cleanup, err := s.materializeFile(ctx, id, 250<<20)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer cleanup()
 	if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "pdf" {
-		return nil, domain.Invalid("id", "file is not a pdf")
+		return nil, false, domain.Invalid("id", "file is not a pdf")
 	}
 	total, err := files.PDFPageCount(ctx, p)
 	if err != nil {
-		return nil, err
+		return nil, false, unreadable("id", err)
 	}
 	pages, err := files.ParsePageSpec(pageSpec, total, 500)
 	if err != nil {
-		return nil, domain.Invalid("pages", "%s", err.Error())
+		return nil, false, domain.Invalid("pages", "%s", err.Error())
 	}
 	outBytes, err := files.ExtractPDFPages(ctx, p, pages)
 	if err != nil {
-		return nil, err
+		return nil, false, unreadable("id", err)
 	}
 	if folderID == nil {
 		folderID = e.ParentID
@@ -319,19 +323,18 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 	} else if !strings.HasSuffix(strings.ToLower(name), ".pdf") {
 		name += ".pdf"
 	}
-	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), folderID, dedupeInFolder)
-	return created, err
+	return s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(outBytes), int64(len(outBytes)), FilePlace{FolderID: folderID}, dedupeInFolder)
 }
 
-func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
+func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if len(ids) < 2 {
-		return nil, domain.Invalid("ids", "provide at least two pdf file ids")
+		return nil, false, domain.Invalid("ids", "provide at least two pdf file ids")
 	}
 	if len(ids) > files.MaxPDFMergeFiles {
-		return nil, domain.Invalid("ids", "at most %d pdfs can be merged at once", files.MaxPDFMergeFiles)
+		return nil, false, domain.Invalid("ids", "at most %d pdfs can be merged at once", files.MaxPDFMergeFiles)
 	}
 	name := strings.TrimSpace(outName)
 	if name == "" {
@@ -351,11 +354,11 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 	for i, id := range ids {
 		e, p, cleanup, err := s.materializeFile(ctx, id, 100<<20)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		cleanups = append(cleanups, cleanup)
 		if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "pdf" {
-			return nil, domain.Invalid("ids", "file %s is not a pdf", id)
+			return nil, false, domain.Invalid("ids", "file %s is not a pdf", id)
 		}
 		if i == 0 && folderID == nil {
 			folderID = e.ParentID
@@ -364,31 +367,30 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 	}
 	merged, err := files.MergePDFs(ctx, paths)
 	if err != nil {
-		return nil, err
+		return nil, false, unreadable("ids", err)
 	}
-	created, _, err := s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), folderID, dedupeInFolder)
-	return created, err
+	return s.uploadFile(ctx, name, "application/pdf", bytes.NewReader(merged), int64(len(merged)), FilePlace{FolderID: folderID}, dedupeInFolder)
 }
 
-func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec files.ImageTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
+func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec files.ImageTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	e, p, cleanup, err := s.materializeFile(ctx, id, 100<<20)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer cleanup()
 	if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "image" {
-		return nil, domain.Invalid("id", "file is not an image")
+		return nil, false, domain.Invalid("id", "file is not an image")
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	outBytes, outMime, outExt, err := files.TransformImage(ctx, raw, e.Title, spec)
 	if err != nil {
-		return nil, domain.Invalid("transform", "%s", err.Error())
+		return nil, false, unreadable("", err)
 	}
 	if folderID == nil {
 		folderID = e.ParentID
@@ -400,8 +402,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.uploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), folderID, dedupeInFolder)
-	return created, err
+	return s.uploadFile(ctx, name, outMime, bytes.NewReader(outBytes), int64(len(outBytes)), FilePlace{FolderID: folderID}, dedupeInFolder)
 }
 
 func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFolderID *uuid.UUID, subfolder string, onlyPaths []string) (*ArchiveExtractResult, error) {
@@ -416,12 +417,12 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 	if !strings.EqualFold(filepath.Ext(e.Title), ".zip") && metaString(e.Metadata, "mime") != "application/zip" {
 		return nil, domain.Invalid("id", "only .zip archives are supported")
 	}
-	extracted, err := files.ReadZipBounded(p, onlyPaths)
+	unzipped, err := files.ReadZipBounded(p, onlyPaths)
 	if err != nil {
-		return nil, domain.Invalid("archive", "%s", err.Error())
+		return nil, unreadable("", err)
 	}
-	if len(extracted) == 0 {
-		return nil, domain.Invalid("archive", "no matching files in archive")
+	if len(unzipped.Files) == 0 {
+		return nil, domain.Invalid("id", "the archive holds nothing to extract")
 	}
 
 	if parentFolderID == nil {
@@ -434,111 +435,81 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 			rootName = "extracted"
 		}
 	}
-	rootFolder, err := s.CreateEntity(ctx, CreateEntityInput{
-		Type:     "file_folder",
-		Title:    rootName,
-		ParentID: parentFolderID,
-	})
+	root, err := s.CreateEntity(ctx, CreateEntityInput{Type: "file_folder", Title: rootName, ParentID: parentFolderID})
 	if err != nil {
 		return nil, err
 	}
-
-	folders := map[string]uuid.UUID{"": rootFolder.ID}
-	ensureDir := func(relDir string) (uuid.UUID, error) {
-		if relDir == "." || relDir == "" {
-			return rootFolder.ID, nil
+	created, err := s.fillFolder(ctx, root.ID, unzipped.Files)
+	if err != nil {
+		if undone := s.DeleteEntity(context.WithoutCancel(ctx), root.ID); undone != nil {
+			s.log.Warn("clear away a half-extracted archive", "folder", root.ID, "err", undone)
 		}
-		if id, ok := folders[relDir]; ok {
-			return id, nil
-		}
-		parts := strings.Split(relDir, "/")
-		curPath := ""
-		parent := rootFolder.ID
-		for _, part := range parts {
-			if curPath == "" {
-				curPath = part
-			} else {
-				curPath += "/" + part
-			}
-			if existing, ok := folders[curPath]; ok {
-				parent = existing
-				continue
-			}
-			f, err := s.CreateEntity(ctx, CreateEntityInput{
-				Type:     "file_folder",
-				Title:    part,
-				ParentID: &parent,
-			})
-			if err != nil {
-				return uuid.Nil, err
-			}
-			folders[curPath] = f.ID
-			parent = f.ID
-		}
-		return parent, nil
+		return nil, err
 	}
-
-	keys := make([]string, 0, len(extracted))
-	for k := range extracted {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	createdFiles := make([]domain.Entity, 0, len(keys))
-	for _, rel := range keys {
-		data := extracted[rel]
-		if len(data) == 0 {
-			continue
-		}
-		dir := path.Dir(rel)
-		if dir == "." {
-			dir = ""
-		}
-		dirID, err := ensureDir(dir)
-		if err != nil {
-			return nil, err
-		}
-		baseName := path.Base(rel)
-		f, _, err := s.uploadFile(ctx, baseName, "", bytes.NewReader(data), int64(len(data)), &dirID, dedupeInFolder)
-		if err != nil {
-			return nil, err
-		}
-		createdFiles = append(createdFiles, *f)
-	}
-	return &ArchiveExtractResult{
-		FolderID: &rootFolder.ID,
-		Files:    createdFiles,
-		Count:    len(createdFiles),
-	}, nil
+	return &ArchiveExtractResult{FolderID: &root.ID, Files: created, Count: len(created), Skipped: unzipped.Skipped}, nil
 }
 
-func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec files.MediaTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, error) {
+func (s *Service) fillFolder(ctx context.Context, root uuid.UUID, contents map[string][]byte) ([]domain.Entity, error) {
+	folders := map[string]uuid.UUID{".": root}
+	var folder func(dir string) (uuid.UUID, error)
+	folder = func(dir string) (uuid.UUID, error) {
+		if id, ok := folders[dir]; ok {
+			return id, nil
+		}
+		parent, err := folder(path.Dir(dir))
+		if err != nil {
+			return uuid.Nil, err
+		}
+		f, err := s.CreateEntity(ctx, CreateEntityInput{Type: "file_folder", Title: path.Base(dir), ParentID: &parent})
+		if err != nil {
+			return uuid.Nil, err
+		}
+		folders[dir] = f.ID
+		return f.ID, nil
+	}
+	created := make([]domain.Entity, 0, len(contents))
+	for _, name := range slices.Sorted(maps.Keys(contents)) {
+		dir, err := folder(path.Dir(name))
+		if err != nil {
+			return nil, err
+		}
+		data := contents[name]
+		f, _, err := s.uploadFile(ctx, path.Base(name), "", bytes.NewReader(data), int64(len(data)), FilePlace{FolderID: &dir}, dedupeNever)
+		if err != nil {
+			return nil, err
+		}
+		created = append(created, *f)
+	}
+	return created, nil
+}
+
+func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec files.MediaTransformSpec, outName string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	e, inPath, cleanupIn, err := s.materializeFile(ctx, id, 500<<20)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer cleanupIn()
 	kind := files.KindOf(metaString(e.Metadata, "mime"), e.Title)
 	if kind != "audio" && kind != "video" {
-		return nil, domain.Invalid("id", "file is not audio or video")
+		return nil, false, domain.Invalid("id", "file is not audio or video")
 	}
 	outPath, outMime, outExt, cleanupOut, err := files.TransformMedia(ctx, inPath, spec)
 	if err != nil {
-		return nil, domain.Invalid("transform", "%s", err.Error())
+		return nil, false, unreadable("", err)
 	}
 	defer cleanupOut()
 
 	f, err := os.Open(outPath)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if folderID == nil {
 		folderID = e.ParentID
@@ -550,8 +521,7 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 	} else if !strings.EqualFold(filepath.Ext(name), outExt) {
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
-	created, _, err := s.uploadFile(ctx, name, outMime, f, info.Size(), folderID, dedupeInFolder)
-	return created, err
+	return s.uploadFile(ctx, name, outMime, f, info.Size(), FilePlace{FolderID: folderID}, dedupeInFolder)
 }
 
 func metaInt64(m map[string]any, key string) int64 {

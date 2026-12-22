@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { compare, count, patterns } from "./guard.mjs"
 
 const places = (name, path, text, ...others) => count([{ path, text }, ...others])[name].map((p) => p.line)
-const [ignored, sleeps, casts, storage, bang, goComments, tsComments, kotlinComments] = Object.keys(patterns)
+const [ignored, sleeps, casts, storage, bang, goComments, tsComments, programs, kotlinComments] = Object.keys(patterns)
 
 test("Go results ignored with _ are the ones that drop an error", () => {
   const text = `package a
@@ -42,6 +42,13 @@ test("time.Sleep is counted in Go tests only", () => {
   const text = 'package a\n\nfunc f() {\n\ttime.Sleep(d)\n\tlog("time.Sleep(d)") // time.Sleep(d)\n}\n'
   assert.deepEqual(places(sleeps, "a_test.go", text), [4])
   assert.deepEqual(places(sleeps, "a.go", text), [])
+})
+
+test("the server starts programs from one file", () => {
+  const text = 'package a\n\nvar c = exec.Command("ffmpeg")\nvar d = exec.CommandContext(ctx, "ffmpeg")\n'
+  assert.deepEqual(places(programs, "apps/api/internal/service/a.go", text), [3, 4])
+  assert.deepEqual(places(programs, "apps/api/internal/files/run.go", text), [])
+  assert.deepEqual(places(programs, "apps/api/cmd/dev/main.go", text), [])
 })
 
 test("casts that turn type checking off are counted, others aren't", () => {

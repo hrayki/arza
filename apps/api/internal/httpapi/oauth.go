@@ -1,19 +1,32 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
 func (s *Server) registerOAuth() {
+	huma.Register(s.api, huma.Operation{OperationID: "getOAuthClient", Method: http.MethodGet, Path: "/api/v1/oauth/clients/{id}"},
+		func(ctx context.Context, in *byID) (*out[struct {
+			Name string `json:"name"`
+		}], error) {
+			name, err := s.svc.OAuthClientName(ctx, in.ID)
+			return answer(ctx, s, struct {
+				Name string `json:"name"`
+			}{name}, err)
+		})
+
 	s.mux.HandleFunc("GET /.well-known/oauth-protected-resource", func(w http.ResponseWriter, r *http.Request) {
 		base := s.publicBase(r)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"resource":              base + "/mcp",
 			"authorization_servers": []string{base},
 			"scopes_supported":      []string{"read", "write"},
@@ -22,8 +35,7 @@ func (s *Server) registerOAuth() {
 
 	s.mux.HandleFunc("GET /.well-known/oauth-authorization-server", func(w http.ResponseWriter, r *http.Request) {
 		base := s.publicBase(r)
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
+		writeJSON(w, http.StatusOK, map[string]any{
 			"issuer":                                base,
 			"authorization_endpoint":                base + "/oauth/authorize",
 			"token_endpoint":                        base + "/oauth/token",
@@ -36,112 +48,132 @@ func (s *Server) registerOAuth() {
 		})
 	})
 
-	s.mux.HandleFunc("POST /oauth/register", func(w http.ResponseWriter, r *http.Request) {
-		if !s.allowRate("oauth-reg:"+s.clientIP(r), 10) {
-			http.Error(w, "too many registrations", http.StatusTooManyRequests)
-			return
-		}
-		var body struct {
-			ClientName   string   `json:"client_name"`
-			RedirectURIs []string `json:"redirect_uris"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		c, err := s.svc.RegisterOAuthClient(r.Context(), body.ClientName, body.RedirectURIs)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"client_id":                  c.ID,
-			"client_name":                c.Name,
-			"redirect_uris":              c.RedirectURIs,
-			"token_endpoint_auth_method": "none",
-		})
-	})
-
+	s.mux.HandleFunc("POST /oauth/register", s.handleOAuthRegister)
 	s.mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := domain.PrincipalFrom(r.Context()); !ok {
 			http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
 			return
 		}
-		q := r.URL.Query()
-		http.Redirect(w, r, "/oauth/consent?"+q.Encode(), http.StatusFound)
+		http.Redirect(w, r, "/oauth/consent?"+r.URL.Query().Encode(), http.StatusFound)
 	})
+	s.mux.HandleFunc("POST /oauth/authorize", s.handleOAuthAllow)
+	s.mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
+}
 
-	s.mux.HandleFunc("POST /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+func (s *Server) oauthFail(w http.ResponseWriter, r *http.Request, badInput string, err error) {
+	status, why := s.explain(r.Context(), err)
+	code := badInput
+	switch domain.ReasonOf(err) {
+	case domain.SignedOut:
+		status, code, why = http.StatusBadRequest, "invalid_grant", "the code or refresh token is wrong, used or expired"
+	case domain.BadInput:
+		status = http.StatusBadRequest
+	case domain.Unexpected:
+		if status >= http.StatusInternalServerError {
+			code = "server_error"
 		}
-		var body struct {
-			ClientID      string `json:"client_id"`
-			RedirectURI   string `json:"redirect_uri"`
-			Scope         string `json:"scope"`
-			State         string `json:"state"`
-			CodeChallenge string `json:"code_challenge"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			http.Error(w, "invalid json", http.StatusBadRequest)
-			return
-		}
-		code, err := s.svc.AuthorizeOAuth(r.Context(), body.ClientID, body.RedirectURI, body.Scope, body.CodeChallenge)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		u, err := url.Parse(body.RedirectURI)
-		if err != nil {
-			http.Error(w, "invalid redirect_uri", http.StatusBadRequest)
-			return
-		}
-		q := u.Query()
-		q.Set("code", code)
-		if body.State != "" {
-			q.Set("state", body.State)
-		}
-		u.RawQuery = q.Encode()
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"redirect": u.String()})
-	})
+	}
+	writeJSON(w, status, map[string]string{"error": code, "error_description": why})
+}
 
-	s.mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			http.Error(w, "invalid form", http.StatusBadRequest)
-			return
-		}
-		grantType := r.FormValue("grant_type")
-		if grantType == "" && strings.Contains(r.Header.Get("Content-Type"), "application/json") {
-			var m map[string]string
-			_ = json.NewDecoder(r.Body).Decode(&m)
-			for k, v := range m {
-				r.Form.Set(k, v)
-			}
-			grantType = r.FormValue("grant_type")
-		}
-		switch grantType {
-		case "authorization_code":
-			res, err := s.svc.ExchangeOAuthCode(r.Context(), r.FormValue("client_id"), r.FormValue("code"), r.FormValue("redirect_uri"), r.FormValue("code_verifier"))
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(res)
-		case "refresh_token":
-			res, err := s.svc.RefreshOAuthToken(r.Context(), r.FormValue("client_id"), r.FormValue("refresh_token"))
-			if err != nil {
-				writeErr(w, err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(res)
-		default:
-			http.Error(w, "unsupported grant_type", http.StatusBadRequest)
-		}
+func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRate("oauth-reg:"+s.clientIP(r), 10) {
+		w.Header().Set("Retry-After", "60")
+		writeProblem(w, http.StatusTooManyRequests, "Too many registrations. Wait a minute and try again.")
+		return
+	}
+	var ask struct {
+		ClientName   string   `json:"client_name"`
+		RedirectURIs []string `json:"redirect_uris"`
+	}
+	if err := readJSON(w, r, &ask); err != nil {
+		s.oauthFail(w, r, "invalid_client_metadata", err)
+		return
+	}
+	c, err := s.svc.RegisterOAuthClient(r.Context(), ask.ClientName, ask.RedirectURIs)
+	if err != nil {
+		s.oauthFail(w, r, "invalid_redirect_uri", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"client_id":                  c.ID,
+		"client_name":                c.Name,
+		"redirect_uris":              c.RedirectURIs,
+		"token_endpoint_auth_method": "none",
 	})
+}
+
+func (s *Server) handleOAuthAllow(w http.ResponseWriter, r *http.Request) {
+	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
+		s.fail(w, r, domain.ErrUnauthorized)
+		return
+	}
+	var ask struct {
+		ClientID      string `json:"client_id"`
+		RedirectURI   string `json:"redirect_uri"`
+		Scope         string `json:"scope"`
+		State         string `json:"state"`
+		CodeChallenge string `json:"code_challenge"`
+	}
+	if err := readJSON(w, r, &ask); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	code, err := s.svc.AuthorizeOAuth(r.Context(), ask.ClientID, ask.RedirectURI, ask.Scope, ask.CodeChallenge)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	back, err := url.Parse(ask.RedirectURI)
+	if err != nil {
+		s.fail(w, r, domain.Invalid("redirect_uri", "is not an address"))
+		return
+	}
+	q := back.Query()
+	q.Set("code", code)
+	if ask.State != "" {
+		q.Set("state", ask.State)
+	}
+	back.RawQuery = q.Encode()
+	writeJSON(w, http.StatusOK, map[string]string{"redirect": back.String()})
+}
+
+func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var ask url.Values
+	err := readForm(w, r, func() error {
+		if strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+			var given map[string]string
+			if json.NewDecoder(r.Body).Decode(&given) != nil {
+				return domain.Refuse(domain.CutShort, "the request isn't valid JSON")
+			}
+			ask = r.URL.Query()
+			for k, v := range given {
+				ask.Set(k, v)
+			}
+			return nil
+		}
+		err := r.ParseForm()
+		ask = r.Form
+		return err
+	})
+	if err != nil {
+		s.oauthFail(w, r, "invalid_request", err)
+		return
+	}
+	var tokens *service.OAuthTokenResponse
+	switch ask.Get("grant_type") {
+	case "authorization_code":
+		tokens, err = s.svc.ExchangeOAuthCode(r.Context(), ask.Get("client_id"), ask.Get("code"), ask.Get("redirect_uri"), ask.Get("code_verifier"))
+	case "refresh_token":
+		tokens, err = s.svc.RefreshOAuthToken(r.Context(), ask.Get("client_id"), ask.Get("refresh_token"))
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"})
+		return
+	}
+	if err != nil {
+		s.oauthFail(w, r, "invalid_request", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, tokens)
 }

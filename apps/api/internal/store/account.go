@@ -157,10 +157,18 @@ func (q *Admin) CreateSession(ctx context.Context, tokenHash []byte, userAgent s
 }
 
 func (q *Admin) GetSessionByHash(ctx context.Context, tokenHash []byte) (*Session, error) {
+	return q.session(ctx, "token_hash", tokenHash)
+}
+
+func (q *Admin) GetSession(ctx context.Context, id uuid.UUID) (*Session, error) {
+	return q.session(ctx, "id", id.String())
+}
+
+func (q *Admin) session(ctx context.Context, by string, value any) (*Session, error) {
 	var idStr, ua, created, exp, seen string
 	err := q.db.QueryRowContext(ctx,
 		`SELECT id, user_agent, created_at, expires_at, last_seen_at
-		 FROM sessions WHERE token_hash = ? AND revoked_at IS NULL`, tokenHash).
+		 FROM sessions WHERE `+by+` = ? AND revoked_at IS NULL`, value).
 		Scan(&idStr, &ua, &created, &exp, &seen)
 	if isNoRows(err) {
 		return nil, domain.ErrNotFound

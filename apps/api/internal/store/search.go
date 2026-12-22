@@ -16,7 +16,7 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []stri
 	if limit <= 0 {
 		limit = 30
 	}
-	limit = min(limit, 100)
+	limit = min(limit, 200)
 	ftsQuery := sanitizeFTS(query)
 	if ftsQuery == "" {
 		return []domain.EntitySummary{}, nil

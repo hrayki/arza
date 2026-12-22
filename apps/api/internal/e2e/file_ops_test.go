@@ -12,15 +12,12 @@ import (
 	"image/color"
 	"image/png"
 	"math"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/mcpserver"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/testtools"
 )
@@ -89,7 +86,7 @@ func buildTestWAV(seconds float64) []byte {
 func TestMCPFileOperationsTier1And2(t *testing.T) {
 	testtools.Need(t, "pdfinfo", "pdftoppm", "pdfseparate", "pdfunite", "ffmpeg", "ffprobe")
 	ctx := context.Background()
-	h, _ := newOwnerServer(t)
+	h, cookies := newOwnerServer(t)
 	uCtx := userCtx("dev")
 
 	note, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{Type: "note", Title: "Lab Notes"})
@@ -109,19 +106,7 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mcpHandler := mcpserver.NewHandler(h.svc, "test")
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := domain.Principal{Username: "dev", CanWrite: true, Actor: domain.Actor{Kind: domain.ActorClient, Label: "test-ai"}}
-		mcpHandler.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
-	}))
-	defer ts.Close()
-
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, nil)
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
-	if err != nil {
-		t.Fatalf("connect mcp: %v", err)
-	}
-	defer session.Close()
+	session := h.mcp(h.token(cookies, "write"))
 
 	callText := func(res *mcp.CallToolResult) string {
 		for _, c := range res.Content {
@@ -158,14 +143,12 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		"link_to": note.ID.String(),
 		"label":   "steps export",
 	})
-	var createdCSV struct {
-		File domain.Entity `json:"file"`
-	}
+	var createdCSV domain.Entity
 	if err := json.Unmarshal([]byte(callText(csvRes)), &createdCSV); err != nil {
 		t.Fatalf("parse create_file: %v", err)
 	}
 	links, err := h.svc.EntityLinks(uCtx, note.ID)
-	if err != nil || len(links.Relations) != 1 || links.Relations[0].Item.ID != createdCSV.File.ID {
+	if err != nil || len(links.Relations) != 1 || links.Relations[0].Item.ID != createdCSV.ID {
 		t.Fatalf("expected csv linked to note, got %+v (err=%v)", links, err)
 	}
 
@@ -201,18 +184,16 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		"encoding": "base64",
 		"content":  base64.StdEncoding.EncodeToString(imgBuf.Bytes()),
 	})
-	var createdImg struct {
-		File domain.Entity `json:"file"`
-	}
+	var createdImg domain.Entity
 	_ = json.Unmarshal([]byte(callText(imgCreate)), &createdImg)
 
-	insp := callRaw("inspect_file", map[string]any{"id": createdImg.File.ID.String()})
+	insp := callRaw("inspect_file", map[string]any{"id": createdImg.ID.String()})
 	if countImages(insp) != 1 {
 		t.Fatalf("expected 1 vision ImageContent preview from inspect_file, got %d", countImages(insp))
 	}
 
 	txRes := callRaw("image_transform", map[string]any{
-		"id":        createdImg.File.ID.String(),
+		"id":        createdImg.ID.String(),
 		"format":    "jpeg",
 		"rotate":    90,
 		"max_width": 30,
@@ -220,7 +201,7 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 	})
 	var transformed domain.Entity
 	_ = json.Unmarshal([]byte(callText(txRes)), &transformed)
-	if transformed.ID == uuid.Nil || transformed.ID == createdImg.File.ID || transformed.Title != "diagram-small.jpg" {
+	if transformed.ID == uuid.Nil || transformed.ID == createdImg.ID || transformed.Title != "diagram-small.jpg" {
 		t.Fatalf("unexpected transformed image: %+v", transformed)
 	}
 
@@ -243,8 +224,8 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 	zipInsp := callRaw("inspect_file", map[string]any{"id": zipEntity.ID.String()})
 	var zipInfo service.FileInspection
 	_ = json.Unmarshal([]byte(callText(zipInsp)), &zipInfo)
-	if zipInfo.ArchiveTotal != 3 {
-		t.Fatalf("expected 3 zip entries listed, got %d", zipInfo.ArchiveTotal)
+	if len(zipInfo.ArchiveEntries) != 3 {
+		t.Fatalf("expected 3 zip entries listed, got %d", len(zipInfo.ArchiveEntries))
 	}
 
 	extRes := callRaw("archive_extract", map[string]any{

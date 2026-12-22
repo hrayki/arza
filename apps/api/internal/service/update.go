@@ -167,7 +167,7 @@ func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refres
 		client := &http.Client{Timeout: 10 * time.Second}
 		res, rerr := client.Do(req)
 		if rerr != nil {
-			info.CheckError = rerr.Error()
+			info.CheckError = outside(rerr).Error()
 		} else {
 			defer res.Body.Close()
 			if res.StatusCode == http.StatusOK {
@@ -209,7 +209,7 @@ func (s *Service) TriggerUpdate(ctx context.Context) error {
 	return s.startUpdate(ctx, "", to)
 }
 
-var ErrAIUpdatesOff = errors.New(`installing updates from an AI client is off; the owner can turn on "AI clients can install updates" in Settings → Updates`)
+var ErrAIUpdatesOff = domain.Refuse(domain.NotAllowed, `installing updates from an AI client is off; the owner can turn on "AI clients can install updates" in Settings → Updates`)
 
 func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*UpdateInfo, error) {
 	who, err := access.Writer(ctx)

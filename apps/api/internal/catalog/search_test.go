@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 type recorded map[string]json.RawMessage
@@ -45,7 +49,7 @@ func recordedClient(t *testing.T, file string) *http.Client {
 }
 
 func TestOpenLibrarySearch(t *testing.T) {
-	ol := &OpenLibrary{AppName: "test", Client: recordedClient(t, "testdata/openlibrary.json")}
+	ol := &OpenLibrary{source: source{"test", recordedClient(t, "testdata/openlibrary.json")}}
 
 	got, err := ol.Search(context.Background(), "The Last Wish", KindBook)
 	if err != nil {
@@ -76,7 +80,7 @@ func TestOpenLibrarySearch(t *testing.T) {
 }
 
 func TestWikidataGameSearch(t *testing.T) {
-	w := &Wikipedia{AppName: "test", Client: recordedClient(t, "testdata/wikidata.json")}
+	w := &Wikipedia{source: source{"test", recordedClient(t, "testdata/wikidata.json")}}
 	got, err := w.Search(context.Background(), "Don't Starve Together", KindGame)
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +103,40 @@ func TestWikidataGameSearch(t *testing.T) {
 	if !strings.HasPrefix(got[1].Image, "https://upload.wikimedia.org/") {
 		t.Errorf("game with an article should keep its Wikipedia cover, got %q", got[1].Image)
 	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestWikipediaErrorsAreNotEmptyResults(t *testing.T) {
+	const (
+		busy    = `{"error":{"code":"cirrussearch-too-busy-error","info":"Search is currently too busy."}}`
+		found   = `{"query":{"pages":[{"title":"Stalker (1979 film)","index":1,"pageprops":{"wikibase_item":"Q200437"}}]}}`
+		unknown = `{"error":{"code":"no-such-entity","info":"Could not find an entity with the ID \"Q99\"."}}`
+	)
+	answering := func(bodies ...string) *Wikipedia {
+		return &Wikipedia{source: source{"test", &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			body := bodies[0]
+			if len(bodies) > 1 {
+				bodies = bodies[1:]
+			}
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+		})}}}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		got, err := answering(busy, found).Search(t.Context(), "stalker", KindMovie)
+		if err != nil || len(got) != 1 || got[0].ID != "Q200437" {
+			t.Errorf("a search busy once: %+v, %v; want the film from the second try", got, err)
+		}
+		if got, err := answering(busy).Search(t.Context(), "stalker", KindMovie); err == nil {
+			t.Errorf("a search that stays busy answers %d results and no error", len(got))
+		}
+		_, err = answering(unknown).Fetch(t.Context(), KindMovie, "Q99")
+		if _, ok := errors.AsType[*domain.ValidationError](err); !ok {
+			t.Errorf("an id Wikidata doesn't have: %v, want it refused as invalid", err)
+		}
+	})
 }
 
 func TestFetchBodyRetriesBusyAnswers(t *testing.T) {

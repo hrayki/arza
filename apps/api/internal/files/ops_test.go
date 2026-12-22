@@ -70,11 +70,20 @@ func TestSafeArchivePathAndZipExtraction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadZipBounded: %v", err)
 	}
-	if len(extracted) != 2 {
-		t.Fatalf("expected 2 safe files, got %d: %v", len(extracted), extracted)
+	if len(extracted.Files) != 2 || string(extracted.Files["notes/chapter1.txt"]) != "hello world" {
+		t.Fatalf("extracted %v", extracted.Files)
 	}
-	if string(extracted["notes/chapter1.txt"]) != "hello world" {
-		t.Fatalf("unexpected nested content: %q", string(extracted["notes/chapter1.txt"]))
+	slices.Sort(extracted.Skipped)
+	if want := []string{"../escape.txt", "/abs.txt"}; !slices.Equal(extracted.Skipped, want) {
+		t.Fatalf("says it skipped %v, and it skipped %v", extracted.Skipped, want)
+	}
+	if one, err := ReadZipBounded(zp, []string{"notes"}); err != nil || len(one.Files) != 1 {
+		t.Fatalf("a folder by its name: %+v %v", one, err)
+	}
+	for _, asked := range []string{"notes/chapter9.txt", "../escape.txt", ""} {
+		if got, err := ReadZipBounded(zp, []string{"index.md", asked}); err == nil {
+			t.Errorf("asked for %q, which can't be had, and got %v without a word", asked, got.Files)
+		}
 	}
 }
 

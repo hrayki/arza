@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -24,38 +25,9 @@ func linkType(relType string) (string, error) {
 
 func (s *Service) LinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string) error {
 	var src *domain.Entity
-	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		relType, err := linkType(relType)
-		if err != nil {
-			return err
-		}
-		if sourceID == targetID {
-			return domain.Invalid("target_id", "an item can't be linked to itself")
-		}
-		end := func(field string, id uuid.UUID) (*domain.Entity, error) {
-			e, err := tx.GetEntity(ctx, id, false)
-			if errors.Is(err, domain.ErrNotFound) {
-				return nil, domain.Invalid(field, "no item with id %s", id)
-			}
-			return e, err
-		}
-		if src, err = end("source_id", sourceID); err != nil {
-			return err
-		}
-		dst, err := end("target_id", targetID)
-		if err != nil {
-			return err
-		}
-		changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
-		if before, err := tx.GetRelation(ctx, sourceID, targetID, relType); err == nil {
-			changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
-		} else if !errors.Is(err, domain.ErrNotFound) {
-			return err
-		}
-		if err := tx.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
+	err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		src, err = linkEntities(ctx, tx, sourceID, targetID, relType, label)
+		return err
 	})
 	if err != nil {
 		return err
@@ -64,7 +36,42 @@ func (s *Service) LinkEntities(ctx context.Context, sourceID, targetID uuid.UUID
 	return nil
 }
 
-func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
+func linkEntities(ctx context.Context, tx *store.Tx, sourceID, targetID uuid.UUID, relType, label string) (*domain.Entity, error) {
+	relType, err := linkType(relType)
+	if err != nil {
+		return nil, err
+	}
+	if sourceID == targetID {
+		return nil, domain.Invalid("target_id", "an item can't be linked to itself")
+	}
+	end := func(field string, id uuid.UUID) (*domain.Entity, error) {
+		e, err := tx.GetEntity(ctx, id, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.Invalid(field, "no item with id %s", id)
+		}
+		return e, err
+	}
+	src, err := end("source_id", sourceID)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := end("target_id", targetID)
+	if err != nil {
+		return nil, err
+	}
+	changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
+	if before, err := tx.GetRelation(ctx, sourceID, targetID, relType); err == nil {
+		changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	if err := tx.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
+		return nil, err
+	}
+	return src, tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
+}
+
+func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (bool, error) {
 	var src *domain.Entity
 	err := s.library.Change(ctx, func(tx *store.Tx) error {
 		relType, err := linkType(relType)
@@ -89,10 +96,10 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 		})
 	})
 	if err != nil || src == nil {
-		return err
+		return false, err
 	}
 	s.publish(src.Type, sourceID, nil, domain.ActionUpdated)
-	return nil
+	return true, nil
 }
 
 func undoLink(ctx context.Context, tx *store.Tx, source uuid.UUID, act *domain.Activity) error {
@@ -175,4 +182,50 @@ func (s *Service) EntityLinks(ctx context.Context, entityID uuid.UUID) (*EntityL
 		return nil, err
 	}
 	return &EntityLinks{Relations: linked, Backlinks: backlinks}, nil
+}
+
+type Connection struct {
+	ID        uuid.UUID `json:"id"`
+	Type      string    `json:"type"`
+	Title     string    `json:"title"`
+	Relation  string    `json:"relation"`
+	Direction string    `json:"direction"`
+	Label     string    `json:"label,omitempty"`
+	Position  *float64  `json:"position,omitempty"`
+}
+
+func (s *Service) Connections(ctx context.Context, id uuid.UUID) ([]Connection, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rels, err := view.ListRelations(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Connection, 0, len(rels))
+	ids := make([]uuid.UUID, 0, len(rels))
+	for _, r := range rels {
+		c := Connection{ID: r.TargetID, Relation: r.Type, Direction: "out", Label: r.Label, Position: r.Position}
+		if r.TargetID == id {
+			c.ID, c.Direction = r.SourceID, "in"
+		}
+		out, ids = append(out, c), append(ids, c.ID)
+	}
+	known, err := view.SummariesOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out = slices.DeleteFunc(out, func(c Connection) bool { return known[c.ID].ID != c.ID })
+	for i := range out {
+		out[i].Type, out[i].Title = known[out[i].ID].Type, known[out[i].ID].Title
+	}
+	mentions, err := view.ListBacklinks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range mentions {
+		out = append(out, Connection{ID: m.ID, Type: m.Type, Title: m.Title, Relation: "mentions", Direction: "in"})
+	}
+	return out, nil
 }

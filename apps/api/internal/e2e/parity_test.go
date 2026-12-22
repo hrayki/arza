@@ -221,10 +221,10 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create note: %v", err)
 	}
-	if _, err := svc.EditEntityBody(ctx, note.ID, "Line B", "Line B updated", false, "replace"); err != nil {
+	if _, err := svc.EditText(ctx, note.ID, service.FileEditInput{OldText: "Line B", NewText: "Line B updated"}); err != nil {
 		t.Fatalf("edit body replace: %v", err)
 	}
-	updated, err := svc.EditEntityBody(ctx, note.ID, "", "Line D", false, "append")
+	updated, err := svc.EditText(ctx, note.ID, service.FileEditInput{Mode: "append", NewText: "Line D"})
 	if err != nil {
 		t.Fatalf("edit body append: %v", err)
 	}

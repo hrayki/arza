@@ -5,11 +5,12 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Globe,
   ListMusic,
   ListVideo,
+  type LucideIcon,
   MicVocal,
   Music,
-  type LucideIcon,
 } from "lucide-react"
 import { KINDS, type MediaKind } from "@/features/library/kinds"
 
@@ -33,6 +34,7 @@ const others: Record<string, { name: string; icon: LucideIcon; color: string }> 
   track: { name: "Song", icon: Music, color: MUSIC },
   artist: { name: "Artist", icon: MicVocal, color: MUSIC },
   playlist: { name: "Playlist", icon: ListMusic, color: MUSIC },
+  address: { name: "Address", icon: Globe, color: PLAIN },
 }
 
 export function typeName(type: string): string {

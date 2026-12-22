@@ -85,7 +85,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 private val activityVerbs =
-    mapOf("created" to "added", "updated" to "changed", "deleted" to "deleted", "linked" to "linked", "unlinked" to "unlinked")
+    mapOf(
+        "created" to "added",
+        "updated" to "changed",
+        "deleted" to "deleted",
+        "linked" to "linked",
+        "unlinked" to "unlinked",
+        "fetched" to "fetched",
+    )
 
 @Composable
 fun SearchAndActivityScreen(
@@ -225,7 +232,12 @@ fun SearchAndActivityScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        title,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = if (a.action == "fetched") Int.MAX_VALUE else 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                     Text(
                                         listOf(line, formatRelativeTime(a.createdAt)).filter { it.isNotBlank() }.joinToString(" · "),
                                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),

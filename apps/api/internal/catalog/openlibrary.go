@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -35,8 +37,7 @@ var (
 )
 
 type OpenLibrary struct {
-	AppName string
-	Client  *http.Client
+	source
 
 	picks  kept[olPick]
 	births kept[int]
@@ -55,7 +56,7 @@ func (o *OpenLibrary) get(ctx context.Context, path string, query url.Values, ou
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	raw, err := fetchBody(ctx, o.Client, u, http.Header{"User-Agent": {o.AppName}, "Accept": {"application/json"}}, 8<<20)
+	raw, err := fetchBody(ctx, o.client, u, http.Header{"User-Agent": {o.appName}, "Accept": {"application/json"}}, 8<<20)
 	if err != nil {
 		return fmt.Errorf("openlibrary %s: %w", path, err)
 	}
@@ -316,7 +317,7 @@ func (o *OpenLibrary) Search(ctx context.Context, query string, kind Kind) ([]Re
 
 func (o *OpenLibrary) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if !olWorkID.MatchString(id) {
-		return nil, fmt.Errorf("openlibrary: invalid work id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not an Open Library work id", id)
 	}
 
 	var found struct {
@@ -327,7 +328,7 @@ func (o *OpenLibrary) Fetch(ctx context.Context, kind Kind, id string) (*Title, 
 		return nil, err
 	}
 	if len(found.Docs) == 0 {
-		return nil, fmt.Errorf("openlibrary: work %s not found", id)
+		return nil, domain.Invalid("provider_id", "Open Library has no work %s", id)
 	}
 	d := found.Docs[0]
 
@@ -471,7 +472,7 @@ func (e olEdition) toEdition() Edition {
 
 func (o *OpenLibrary) Editions(ctx context.Context, workID string) ([]Edition, error) {
 	if !olWorkID.MatchString(workID) {
-		return nil, fmt.Errorf("openlibrary: invalid work id %q", workID)
+		return nil, domain.Invalid("provider_id", "%q is not an Open Library work id", workID)
 	}
 	var out struct {
 		Entries []olEdition `json:"entries"`
@@ -499,7 +500,7 @@ func (o *OpenLibrary) Editions(ctx context.Context, workID string) ([]Edition, e
 
 func (o *OpenLibrary) Edition(ctx context.Context, editionID string) (*Edition, error) {
 	if !olEditionID.MatchString(editionID) {
-		return nil, fmt.Errorf("openlibrary: invalid edition id %q", editionID)
+		return nil, domain.Invalid("edition_id", "%q is not an Open Library edition id", editionID)
 	}
 	var e olEdition
 	if err := o.get(ctx, "/books/"+editionID+".json", nil, &e); err != nil {

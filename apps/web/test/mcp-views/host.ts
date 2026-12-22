@@ -21,6 +21,8 @@ const html = (view: string) =>
 
 const text = (value: unknown) => [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }]
 
+export const silence = Symbol("the chat never answers")
+
 let browser: Browser
 const pages: Page[] = []
 const broken: Error[] = []
@@ -66,7 +68,8 @@ export async function openView(
     const call = params as { name: string; arguments: never }
     calls.push(call)
     try {
-      return await post({ id, result: { content: text(tools[call.name](call.arguments)) } })
+      const answer = tools[call.name](call.arguments)
+      return answer === silence ? undefined : await post({ id, result: { content: text(answer) } })
     } catch (err) {
       return post({ id, result: { isError: true, content: text((err as Error).message) } })
     }
@@ -94,6 +97,7 @@ export async function openView(
     answered: (value: unknown, meta?: object) =>
       post({ method: "ui/notifications/tool-result", params: { content: text(value), _meta: meta } }),
     failed: (why: string) => post({ method: "ui/notifications/tool-result", params: { isError: true, content: text(why) } }),
+    stopped: () => post({ method: "ui/notifications/tool-cancelled", params: {} }),
     request: async (method: string) => {
       const id = nextId++
       const reply = new Promise<Message>((resolve) => replies.set(id, resolve))

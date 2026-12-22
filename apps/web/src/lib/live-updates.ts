@@ -1,8 +1,11 @@
 import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query"
+import { useRouter } from "@tanstack/react-router"
 import { useEffect } from "react"
 import { toast } from "sonner"
+import { meQuery } from "@/api/hooks"
 import { dueLine, fetchNotifications, notificationsKey } from "@/components/reminders"
 import { useOpenEntity } from "@/lib/open-entity"
+import { confirmSession } from "@/lib/session"
 
 type Change = { id?: string; type: string; parent_id?: string; action?: string }
 
@@ -40,6 +43,8 @@ const everything = [
   ),
 ].map((k) => JSON.parse(k) as QueryKey)
 
+const reopenAfter = 5000
+
 const toasted = new Set<string>()
 
 async function remind(qc: QueryClient, open: (id: string) => void) {
@@ -57,6 +62,7 @@ async function remind(qc: QueryClient, open: (id: string) => void) {
 
 export function useLiveUpdates() {
   const qc = useQueryClient()
+  const router = useRouter()
   const openEntity = useOpenEntity()
   useEffect(() => {
     let pending = new Map<string, Change>()
@@ -99,27 +105,39 @@ export function useLiveUpdates() {
       timer ??= window.setTimeout(flush, 300)
     }
 
-    const source = new EventSource("/api/v1/events")
-    source.onmessage = (e) => {
-      try {
-        const c = JSON.parse(e.data) as Change
-        pending.set(`${c.type}:${c.id ?? ""}:${c.action ?? ""}`, c)
-        schedule()
-      } catch {
-        return
-      }
-    }
+    let source: EventSource
+    let reopening: number | undefined
     let opened = false
-    source.onopen = () => {
-      if (opened) {
-        resync = true
-        schedule()
+    const open = () => {
+      source = new EventSource("/api/v1/events")
+      source.onmessage = (e) => {
+        try {
+          const c = JSON.parse(e.data) as Change
+          pending.set(`${c.type}:${c.id ?? ""}:${c.action ?? ""}`, c)
+          schedule()
+        } catch {
+          return
+        }
       }
-      opened = true
+      source.onopen = () => {
+        if (opened) {
+          resync = true
+          schedule()
+        }
+        opened = true
+      }
+      source.onerror = () => {
+        if (source.readyState !== EventSource.CLOSED) return
+        reopening = window.setTimeout(open, reopenAfter)
+        const user = qc.getQueryData(meQuery.queryKey)?.username
+        if (user) void confirmSession(qc, router, user)
+      }
     }
+    open()
     return () => {
       source.close()
       window.clearTimeout(timer)
+      window.clearTimeout(reopening)
     }
-  }, [qc, openEntity])
+  }, [qc, router, openEntity])
 }

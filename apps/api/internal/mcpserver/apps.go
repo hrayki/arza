@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/image/draw"
 
@@ -129,27 +128,6 @@ func registerApps(s *mcp.Server, svc *service.Service) {
 			}}}, nil
 		})
 	}
-
-	mcp.AddTool(s, &mcp.Tool{
-		Name:        "series_members",
-		Description: "Read a series' members in order, with small covers, for the series order view.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
-		Meta:        mcp.Meta{"ui": map[string]any{"resourceUri": seriesURI, "visibility": []string{"app"}}},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
-		ID string `json:"id" jsonschema:"Series UUID"`
-	}) (*mcp.CallToolResult, any, error) {
-		id, err := domain.ParseID("id", in.ID)
-		if err != nil {
-			return nil, nil, err
-		}
-		out, err := seriesMembers(ctx, svc, id)
-		if err != nil {
-			return nil, nil, err
-		}
-		return jsonResult(out), nil, nil
-	})
-
-	s.AddReceivingMiddleware(hideAppsFromOtherHosts)
 }
 
 func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Result) (mcp.Meta, error) {
@@ -159,49 +137,6 @@ func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Res
 		return nil, err
 	}
 	return mcp.Meta{pickerMetaKey: map[string]any{"can_add": p.CanWrite, "in_library": kept}}, nil
-}
-
-type seriesMember struct {
-	ID       uuid.UUID `json:"id"`
-	Title    string    `json:"title"`
-	Year     int       `json:"year,omitempty"`
-	By       string    `json:"by,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Label    string    `json:"label,omitempty"`
-	Position float64   `json:"position"`
-	Cover    string    `json:"cover,omitempty"`
-}
-
-type seriesView struct {
-	ID      uuid.UUID      `json:"id"`
-	Title   string         `json:"title"`
-	Kind    string         `json:"kind"`
-	CanEdit bool           `json:"can_edit"`
-	Members []seriesMember `json:"members"`
-}
-
-func seriesMembers(ctx context.Context, svc *service.Service, id uuid.UUID) (*seriesView, error) {
-	d, err := svc.GetSeries(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	p, _ := domain.PrincipalFrom(ctx)
-	items := make([]domain.EntitySummary, 0, len(d.Items))
-	for _, it := range d.Items {
-		items = append(items, it.Item)
-	}
-	rows, err := svc.Rows(ctx, items)
-	if err != nil {
-		return nil, err
-	}
-	out := &seriesView{ID: d.Series.ID, Title: d.Series.Title, Kind: d.Kind, CanEdit: p.CanWrite, Members: make([]seriesMember, 0, len(d.Items))}
-	for i, it := range d.Items {
-		out.Members = append(out.Members, seriesMember{
-			ID: it.Item.ID, Title: it.Item.Title, Year: rows[i].Year, By: rows[i].By, Status: rows[i].Status,
-			Label: it.Label, Position: it.Position, Cover: coverOf(ctx, svc, it.Item.Metadata),
-		})
-	}
-	return out, nil
 }
 
 func coverOf(ctx context.Context, svc *service.Service, md map[string]any) string {

@@ -33,9 +33,9 @@ export function ConnectPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...ask, scope: level }),
       })
-      const body = (await res.json().catch(() => null)) as { redirect?: string; error?: string } | null
-      if (!res.ok || !body?.redirect) throw body?.error ? new Error(body.error) : new ApiError(res.status)
-      return body.redirect
+      const body = await res.json().catch(() => undefined)
+      if (!res.ok || !body?.redirect) throw new ApiError(res.status, body)
+      return String(body.redirect)
     },
     onSuccess: (redirect) => {
       if (!safeRedirect(redirect)) throw new Error("This app asked to return to an address Arza won't open.")

@@ -23,7 +23,7 @@ const (
 	fileLinkUpload   = "upload"
 )
 
-var ErrFileLinkGone = errors.New("this link has expired or was already used")
+var ErrFileLinkGone = domain.Refuse(domain.Gone, "this link has expired or was already used")
 
 type FileLinkInfo struct {
 	URL       string    `json:"url"`
@@ -104,7 +104,7 @@ func (s *Service) FileUploadLink(ctx context.Context, folderID *uuid.UUID, name 
 		return nil, domain.Invalid("name", "filename is required")
 	}
 	name = cleanFileName(name)
-	if err := s.canUploadTo(ctx, folderID); err != nil {
+	if err := s.canUploadTo(ctx, FilePlace{FolderID: folderID}); err != nil {
 		return nil, err
 	}
 	return s.mintFileLink(ctx, store.FileLink{Kind: fileLinkUpload, EntityID: folderID, Name: name, MaxBytes: MaxLinkUpload}, name)
@@ -200,7 +200,7 @@ func (s *Service) UseUploadLink(ctx context.Context, raw string, r io.Reader, si
 	if err := s.claimFileLink(ctx, link, func(*store.Tx) error { return nil }); err != nil {
 		return nil, err
 	}
-	e, _, err := s.uploadFile(link.as, link.Name, "", r, size, link.EntityID, dedupeInFolder)
+	e, _, err := s.uploadFile(link.as, link.Name, "", r, size, FilePlace{FolderID: link.EntityID}, dedupeInFolder)
 	if err != nil {
 		later := context.WithoutCancel(ctx)
 		if err := s.library.Server(later, func(tx *store.Admin) error { return tx.ReleaseFileLink(later, link.hash) }); err != nil {

@@ -44,12 +44,12 @@ and background workers call into it so validation, activity logging and undo beh
 
 - **Single-user model:** A server belongs to one owner account (username and password, created via a first-run setup
   link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited `/oauth/register`)
-  and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session. Tokens
-  reach the library only: account settings, tokens, sessions, push devices, live updates, export, import and updates
-  need a signed-in session. Over MCP, an AI client can check for an update, and install one only while the owner has
-  **AI clients can install updates** on; no AI client can change that setting or undo the owner's change to it. Sign-in
-  is rate-limited per address. A two-factor or recovery code signs in once, five wrong codes end that sign-in, and so
-  does a new password.
+  and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session, and each
+  request acts as the token it carries, whichever token opened its MCP session. Tokens reach the library only: account
+  settings, tokens, sessions, push devices, live updates, export, import and updates need a signed-in session. Over MCP,
+  an AI client can check for an update, and install one only while the owner has **AI clients can install updates** on;
+  no AI client can change that setting or undo the owner's change to it. Sign-in is rate-limited per address. A
+  two-factor or recovery code signs in once, five wrong codes end that sign-in, and so does a new password.
 - **Who may see and change what:** Items, files and folders can be locked, which hides them and everything inside them
   from AI clients (every token). A track is hidden with its file. For an AI client a locked item answers exactly like
   one that doesn't exist: in lists, counts, search, links, series, playlists, the schedule, photos, files, the trash,
@@ -76,32 +76,38 @@ and background workers call into it so validation, activity logging and undo beh
   order: under the series that already holds its siblings or has the same name, or in a new series once two of its
   titles are in the library.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
-  `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone.
-  Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo or restoring it
-  brings it all back. Adding a catalog title that is in the trash restores it. Items stay in the trash for 30 days, then
-  they and their files are deleted for good.
+  `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
+  address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
+  went even when that failed; only you see those entries. Deletes move items to the trash first; deleting a folder takes
+  everything inside it along, and undo or restoring it brings it all back. Adding a catalog title that is in the trash
+  restores it. Items stay in the trash for 30 days, then they and their files are deleted for good.
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
   the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search.
   Search also indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a
   track's artist and album and the names of the series it belongs to, and ranks an exact title first, then title, people
   and body matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an
   AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools
-  (`create_file`, which also copies, zips and saves from a URL, `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`,
-  `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in temp directories
-  using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never modified. The one
-  exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps the last 10
-  versions, so it can be undone. `file_link` gives an AI a one-time URL, valid 10 minutes, that downloads a file or
-  uploads one into a folder, for working on it in the AI's own sandbox. Only its hash is stored, it stops working when
-  the token that made it expires or is revoked, it can't be made for a locked file or folder (uploads need a token that
-  may make changes), and making and using it both show in Recent activity. Images get thumbnails, EXIF
-  orientation/dates, and perceptual dHashes for duplicate review; rotating a photo writes fresh versioned storage keys
-  so immutable browser caches stay coherent. Stored files are served with a sandboxing CSP, and anything other than
-  images, audio, video, PDF and plain text downloads instead of opening. Exports support both a full restorable backup
-  archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files under their real
-  names.
+  (`create_file`, which also copies and zips, `fetch_file`, which saves from a URL, `inspect_file`, `pdf_render_pages`,
+  `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in
+  temp directories using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never
+  modified. The one exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps
+  the last 10 versions, so it can be undone. `download_link` and `upload_link` give an AI a one-time URL, valid 10
+  minutes, that downloads a file or uploads one into a folder, for working on it in the AI's own sandbox. Only its hash
+  is stored, it stops working when the token that made it expires or is revoked, it can't be made for a locked file or
+  folder (uploads need a token that may make changes), and making and using it both show in Recent activity. Images get
+  thumbnails, EXIF orientation/dates, and perceptual dHashes for duplicate review; rotating a photo writes fresh
+  versioned storage keys so immutable browser caches stay coherent. Stored files are served with a sandboxing CSP, and
+  anything other than images, audio, video, PDF and plain text downloads instead of opening. Exports support both a full
+  restorable backup archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files
+  under their real names.
+- **What a browser may do:** Every answer carries a Content-Security-Policy, and only the web app's own page gets one
+  that lets anything run (`internal/httpapi/headers.go`): scripts, requests and frames from this server only, and images
+  from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
+  editor and dialogs add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://`
+  `ARZA_PUBLIC_URL` on the default port, answers to that name also tell the browser to use HTTPS only for a year.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
-  clients over SSE. The web refreshes only what the changed kind shows, and a task's reminder appears as a toast and
-  under the bell.
+  clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. The web refreshes only
+  what the changed kind shows, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail and
   preview never change, so browsers keep them too, except for text files, which an AI can edit: browsers check those
@@ -109,19 +115,21 @@ and background workers call into it so validation, activity logging and undo beh
   week and draws that first, as out of date until it has refreshed, then asks the server whether the session still
   stands; signing out, or a session the server no longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
-  with `readOnly` and `destructive` hints (no catch-all or deferred tool loaders), server instructions guide schema and
-  editing habits, and pinned notes are exposed via the `arza://context` resource. Answers are compact JSON: list and
-  search tools return short rows unless asked for detail, write tools confirm what changed, and adding titles, updating
-  items and editing a series work on several at once. Every outbound fetch to a user-influenced URL goes through
-  `internal/netguard`, which blocks private addresses. Two tools also carry MCP Apps views (`ui://` HTML resources an
-  Apps host shows in the chat): `search_catalog` shows the title picker, which adds through `add_title`, and
-  `set_series` shows the series order view (with only an id it changes nothing), which reads members through the
-  app-only `series_members` and saves through `set_series`. The views are plain JavaScript and CSS in
-  `internal/mcpserver/views`, put together into one HTML page each at startup; they can do only what the client's token
-  can, never reach the server themselves, and get cached covers as small data URLs in tool results so no credential is
-  put in a URL; catalog covers load from the catalogs' image hosts, which the views declare in their CSP. Hosts that
-  don't declare the Apps extension see neither the app-only tool nor the `ui://` resources, and get no view data in
-  answers.
+  (no catch-all or deferred tool loaders), each does one kind of thing so an AI app can allow it or ask about it on its
+  own, server instructions guide schema and editing habits, and pinned notes are exposed via the `arza://context`
+  resource. Answers are compact JSON: list and search tools return short rows unless asked for detail, and write tools
+  confirm what changed. No answer is larger than 30 KB (200 KB for what a view reads): lists, links, long bodies and
+  files come in parts, and an answer that was cut says so and where to go on. Adding titles (25), updating items (100)
+  and editing a series or playlist (1,000) work on several at once, up to that many. Every outbound fetch to a
+  user-influenced URL goes through `internal/netguard`, which blocks private addresses, and a read-only token can't
+  start one: articles are only added by their address, never searched for. Two tools also carry MCP Apps views (`ui://`
+  HTML resources an Apps host shows in the chat): `search_catalog` shows the title picker, which adds through
+  `add_title`, and `view_series` shows the series order view, which reads members through the app-only `series_members`
+  and saves through `set_series`. The views are plain JavaScript and CSS in `internal/mcpserver/views`, put together
+  into one HTML page each at startup; they can do only what the client's token can, never reach the server themselves,
+  and get cached covers as small data URLs in tool results so no credential is put in a URL; catalog covers load from
+  the catalogs' image hosts, which the views declare in their CSP. Hosts that don't declare the Apps extension see
+  neither the app-only tool nor the `ui://` resources, and get no view data in answers.
 
 ## Tests
 

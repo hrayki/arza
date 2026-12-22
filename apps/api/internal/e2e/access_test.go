@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -75,6 +76,68 @@ func TestLiveUpdatesReachOnlyTheOwner(t *testing.T) {
 		}
 	}
 	t.Fatalf("the owner's stream ended without the new note: %v", lines.Err())
+}
+
+func TestLiveUpdatesEndWithTheirSession(t *testing.T) {
+	for how, end := range map[string]func(t *testing.T, o *ownerServer, id string, mine, other []*http.Cookie){
+		"signing out": func(_ *testing.T, o *ownerServer, _ string, mine, _ []*http.Cookie) {
+			o.status(http.MethodPost, "/api/v1/auth/logout", nil, mine, "")
+		},
+		"another session revoking it": func(_ *testing.T, o *ownerServer, id string, _, other []*http.Cookie) {
+			o.status(http.MethodDelete, "/api/v1/account/sessions/"+id, nil, other, "")
+		},
+		"revoking every other session": func(_ *testing.T, o *ownerServer, _ string, _, other []*http.Cookie) {
+			o.status(http.MethodDelete, "/api/v1/account/sessions", nil, other, "")
+		},
+		"a new password": func(_ *testing.T, o *ownerServer, _ string, _, other []*http.Cookie) {
+			o.status(http.MethodPost, "/api/v1/account/password", map[string]string{"current_password": "arza-dev-password", "new_password": "another-password"}, other, "")
+		},
+		"running out": nil,
+	} {
+		t.Run(how, func(t *testing.T) {
+			o, mine := newOwnerServer(t)
+			signIn := o.do(http.MethodPost, "/api/v1/auth/login", map[string]string{"username": "dev", "password": "arza-dev-password"}, nil, "")
+			signIn.Body.Close()
+			other := signIn.Cookies()
+			id := scan[string](t, o.svc, `SELECT id FROM sessions ORDER BY created_at LIMIT 1`)
+			if end == nil {
+				if _, err := storeOf(o.svc).DB().Exec(`UPDATE sessions SET expires_at = ? WHERE id = ?`, time.Now().Add(1500*time.Millisecond).UTC().Format(time.RFC3339Nano), id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			open := func(as []*http.Cookie) *bufio.Scanner {
+				res := o.do(http.MethodGet, "/api/v1/events", nil, as, "")
+				t.Cleanup(func() { res.Body.Close() })
+				lines := bufio.NewScanner(res.Body)
+				if !lines.Scan() || lines.Text() != ": connected" {
+					t.Fatalf("the stream opened with %d %q", res.StatusCode, lines.Text())
+				}
+				return lines
+			}
+			stream, stays := open(mine), open(other)
+			if end != nil {
+				end(t, o, id, mine, other)
+			}
+			over := make(chan struct{})
+			go func() {
+				defer close(over)
+				for stream.Scan() {
+				}
+			}()
+			select {
+			case <-over:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the stream is still open")
+			}
+			note := add(t, o.svc, service.CreateEntityInput{Type: "note", Title: "Trip"})
+			for stays.Scan() {
+				if strings.Contains(stays.Text(), note.String()) {
+					return
+				}
+			}
+			t.Fatalf("the other session's stream ended too: %v", stays.Err())
+		})
+	}
 }
 
 func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
@@ -170,8 +233,8 @@ func TestLinksToLockedItemsStayAsTheOwnerMadeThem(t *testing.T) {
 	}
 	setLock(t, svc, diary, true)
 	missing := domain.NewID()
-	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { return svc.UnlinkEntities(ai, note, id, "") })
-	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { return svc.UnlinkEntities(ai, id, note, "") })
+	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, note, id, ""); return err })
+	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, id, note, ""); return err })
 	sameAnswer(t, "link to the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, note, id, "", "x") })
 	sameAnswer(t, "link from the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, id, note, "", "x") })
 	if rels, err := svc.ListRelations(owner, note); err != nil || len(rels) != 2 || rels[0].Label != "see" || rels[1].Label != "see" {
@@ -195,7 +258,7 @@ func TestLinksCannotReplaceTheRulesOfSeriesAndPlaylists(t *testing.T) {
 			t.Errorf("a movie was put in with a plain %s link: %v", rel, err)
 		}
 	}
-	if err := svc.UnlinkEntities(owner, series, book, "in_series"); !errors.As(err, &ve) {
+	if _, err := svc.UnlinkEntities(owner, series, book, "in_series"); !errors.As(err, &ve) {
 		t.Errorf("a series member was taken out with a plain unlink: %v", err)
 	}
 	if got := members(t, svc, series); !slices.Equal(got, []uuid.UUID{book}) {
@@ -657,5 +720,34 @@ func TestPhotosAreEmptyForAnAIWhenTheirFolderIsLocked(t *testing.T) {
 	}
 	if groups, err := svc.ListPhotoDuplicates(ai); err != nil || len(groups) != 0 {
 		t.Errorf("duplicates: %v %v", groups, err)
+	}
+}
+
+type changingToken struct{ token *string }
+
+func (c changingToken) RoundTrip(r *http.Request) (*http.Response, error) {
+	return bearer{*c.token}.RoundTrip(r)
+}
+
+func TestAnMCPSessionActsAsTheTokenOfEachRequest(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	token := o.token(cookies, "write")
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
+		Endpoint: o.ts.URL + "/mcp", HTTPClient: &http.Client{Transport: changingToken{&token}}, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if answer, failed := callTool(t, session, "create_item", map[string]any{"type": "note", "title": "First"}); failed {
+		t.Fatalf("a token that may write could not: %s", answer)
+	}
+	token = o.token(cookies, "read")
+	if answer, failed := callTool(t, session, "create_item", map[string]any{"type": "note", "title": "Second"}); !failed {
+		t.Fatalf("a read-only token wrote in a session that another token opened: %s", answer)
+	}
+	if answer, failed := callTool(t, session, "search", map[string]any{"query": "First"}); failed || !strings.Contains(answer, "First") {
+		t.Fatalf("a read-only token could not read: %s", answer)
 	}
 }

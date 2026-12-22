@@ -10,11 +10,16 @@ import { makeRouter } from "@/router"
 import { useLiveUpdates } from "./live-updates"
 
 class Events {
+  static CLOSED = 2
   static current: Events
+  static opened = 0
+  readyState = 1
+  onerror?: () => void
   onmessage?: (e: { data: string }) => void
   onopen?: () => void
   constructor(readonly url: string) {
     Events.current = this
+    Events.opened++
   }
   close() {}
 }
@@ -120,6 +125,25 @@ test("after the connection drops, everything that could have changed meanwhile r
   Events.current.onopen?.()
   expect(await refreshed()).not.toContain("me")
   expect(await refreshed()).toEqual(expect.arrayContaining(["entity other", "tasks", "notifications", "settings"]))
+})
+
+test("a stream the server refused opens again, and a session it no longer knows ends", async () => {
+  const refuse = () => {
+    Events.current.readyState = Events.CLOSED
+    Events.current.onerror?.()
+  }
+  qc.setQueryData(["me"], { has_account: true, signed_in: true, username: "dev" })
+  const before = Events.opened
+
+  answer("GET /api/v1/auth/status", { has_account: true, signed_in: true, username: "dev" })
+  refuse()
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(Events.opened).toBe(before + 1)
+  expect(qc.getQueryData(["tasks", "all"])).toEqual([])
+
+  answer("GET /api/v1/auth/status", { has_account: true, signed_in: false })
+  refuse()
+  await vi.waitFor(() => expect(qc.getQueryData(["tasks", "all"])).toBeUndefined())
 })
 
 test("a task that comes due shows once, however often the server says so", async () => {

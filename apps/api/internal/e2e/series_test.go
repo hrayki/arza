@@ -2,16 +2,12 @@ package e2e
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/mcpserver"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -105,7 +101,7 @@ func TestSeriesOrderingSameTypeValidationAndUndo(t *testing.T) {
 }
 
 func TestMCPSetSeries(t *testing.T) {
-	h, _ := newOwnerServer(t)
+	h, cookies := newOwnerServer(t)
 	uCtx := userCtx("dev")
 	ctx := context.Background()
 
@@ -130,19 +126,7 @@ func TestMCPSetSeries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mcpHandler := mcpserver.NewHandler(h.svc, "test")
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := domain.Principal{Username: "dev", CanWrite: true, Actor: domain.Actor{Kind: domain.ActorClient, Label: "test-ai"}}
-		mcpHandler.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
-	}))
-	defer ts.Close()
-
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, nil)
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
-	if err != nil {
-		t.Fatalf("connect mcp: %v", err)
-	}
-	defer session.Close()
+	session := h.mcp(h.token(cookies, "write"))
 
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name: "set_series",

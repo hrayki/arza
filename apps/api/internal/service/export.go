@@ -147,7 +147,7 @@ func writeZipEntry(zw *zip.Writer, name string, r io.Reader) error {
 
 var importedFileKey = regexp.MustCompile(`^files/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/(original|thumb|preview)(-[0-9a-f]{8})?(\.[^/\\\x00]{1,64})?$`)
 
-var ErrUploadCut = errors.New("the upload didn't finish")
+var errUploadCut = domain.Refuse(domain.CutShort, "the upload didn't finish")
 
 const maxImportedText = 16 << 20
 
@@ -181,7 +181,7 @@ func (s *Service) ImportZip(ctx context.Context, r io.Reader) (int, error) {
 	defer tmp.Close()
 	size, err := io.Copy(tmp, r)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %w", ErrUploadCut, err)
+		return 0, fmt.Errorf("%w: %w", errUploadCut, err)
 	}
 	zr, err := zip.NewReader(tmp, size)
 	if err != nil {

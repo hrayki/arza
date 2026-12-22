@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hrayki/arza/apps/api/internal/netguard"
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -32,8 +32,7 @@ var ErrAppleBusy = errors.New("apple podcasts: too many searches this minute; tr
 // Apple allows about 20 calls a minute from one address and blocks it for a while past that, so the server counts its
 // calls and keeps recent searches.
 type ApplePodcasts struct {
-	AppName string
-	Client  *http.Client
+	source
 
 	mu       sync.Mutex
 	calls    []time.Time
@@ -50,14 +49,6 @@ var appleID = regexp.MustCompile(`^[1-9]\d{0,14}$`)
 func (a *ApplePodcasts) Name() string { return "applepodcasts" }
 
 func (a *ApplePodcasts) Supports(kind Kind) bool { return kind == KindPodcast }
-
-// client is netguard's: a feed's address is anyone's to choose.
-func (a *ApplePodcasts) client() *http.Client {
-	if a.Client != nil {
-		return a.Client
-	}
-	return netguard.Client(30 * time.Second)
-}
 
 func (a *ApplePodcasts) take() bool {
 	a.mu.Lock()
@@ -112,8 +103,8 @@ func (a *ApplePodcasts) get(ctx context.Context, endpoint string, q url.Values) 
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", a.AppName)
-	res, err := a.client().Do(req)
+	req.Header.Set("User-Agent", a.appName)
+	res, err := a.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("apple podcasts: %w", err)
 	}
@@ -174,7 +165,7 @@ func (a *ApplePodcasts) Search(ctx context.Context, query string, kind Kind) ([]
 
 func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if !appleID.MatchString(id) {
-		return nil, fmt.Errorf("apple podcasts: invalid id %q", id)
+		return nil, domain.Invalid("provider_id", "%q is not an Apple Podcasts id", id)
 	}
 	shows, err := a.get(ctx, appleLookup, url.Values{"id": {id}, "entity": {"podcast"}})
 	if err != nil {
@@ -187,7 +178,7 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 		}
 	}
 	if s == nil {
-		return nil, fmt.Errorf("apple podcasts: %s not found", id)
+		return nil, domain.Invalid("provider_id", "Apple Podcasts has no podcast %s", id)
 	}
 	t := &Title{Provider: a.Name(), ID: id, Kind: KindPodcast, Title: strings.TrimSpace(s.CollectionName),
 		Poster: s.art(), Genres: s.genres(), Attribution: applePodcastsCredit,
@@ -256,8 +247,8 @@ func (a *ApplePodcasts) readFeed(ctx context.Context, feed string) (*feedInfo, e
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", a.AppName)
-	res, err := a.client().Do(req)
+	req.Header.Set("User-Agent", a.appName)
+	res, err := a.client.Do(req)
 	if err != nil {
 		return nil, err
 	}

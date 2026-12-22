@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -149,6 +150,95 @@ func TestZipHoldsWhatAnAICanSee(t *testing.T) {
 	}
 }
 
+func TestTheOwnerSeesEveryAddressAnAIChose(t *testing.T) {
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gone" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<title>Bees</title><article><p>Bees dance to tell each other where the flowers are.</p></article>")
+	}))
+	defer page.Close()
+	o, cookies := newOwnerServer(t)
+	ai, reader := o.mcp(o.token(cookies, "write")), o.mcp(o.token(cookies, "read"))
+
+	for _, try := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"fetch_file", map[string]any{"url": page.URL + "/scores?for=ada"}},
+		{"add_title", map[string]any{"kind": "article", "provider_id": page.URL + "/bees"}},
+		{"search_catalog", map[string]any{"kind": "article", "query": page.URL + "/peek"}},
+	} {
+		if answer, refused := callTool(t, reader, try.tool, try.args); !refused {
+			t.Errorf("a read-only token made the server ask for an address with %s: %s", try.tool, answer)
+		}
+	}
+	for _, try := range []struct {
+		tool   string
+		args   map[string]any
+		failed bool
+	}{
+		{"fetch_file", map[string]any{"url": page.URL + "/scores?for=ada"}, false},
+		{"fetch_file", map[string]any{"url": page.URL + "/gone"}, true},
+		{"add_title", map[string]any{"kind": "article", "provider_id": page.URL + "/bees?utm_source=mail"}, false},
+		{"add_title", map[string]any{"kind": "article", "provider_id": page.URL + "/bees?utm_source=feed"}, false},
+		{"search_catalog", map[string]any{"kind": "article", "query": page.URL + "/peek"}, true},
+	} {
+		if answer, failed := callTool(t, ai, try.tool, try.args); failed != try.failed {
+			t.Errorf("%s %v failed %v: %s", try.tool, try.args, failed, answer)
+		}
+	}
+	fetched := func(ctx context.Context) (out []string) {
+		acts, err := o.svc.ListActivity(ctx, nil, "", 100, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range acts {
+			if a.Action == domain.ActionFetched {
+				out = append(out, strings.TrimPrefix(a.Changes["title"].(string), page.URL))
+			}
+		}
+		return out
+	}
+	if got, want := fetched(userCtx("dev")), []string{"/bees", "/gone", "/scores?for=ada"}; !slices.Equal(got, want) {
+		t.Errorf("the owner sees %v, and the AI went to %v", got, want)
+	}
+	if got := fetched(aiCtx("Another AI")); got != nil {
+		t.Errorf("an AI client reads which addresses were fetched: %v", got)
+	}
+	articles, err := o.svc.ListEntities(userCtx("dev"), store.ListFilter{Types: []string{"article"}})
+	if err != nil || len(articles) != 1 {
+		t.Errorf("one article added with two tracking links is kept %d times: %v", len(articles), err)
+	}
+}
+
+func TestAFileIsMadeAndLinkedOrNotMade(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	ai := o.mcp(o.token(cookies, "write"))
+	count := func() int {
+		files, err := o.svc.ListEntities(userCtx("dev"), store.ListFilter{Types: []string{"file"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(files)
+	}
+	if answer, failed := callTool(t, ai, "create_file", map[string]any{"name": "a.txt", "content": "words", "link_to": domain.NewID().String()}); !failed || count() != 0 {
+		t.Fatalf("a file whose link failed: %s, and %d files are kept", answer, count())
+	}
+	book := add(t, o.svc, service.CreateEntityInput{Type: "book", Title: "Dune"})
+	for range 2 {
+		if answer, failed := callTool(t, ai, "create_file", map[string]any{"name": "a.txt", "content": "words", "link_to": book.String(), "label": "notes"}); failed {
+			t.Fatal(answer)
+		}
+	}
+	links, err := o.svc.EntityLinks(userCtx("dev"), book)
+	if err != nil || len(links.Relations) != 1 || links.Relations[0].Label != "notes" || count() != 1 {
+		t.Fatalf("the book has the links %+v, and %d files are kept: %v", links, count(), err)
+	}
+}
+
 func TestSavingFromAURLRefusesPrivateAddresses(t *testing.T) {
 	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/csv")
@@ -156,11 +246,11 @@ func TestSavingFromAURLRefusesPrivateAddresses(t *testing.T) {
 	}))
 	defer page.Close()
 	guarded, _ := newTestServiceWith(t, func(cfg *config.Config) { cfg.AllowPrivateNetwork = false })
-	if _, _, err := guarded.CreateFileFromContent(aiCtx("Claude"), service.CreateFileInput{URL: page.URL + "/scores"}); err == nil || !strings.Contains(err.Error(), "private") {
+	if _, _, err := guarded.FetchFile(aiCtx("Claude"), page.URL+"/scores", "", service.FilePlace{}); err == nil || !strings.Contains(err.Error(), "private") {
 		t.Fatalf("fetched a private address: %v", err)
 	}
 	open, _ := newTestService(t)
-	f, _, err := open.CreateFileFromContent(aiCtx("Claude"), service.CreateFileInput{URL: page.URL + "/scores"})
+	f, _, err := open.FetchFile(aiCtx("Claude"), page.URL+"/scores", "", service.FilePlace{})
 	if err != nil {
 		t.Fatalf("with ARZA_ALLOW_PRIVATE_NETWORK: %v", err)
 	}
@@ -191,9 +281,9 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := func(s *mcp.ClientSession, args map[string]any) (string, string) {
+	link := func(s *mcp.ClientSession, tool string, args map[string]any) (string, string) {
 		t.Helper()
-		text, isErr := callTool(t, s, "file_link", args)
+		text, isErr := callTool(t, s, tool, args)
 		if isErr {
 			return "", text
 		}
@@ -224,7 +314,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 		return res.StatusCode
 	}
 
-	url, msg := link(ai, map[string]any{"id": doc.ID.String()})
+	url, msg := link(ai, "download_link", map[string]any{"id": doc.ID.String()})
 	if url == "" || !strings.HasPrefix(url, o.ts.URL+"/api/v1/file-links/") {
 		t.Fatalf("download link: %q %s", url, msg)
 	}
@@ -244,20 +334,20 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 		t.Fatalf("the link isn't stored hashed: %d %v", hashed, err)
 	}
 
-	if _, msg := link(ai, map[string]any{"id": secret.ID.String()}); msg == "" {
+	if _, msg := link(ai, "download_link", map[string]any{"id": secret.ID.String()}); msg == "" {
 		t.Fatal("a link to a locked file was minted")
 	}
-	if _, msg := link(ai, map[string]any{"folder_id": locked.ID.String(), "name": "in.txt"}); msg == "" {
+	if _, msg := link(ai, "upload_link", map[string]any{"folder_id": locked.ID.String(), "name": "in.txt"}); msg == "" {
 		t.Fatal("an upload link into a locked folder was minted")
 	}
-	if url, _ := link(reader, map[string]any{"id": doc.ID.String()}); url == "" {
+	if url, _ := link(reader, "download_link", map[string]any{"id": doc.ID.String()}); url == "" {
 		t.Fatal("a read-only token can't get a download link")
 	}
-	if _, msg := link(reader, map[string]any{"folder_id": folder.ID.String(), "name": "in.txt"}); msg == "" {
+	if _, msg := link(reader, "upload_link", map[string]any{"folder_id": folder.ID.String(), "name": "in.txt"}); msg == "" {
 		t.Fatal("a read-only token got an upload link")
 	}
 
-	up, msg := link(ai, map[string]any{"folder_id": folder.ID.String(), "name": "result.csv"})
+	up, msg := link(ai, "upload_link", map[string]any{"folder_id": folder.ID.String(), "name": "result.csv"})
 	if up == "" {
 		t.Fatalf("upload link: %s", msg)
 	}
@@ -285,7 +375,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 		t.Fatalf("the upload isn't in activity as the AI's: %+v %v", acts, err)
 	}
 
-	expired, _ := link(ai, map[string]any{"id": doc.ID.String()})
+	expired, _ := link(ai, "download_link", map[string]any{"id": doc.ID.String()})
 	if _, err := storeOf(o.svc).DB().Exec(`UPDATE file_links SET expires_at = '2000-01-01T00:00:00Z'`); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +383,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 		t.Fatalf("an expired link worked: %d", code)
 	}
 
-	late, _ := link(ai, map[string]any{"folder_id": folder.ID.String(), "name": "late.txt"})
+	late, _ := link(ai, "upload_link", map[string]any{"folder_id": folder.ID.String(), "name": "late.txt"})
 	tokens, err := o.svc.ListAPITokens(owner)
 	if err != nil {
 		t.Fatal(err)

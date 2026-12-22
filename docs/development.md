@@ -41,10 +41,11 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 - **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
-- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, TypeScript casts that turn checking off,
-  direct browser storage, Kotlin `!!` and code comments, and compares each count with its number in
-  `scripts/guard.json`. When a count goes up, the check names the new places and what to write instead. When it goes
-  down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
+- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, programs the server starts outside
+  `internal/files/run.go`, TypeScript casts that turn checking off, direct browser storage, Kotlin `!!` and code
+  comments, and compares each count with its number in `scripts/guard.json`. When a count goes up, the check names the
+  new places and what to write instead. When it goes down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists
+  every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
@@ -65,8 +66,20 @@ nothing.
   undone.
 - A schema change adds the next entry to `migrations` in `internal/db/db.go`, bumps `CurrentSchemaVersion`, and edits
   `schema.sql` to match, so new and existing databases end up the same.
+- An error the caller should read says why in `internal/domain/errors.go` (`domain.Invalid`, `domain.Refuse`). HTTP and
+  MCP both answer with what `Explain` in `internal/service/explain.go` makes of it, and `internal/httpapi/errors.go`
+  turns the reason into a status. Any other error is unexpected: it goes to the server's log and the caller only hears
+  that something broke.
+- MCP tools are added with `add` or `addByID` (`internal/mcpserver/tool.go`), which turn errors and answers into what
+  the client gets and refuse an answer over 30 KB. A tool whose answer can grow cuts it with `listed`, `fitting` or
+  `textFrom` (`internal/mcpserver/size.go`) and says how to get the rest.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
-- Every MCP tool is listed directly with `readOnly` and `destructive` hints (no catch-all tool wrappers).
+- Programs (`ffmpeg`, poppler, libheif) start through `run` in `internal/files/run.go`: they don't see the server's
+  environment, which holds keys, and are stopped at a time limit.
+- Every MCP tool is listed directly (no catch-all tool wrappers) and does one kind of thing: it reads, writes or fetches
+  from outside, because AI apps let their user allow or ask per tool. Its hints in `internal/mcpserver/server.go` are
+  true: destructive means it can remove or overwrite something the user wrote or chose, idempotent that calling it again
+  changes nothing more, and open world that it reaches a server outside.
 - AI clients must not be able to tell that a locked item exists
   ([how access works](architecture.md#inside-the-server)). A new `service` method reads with `s.library.View` and writes
   with `s.library.Change`; `s.library.Owner` is for what only the owner may do. Inside the function you pass to them use

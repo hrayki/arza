@@ -11,7 +11,6 @@ import (
 	"image/png"
 	"io"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -29,7 +28,6 @@ const (
 	MaxArchiveBytes     = 250 << 20
 	MaxMediaOutBytes    = 250 << 20
 	MaxMediaDurationSec = 1800.0
-	opsTimeout          = 90 * time.Second
 )
 
 type ArchiveEntry struct {
@@ -113,9 +111,7 @@ func PDFPageCount(ctx context.Context, pdfPath string) (int, error) {
 	if !Have("pdfinfo") {
 		return 0, errors.New("pdfinfo is not installed on this server")
 	}
-	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(tctx, "pdfinfo", pdfPath).Output()
+	out, err := run(ctx, 20*time.Second, "pdfinfo", pdfPath)
 	if err != nil {
 		return 0, fmt.Errorf("read pdf info: %w", err)
 	}
@@ -134,25 +130,23 @@ func RenderPDFPages(ctx context.Context, pdfPath string, pages []int, dpi int) (
 	if !Have("pdftoppm") {
 		return nil, errors.New("pdftoppm is not installed on this server")
 	}
-	if dpi <= 0 {
+	if dpi == 0 {
 		dpi = 150
 	}
-	dpi = max(72, min(220, dpi))
+	if dpi < 72 || dpi > 220 {
+		return nil, errors.New("dpi is 72 to 220")
+	}
 	dir, err := os.MkdirTemp("", "arza-pdfrender-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	imgs := make([][]byte, 0, len(pages))
 	for i, p := range pages {
 		prefix := filepath.Join(dir, fmt.Sprintf("p%d", i))
-		cmd := exec.CommandContext(tctx, "pdftoppm", "-jpeg", "-r", strconv.Itoa(dpi), "-f", strconv.Itoa(p), "-l", strconv.Itoa(p), "-singlefile", pdfPath, prefix)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("render page %d: %s", p, strings.TrimSpace(string(out)))
+		if _, err := run(ctx, opsLimit, "pdftoppm", "-jpeg", "-r", strconv.Itoa(dpi), "-f", strconv.Itoa(p), "-l", strconv.Itoa(p), "-singlefile", pdfPath, prefix); err != nil {
+			return nil, fmt.Errorf("render page %d: %w", p, err)
 		}
 		raw, err := os.ReadFile(prefix + ".jpg")
 		if err != nil {
@@ -177,13 +171,10 @@ func ExtractPDFPages(ctx context.Context, pdfPath string, pages []int) ([]byte, 
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	minP, maxP := slices.Min(pages), slices.Max(pages)
 	pattern := filepath.Join(dir, "page-%d.pdf")
-	if out, err := exec.CommandContext(tctx, "pdfseparate", "-f", strconv.Itoa(minP), "-l", strconv.Itoa(maxP), pdfPath, pattern).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("split pdf: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfseparate", "-f", strconv.Itoa(minP), "-l", strconv.Itoa(maxP), pdfPath, pattern); err != nil {
+		return nil, fmt.Errorf("split pdf: %w", err)
 	}
 	args := make([]string, 0, len(pages)+1)
 	for _, p := range pages {
@@ -198,8 +189,8 @@ func ExtractPDFPages(ctx context.Context, pdfPath string, pages []int) ([]byte, 
 	}
 	outPath := filepath.Join(dir, "extracted.pdf")
 	args = append(args, outPath)
-	if out, err := exec.CommandContext(tctx, "pdfunite", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("combine pdf pages: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfunite", args...); err != nil {
+		return nil, fmt.Errorf("combine pdf pages: %w", err)
 	}
 	return os.ReadFile(outPath)
 }
@@ -217,13 +208,10 @@ func MergePDFs(ctx context.Context, pdfPaths []string) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 
-	tctx, cancel := context.WithTimeout(ctx, opsTimeout)
-	defer cancel()
-
 	outPath := filepath.Join(dir, "merged.pdf")
 	args := append(slices.Clone(pdfPaths), outPath)
-	if out, err := exec.CommandContext(tctx, "pdfunite", args...).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("merge pdfs: %s", strings.TrimSpace(string(out)))
+	if _, err := run(ctx, opsLimit, "pdfunite", args...); err != nil {
+		return nil, fmt.Errorf("merge pdfs: %w", err)
 	}
 	return os.ReadFile(outPath)
 }
@@ -259,24 +247,42 @@ func PreviewJPEG(raw []byte, maxEdge int, quality int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+func (spec ImageTransformSpec) check(format string) error {
+	switch {
+	case !slices.Contains([]string{"jpeg", "png", "webp"}, format):
+		return fmt.Errorf("unsupported image format %q (use jpeg, png, or webp)", format)
+	case spec.MaxWidth < 0 || spec.MaxHeight < 0:
+		return errors.New("max_width and max_height are at least 1 pixel")
+	case spec.Quality < 0 || spec.Quality > 100:
+		return errors.New("quality is 1 to 100")
+	case spec.Quality > 0 && format == "png":
+		return errors.New("png has no quality setting, so leave quality out or use jpeg or webp")
+	}
+	return nil
+}
+
 func TransformImage(ctx context.Context, data []byte, name string, spec ImageTransformSpec) ([]byte, string, string, error) {
 	ext := strings.ToLower(filepath.Ext(name))
-	decodable := data
-	if ext == ".heic" || ext == ".heif" {
-		tool := "heif-dec"
-		if !Have(tool) {
-			tool = "heif-convert"
+	format := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(spec.Format), "."))
+	if format == "" {
+		switch ext {
+		case ".png":
+			format = "png"
+		case ".webp":
+			format = "webp"
+		default:
+			format = "jpeg"
 		}
-		if !Have(tool) {
-			return nil, "", "", errors.New("libheif tools are not installed on this server")
-		}
-		jpg, err := runTool(ctx, data, ext, ".jpg", func(in, out string) *exec.Cmd {
-			return command(ctx, tool, "-q", "92", in, out)
-		})
-		if err != nil {
-			return nil, "", "", fmt.Errorf("convert heif: %w", err)
-		}
-		decodable = jpg
+	}
+	if format == "jpg" {
+		format = "jpeg"
+	}
+	if err := spec.check(format); err != nil {
+		return nil, "", "", err
+	}
+	decodable, err := withoutHEIC(ctx, data, ext)
+	if err != nil {
+		return nil, "", "", err
 	}
 	img, err := decodeImage(decodable)
 	if err != nil {
@@ -326,23 +332,8 @@ func TransformImage(ctx context.Context, data []byte, name string, spec ImageTra
 	}
 
 	quality := spec.Quality
-	if quality <= 0 || quality > 100 {
+	if quality == 0 {
 		quality = 88
-	}
-
-	format := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(spec.Format), "."))
-	if format == "" {
-		switch ext {
-		case ".png":
-			format = "png"
-		case ".webp":
-			format = "webp"
-		default:
-			format = "jpeg"
-		}
-	}
-	if format == "jpg" {
-		format = "jpeg"
 	}
 
 	var buf bytes.Buffer
@@ -357,46 +348,38 @@ func TransformImage(ctx context.Context, data []byte, name string, spec ImageTra
 			return nil, "", "", err
 		}
 		return buf.Bytes(), "image/png", ".png", nil
-	case "webp":
+	default:
 		if !Have("ffmpeg") {
 			return nil, "", "", errors.New("ffmpeg is required to encode webp")
 		}
 		if err := png.Encode(&buf, img); err != nil {
 			return nil, "", "", err
 		}
-		out, err := runTool(ctx, buf.Bytes(), ".png", ".webp", func(in, out string) *exec.Cmd {
-			return command(ctx, "ffmpeg", "-y", "-loglevel", "error", "-i", in, "-q:v", strconv.Itoa(quality), out)
+		out, err := converted(ctx, buf.Bytes(), ".png", ".webp", "ffmpeg", func(in, out string) []string {
+			return []string{"-y", "-loglevel", "error", "-i", in, "-q:v", strconv.Itoa(quality), out}
 		})
 		if err != nil {
 			return nil, "", "", fmt.Errorf("encode webp: %w", err)
 		}
 		return out, "image/webp", ".webp", nil
-	default:
-		return nil, "", "", fmt.Errorf("unsupported image format %q (use jpeg, png, or webp)", format)
 	}
 }
 
-func ListZip(zipPath string, maxEntries int) ([]ArchiveEntry, int, error) {
+func ListZip(zipPath string) ([]ArchiveEntry, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	defer zr.Close()
-	if maxEntries <= 0 {
-		maxEntries = 200
-	}
-	out := make([]ArchiveEntry, 0, min(len(zr.File), maxEntries))
+	out := make([]ArchiveEntry, 0, len(zr.File))
 	for _, f := range zr.File {
-		if len(out) >= maxEntries {
-			break
-		}
 		out = append(out, ArchiveEntry{
 			Path: f.Name,
 			Size: f.UncompressedSize64,
 			Dir:  f.FileInfo().IsDir(),
 		})
 	}
-	return out, len(zr.File), nil
+	return out, nil
 }
 
 func SafeArchivePath(raw string) (string, bool) {
@@ -417,41 +400,58 @@ func SafeArchivePath(raw string) (string, bool) {
 	return cleaned, true
 }
 
-func ReadZipBounded(zipPath string, only []string) (map[string][]byte, error) {
+type Unzipped struct {
+	Files   map[string][]byte
+	Skipped []string
+}
+
+func ReadZipBounded(zipPath string, only []string) (*Unzipped, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return nil, err
 	}
 	defer zr.Close()
 
-	filter := make(map[string]bool, len(only))
-	for _, p := range only {
-		if clean, ok := SafeArchivePath(p); ok {
-			filter[clean] = true
+	found := make(map[string]bool, len(only))
+	wanted := func(entry string) bool {
+		if len(only) == 0 {
+			return true
 		}
+		any := false
+		for _, raw := range only {
+			asked, ok := SafeArchivePath(raw)
+			if ok && (entry == asked || strings.HasPrefix(entry, asked+"/")) {
+				found[raw], any = true, true
+			}
+		}
+		return any
 	}
 
-	out := make(map[string][]byte)
+	out := &Unzipped{Files: map[string][]byte{}}
 	var totalBytes int64
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() {
 			continue
 		}
-		if f.Mode()&os.ModeSymlink != 0 {
-			continue
-		}
 		clean, ok := SafeArchivePath(f.Name)
-		if !ok {
+		if !ok || f.Mode()&os.ModeSymlink != 0 {
+			if len(only) == 0 && !strings.HasPrefix(f.Name, "__MACOSX/") {
+				out.Skipped = append(out.Skipped, f.Name)
+			}
 			continue
 		}
-		if len(filter) > 0 && !filter[clean] {
+		if !wanted(clean) {
 			continue
 		}
-		if len(out) >= MaxArchiveEntries {
-			return nil, fmt.Errorf("archive exceeds %d extracted files limit", MaxArchiveEntries)
+		if f.UncompressedSize64 == 0 {
+			out.Skipped = append(out.Skipped, f.Name)
+			continue
+		}
+		if len(out.Files) >= MaxArchiveEntries {
+			return nil, fmt.Errorf("more than %d files to extract; name some of them in paths", MaxArchiveEntries)
 		}
 		if f.UncompressedSize64 > uint64(MaxArchiveBytes) || totalBytes+int64(f.UncompressedSize64) > MaxArchiveBytes {
-			return nil, fmt.Errorf("archive exceeds %d MB extracted size limit", MaxArchiveBytes>>20)
+			return nil, fmt.Errorf("the files unpack to more than %d MB", MaxArchiveBytes>>20)
 		}
 		rc, err := f.Open()
 		if err != nil {
@@ -464,12 +464,33 @@ func ReadZipBounded(zipPath string, only []string) (map[string][]byte, error) {
 			return nil, err
 		}
 		if int64(len(data)) > remaining {
-			return nil, fmt.Errorf("archive exceeds %d MB extracted size limit", MaxArchiveBytes>>20)
+			return nil, fmt.Errorf("the files unpack to more than %d MB", MaxArchiveBytes>>20)
 		}
 		totalBytes += int64(len(data))
-		out[clean] = data
+		out.Files[clean] = data
+	}
+	var missing []string
+	for _, raw := range only {
+		if !found[raw] {
+			missing = append(missing, strconv.Quote(raw))
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("not in the archive: %s", strings.Join(missing, ", "))
 	}
 	return out, nil
+}
+
+func playtime(ctx context.Context, path string) float64 {
+	out, err := run(ctx, opsLimit, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path)
+	if err != nil {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil {
+		return 0
+	}
+	return seconds
 }
 
 func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec) (string, string, string, func(), error) {
@@ -512,6 +533,12 @@ func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec)
 		return "", "", "", nil, fmt.Errorf("duration must be between 0 and %.0f seconds", MaxMediaDurationSec)
 	}
 
+	if spec.Start > 0 {
+		if length := playtime(ctx, inPath); length > 0 && spec.Start >= length {
+			return "", "", "", nil, fmt.Errorf("start is past the end: the file is %.1f seconds long", length)
+		}
+	}
+
 	dir, err := os.MkdirTemp("", "arza-media-")
 	if err != nil {
 		return "", "", "", nil, err
@@ -530,16 +557,18 @@ func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec)
 	args = append(args, codecArgs...)
 	args = append(args, "-fs", strconv.Itoa(MaxMediaOutBytes), outPath)
 
-	tctx, cancel := context.WithTimeout(ctx, 120*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(tctx, "ffmpeg", args...).CombinedOutput(); err != nil {
+	if _, err := run(ctx, mediaLimit, "ffmpeg", args...); err != nil {
 		cleanup()
-		return "", "", "", nil, fmt.Errorf("ffmpeg failed: %s", strings.TrimSpace(string(out)))
+		return "", "", "", nil, err
 	}
 	info, err := os.Stat(outPath)
 	if err != nil || info.Size() == 0 {
 		cleanup()
 		return "", "", "", nil, errors.New("ffmpeg produced an empty file")
+	}
+	if info.Size() >= MaxMediaOutBytes {
+		cleanup()
+		return "", "", "", nil, fmt.Errorf("the result is larger than %d MB; ask for a shorter duration or another format", MaxMediaOutBytes>>20)
 	}
 	return outPath, mimeType, ext, cleanup, nil
 }

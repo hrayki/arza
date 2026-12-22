@@ -56,6 +56,7 @@ func connect(t *testing.T, svc *service.Service, canWrite, apps bool) *mcp.Clien
 	h := NewHandler(svc, "test")
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := domain.PrincipalFrom(ai(canWrite))
+		r.Header.Set("Authorization", "Bearer test")
 		h.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
 	}))
 	t.Cleanup(ts.Close)
@@ -113,7 +114,7 @@ func TestViewsAreOfferedOnlyToHostsThatRenderThem(t *testing.T) {
 			views[tool.Name] = uri
 		}
 	}
-	if views["search_catalog"] != pickerURI || views["set_series"] != seriesURI || appOnlyTools != 1 {
+	if views["search_catalog"] != pickerURI || views["view_series"] != seriesURI || appOnlyTools != 1 {
 		t.Fatalf("views %v, app-only tools %d", views, appOnlyTools)
 	}
 	for _, uri := range views {
@@ -207,35 +208,21 @@ func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
 	lock(t, svc, books[1])
 
 	for _, canWrite := range []bool{true, false} {
-		view, err := seriesMembers(ai(canWrite), svc, ser.ID)
+		view, err := seriesPage(ai(canWrite), svc, ser.ID.String(), 0, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if view.CanEdit != canWrite || len(view.Members) != 2 || view.Members[0].ID != books[0].ID || view.Members[1].ID != books[2].ID {
-			t.Fatalf("series view for an AI (write %v): %+v", canWrite, view)
+		members := make([]seriesMember, len(view.Members))
+		for i, raw := range view.Members {
+			if err := json.Unmarshal(raw, &members[i]); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if !strings.HasPrefix(view.Members[0].Cover, "data:image/jpeg;base64,") || len(view.Members[0].Cover) > 8000 || view.Members[0].Label != "Book 1" {
-			t.Fatalf("first member: label %q, cover %d bytes", view.Members[0].Label, len(view.Members[0].Cover))
+		if view.CanEdit != canWrite || len(members) != 2 || members[0].ID != books[0].ID || members[1].ID != books[2].ID {
+			t.Fatalf("series view for an AI (write %v): %+v", canWrite, members)
 		}
-	}
-
-	before, err := svc.ListActivity(owner, nil, "", 100, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	res, err := connect(t, svc, false, true).CallTool(context.Background(), &mcp.CallToolParams{Name: "set_series", Arguments: map[string]any{"id": ser.ID.String()}})
-	if err != nil || res.IsError {
-		t.Fatalf("a read-only token opening the series view: %v %+v", err, res)
-	}
-	var shown service.SeriesChangeResult
-	if err := json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &shown); err != nil || shown.Members != 2 {
-		t.Fatalf("set_series with only id: %v %+v", err, shown)
-	}
-	after, err := svc.ListActivity(owner, nil, "", 100, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(after) != len(before) {
-		t.Fatalf("set_series with only id recorded activity: %d entries, then %d", len(before), len(after))
+		if !strings.HasPrefix(members[0].Cover, "data:image/jpeg;base64,") || len(members[0].Cover) > 8000 || members[0].Label != "Book 1" {
+			t.Fatalf("first member: label %q, cover %d bytes", members[0].Label, len(members[0].Cover))
+		}
 	}
 }

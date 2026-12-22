@@ -73,6 +73,9 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 	if err != nil {
 		return nil, err
 	}
+	if days < 0 {
+		return nil, domain.Invalid("days", "days can't be negative")
+	}
 	var since *time.Time
 	if days > 0 {
 		t := time.Now().UTC().AddDate(0, 0, -days)

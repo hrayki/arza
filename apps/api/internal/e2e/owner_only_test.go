@@ -31,17 +31,17 @@ var serviceMethods = map[caller]string{
 	theOwner: `AuthorizeOAuth ChangePassword CheckUpdate CreateAPIToken DisableTOTP EnableTOTP Events ExportReadableZip ExportZip ImportZip ListAPITokens ListOAuthGrants
 		ListSessions OAuthClientName RegisterPushDevice RevokeAPIToken RevokeOAuthGrant RevokeOtherSessions RevokeSession SetupTOTP TriggerUpdate UnregisterPushDevice`,
 	theConsole: `CountItems CreateAPITokenCLI CreatePasswordResetLink CreateSetupInvite EnsureDevAccount RunMaintenance Snapshot`,
-	readers: `CheckUpdateForAI EntityLinks EntitySeries FileDownloadLink FileVariant GetArticleCopy GetEntity GetSeries GetSettings InspectFile ListActivity ListBookEditions ListEntities
+	readers: `CheckUpdateForAI Connections EntityLinks EntitySeries FileDownloadLink FileVariant GetArticleCopy GetEntity GetSeries GetSettings InspectFile ListActivity ListBookEditions ListEntities
 		ListNotifications ListPhotoDuplicates ListPhotos ListRelations ListSchedule ListSeries ListTrash MusicStats PhotosOnThisDay PinnedNotes ReadFileTable ReadFileText RenderPDFPages Rows
 		Search SearchCatalog ShowProgress SignOut TitlesInLibrary UpNext`,
-	writers: `AbortUpload AddCatalogTitle AddTitle AddTitles ApplyUpdate ChangeSeries CompleteTask CopyFile CreateArchive CreateEntity CreateFileFromContent DeleteEntity EditEntityBody
-		EditFileText EditText ExtractArchiveFile ExtractPDFPages FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast
-		RefreshTitle RestoreEntity RotatePhoto SaveFromURL SetBookEdition SetEpisodeDone SetPlaylistTracks SetSeriesItems StartUpload TransformImageFile TransformMediaFile UndoActivity
+	writers: `AbortUpload AddCatalogTitle AddTitle AddTitleWith ApplyUpdate ChangeSeries CompleteTask CreateEntity CreateFileFromContent DeleteEntity
+		EditText ExtractArchiveFile ExtractPDFPages FetchFile FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast
+		RefreshTitle RestoreEntity RotatePhoto SetBookEdition SetEpisodeDone SetPlaylistTracks SetSeriesItems StartUpload TransformImageFile TransformMediaFile UndoActivity
 		UnlinkEntities UpdateEntity UpdateSetting UploadFile`,
 	aCredential: `AcceptPasswordReset AcceptSetupInvite AuthenticateBearer AuthenticateSession ExchangeOAuthCode HasAccount OpenFileLink RefreshOAuthToken RegisterOAuthClient SignIn
 		UseUploadLink ValidatePasswordReset ValidateSetupInvite VerifyLoginTOTP`,
 	serverItself:  `EnsureBuiltins GetSettingBool GetSettingString Shutdown StartBackground`,
-	takesNoCaller: `Config OnLeaseLost SetUpdateTrigger Storage`,
+	takesNoCaller: `Config Explain OnLeaseLost SetUpdateTrigger Storage`,
 }
 
 func callEmpty(svc *service.Service, method string, ctx context.Context) error {
@@ -50,17 +50,7 @@ func callEmpty(svc *service.Service, method string, ctx context.Context) error {
 	for i := 1; i < fn.Type().NumIn(); i++ {
 		in = append(in, reflect.Zero(fn.Type().In(i)))
 	}
-	if method == "AddTitles" {
-		in[1] = reflect.ValueOf(make([]service.TitleRequest, 1))
-	}
 	for _, out := range fn.Call(in) {
-		if added, ok := out.Interface().([]service.TitleResult); ok {
-			for _, known := range []error{domain.ErrForbidden, domain.ErrUnauthorized} {
-				if added[0].Error == known.Error() {
-					return known
-				}
-			}
-		}
 		if err, ok := out.Interface().(error); ok {
 			return err
 		}

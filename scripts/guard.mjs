@@ -107,6 +107,11 @@ export const patterns = {
   },
   "Go comments": { in: (path) => go.test(path), find: prose, instead: "say it in the code, or in docs/" },
   "TypeScript and JavaScript comments": { in: (path) => ts.test(path), find: prose, instead: "say it in the code, or in docs/" },
+  "Programs started outside internal/files/run.go": {
+    in: (path) => /^apps\/api\/internal\/.*\.go$/.test(path) && !isTest(path) && path !== "apps/api/internal/files/run.go",
+    find: matches(/\bexec\.Command(Context)?\(/g),
+    instead: "use run in internal/files/run.go, which keeps the server's keys from the program and stops it when it hangs",
+  },
   "Kotlin comments": { in: (path) => kotlin.test(path), find: prose, instead: "say it in the code, or in docs/" },
 }
 
