@@ -34,6 +34,8 @@ const did: Record<Action, string> = {
   started: "started",
 }
 
+const undoable: Action[] = ["created", "updated", "deleted", "linked", "unlinked"]
+
 export function ActivityPage() {
   const qc = useQueryClient()
   const open = useOpenEntity()
@@ -87,7 +89,7 @@ export function ActivityPage() {
                 const gone = a.action === "deleted" ? !a.undone_at : a.action === "created" && !!a.undone_at
                 const setting = a.changes.type === "settings"
                 const fetched = a.action === "fetched"
-                const undoable = !!a.entity_id || setting
+                const canUndo = setting || (!!a.entity_id && undoable.includes(a.action))
                 const body = (
                   <>
                     <IconChip icon={icon} color={color} className="size-8 rounded-md" />
@@ -109,7 +111,7 @@ export function ActivityPage() {
                         {body}
                       </button>
                     )}
-                    {!undoable ? null : a.undone_at ? (
+                    {!canUndo ? null : a.undone_at ? (
                       <span className="px-2 text-xs text-muted-foreground">Undone</span>
                     ) : (
                       <Button
