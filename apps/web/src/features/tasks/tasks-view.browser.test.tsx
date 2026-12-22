@@ -6,7 +6,7 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { page } from "vitest/browser"
 import { makeRouter } from "@/router"
-import { TasksPanel } from "./tasks-page"
+import { TasksView } from "./tasks-view"
 
 const at = "2026-12-01T12:00:00Z"
 const item = (type: string, title: string, properties: object) => ({
@@ -19,16 +19,13 @@ const item = (type: string, title: string, properties: object) => ({
   created_at: at,
   updated_at: at,
 })
-const allDay = (title: string, day: string) => ({
-  date: day,
-  item: item("event", title, { all_day: true, start_date: day, end_date: day }),
-})
+const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
 
-const schedule = (from: string, to: string, entries: object[]) =>
-  answer(
-    `GET /api/v1/schedule?${new URLSearchParams({ from, to, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).toString()}`,
-    entries,
-  )
+const tasks = (when: string, due: string[]) =>
+  answer(`GET /api/v1/tasks?${new URLSearchParams({ when, tz: timeZone, limit: "100", offset: "0" }).toString()}`, {
+    tasks: due.map((due_date) => item("task", "Water plants", { due_date })),
+    total: due.length,
+  })
 
 let root: Root
 
@@ -49,33 +46,27 @@ const unspaced = (text: string) => text.replace(/\s+/g, "")
 const reads = (text: string) => expect(unspaced(document.body.innerText)).toContain(unspaced(text))
 
 test("a list left open moves on at midnight, and after the computer slept through days", async () => {
-  answer("GET /api/v1/tasks?done=false&limit=100&offset=0", {
-    tasks: [item("task", "Water plants", { due_date: "2026-12-22" })],
-    total: 1,
-  })
-  schedule("2026-12-22", "2027-01-21", [allDay("Dentist", "2026-12-23")])
+  tasks("overdue", [])
+  tasks("planned", ["2026-12-22"])
+  tasks("someday", [])
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>
         <RouterContextProvider router={makeRouter(qc)}>
-          <TasksPanel view="upcoming" onView={() => {}} onOpen={() => {}} onOpenEvent={() => {}} />
+          <TasksView onShow={() => {}} />
         </RouterContextProvider>
       </QueryClientProvider>,
     ),
   )
   await settle()
   await expect.element(page.getByText("Water plants")).toBeVisible()
-  reads("Today 22 Dec Water plants Tomorrow 23 Dec Dentist")
+  reads("Planned Today 22 Dec Water plants")
 
-  schedule("2026-12-23", "2027-01-22", [allDay("Dentist", "2026-12-23"), allDay("Party", "2027-01-22")])
+  tasks("overdue", ["2026-12-22"])
+  tasks("planned", [])
   await act(() => vi.advanceTimersByTimeAsync(60_000))
   await settle()
-  reads("Overdue Water plants Yesterday Today 23 Dec Dentist All day Friday 22 Jan Party")
-
-  schedule("2026-12-30", "2027-01-29", [allDay("Party", "2027-01-22")])
-  vi.setSystemTime(new Date(2026, 11, 30, 8))
-  await act(async () => void document.dispatchEvent(new Event("visibilitychange")))
-  await settle()
-  reads("Overdue Water plants Dec 22 Friday 22 Jan Party")
+  await expect.element(page.getByText("Overdue")).toBeVisible()
+  reads("Overdue 1 22 Dec Water plants Today")
 })

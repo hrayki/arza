@@ -1,5 +1,15 @@
-import { addDays, addMinutes, differenceInCalendarDays, format, parseISO, startOfDay } from "date-fns"
-import type { EventEntity, Repeat, ScheduleItem } from "@/api/schema"
+import {
+  addDays,
+  addMinutes,
+  addMonths,
+  differenceInCalendarDays,
+  isSameDay,
+  parseISO,
+  startOfDay,
+  startOfMonth,
+  startOfWeek,
+} from "date-fns"
+import type { EventEntity, Repeat, ScheduleItem, TaskEntity } from "@/api/schema"
 
 export const WEEK_STARTS_ON = 1 as const
 
@@ -12,10 +22,9 @@ export type CalEvent = {
   start: Date
   end: Date
   location?: string
-  task?: boolean
+  event?: EventEntity
+  task?: TaskEntity
 }
-
-export const dayKey = (d: Date) => format(d, "yyyy-MM-dd")
 
 type EventLike = Pick<EventEntity, "id" | "title" | "properties">
 
@@ -34,7 +43,10 @@ export function toCalEvent({ id, title, properties: p }: EventLike, at: Omit<Sch
 }
 
 export const eventsIn = (schedule: ScheduleItem[]) =>
-  schedule.flatMap(({ item, ...at }) => (item.type === "event" ? (toCalEvent(item, at) ?? []) : []))
+  schedule.flatMap(({ item, ...at }) => {
+    const shown = item.type === "event" && toCalEvent(item, at)
+    return shown ? [{ ...shown, event: item }] : []
+  })
 
 export const tasksIn = (schedule: ScheduleItem[]): CalEvent[] =>
   schedule.flatMap(({ item }) => {
@@ -42,7 +54,7 @@ export const tasksIn = (schedule: ScheduleItem[]): CalEvent[] =>
     const { due_date, due_time, repeat } = item.properties
     const start = parseISO(due_time ? `${due_date}T${due_time}` : due_date)
     const end = due_time ? addMinutes(start, 30) : addDays(start, 1)
-    return [{ key: `task:${item.id}`, id: item.id, recurring: !!repeat, title: item.title, task: true, allDay: !due_time, start, end }]
+    return [{ key: `task:${item.id}`, id: item.id, recurring: !!repeat, title: item.title, task: item, allDay: !due_time, start, end }]
   })
 
 export const REPEATS: { value: Repeat; label: string }[] = [
@@ -61,12 +73,49 @@ export function onDay(e: CalEvent, d: Date) {
   return e.start < dayEnd && e.end > dayStart
 }
 
+const allDayFirst = (e: CalEvent) => (!e.allDay ? 2 : e.task ? 1 : 0)
+
 export function sortEvents(a: CalEvent, b: CalEvent) {
-  if (a.allDay !== b.allDay) return a.allDay ? -1 : 1
-  return a.start.getTime() - b.start.getTime() || a.title.localeCompare(b.title)
+  return allDayFirst(a) - allDayFirst(b) || a.start.getTime() - b.start.getTime() || a.title.localeCompare(b.title)
 }
 
-export const timeLabel = (d: Date) => format(d, "HH:mm")
+export function weeksOf(day: Date): Date[] {
+  const first = startOfWeek(startOfMonth(day), { weekStartsOn: WEEK_STARTS_ON })
+  const next = addMonths(startOfMonth(day), 1)
+  const weeks: Date[] = []
+  for (let week = first; week < next; week = addDays(week, 7)) weeks.push(week)
+  return weeks
+}
+
+const lastDayOf = (e: CalEvent) => (e.end > e.start ? new Date(e.end.getTime() - 1) : e.start)
+
+export const isLong = (e: CalEvent) => !isSameDay(e.start, lastDayOf(e))
+
+export type Placed = { e: CalEvent; col: number; span: number; slot: number; before: boolean; after: boolean }
+
+export function layoutWeek(events: CalEvent[], week: Date, fits = Infinity): { placed: Placed[]; hidden: number[] } {
+  const laid = events
+    .map((e) => ({ e, from: differenceInCalendarDays(e.start, week), to: differenceInCalendarDays(lastDayOf(e), week) }))
+    .filter(({ from, to }) => from < 7 && to >= 0)
+    .sort((a, b) => Number(isLong(b.e)) - Number(isLong(a.e)) || a.from - b.from || (isLong(a.e) ? b.to - a.to : 0) || sortEvents(a.e, b.e))
+  const taken = Array.from({ length: 7 }, () => new Set<number>())
+  const all = laid.map(({ e, from, to }) => {
+    const [col, last] = [Math.max(0, from), Math.min(6, to)]
+    const days = taken.slice(col, last + 1)
+    let slot = 0
+    while (days.some((day) => day.has(slot))) slot++
+    days.forEach((day) => day.add(slot))
+    return { e, col, span: last - col + 1, slot, before: from < 0, after: to > 6 }
+  })
+  const crowded = taken.map((day) => Math.max(-1, ...day) >= fits)
+  const hidden = taken.map(() => 0)
+  const placed = all.filter(({ col, span, slot }) => {
+    const fitsIn = slot < fits - 1 || (slot < fits && !crowded.slice(col, col + span).some(Boolean))
+    if (!fitsIn) for (let day = col; day < col + span; day++) hidden[day]++
+    return fitsIn
+  })
+  return { placed, hidden }
+}
 
 const DAY = 24 * 60
 const SHORTEST = 20

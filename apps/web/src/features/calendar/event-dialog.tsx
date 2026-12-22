@@ -4,6 +4,7 @@ import { useCreateEntity, useEntity, useUpdateEntity } from "@/api/hooks"
 import type { Entity, EventChange, EventEntity, EventProperties } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
@@ -16,6 +17,8 @@ import { REPEATS, repeatUnit, toCalEvent } from "./events"
 import { unfinishedEvents, type Form, type Unfinished } from "./unfinished"
 
 export type EventTarget = { kind: "new"; day: Date; start?: Date; typed?: Partial<Form>; key?: string } | { kind: "edit"; id: string }
+
+const short = "w-auto max-md:flex-1 max-md:px-2"
 
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")
@@ -188,7 +191,7 @@ function OpenEvent({ target, onClose, onAdded }: { target: EventTarget; onClose:
   }
   return (
     <Dialog open onOpenChange={() => void close()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         {target.kind === "edit" ? <EditEvent id={key} {...form} /> : <NewEvent id={key} target={target} {...form} />}
       </DialogContent>
     </Dialog>
@@ -265,7 +268,7 @@ function EventForm({
         e.preventDefault()
         void save()
       }}
-      className="flex flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4"
     >
       <DialogHeader>
         <DialogTitle className="sr-only">{entity ? "Edit event" : "New event"}</DialogTitle>
@@ -275,127 +278,123 @@ function EventForm({
           value={f.title}
           onChange={(e) => set("title", e.target.value)}
           placeholder={entity ? "Untitled" : "New event"}
-          className="w-full bg-transparent pr-6 text-xl font-semibold outline-none placeholder:text-muted-foreground/60"
+          className="w-full bg-transparent pr-8 font-serif text-[24px] leading-8 font-medium outline-none placeholder:text-muted-foreground/80"
         />
       </DialogHeader>
 
-      <div className="flex items-center gap-2">
-        <Switch
-          id="all-day"
-          checked={f.allDay}
-          onCheckedChange={(v) => setF((p) => ({ ...p, allDay: v, remind: movedReminder(p.remind, v) }))}
-        />
-        <Label htmlFor="all-day" className="font-normal">
-          All day
-        </Label>
-      </div>
-
-      <div className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2 text-sm">
-        <span className="text-muted-foreground">From</span>
-        <Input
-          type="date"
-          required
-          aria-label="First day"
-          className="max-md:px-2"
-          value={f.startDate}
-          onChange={(e) => {
-            const v = e.target.value
-            setF((p) => ({ ...p, startDate: v, endDate: p.endDate < v ? v : p.endDate }))
-          }}
-        />
-        {!f.allDay ? (
+      <div className="flex flex-col gap-3 text-sm">
+        <Field label="From">
           <Input
-            type="time"
+            type="date"
             required
-            aria-label="Starts at"
-            className="w-28 max-md:w-30 max-md:px-2"
-            value={f.startTime}
-            onChange={(e) => set("startTime", e.target.value)}
+            aria-label="First day"
+            className={short}
+            value={f.startDate}
+            onChange={(e) => {
+              const v = e.target.value
+              setF((p) => ({ ...p, startDate: v, endDate: p.endDate < v ? v : p.endDate }))
+            }}
           />
-        ) : (
-          <span />
-        )}
-        <span className="text-muted-foreground">To</span>
-        <Input
-          type="date"
-          required
-          aria-label="Last day"
-          className="max-md:px-2"
-          value={f.endDate}
-          min={f.startDate}
-          onChange={(e) => set("endDate", e.target.value)}
-        />
-        {!f.allDay ? (
+          {!f.allDay && (
+            <Input
+              type="time"
+              required
+              aria-label="Starts at"
+              className={short}
+              value={f.startTime}
+              onChange={(e) => set("startTime", e.target.value)}
+            />
+          )}
+          <span className="ml-auto flex h-9 items-center gap-2 max-md:h-11">
+            <Switch
+              id="all-day"
+              checked={f.allDay}
+              onCheckedChange={(v) => setF((p) => ({ ...p, allDay: v, remind: movedReminder(p.remind, v) }))}
+            />
+            <Label htmlFor="all-day" className="font-normal">
+              All day
+            </Label>
+          </span>
+        </Field>
+        <Field label="To">
           <Input
-            type="time"
+            type="date"
             required
-            aria-label="Ends at"
-            className="w-28 max-md:w-30 max-md:px-2"
-            value={f.endTime}
-            onChange={(e) => set("endTime", e.target.value)}
+            aria-label="Last day"
+            className={short}
+            value={f.endDate}
+            min={f.startDate}
+            onChange={(e) => set("endDate", e.target.value)}
           />
-        ) : (
-          <span />
-        )}
-      </div>
-
-      <div className="flex items-center gap-2 text-sm">
-        <span className="w-18 shrink-0 text-muted-foreground">Remind me</span>
-        <Select
-          value={f.remind === null ? "" : String(f.remind)}
-          onChange={(v) => set("remind", v === "" ? null : Number(v))}
-          placeholder="No reminder"
-          emptyIsChoice
-          clearLabel="No reminder"
-          options={reminderOptions(f.allDay, f.remind, before.remind)}
-          aria-label="Remind me"
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="w-18 text-muted-foreground">Repeat</span>
-        <Select
-          value={f.repeat}
-          onChange={(v) => set("repeat", v)}
-          placeholder="Does not repeat"
-          emptyIsChoice
-          clearLabel="Does not repeat"
-          options={REPEATS}
-          aria-label="Repeat"
-        />
-        {f.repeat && (
-          <>
-            <span className="text-muted-foreground">every</span>
+          {!f.allDay && (
             <Input
-              type="number"
-              min={1}
-              max={366}
-              className="w-16"
-              value={f.repeatEvery}
-              onChange={(e) => set("repeatEvery", Number(e.target.value))}
+              type="time"
+              required
+              aria-label="Ends at"
+              className={short}
+              value={f.endTime}
+              onChange={(e) => set("endTime", e.target.value)}
             />
-            <span className="text-muted-foreground">
-              {repeatUnit[f.repeat]}
-              {f.repeatEvery === 1 ? "" : "s"}
-            </span>
-            <span className="text-muted-foreground">until</span>
-            <Input
-              type="date"
-              className="w-auto"
-              min={f.startDate}
-              value={f.repeatUntil}
-              onChange={(e) => set("repeatUntil", e.target.value)}
-            />
-          </>
-        )}
+          )}
+        </Field>
+        <Field label="Where">
+          <Input aria-label="Location" value={f.location} onChange={(e) => set("location", e.target.value)} />
+        </Field>
+        <Field label="Reminder">
+          <Select
+            value={f.remind === null ? "" : String(f.remind)}
+            onChange={(v) => set("remind", v === "" ? null : Number(v))}
+            placeholder="No reminder"
+            emptyIsChoice
+            clearLabel="No reminder"
+            options={reminderOptions(f.allDay, f.remind, before.remind)}
+            aria-label="Reminder"
+          />
+        </Field>
+        <Field label="Repeat">
+          <Select
+            value={f.repeat}
+            onChange={(v) => set("repeat", v)}
+            placeholder="Never"
+            emptyIsChoice
+            clearLabel="Never"
+            options={REPEATS}
+            aria-label="Repeat"
+          />
+          {f.repeat && (
+            <>
+              <span className="text-muted-foreground">every</span>
+              <Input
+                type="number"
+                min={1}
+                max={366}
+                aria-label="Every how many"
+                className="w-16"
+                value={f.repeatEvery}
+                onChange={(e) => set("repeatEvery", Number(e.target.value))}
+              />
+              <span className="text-muted-foreground">
+                {repeatUnit[f.repeat]}
+                {f.repeatEvery === 1 ? "" : "s"} until
+              </span>
+              <Input
+                type="date"
+                aria-label="Until"
+                className={short}
+                min={f.startDate}
+                value={f.repeatUntil}
+                onChange={(e) => set("repeatUntil", e.target.value)}
+              />
+            </>
+          )}
+          {entity && f.repeat && (
+            <p className="w-full text-[13px] text-muted-foreground">What you change applies to every time it repeats.</p>
+          )}
+        </Field>
+        <Field label="Notes">
+          <Textarea aria-label="Notes" rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
+        </Field>
       </div>
-      {entity && f.repeat && (
-        <p className="-mt-2 text-xs text-muted-foreground">This is a repeating event; changes apply to every occurrence.</p>
-      )}
-
-      <Input placeholder="Location" aria-label="Location" value={f.location} onChange={(e) => set("location", e.target.value)} />
-
-      <Textarea placeholder="Notes" aria-label="Notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
 
       {error && (
         <p role="alert" className="text-sm text-destructive">

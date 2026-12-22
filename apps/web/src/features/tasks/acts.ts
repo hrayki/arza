@@ -4,6 +4,7 @@ import type { TaskEntity } from "@/api/schema"
 import { useAdding } from "@/features/adding/adding"
 import { useAct, type Act } from "@/features/home/acting"
 import { create, saveFirst } from "@/lib/editing"
+import { dayName } from "@/lib/dates"
 import { newId } from "@/lib/new-id"
 import { dueLabel, isDone } from "./api"
 import type { NewTask } from "./quick-add"
@@ -42,6 +43,12 @@ const moving = (moves: Move[], said?: Act["said"]): Act => ({
   undo: said && (() => moving(moves.map(({ task }) => ({ task, to: task.properties.due_date ?? "" })))),
 })
 
+const moved = (task: TaskEntity) => {
+  const { due_date: due } = task.properties
+  const day = due && dayName(due)
+  return day && day.startsWith("To") ? day.toLowerCase() : day
+}
+
 export function useTaskActs() {
   const act = useAct()
   const add = useAct({ inTurn: false })
@@ -49,11 +56,12 @@ export function useTaskActs() {
   return useMemo(
     () => ({
       complete: (task: TaskEntity) => act(completing(task, !isDone(task))),
-      moveToToday: (tasks: TaskEntity[], today: string) =>
+      move: (tasks: TaskEntity[], to: string) =>
         act(
           moving(
-            tasks.map((task) => ({ task, to: today })),
-            (now) => (now.length === 1 ? `Moved ${named(now[0])} to today` : `Moved ${now.length} tasks to today`),
+            tasks.map((task) => ({ task, to })),
+            (now) =>
+              `Moved ${now.length === 1 ? named(now[0]) : `${now.length} tasks`} to ${now[0].type === "task" ? moved(now[0]) : "another day"}`,
           ),
         ),
       add: (task: NewTask, shownFor?: string) => {

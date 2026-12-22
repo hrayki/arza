@@ -82,7 +82,7 @@ test("an event cut off while it was changed keeps what was typed and what change
   await expect.element(page.getByRole("textbox", { name: "Location" })).toHaveValue("Main street")
 })
 
-const reminder = () => page.getByRole("combobox", { name: "Remind me" })
+const reminder = () => page.getByRole("combobox", { name: "Reminder" })
 const allDay = () => page.getByRole("switch", { name: "All day" })
 const pick = async (name: string) => {
   await reminder().click()
