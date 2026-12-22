@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useDeleteEntity } from "@/api/hooks"
 import { confirmAction } from "@/components/confirm"
-import { fileUrl } from "@/features/files/api"
+import { contentUrl, fileUrl, previewUrl, thumbUrl } from "@/features/files/api"
 import { cn } from "@/lib/utils"
-import { contentUrl, type Photo, previewUrl, useRotatePhoto, useTogglePhotoFavourite } from "./api"
+import { type Photo, useRotatePhoto, useTogglePhotoFavourite } from "./api"
 import { MoveToAlbum } from "./move-menu"
 
 const when = (iso: string) =>
@@ -138,7 +138,7 @@ export function PhotoViewer({
       </div>
       <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {p.kind === "video" ? (
-          <video key={p.id} src={fileUrl(p.id)} poster={fileUrl(p.id, "thumb")} controls autoPlay className="max-h-full max-w-full" />
+          <video key={p.id} src={contentUrl(p)} poster={thumbUrl(p)} controls autoPlay className="max-h-full max-w-full" />
         ) : (
           <div ref={zoom.ref} className="flex size-full touch-none items-center justify-center" {...zoom.handlers}>
             <img

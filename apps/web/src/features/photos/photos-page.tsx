@@ -8,21 +8,11 @@ import { askValue, confirmAction } from "@/components/confirm"
 import { Page, PageHeader, Tag } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { pickedFromInput } from "@/features/files/api"
+import { pickedFromInput, thumbUrl } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
 import { clock } from "@/features/music/player-bar"
 import { cn } from "@/lib/utils"
-import {
-  type Photo,
-  type PhotoView,
-  thumbUrl,
-  useAlbums,
-  useNewAlbum,
-  useOnThisDay,
-  usePhotoDuplicates,
-  usePhotos,
-  usePhotosMeta,
-} from "./api"
+import { type Photo, type PhotoView, useAlbums, useNewAlbum, useOnThisDay, usePhotoDuplicates, usePhotos, usePhotosMeta } from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoViewer } from "./viewer"
 

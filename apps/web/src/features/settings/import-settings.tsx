@@ -5,15 +5,21 @@ import { toast } from "sonner"
 import { ApiError } from "@/api/client"
 import { Button } from "@/components/ui/button"
 
+type Imported = { imported: number; already_here: number; left_out: { count: number; what: string }[] }
+
+const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"}`
+
 /** Import (an export of another Arza) and export (everything, as a zip). */
 export function ImportExport() {
   const qc = useQueryClient()
   const [uploading, setUploading] = useState<number | null>(null)
+  const [done, setDone] = useState<Imported | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const xhr = useRef<XMLHttpRequest | null>(null)
 
   const upload = async (file: File) => {
     setUploading(0)
+    setDone(null)
     // XMLHttpRequest rather than fetch: an export can take minutes to send, and only it reports how far it got.
     const res = await new Promise<{ status: number; body: ReturnType<typeof JSON.parse> } | "cancelled" | null>((resolve) => {
       const r = new XMLHttpRequest()
@@ -46,7 +52,7 @@ export function ImportExport() {
       toast.error(new ApiError(res.status, res.body).message)
       return
     }
-    toast.success(`Imported: ${res.body?.imported ?? 0} added`)
+    setDone(res.body as Imported)
     qc.invalidateQueries()
   }
 
@@ -80,17 +86,42 @@ export function ImportExport() {
             </Button>
           </>
         )}
-        <Button asChild variant="outline" title="Full Arza backup zip (re-importable)">
+        <Button asChild variant="outline" title="Everything in one zip that another Arza can import">
           <a href="/api/v1/export" download>
             <Download /> Export backup
           </a>
         </Button>
-        <Button asChild variant="outline" title="Markdown notes, files by real name, and calendar.ics">
+        <Button
+          asChild
+          variant="outline"
+          title="Notes as Markdown, files under their own names, and calendar.ics. It can't be imported again."
+        >
           <a href="/api/v1/export?format=readable" download>
             <Download /> Export readable
           </a>
         </Button>
       </div>
+      {done && (
+        <div role="status" className="mt-4 text-sm">
+          <p>
+            Imported {items(done.imported)}.
+            {done.already_here > 0 && ` ${items(done.already_here)} ${done.already_here === 1 ? "was" : "were"} already here.`}
+          </p>
+          {done.left_out.length > 0 && (
+            <>
+              <p className="mt-3 text-muted-foreground">Left out or changed</p>
+              <ul className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                {done.left_out.map((l) => (
+                  <li key={l.what} className="contents">
+                    <span className="text-right tabular-nums">{l.count.toLocaleString()}</span>
+                    <span>{l.what}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
     </section>
   )
 }

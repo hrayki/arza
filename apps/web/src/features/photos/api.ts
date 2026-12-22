@@ -1,6 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap } from "@/api/client"
-import { fileUrl } from "@/features/files/api"
 
 export type Photo = {
   id: string
@@ -157,13 +156,6 @@ export const useAlbums = (parent?: string) => {
     data: meta.data ? { folder: root, albums, allAlbums: meta.data.albums } : undefined,
   }
 }
-
-const withVersion = (url: string, version?: string) =>
-  version ? `${url}${url.includes("?") ? "&" : "?"}v=${encodeURIComponent(version)}` : url
-
-export const thumbUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "thumb"), p.version)
-export const previewUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "preview"), p.version)
-export const contentUrl = (p: Pick<Photo, "id" | "version">) => withVersion(fileUrl(p.id, "content"), p.version)
 
 export function useNewAlbum() {
   const qc = useQueryClient()

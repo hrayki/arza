@@ -27,6 +27,17 @@ export const filesKey = ["files"] as const
 export const fileUrl = (id: string, variant: "content" | "thumb" | "preview" = "content", download = false) =>
   `/api/v1/files/${id}/${variant}${download ? "?download=1" : ""}`
 
+type Versioned = { id: string; version?: number | string }
+
+const versioned =
+  (variant: "content" | "thumb" | "preview") =>
+  ({ id, version }: Versioned) =>
+    fileUrl(id, variant) + (version ? `?v=${encodeURIComponent(version)}` : "")
+
+export const contentUrl = versioned("content")
+export const previewUrl = versioned("preview")
+export const thumbUrl = versioned("thumb")
+
 export function fileMeta<T = unknown>(f: { metadata?: Record<string, unknown> }, key: string): T | undefined {
   return f.metadata?.[key] as T | undefined
 }

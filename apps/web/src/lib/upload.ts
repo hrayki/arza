@@ -15,6 +15,20 @@ const pause = (ms: number, signal?: AbortSignal) =>
     })
   })
 
+async function again<T>(name: string, signal: AbortSignal | undefined, attempt: () => Promise<T>): Promise<T> {
+  for (let n = 1; ; n++) {
+    signal?.throwIfAborted()
+    try {
+      return await attempt()
+    } catch (err) {
+      const answered = err instanceof ApiError
+      if (signal?.aborted || (answered && err.status < 500 && err.status !== 408 && err.status !== 429)) throw err
+      if (n >= tries) throw answered ? err : new Error(`${name}: the connection keeps dropping`)
+    }
+    await pause(1000 * 2 ** (n - 1), signal)
+  }
+}
+
 // Sends a file in chunks, a few at once; a chunk that fails is sent again, so a dropped connection costs one chunk,
 // not the whole file.
 export async function uploadFile(
@@ -62,30 +76,18 @@ export async function uploadFile(
       xhr.send(body)
     })
 
-  const put = async (n: number) => {
-    const body = file.slice((n - 1) * up.chunk_size, n * up.chunk_size)
-    for (let attempt = 1; ; attempt++) {
-      let problem: ApiError | undefined
+  const put = (n: number) =>
+    again(file.name, signal, async () => {
+      const body = file.slice((n - 1) * up.chunk_size, n * up.chunk_size)
       try {
-        if (signal?.aborted) throw signal.reason
         const res = await send(n, body)
+        if (res.status >= 300) throw new ApiError(res.status, res.problem as ConstructorParameters<typeof ApiError>[1])
+        sent += body.size
+      } finally {
         partial.delete(n)
-        if (res.status >= 200 && res.status < 300) {
-          sent += body.size
-          report()
-          return
-        }
-        problem = new ApiError(res.status, res.problem as ConstructorParameters<typeof ApiError>[1])
-        if (res.status < 500 && res.status !== 408 && res.status !== 429) throw problem
-      } catch (err) {
-        partial.delete(n)
-        if (signal?.aborted || err === problem) throw err
+        report()
       }
-      report()
-      if (attempt >= tries) throw problem ?? new Error(`${file.name}: the connection keeps dropping`)
-      await pause(1000 * 2 ** (attempt - 1), signal)
-    }
-  }
+    })
 
   try {
     await Promise.all(
@@ -93,7 +95,7 @@ export async function uploadFile(
         for (let n = queue.shift(); n !== undefined; n = queue.shift()) await put(n)
       }),
     )
-    return await unwrap(api.POST("/api/v1/uploads/{id}/finish", { ...path, signal }))
+    return await again(file.name, signal, () => unwrap(api.POST("/api/v1/uploads/{id}/finish", { ...path, signal })))
   } catch (err) {
     void api.DELETE("/api/v1/uploads/{id}", path)
     throw err
