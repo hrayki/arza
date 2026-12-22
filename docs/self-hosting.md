@@ -53,9 +53,11 @@ certificate already issued changes at its next renewal.
 
 The container image ships a small launcher around the `arza` binary. When a newer release is out, **Settings → Updates**
 and the foot of the list beside every page show **Update to vX.Y.Z**, which downloads the release and installs it only
-when both of its signatures, Ed25519 and ML-DSA-87, match the keys built into the image. Before starting the new binary,
-the launcher snapshots `arza.db`; if the new version doesn't pass its health check within 20 seconds, it restores the
-snapshot and falls back to the previous binary automatically.
+when both of its signatures, Ed25519 and ML-DSA-87, match the keys built into the image. The launcher first runs the new
+version on a copy of your database, without access to your bucket. If it doesn't answer there or doesn't stop cleanly,
+nothing is changed. Then it starts the new version with the real database, which takes no changes until the update is
+final. If that fails, the version and database from before the update come back. **Settings → Updates** says why an
+update failed.
 
 Pulling a new image also updates Arza (`docker compose pull && docker compose up -d`). The launcher runs whichever is
 newer, the image's binary or one installed from Settings.
@@ -79,6 +81,10 @@ arza-launcher token create NAME [read|write] # create an API/MCP bearer token (d
 arza-launcher status                         # version, data folder, storage, item counts, snapshot count
 ```
 
+With a [storage bucket](#backups-and-disk-less-hosts), the first three also work while no server runs: they save their
+change to the bucket before they end. While another server uses the bucket they change nothing and say so; run them
+where that server runs.
+
 A password reset signs out every session; changing your password in Settings signs out every other one. **Settings →
 Account → Signed in** lists them.
 
@@ -88,21 +94,42 @@ With local disk storage, your entire server is `arza.db` and `files/` inside `AR
 snapshots on local disk: back up the data folder, or run `arza snapshot FILE` on a schedule, which makes a consistent
 SQLite snapshot while the server is running.
 
-When you configure an S3-compatible bucket (see [configuration](configuration.md#storage-local-or-s3-compatible-bucket)),
-Arza stores files in the bucket and writes `arza.db` snapshots to the same bucket shortly after changes and on shutdown,
-keeping the newest 24, one per hour for two days and one per day for 30 days. On a disk-less host, a fresh container
-restores the latest snapshot on boot, and an update installed from Settings is kept in the bucket too. Give the
-container at least a minute to stop so its last snapshot uploads (the Compose file sets `stop_grace_period: 1m`; on
-Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`). Run only one server at a time against a bucket. During a
-redeploy the new one waits for the old one to hand over, so if your platform keeps the old container until the new one
-passes a health check, don't point that check at `/healthz`.
+When you configure an S3-compatible bucket (see
+[configuration](configuration.md#storage-local-or-s3-compatible-bucket)), Arza stores files in the bucket and writes
+`arza.db` snapshots to the same bucket shortly after changes and on shutdown, keeping the newest 24, one per hour for
+two days and one per day for 30 days. On a disk-less host, a fresh container restores the latest snapshot on boot, and
+an update installed from Settings is kept in the bucket too. Give the container at least a minute to stop so its last
+snapshot uploads (the Compose file sets `stop_grace_period: 1m`; on Railway, set
+`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`). A server that is killed instead of stopped takes the changes since its last
+snapshot with it when its disk goes too: up to 2 minutes of them.
 
-To restore manually, stop the server first; `arza restore` refuses to run while a server is using the data directory.
-With Compose: `docker compose stop arza && docker compose run --rm arza restore /data/FILE && docker compose up -d`.
+One server uses a bucket at a time. During a redeploy the new one waits for the old one to hand over, so if your
+platform keeps the old container until the new one passes a health check, don't point that check at `/healthz`. After a
+server was killed, the next one waits until 90 seconds have passed since it last renewed its hold on the bucket.
+
+Two things are kept instead of dropped, and Arza never deletes them:
+
+- When a server can't reach the bucket for 90 seconds, another one may take over. The first one then stops and stores
+  its database in the bucket under `set-aside/`, if it had changes that weren't saved.
+- When the `arza.db` in the data folder isn't the one the bucket's newest snapshot came from, the server uses the
+  snapshot and moves the file to `set-aside/` in the data folder. `arza restore` does the same with the database it
+  replaces.
+
+The log names the file each time. `arza restore` brings any of them back.
+
+To restore, stop the server first; `arza restore` refuses to run while a server uses the data folder or the bucket. With
+a bucket, the restored database becomes its newest snapshot, so the next server starts with it.
 
 ```sh
-arza restore FILE           # restore a snapshot file, or a bucket key like snapshots/20261129T120000Z.db
-arza restore -bucket        # restore the latest snapshot from the configured S3 bucket
+arza restore FILE           # a snapshot file, or a key in the bucket like snapshots/20261129T120000Z-auto-1a2b3c4d.db
+arza restore -bucket        # the bucket's newest snapshot
+```
+
+With Compose: `docker compose stop arza && docker compose run --rm arza restore /data/FILE && docker compose up -d`.
+For a disk-less host, stop it and run the image anywhere with the same storage settings:
+
+```sh
+docker run --rm --env-file .env ghcr.io/hrayki/arza restore snapshots/FILE
 ```
 
 You can also export all your data, files included, as a portable zip from **Settings → Account → Import and export**

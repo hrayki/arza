@@ -6,15 +6,14 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/rand"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/s3test"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 )
 
@@ -42,7 +41,12 @@ func sign(t *testing.T, k *SigningKeys, data []byte) Signatures {
 
 func fakeBinary(t *testing.T, path, version string) []byte {
 	t.Helper()
-	script := []byte("#!/bin/sh\ncase \"$1\" in\nserve) exec sleep 30 ;;\n*) echo " + version + " ;;\nesac\n")
+	return fakeServer(t, path, version, "exec sleep 30")
+}
+
+func fakeServer(t *testing.T, path, version, serve string) []byte {
+	t.Helper()
+	script := []byte("#!/bin/sh\ncase \"$1\" in\nserve) " + serve + " ;;\n*) echo " + version + " ;;\nesac\n")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -60,10 +64,9 @@ func useImage(t *testing.T, version string) {
 	fakeBinary(t, imageBinary, version)
 }
 
-func runs(t *testing.T, dataDir string, keys *ReleaseKeys) string {
+func (l *launcher) runs(t *testing.T) string {
 	t.Helper()
-	bin, _ := activeBinary(dataDir, keys)
-	return binaryVersion(bin)
+	return binaryVersion(t.Context(), l.active(t.Context()))
 }
 
 func TestABinaryNeedsBothSignatures(t *testing.T) {
@@ -129,7 +132,11 @@ func TestGeneratedKeysSignWhatTheirPublicHalvesAccept(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the public keys as an image carries them: %v", err)
 	}
-	if err := verifyFile(keys, bin); err != nil {
+	sigs, err := readSignatures(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyFile(keys, bin, sigs); err != nil {
 		t.Fatalf("the signed file is refused: %v", err)
 	}
 	t.Setenv("RELEASE_MLDSA_SIGNING_KEY", "")
@@ -142,137 +149,121 @@ func TestUpdateKeptInBucketSurvivesFreshDisk(t *testing.T) {
 	ctx := context.Background()
 	k := testKeys(t)
 	useImage(t, "0.1.0")
-
-	bucket := media.Dir(t.TempDir())
-	newer := fakeBinary(t, filepath.Join(t.TempDir(), "arza"), "0.1.1")
+	path := filepath.Join(t.TempDir(), "arza")
+	newer := fakeBinary(t, path, "0.1.1")
 	sigs := sign(t, k, newer)
-
-	cases := []struct {
-		name    string
-		bin     storage.Binary
-		restore bool
+	for _, c := range []struct {
+		name string
+		kept storage.Binary
+		want string
 	}{
-		{"signed newer release", storage.Binary{Version: "v0.1.1", Data: newer, Sig: sigs.Ed25519, SigMLDSA: sigs.MLDSA}, true},
-		{"bad signature", storage.Binary{Version: "v0.1.1", Data: newer, Sig: make([]byte, ed25519.SignatureSize), SigMLDSA: sigs.MLDSA}, false},
-		{"kept without an ML-DSA signature", storage.Binary{Version: "v0.1.1", Data: newer, Sig: sigs.Ed25519}, false},
-		{"older than the image", storage.Binary{Version: "v0.0.9", Data: newer, Sig: sigs.Ed25519, SigMLDSA: sigs.MLDSA}, false},
-	}
-	for _, c := range cases {
+		{"signed newer release", storage.Binary{Version: "v0.1.1", Ed25519: sigs.Ed25519, MLDSA: sigs.MLDSA}, "0.1.1"},
+		{"bad signature", storage.Binary{Version: "v0.1.1", Ed25519: make([]byte, ed25519.SignatureSize), MLDSA: sigs.MLDSA}, "0.1.0"},
+		{"kept without an ML-DSA signature", storage.Binary{Version: "v0.1.1", Ed25519: sigs.Ed25519}, "0.1.0"},
+		{"older than the image", storage.Binary{Version: "v0.0.9", Ed25519: sigs.Ed25519, MLDSA: sigs.MLDSA}, "0.1.0"},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			dataDir := t.TempDir()
-			mgr, err := storage.NewRemote(dataDir, bucket, "")
+			bucket := s3test.New(t)
+			l := launcherOn(t, k.Public(), bucket)
+			kept, err := l.bucket.UploadBinary(ctx, binaryName(), c.kept, path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := mgr.SaveBinary(ctx, binaryName(), c.bin); err != nil {
+			l.matchBucket(ctx)
+			if got := l.runs(t); got != "0.1.0" {
+				t.Fatalf("launcher runs %q, which was uploaded and never proven", got)
+			}
+			if err := l.bucket.KeepBinary(ctx, binaryName(), &kept); err != nil {
 				t.Fatal(err)
 			}
-			restoreFromBucket(ctx, mgr, dataDir, k.Public())
-			want := "0.1.0"
-			if c.restore {
-				want = "0.1.1"
-			}
-			if got := runs(t, dataDir, k.Public()); got != want {
-				t.Fatalf("launcher runs %q, want %q", got, want)
+			l.matchBucket(ctx)
+			if got := l.runs(t); got != c.want {
+				t.Fatalf("launcher runs %q, want %q", got, c.want)
 			}
 		})
 	}
 }
 
-func TestOnlyASignedNewerBinaryReplacesTheImage(t *testing.T) {
+func TestAnUpdateV050InstalledStillRuns(t *testing.T) {
+	ctx := context.Background()
 	k := testKeys(t)
-	keys := k.Public()
-	useImage(t, "0.3.0")
-	dataDir := t.TempDir()
-	place := func(version string, signed bool) {
-		installed := installedBinary(dataDir)
-		data := fakeBinary(t, installed, version)
-		_ = os.Remove(installed + ed25519SigSuffix)
-		_ = os.Remove(installed + mldsaSigSuffix)
-		if signed {
-			sigs := sign(t, k, data)
-			if err := os.WriteFile(installed+ed25519SigSuffix, sigs.Ed25519, 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(installed+mldsaSigSuffix, sigs.MLDSA, 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
+	useImage(t, "0.6.0")
+	path := filepath.Join(t.TempDir(), "arza")
+	data := fakeBinary(t, path, "0.6.1")
+	sigs := sign(t, k, data)
+
+	bucket := s3test.New(t)
+	for suffix, part := range map[string][]byte{"": data, ".sig": sigs.Ed25519, ".mldsa.sig": sigs.MLDSA, ".version": []byte("v0.6.1")} {
+		bucket.Put(t, "server-binary/"+binaryName()+suffix, part)
+	}
+	l := launcherOn(t, k.Public(), bucket)
+	l.matchBucket(ctx)
+	if got := l.runs(t); got != "0.6.1" {
+		t.Fatalf("a fresh disk runs %q, want the update in the bucket", got)
 	}
 
-	place("0.2.5", true)
-	if got := runs(t, dataDir, keys); got != "0.3.0" {
-		t.Fatalf("launcher runs %q after pulling a newer image, want 0.3.0", got)
+	before, err := l.bucket.KeptBinary(ctx, binaryName())
+	if err != nil {
+		t.Fatal(err)
 	}
-	place("0.3.1", true)
-	if got := runs(t, dataDir, keys); got != "0.3.1" {
-		t.Fatalf("launcher runs %q, want the newer in-app update 0.3.1", got)
+	next := storage.Binary{Version: "v0.6.2", Ed25519: sigs.Ed25519, MLDSA: sigs.MLDSA}
+	next, err = l.bucket.UploadBinary(ctx, binaryName(), next, path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	place("0.3.1", false)
-	if got := runs(t, dataDir, keys); got != "0.3.0" {
-		t.Fatalf("launcher runs %q from a binary installed without an ML-DSA signature", got)
+	if err := errors.Join(l.bucket.KeepBinary(ctx, binaryName(), &next), l.bucket.DropBinary(ctx, *before)); err != nil {
+		t.Fatal(err)
 	}
-	place("0.3.1", true)
-	if got := runs(t, dataDir, nil); got != "0.3.0" {
-		t.Fatalf("an image without release keys runs %q from the data directory", got)
+	if got, want := bucket.Keys(t, "server-binary/"), []string{"server-binary/" + binaryName() + ".json", "server-binary/v0.6.2/" + binaryName()}; !slices.Equal(got, want) {
+		t.Fatalf("the bucket keeps %v, want %v", got, want)
+	}
+
+	disk := launcherOn(t, k.Public(), nil)
+	place(t, disk, "arza", data)
+	place(t, disk, "arza.sig", sigs.Ed25519)
+	place(t, disk, "arza.mldsa.sig", sigs.MLDSA)
+	if got := disk.runs(t); got != "0.6.1" {
+		t.Fatalf("a disk with the update runs %q", got)
 	}
 }
 
-func TestUpdateInstallsOnlyANewerDoublySignedRelease(t *testing.T) {
+func place(t *testing.T, l *launcher, name string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(l.at(""), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(l.at(name), data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOnlyASignedNewerBinaryReplacesTheImage(t *testing.T) {
 	k := testKeys(t)
-	keys := k.Public()
-	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	defer health.Close()
-	t.Setenv("ARZA_ADDR", strings.TrimPrefix(health.URL, "http://"))
-
-	release := func(t *testing.T, tag, binaryVersion string, withMLDSA bool) {
-		data := fakeBinary(t, filepath.Join(t.TempDir(), "arza"), binaryVersion)
-		sigs := sign(t, k, data)
-		files := map[string][]byte{binaryName(): data, binaryName() + ed25519SigSuffix: sigs.Ed25519}
-		if withMLDSA {
-			files[binaryName()+mldsaSigSuffix] = sigs.MLDSA
-		}
-		var srv *httptest.Server
-		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if body, ok := files[strings.TrimPrefix(r.URL.Path, "/")]; ok {
-				_, _ = w.Write(body)
-				return
-			}
-			rel := Release{TagName: tag}
-			for name := range files {
-				rel.Assets = append(rel.Assets, struct {
-					Name               string `json:"name"`
-					BrowserDownloadURL string `json:"browser_download_url"`
-				}{name, srv.URL + "/" + name})
-			}
-			_ = json.NewEncoder(w).Encode(rel)
-		}))
-		t.Cleanup(srv.Close)
-		t.Setenv("ARZA_RELEASES_URL", srv.URL+"/latest")
-	}
-
-	cases := []struct {
-		name          string
-		tag, says     string
-		withMLDSA     bool
-		wantInstalled string
+	useImage(t, "0.3.0")
+	for _, c := range []struct {
+		name, version string
+		keys          *ReleaseKeys
+		signed        bool
+		want          string
 	}{
-		{"newer and doubly signed", "v0.5.1", "0.5.1", true, "0.5.1"},
-		{"no ML-DSA signature", "v0.5.1", "0.5.1", false, "0.5.0"},
-		{"an older release offered as the latest", "v0.4.0", "0.4.0", true, "0.5.0"},
-		{"an older binary under a newer tag", "v0.5.1", "0.4.0", true, "0.5.0"},
-	}
-	for _, c := range cases {
+		{"the image is newer", "0.2.5", k.Public(), true, "0.3.0"},
+		{"the installed one is newer", "0.3.1", k.Public(), true, "0.3.1"},
+		{"without an ML-DSA signature", "0.3.1", k.Public(), false, "0.3.0"},
+		{"an image without release keys", "0.3.1", nil, true, "0.3.0"},
+	} {
 		t.Run(c.name, func(t *testing.T) {
-			useImage(t, "0.5.0")
-			dataDir := t.TempDir()
-			release(t, c.tag, c.says, c.withMLDSA)
-			_, err := runUpdate(context.Background(), dataDir, keys)
-			if (err == nil) != (c.wantInstalled == "0.5.1") {
-				t.Fatalf("update returned %v", err)
+			l := launcherOn(t, c.keys, nil)
+			data := fakeBinary(t, l.at("arza-"+c.version), c.version)
+			sigs := sign(t, k, data)
+			b := storage.Binary{Version: c.version, File: "arza-" + c.version, Ed25519: sigs.Ed25519}
+			if c.signed {
+				b.MLDSA = sigs.MLDSA
 			}
-			if got := runs(t, dataDir, keys); got != c.wantInstalled {
-				t.Fatalf("launcher runs %q after the update, want %q", got, c.wantInstalled)
+			if err := l.install(b); err != nil {
+				t.Fatal(err)
+			}
+			if got := l.runs(t); got != c.want {
+				t.Fatalf("launcher runs %q, want %q", got, c.want)
 			}
 		})
 	}

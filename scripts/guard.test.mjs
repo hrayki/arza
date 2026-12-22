@@ -42,6 +42,7 @@ test("time.Sleep is counted in Go tests only", () => {
   const text = 'package a\n\nfunc f() {\n\ttime.Sleep(d)\n\tlog("time.Sleep(d)") // time.Sleep(d)\n}\n'
   assert.deepEqual(places(sleeps, "a_test.go", text), [4])
   assert.deepEqual(places(sleeps, "a.go", text), [])
+  assert.deepEqual(places(sleeps, "apps/api/internal/servertest/servertest.go", text), [4])
 })
 
 test("the server starts programs from one file", () => {
@@ -49,6 +50,7 @@ test("the server starts programs from one file", () => {
   assert.deepEqual(places(programs, "apps/api/internal/service/a.go", text), [3, 4])
   assert.deepEqual(places(programs, "apps/api/internal/files/run.go", text), [])
   assert.deepEqual(places(programs, "apps/api/cmd/dev/main.go", text), [])
+  assert.deepEqual(places(programs, "apps/api/internal/servertest/servertest.go", text), [])
 })
 
 test("casts that turn type checking off are counted, others aren't", () => {

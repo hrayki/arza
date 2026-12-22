@@ -41,11 +41,11 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 - **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
-- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests, programs the server starts outside
-  `internal/files/run.go`, TypeScript casts that turn checking off, direct browser storage, Kotlin `!!` and code
-  comments, and compares each count with its number in `scripts/guard.json`. When a count goes up, the check names the
-  new places and what to write instead. When it goes down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists
-  every place of one pattern.
+- **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests (`synctest.Sleep` uses a fake clock and is
+  fine), programs the server starts outside `internal/files/run.go`, TypeScript casts that turn checking off, direct
+  browser storage, Kotlin `!!` and code comments, and compares each count with its number in `scripts/guard.json`. When
+  a count goes up, the check names the new places and what to write instead. When it goes down, lower the number. `node
+  scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
@@ -54,6 +54,14 @@ The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.tes
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
 the older compiler API.
+
+Tests of the bucket use `internal/s3test`, an S3 server in the test's own process that can go away, ignore or refuse
+writes, lose answers, cut downloads short and move its clock. With `testing/synctest`, a two-minute outage takes no
+time. `internal/servertest` runs the real server or launcher as a process and talks to it over HTTP.
+`apps/api/cmd/arza-launcher/testdata/next` stands in for a later version that upgrades the database and then fails.
+
+CI also builds the container image and runs `node scripts/smoke-image.mjs IMAGE` on it: it creates an account, uploads a
+HEIC picture, a PDF and a recording, checks their thumbnail, text and duration, and stops the container.
 
 CodeQL reads Kotlin while it compiles, so `codeql.yml` turns Gradle's build cache off: from a cached compile it reads
 nothing.
@@ -74,6 +82,7 @@ nothing.
   the client gets and refuse an answer over 30 KB. A tool whose answer can grow cuts it with `listed`, `fitting` or
   `textFrom` (`internal/mcpserver/size.go`) and says how to get the rest.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
+- Settings are read in `internal/config` only. A value that can't work is refused there with the setting's name.
 - Programs (`ffmpeg`, poppler, libheif) start through `run` in `internal/files/run.go`: they don't see the server's
   environment, which holds keys, and are stopped at a time limit.
 - Every MCP tool is listed directly (no catch-all tool wrappers) and does one kind of thing: it reads, writes or fetches

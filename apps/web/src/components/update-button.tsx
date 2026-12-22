@@ -44,8 +44,8 @@ export async function backAfterRestart(from: string) {
         away = true
         continue
       }
-      const info = (await res.json()) as { current_version?: string }
-      if (away || info.current_version !== from) return true
+      const info = (await res.json()) as { current_version?: string; last_status?: { status?: string } }
+      if (away || info.current_version !== from || info.last_status?.status !== "updating") return true
     } catch {
       away = true
     }

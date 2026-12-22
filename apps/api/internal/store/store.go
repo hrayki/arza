@@ -26,7 +26,24 @@ func New(db *sql.DB) *Store {
 	return &Store{db: db, quiet: &atomic.Int64{}}
 }
 
-func (s *Store) QuietChanges() int64 { return s.quiet.Load() }
+type Mark struct {
+	connection      any
+	here, elsewhere int64
+}
+
+func (s *Store) Mark(ctx context.Context) (m Mark, err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return m, err
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	if err := conn.Raw(func(driver any) error { m.connection = driver; return nil }); err != nil {
+		return m, err
+	}
+	err = conn.QueryRowContext(ctx, "SELECT total_changes(), data_version FROM pragma_data_version").Scan(&m.here, &m.elsewhere)
+	m.here -= s.quiet.Load()
+	return m, err
+}
 
 func (s *Store) DB() *sql.DB { return s.db }
 

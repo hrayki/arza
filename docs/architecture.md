@@ -5,32 +5,54 @@ How Arza is put together, and why. [Development](development.md) covers running 
 
 ## The pieces
 
-- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
-  server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup that
-  empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
-  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per
-  data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does.
+- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the
+  MCP server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup
+  that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
+  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per data
+  directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does. The file says
+  whether the server is starting, serving or stopping. Commands that change the database beside a server do so only
+  while it serves, because it still saves what they change.
 - **SQLite:** Pure-Go SQLite in WAL mode. `arza.db` holds all user data and full-text search indexes (FTS5 with Porter
   stemming and trigram matching).
 - **Storage:** One storage configuration covers both files and database durability:
   - **Local disk (default):** `arza.db` and `files/` live in the data directory.
   - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
     replicating snapshots to the same bucket: about 30 seconds after changes settle, at most 2 minutes behind (noting
-    when a session or token was last used doesn't count as a change), and once more on shutdown. A lease in the bucket
-    keeps it to one server: a new server answers 503 until the previous one has saved its last snapshot and let go (or
-    its lease has gone 90 seconds without a refresh), and a server that finds another has taken over stops.
+    when a session or token was last used doesn't count as a change), and once more on shutdown. Changes by another
+    process, such as `arza token create`, count too.
+    - **The lease**, `snapshots/lease.json`, keeps the bucket to one server. It names the server that holds the bucket
+      and the newest snapshot, and it changes only when it is still the one last read (`If-Match`). So a snapshot counts
+      only once the lease names it, and a server that lost the bucket can't change what the next one starts with. A new
+      server answers 503 until the previous one has saved its last snapshot and let go, or hasn't renewed the lease for
+      90 seconds by the bucket's own clock. A lease that can't be read stops the start.
+    - **`bucket.json`** in the data folder names the snapshots its `arza.db` was saved as or restored from. When the
+      bucket's newest isn't among them, the file is older than the bucket or a stranger to it, so the server sets it
+      aside and uses the snapshot.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
   - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
     photo gallery and automatic camera roll backup, files, Up Next and article reader, share-in capture, and
     offline music sync and playback.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
-  `libheif`). The launcher downloads signed `arza` binaries from published GitHub releases, snapshots `arza.db` before
-  every update, and rolls back automatically if the new binary fails its health check. With a bucket, it keeps each
-  verified update in the bucket so a fresh disk runs it, and it always runs whichever of the image's binary and the
-  updated one is newer. It runs an updated binary only when its Ed25519 and ML-DSA-87 signatures both match the keys
-  built into the image, checked on download, when read back from the bucket and on every start, so the update path holds
-  as long as either signature scheme does. It stops the server with SIGTERM so the last snapshot can upload.
+  `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
+  - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
+    temporary folder, on a free local port and without the bucket's settings. Then it starts for real, with
+    `ARZA_FIRST_START` set: it takes the bucket, upgrades the database and answers `/healthz` with `"ready":true`, but
+    it takes no requests and saves nothing to the bucket until the launcher says `go ahead` on its standard input.
+  - **Before it says so,** the launcher names the update in the bucket's `server-binary/*.json` and renames
+    `bin/pending.json` to `bin/installed.json`. If any step fails or the launcher is killed, `arza.db` and
+    `bucket.json` come back from `bin/before-update/` and the previous version runs. Nobody's change can be lost,
+    because none was taken, and the bucket never goes back to an older snapshot. The launcher holds `arza.lock` the
+    whole time and hands it to the new server, so no command can change the database in between.
+  - **The newest version wins:** at every start the launcher compares the image's binary, the installed update and the
+    one the bucket names, runs the newest, and stores a newer installed one in the bucket. So a fresh disk can always
+    open the newest snapshot. When a server ends with an error, the launcher looks in the bucket again, because another
+    server may have updated in the meantime.
+  - **Signatures:** it runs an updated binary only when its Ed25519 and ML-DSA-87 signatures both match the keys built
+    into the image, checked on download, when read back from the bucket and on every start, so the update path holds as
+    long as either signature scheme does. ML-DSA-87 signs the whole file, so a check holds one copy of the binary in
+    memory. Snapshots and downloads go through files.
+  - It stops the server with SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
   TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless
   `ARZA_PUSH_RELAY=off`. The server sends the relay only the phone's Firebase installation ID and whether something is

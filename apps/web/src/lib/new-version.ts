@@ -2,19 +2,23 @@ const stale = /dynamically imported module|Importing a module script failed|erro
 
 export const isStaleBuild = (err: unknown) => stale.test(err instanceof Error ? err.message : String(err ?? ""))
 
-export function reloadForNewVersion(): boolean {
+export async function reloadForNewVersion() {
+  const answers = await fetch("/healthz", { cache: "no-store" }).then(
+    (res) => res.ok,
+    () => false,
+  )
+  if (!answers) return
   const key = "arza:reloaded-for-version"
   try {
     const last = Number(sessionStorage.getItem(key) ?? 0)
-    if (Date.now() - last < 30_000) return false
+    if (Date.now() - last < 30_000) return
     sessionStorage.setItem(key, String(Date.now()))
   } catch {
-    return false
+    return
   }
   location.reload()
-  return true
 }
 
 export function reloadOnNewVersion() {
-  window.addEventListener("vite:preloadError", () => reloadForNewVersion())
+  window.addEventListener("vite:preloadError", () => void reloadForNewVersion())
 }

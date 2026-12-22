@@ -41,7 +41,7 @@ var serviceMethods = map[caller]string{
 	aCredential: `AcceptPasswordReset AcceptSetupInvite AuthenticateBearer AuthenticateSession ExchangeOAuthCode HasAccount OpenFileLink RefreshOAuthToken RegisterOAuthClient SignIn
 		UseUploadLink ValidatePasswordReset ValidateSetupInvite VerifyLoginTOTP`,
 	serverItself:  `EnsureBuiltins GetSettingBool GetSettingString Shutdown StartBackground`,
-	takesNoCaller: `Config Explain OnLeaseLost SetUpdateTrigger Storage`,
+	takesNoCaller: `Config EndStreams Explain MatchesBucket SetUpdateTrigger Storage Streaming`,
 }
 
 func callEmpty(svc *service.Service, method string, ctx context.Context) error {
@@ -115,7 +115,6 @@ func TestEveryServiceMethodChecksWhoCallsIt(t *testing.T) {
 }
 
 func TestOnlyTheOwnerReachesOwnerRoutes(t *testing.T) {
-	startReleases(t)
 	lib := buildLibrary(t)
 	guarded := lib.copyOf(t, lib.withSecrets)
 	before := dump(t, storeOf(guarded.svc).DB(), nil)

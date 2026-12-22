@@ -398,18 +398,17 @@ func sameNames(t *testing.T, what string, served []string, walked []string) {
 	}
 }
 
-func startReleases(t *testing.T) {
+func startReleases(t *testing.T) string {
 	t.Helper()
 	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `{"tag_name": "v0.0.1", "html_url": "https://example.invalid/release"}`)
 	}))
 	t.Cleanup(releases.Close)
-	t.Setenv("ARZA_RELEASES_URL", releases.URL)
+	return releases.URL
 }
 
 func TestAIClientsCannotTellThatLockedItemsExist(t *testing.T) {
 	testtools.Need(t, "pdfinfo", "pdftoppm", "pdfseparate", "pdfunite", "ffmpeg", "ffprobe")
-	startReleases(t)
 	lib := buildLibrary(t)
 	reading := pair{real: lib.copyOf(t, lib.withSecrets), clean: lib.copyOf(t, lib.without)}
 	sameNames(t, "route", servedRoutes(t, reading.real.ts.Config.Handler), slices.Collect(maps.Keys(walkedRoutes)))

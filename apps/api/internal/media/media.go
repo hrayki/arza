@@ -22,8 +22,6 @@ import (
 	_ "image/gif"
 	_ "image/png"
 
-	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
 )
@@ -67,15 +65,19 @@ func (d Dir) at(key string) (string, error) {
 	return filepath.Join(string(d), local), nil
 }
 
+func createPrivate(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+}
+
 func (d Dir) Put(_ context.Context, key string, data []byte, _ string) error {
 	path, err := d.at(key)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(path+".tmp", path)
@@ -86,10 +88,10 @@ func (d Dir) PutStream(_ context.Context, key string, r io.Reader, _ string) err
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.Create(path + ".tmp")
+	f, err := createPrivate(path + ".tmp")
 	if err != nil {
 		return err
 	}
@@ -168,7 +170,7 @@ func (d Dir) Move(_ context.Context, from, to string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
 	return os.Rename(src, dst)
@@ -222,12 +224,12 @@ func (d Dir) StartParts(_ context.Context, _, _ string) (string, error) {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
-	return id, os.MkdirAll(d.partsDir(id), 0o755)
+	return id, os.MkdirAll(d.partsDir(id), 0o700)
 }
 
 func (d Dir) PutPart(_ context.Context, _, upload string, n int, r io.Reader, size int64, _ bool) (string, error) {
 	path := filepath.Join(d.partsDir(upload), fmt.Sprint(n))
-	f, err := os.Create(path + ".tmp")
+	f, err := createPrivate(path + ".tmp")
 	if err != nil {
 		return "", err
 	}
@@ -251,10 +253,10 @@ func (d Dir) FinishParts(_ context.Context, key, upload string, parts []string) 
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
 	}
-	out, err := os.Create(dst + ".tmp")
+	out, err := createPrivate(dst + ".tmp")
 	if err != nil {
 		return err
 	}
@@ -282,137 +284,6 @@ func (d Dir) FinishParts(_ context.Context, key, upload string, parts []string) 
 
 func (d Dir) AbortParts(_ context.Context, _, upload string) error {
 	return os.RemoveAll(d.partsDir(upload))
-}
-
-type S3 struct {
-	client *minio.Client
-	bucket string
-}
-
-func NewS3(endpoint, region, bucket, accessKey, secretKey string) (*S3, error) {
-	if endpoint == "" {
-		endpoint = "https://s3.amazonaws.com"
-	}
-	host := regexp.MustCompile(`^https?://`).ReplaceAllString(strings.TrimRight(endpoint, "/"), "")
-	c, err := minio.New(host, &minio.Options{
-		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
-		Secure: !strings.HasPrefix(endpoint, "http://"),
-		Region: region,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &S3{client: c, bucket: bucket}, nil
-}
-
-func (s *S3) Put(ctx context.Context, key string, data []byte, contentType string) error {
-	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)),
-		minio.PutObjectOptions{ContentType: contentType, CacheControl: "public, max-age=31536000, immutable"})
-	return err
-}
-
-func (s *S3) PutStream(ctx context.Context, key string, r io.Reader, contentType string) error {
-	_, err := s.client.PutObject(ctx, s.bucket, key, r, -1,
-		minio.PutObjectOptions{ContentType: contentType, PartSize: 16 << 20})
-	return err
-}
-
-func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
-	if err != nil {
-		return nil, 0, err
-	}
-	st, err := obj.Stat()
-	if err != nil {
-		obj.Close()
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
-			return nil, 0, ErrNotFound
-		}
-		return nil, 0, err
-	}
-	return obj, st.Size, nil
-}
-
-func (s *S3) Has(ctx context.Context, key string) (bool, error) {
-	_, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
-	if err != nil {
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
-}
-
-func (s *S3) List(ctx context.Context, prefix string) ([]string, error) {
-	var keys []string
-	for obj := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
-		if obj.Err != nil {
-			return nil, obj.Err
-		}
-		keys = append(keys, obj.Key)
-	}
-	sort.Strings(keys)
-	return keys, nil
-}
-
-func (s *S3) Move(ctx context.Context, from, to string) error {
-	if _, err := s.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: s.bucket, Object: to},
-		minio.CopySrcOptions{Bucket: s.bucket, Object: from}); err != nil {
-		return err
-	}
-	return s.Delete(ctx, from)
-}
-
-func (s *S3) Delete(ctx context.Context, key string) error {
-	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
-}
-
-type s3Object struct {
-	*minio.Object
-	info minio.ObjectInfo
-}
-
-func (o s3Object) Size() int64        { return o.info.Size }
-func (o s3Object) ModTime() time.Time { return o.info.LastModified }
-
-func (s *S3) Open(ctx context.Context, key string) (Reader, error) {
-	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
-	if err != nil {
-		return nil, err
-	}
-	st, err := obj.Stat()
-	if err != nil {
-		obj.Close()
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	return s3Object{obj, st}, nil
-}
-
-func (s *S3) StartParts(ctx context.Context, key, contentType string) (string, error) {
-	return minio.Core{Client: s.client}.NewMultipartUpload(ctx, s.bucket, key,
-		minio.PutObjectOptions{ContentType: contentType, CacheControl: "public, max-age=31536000, immutable"})
-}
-
-func (s *S3) PutPart(ctx context.Context, key, upload string, n int, r io.Reader, size int64, _ bool) (string, error) {
-	part, err := minio.Core{Client: s.client}.PutObjectPart(ctx, s.bucket, key, upload, n, r, size, minio.PutObjectPartOptions{})
-	return part.ETag, err
-}
-
-func (s *S3) FinishParts(ctx context.Context, key, upload string, parts []string) error {
-	done := make([]minio.CompletePart, len(parts))
-	for i, etag := range parts {
-		done[i] = minio.CompletePart{PartNumber: i + 1, ETag: etag}
-	}
-	_, err := minio.Core{Client: s.client}.CompleteMultipartUpload(ctx, s.bucket, key, upload, done, minio.PutObjectOptions{})
-	return err
-}
-
-func (s *S3) AbortParts(ctx context.Context, key, upload string) error {
-	return minio.Core{Client: s.client}.AbortMultipartUpload(ctx, s.bucket, key, upload)
 }
 
 var Sizes = map[string]int{"s": 342, "l": 780}
