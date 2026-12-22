@@ -26,7 +26,8 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		"trips": add(t, o.svc, service.CreateEntityInput{Type: "folder", Title: "Trips"}).String(),
 		"list":  add(t, o.svc, service.CreateEntityInput{Type: "playlist", Title: "Evening"}).String(),
 	}
-	for name, content := range map[string]string{"scores.csv": "name,score\nada,3\n", "blank.pdf": "%PDF-1.4\nnothing", "broken.zip": "PK\x03\x04 broken"} {
+	beep := "RIFF\x64\x1f\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x40\x1f\x00\x00\x40\x1f\x00\x00\x01\x00\x08\x00data\x40\x1f\x00\x00" + strings.Repeat("\x80", 8000)
+	for name, content := range map[string]string{"scores.csv": "name,score\nada,3\n", "blank.pdf": "%PDF-1.4\nnothing", "broken.zip": "PK\x03\x04 broken", "beep.wav": beep} {
 		f, _, err := o.svc.UploadFile(owner, name, "", strings.NewReader(content), int64(len(content)), nil)
 		if err != nil {
 			t.Fatal(err)
@@ -70,6 +71,10 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		{"list_schedule", `{"from":"2020-01-01","to":"2026-04-01"}`, "at most 2 years"},
 		{"music_stats", `{"days":-3}`, "negative"},
 		{"read_file", `{"id":"$csv","rows":"1-5","offset":10}`, "not both"},
+		{"get_item", `{"id":"$note","body_offset":99}`, "body_offset"},
+		{"search_catalog", `{"kind":"tv","query":"dune"}`, "use movie, show"},
+		{"add_title", `{"kind":"tv","provider_id":"1"}`, "use movie, show"},
+		{"media_transform", `{"id":"$wav","format":"mp3","start":5}`, "1.0 seconds long"},
 		{"create_file", `{"copy_of":"$csv","mime":"text/plain"}`, "leave them out"},
 		{"create_file", `{"name":"a.txt","content":"x","label":"notes"}`, "link_to"},
 		{"create_file", `{"name":"a.txt","content":"x","folder_id":"$trips"}`, "a file_folder"},

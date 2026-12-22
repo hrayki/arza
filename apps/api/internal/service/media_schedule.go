@@ -30,6 +30,10 @@ func (s *Service) providerFor(kind catalog.Kind) catalog.Provider {
 	return nil
 }
 
+func unknownKind(kind catalog.Kind) error {
+	return domain.Invalid("kind", "there is no kind %q; use movie, show, book, game, podcast or article", kind)
+}
+
 func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query string) ([]catalog.Result, error) {
 	who, err := access.Asker(ctx)
 	if err != nil {
@@ -40,7 +44,7 @@ func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query st
 	}
 	p := s.providerFor(kind)
 	if p == nil {
-		return nil, domain.Invalid("kind", "unsupported catalog kind %q", kind)
+		return nil, unknownKind(kind)
 	}
 	found, err := p.Search(ctx, strings.TrimSpace(query), kind)
 	return found, outside(err)
@@ -72,7 +76,7 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 	}
 	prov := s.providerFor(kind)
 	if prov == nil {
-		return nil, "", domain.Invalid("kind", "unsupported catalog kind %q", kind)
+		return nil, "", unknownKind(kind)
 	}
 	entityType, err := domain.LookupType(string(kind))
 	if err != nil {

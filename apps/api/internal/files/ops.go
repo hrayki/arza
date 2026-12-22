@@ -481,6 +481,18 @@ func ReadZipBounded(zipPath string, only []string) (*Unzipped, error) {
 	return out, nil
 }
 
+func playtime(ctx context.Context, path string) float64 {
+	out, err := run(ctx, opsLimit, "ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path)
+	if err != nil {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	if err != nil {
+		return 0
+	}
+	return seconds
+}
+
 func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec) (string, string, string, func(), error) {
 	if !Have("ffmpeg") {
 		return "", "", "", nil, errors.New("ffmpeg is not installed on this server")
@@ -519,6 +531,12 @@ func TransformMedia(ctx context.Context, inPath string, spec MediaTransformSpec)
 	}
 	if spec.Duration < 0 || spec.Duration > MaxMediaDurationSec {
 		return "", "", "", nil, fmt.Errorf("duration must be between 0 and %.0f seconds", MaxMediaDurationSec)
+	}
+
+	if spec.Start > 0 {
+		if length := playtime(ctx, inPath); length > 0 && spec.Start >= length {
+			return "", "", "", nil, fmt.Errorf("start is past the end: the file is %.1f seconds long", length)
+		}
 	}
 
 	dir, err := os.MkdirTemp("", "arza-media-")

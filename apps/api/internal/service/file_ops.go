@@ -278,7 +278,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 	}
 	imgs, err := files.RenderPDFPages(ctx, p, pages, dpi)
 	if err != nil {
-		return nil, unreadable("id", err)
+		return nil, unreadable("", err)
 	}
 	return &PDFRenderResult{
 		ID:        e.ID,
