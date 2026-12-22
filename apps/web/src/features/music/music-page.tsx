@@ -1,23 +1,28 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { Disc3, Play, Plus, Shuffle, Upload } from "lucide-react"
-import { useMemo, useRef, type ReactNode } from "react"
-import type { MusicAlbum, MusicArtist, MusicLibrary, MusicPlaylist } from "@/api/schema"
-import { Page, PageHeader, PageTools, Section } from "@/components/page"
+import { Disc3, ListMusic, Play, Shuffle, Upload } from "lucide-react"
+import { useMemo, type ReactNode } from "react"
+import type { MusicAlbum, MusicArtist, MusicPlaylist, SongSort } from "@/api/schema"
+import { Page, PageHeader, PageTools, Section, SortBy } from "@/components/page"
+import type { PageAct } from "@/components/page-acts"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { fitting, Tiles } from "@/components/virtual"
 import { pickedFromInput } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
+import { useKeptScroll } from "@/lib/kept-scroll"
 import { usePaged } from "@/lib/paged"
-import { useMedia } from "@/lib/use-mobile"
-import { cn, plural } from "@/lib/utils"
+import { pickFiles } from "@/lib/pick-files"
+import { oneOf, stored } from "@/lib/stored"
+import { useIsMobile } from "@/lib/use-mobile"
+import { plural } from "@/lib/utils"
 import { Cover, PlaylistCover } from "./covers"
+import { inWords } from "./lengths"
 import { MusicStats } from "./music-stats"
 import { playQueue } from "./player"
-import { AddToPlaylist, useCreatePlaylist } from "./playlists"
+import { SongMenu, useNewPlaylist } from "./playlists"
 import { SongRows } from "./song-rows"
-import { coverOf, loadSongs, pagedQueue, songCover, songsKey, useMusic, type SongsView } from "./songs"
+import { coverOf, loadSongs, pagedQueue, songsKey, useMusic, type SongsView } from "./songs"
 
 export type MusicSearch = { tab?: "playlists" | "albums" | "artists" | "stats" }
 
@@ -31,116 +36,57 @@ const tabs = [
 
 type Tab = (typeof tabs)[number][0]
 
-const everySong: SongsView = {}
-const singleSongs: SongsView = { singles: true }
+const VERDIGRIS = "var(--verdigris)"
+
+const isSound = (f: File) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i.test(f.name)
 
 export function MusicPage() {
   const { data } = useMusic()
-  const qc = useQueryClient()
-  const search = useSearch({ from: "/app/music" })
+  const { tab = "songs" } = useSearch({ from: "/app/music" })
   const navigate = useNavigate()
-  const tab: Tab = search.tab ?? "songs"
+  const scroller = useKeptScroll()
+  const upload = useUpload(data?.folder_id)
+  const newPlaylist = useNewPlaylist()
   const filled = Boolean(data?.songs)
+  const add: PageAct = {
+    key: "music",
+    label: "Upload music",
+    icon: Upload,
+    color: VERDIGRIS,
+    run: () =>
+      void pickFiles({ accept: "audio/*,.mp3,.m4a,.flac,.ogg,.opus" }).then((files) => upload(pickedFromInput(files.filter(isSound)))),
+  }
+  const playlist: PageAct = { key: "playlist", label: "New playlist", icon: ListMusic, color: VERDIGRIS, run: () => void newPlaylist() }
   return (
-    <Page>
+    <Page key={tab} scroller={scroller}>
       <PageHeader
         title="Music"
-        tabs={
-          filled
-            ? { value: tab, options: tabs, onChange: (t) => navigate({ to: "/music", search: t === "songs" ? {} : { tab: t } }) }
-            : undefined
-        }
-        actions={
-          filled && (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                aria-label="Shuffle all"
-                title="Shuffle all"
-                onClick={() => void playQueue(pagedQueue(qc, everySong), { shuffle: true })}
-              >
-                <Shuffle className="size-3.5" /> <span className="max-sm:hidden">Shuffle all</span>
-              </Button>
-              {data && <UploadMusic folder={data.folder_id} />}
-            </>
-          )
-        }
+        tabs={{
+          value: tab,
+          options: tabs,
+          onChange: (t: Tab) => void navigate({ to: "/music", search: t === "songs" ? {} : { tab: t } }),
+        }}
+        acts={tab === "playlists" ? [playlist, add] : [add, { ...playlist, placed: true }]}
       />
-      {data && !filled ? (
-        <Teach icon={Disc3} title="No music yet" actions={<UploadMusic folder={data.folder_id} quiet />}>
-          Upload your songs and Arza sorts them by artist and album. Songs added in Files show here when they're in the Music folder. They
-          count toward your storage.
+      {!data ? null : !filled ? (
+        <Teach icon={Disc3} title="No music yet" act={add}>
+          Upload your songs and Arza sorts them by artist and album. Songs you put in the Music folder of Files show here too.
         </Teach>
-      ) : (
+      ) : tab === "songs" ? (
+        <Songs />
+      ) : tab === "playlists" ? (
+        <Playlists playlists={data.playlists} fresh={playlist} />
+      ) : tab === "albums" ? (
         <>
-          <PageTools className="max-sm:hidden">
-            <span className="text-sm text-muted-foreground tabular-nums">{data && summary(data, tab)}</span>
-          </PageTools>
-          {tab === "songs" && <Songs />}
-          {tab === "playlists" && data && <Playlists playlists={data.playlists} />}
-          {tab === "albums" && data && (
-            <>
-              <AlbumTiles albums={data.albums} />
-              {data.singles > 0 && <Singles count={data.singles} alone={data.albums.length === 0} />}
-            </>
-          )}
-          {tab === "artists" && data && <Artists artists={data.artists} />}
-          {tab === "stats" && <MusicStats />}
+          <AlbumTiles albums={data.albums} />
+          {data.singles > 0 && <Singles count={data.singles} />}
         </>
+      ) : tab === "artists" ? (
+        <Artists artists={data.artists} />
+      ) : (
+        <MusicStats />
       )}
     </Page>
-  )
-}
-
-function summary({ songs, singles, albums, artists, playlists }: MusicLibrary, tab: Tab) {
-  switch (tab) {
-    case "songs":
-      return plural(songs, "song")
-    case "playlists":
-      return playlists.length ? plural(playlists.length, "playlist") : "No playlists yet"
-    case "albums":
-      return [albums.length && plural(albums.length, "album"), singles && plural(singles, "single")].filter(Boolean).join(" · ")
-    case "artists":
-      return plural(artists.length, "artist")
-    case "stats":
-      return "Listening history"
-  }
-}
-
-function UploadMusic({ folder, quiet }: { folder: string; quiet?: boolean }) {
-  const upload = useUpload(folder)
-  const input = useRef<HTMLInputElement>(null)
-  return (
-    <>
-      <input
-        ref={input}
-        type="file"
-        accept="audio/*,.mp3,.m4a,.flac,.ogg,.opus"
-        multiple
-        hidden
-        onChange={(e) => {
-          upload(
-            pickedFromInput(
-              [...(e.target.files ?? [])].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i.test(f.name)),
-            ),
-          )
-          e.target.value = ""
-        }}
-      />
-      <Button
-        size="sm"
-        variant={quiet ? "outline" : "default"}
-        className="h-8"
-        onClick={() => input.current?.click()}
-        aria-label="Upload music"
-        title="Upload music"
-      >
-        <Upload className="size-3.5" />
-        <span className="max-sm:hidden">Upload</span>
-      </Button>
-    </>
   )
 }
 
@@ -150,35 +96,70 @@ function useSongs(view: SongsView) {
   return { ...usePaged(songsKey(view), (limit, offset) => loadSongs(view, limit, offset)), queue }
 }
 
+const sorts: { value: SongSort; label: string }[] = [
+  { value: "artist", label: "Artist" },
+  { value: "title", label: "Title" },
+  { value: "newest", label: "Last added" },
+  { value: "plays", label: "Most played" },
+]
+const order = stored("arza.music.sort", oneOf<SongSort>(["artist", "title", "newest", "plays"], "artist"))
+
 function Songs() {
-  const { total = 0, at, show, queue } = useSongs(everySong)
-  return <SongRows count={total} at={at} queue={queue} onRange={show} actions={(song) => <AddToPlaylist song={song} />} />
+  const sort = order.use()
+  const view = useMemo((): SongsView => (sort === "artist" ? {} : { sort }), [sort])
+  const { total, more: seconds = 0, at, show, queue } = useSongs(view)
+  if (total === undefined) return null
+  return (
+    <>
+      <PageTools className="mb-3 max-md:mb-1" right={<SortBy value={sort} onChange={order.set} options={sorts} />}>
+        <PlayBoth onPlay={() => void playQueue(queue)} onShuffle={() => void playQueue(queue, { shuffle: true })} />
+        <span className="ml-1 truncate text-[13px] text-muted-foreground tabular-nums">
+          {plural(total, "song")}
+          <span className="max-md:hidden">, {inWords(seconds)}</span>
+        </span>
+      </PageTools>
+      <SongRows key={sort} count={total} at={at} queue={queue} onRange={show} menu={(song) => <SongMenu song={song} />} />
+    </>
+  )
 }
 
-const tileText = 44
+export function PlayBoth({ onPlay, onShuffle, disabled }: { onPlay: () => void; onShuffle?: () => void; disabled?: boolean }) {
+  return (
+    <>
+      <Button className="rounded-full px-5" disabled={disabled} onClick={onPlay}>
+        <Play className="size-4 fill-current" /> Play
+      </Button>
+      {onShuffle && (
+        <Button variant="outline" className="rounded-full px-4" disabled={disabled} onClick={onShuffle}>
+          <Shuffle className="size-4" /> Shuffle
+        </Button>
+      )}
+    </>
+  )
+}
+
+const tileText = 52
 
 function MusicTiles({
   count,
-  narrowest = 160,
   keyOf,
   onRange,
   children,
 }: {
   count: number
-  narrowest?: number
   keyOf: (index: number) => string | number
   onRange?: (from: number, to: number) => void
   children: (index: number) => ReactNode
 }) {
-  const phone = useMedia("(max-width: 639px)")
+  const phone = useIsMobile()
   const sections = useMemo(() => [{ key: "all", count }], [count])
-  const gap = phone ? 12 : 20
+  const gap = phone ? 14 : 24
   return (
     <Tiles
       sections={sections}
-      across={phone ? () => 2 : fitting(narrowest, gap)}
+      across={phone ? () => 2 : fitting(190, gap)}
       gap={gap}
-      rowGap={28}
+      rowGap={phone ? 20 : 28}
       height={(width) => width + tileText}
       keyOf={keyOf}
       onRange={onRange}
@@ -188,7 +169,10 @@ function MusicTiles({
   )
 }
 
-export function AlbumTiles({ albums }: { albums: MusicAlbum[] }) {
+const named = "mt-2 block truncate font-serif text-[18px] leading-6 font-medium group-hover:underline"
+const about = "block h-5 truncate text-[13px] leading-5 text-muted-foreground tabular-nums"
+
+export function AlbumTiles({ albums, by = true }: { albums: MusicAlbum[]; by?: boolean }) {
   const qc = useQueryClient()
   return (
     <MusicTiles count={albums.length} keyOf={(i) => albums[i].id}>
@@ -199,7 +183,7 @@ export function AlbumTiles({ albums }: { albums: MusicAlbum[] }) {
             to={a.id}
             cover={<Cover src={coverOf(a)} name={a.title} />}
             title={a.title}
-            sub={[a.artist, a.year].filter(Boolean).join(" · ")}
+            sub={[by && a.artist, a.year, !by && plural(a.songs, "song")].filter(Boolean).join(" · ")}
             onPlay={() => void playQueue(pagedQueue(qc, { album_id: a.id }))}
           />
         )
@@ -208,25 +192,13 @@ export function AlbumTiles({ albums }: { albums: MusicAlbum[] }) {
   )
 }
 
-function Singles({ count, alone }: { count: number; alone: boolean }) {
+const singleSongs: SongsView = { singles: true }
+
+function Singles({ count }: { count: number }) {
   const { total = count, at, show, queue } = useSongs(singleSongs)
   return (
-    <Section title="Singles" className={cn(alone && "mt-0")}>
-      <MusicTiles count={total} keyOf={(i) => at(i)?.id ?? i} onRange={show}>
-        {(i) => {
-          const song = at(i)
-          if (!song) return <div className="aspect-square rounded-xl bg-muted" />
-          return (
-            <Tile
-              to={song.id}
-              cover={<Cover src={songCover(song)} name={song.title} />}
-              title={song.title}
-              sub={song.artist ?? ""}
-              onPlay={() => void playQueue(queue, { from: i, song })}
-            />
-          )
-        }}
-      </MusicTiles>
+    <Section title="Singles" note={plural(total, "song")}>
+      <SongRows count={total} at={at} queue={queue} onRange={show} menu={(song) => <SongMenu song={song} />} />
     </Section>
   )
 }
@@ -236,16 +208,17 @@ function Tile({ to, cover, title, sub, onPlay }: { to: string; cover: ReactNode;
     <div className="group relative">
       <Link to="/music/$id" params={{ id: to }} className="block">
         {cover}
-        <div className="mt-2 h-5 truncate text-sm font-medium">{title}</div>
-        <div className="h-4 truncate text-xs text-muted-foreground">{sub}</div>
+        <span className={named}>{title}</span>
+        <span className={about}>{sub}</span>
       </Link>
       <div className="pointer-events-none absolute inset-x-0 top-0 aspect-square">
         <button
           onClick={onPlay}
           aria-label={`Play ${title}`}
-          className="pointer-events-auto absolute right-2 bottom-2 flex size-10 items-center justify-center rounded-full bg-foreground text-background opacity-0 shadow-lg transition-opacity group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100"
+          title="Play"
+          className="pointer-events-auto absolute right-2.5 bottom-2.5 flex size-11 items-center justify-center rounded-full bg-foreground text-background opacity-0 shadow-lg transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
         >
-          <Play className="ml-0.5 size-4 fill-current" />
+          <Play className="ml-0.5 size-4.5 fill-current" />
         </button>
       </div>
     </div>
@@ -254,16 +227,14 @@ function Tile({ to, cover, title, sub, onPlay }: { to: string; cover: ReactNode;
 
 function Artists({ artists }: { artists: MusicArtist[] }) {
   return (
-    <MusicTiles count={artists.length} narrowest={150} keyOf={(i) => artists[i].id}>
+    <MusicTiles count={artists.length} keyOf={(i) => artists[i].id}>
       {(i) => {
         const a = artists[i]
         return (
-          <Link to="/music/$id" params={{ id: a.id }} className="block text-center">
+          <Link to="/music/$id" params={{ id: a.id }} className="group block text-center">
             <Cover src={coverOf(a)} name={a.name} round />
-            <div className="mt-2 h-5 truncate text-sm font-medium">{a.name}</div>
-            <div className="h-4 truncate text-xs text-muted-foreground">
-              {[a.albums && plural(a.albums, "album"), plural(a.songs, "song")].filter(Boolean).join(" · ")}
-            </div>
+            <span className={named}>{a.name}</span>
+            <span className={about}>{[a.albums && plural(a.albums, "album"), plural(a.songs, "song")].filter(Boolean).join(" · ")}</span>
           </Link>
         )
       }}
@@ -271,25 +242,28 @@ function Artists({ artists }: { artists: MusicArtist[] }) {
   )
 }
 
-function Playlists({ playlists }: { playlists: MusicPlaylist[] }) {
-  const navigate = useNavigate()
-  const create = useCreatePlaylist()
+function Playlists({ playlists, fresh }: { playlists: MusicPlaylist[]; fresh: PageAct }) {
+  const qc = useQueryClient()
+  if (!playlists.length)
+    return (
+      <Teach icon={ListMusic} title="No playlists yet" act={fresh}>
+        Put songs together for a moment: cooking, a long drive, falling asleep. Every song has “Add to a playlist” in its menu.
+      </Teach>
+    )
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-x-5 gap-y-7 max-sm:grid-cols-2 max-sm:gap-x-3">
-      {playlists.map((p) => (
-        <Link key={p.id} to="/music/$id" params={{ id: p.id }} className="min-w-0">
-          <PlaylistCover name={p.title} />
-          <div className="mt-2 truncate text-sm font-medium">{p.title}</div>
-          <div className="truncate text-xs text-muted-foreground">{plural(p.songs, "song")}</div>
-        </Link>
-      ))}
-      <button
-        onClick={() => create.mutate(undefined, { onSuccess: ({ id }) => void navigate({ to: "/music/$id", params: { id } }) })}
-        disabled={create.isPending}
-        className="flex aspect-square flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
-      >
-        <Plus className="size-5" /> New playlist
-      </button>
-    </div>
+    <MusicTiles count={playlists.length} keyOf={(i) => playlists[i].id}>
+      {(i) => {
+        const p = playlists[i]
+        return (
+          <Tile
+            to={p.id}
+            cover={<PlaylistCover name={p.title} covers={p.covers} />}
+            title={p.title}
+            sub={plural(p.songs, "song")}
+            onPlay={() => void playQueue(pagedQueue(qc, { playlist_id: p.id }))}
+          />
+        )
+      }}
+    </MusicTiles>
   )
 }

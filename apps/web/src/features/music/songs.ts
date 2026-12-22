@@ -1,7 +1,7 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query"
 import { api, apiUrl, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
-import type { MusicAlbum, Song } from "@/api/schema"
+import type { MusicCover, Song, SongSort } from "@/api/schema"
 import { thumbUrl } from "@/features/files/api"
 import { pageSize, type Page } from "@/lib/paged"
 
@@ -9,7 +9,7 @@ export type Upcoming = { size: () => Promise<number>; at: (index: number) => Pro
 
 export type Queue = () => Upcoming
 
-export type SongsView = { album_id?: string; artist_id?: string; playlist_id?: string; singles?: boolean; ids?: string[] }
+export type SongsView = { album_id?: string; artist_id?: string; playlist_id?: string; singles?: boolean; ids?: string[]; sort?: SongSort }
 
 const most = 500
 
@@ -19,9 +19,9 @@ const read = (view: SongsView, limit: number, offset: number) =>
 export const songsKey = (view: SongsView) => [...keys.songs, view]
 export const allSongsKey = (view: SongsView) => [...songsKey(view), "all"]
 
-export async function loadSongs(view: SongsView, limit: number, offset: number): Promise<Page<Song>> {
-  const { songs, total } = await read(view, limit, offset)
-  return { rows: songs, total }
+export async function loadSongs(view: SongsView, limit: number, offset: number): Promise<Page<Song, number>> {
+  const { songs, total, seconds } = await read(view, limit, offset)
+  return { rows: songs, total, more: seconds }
 }
 
 export type AllSongs = { songs: Song[]; seconds: number }
@@ -43,7 +43,7 @@ export const useMusic = (enabled = true) =>
 
 export function pagedQueue(qc: QueryClient, view: SongsView): Queue {
   return () => {
-    const taken = new Map<number, Page<Song>>()
+    const taken = new Map<number, Page<Song, number>>()
     const page = async (n: number) => {
       const known = taken.get(n)
       if (known) return known
@@ -66,7 +66,7 @@ export const queueOf =
   (songs: Song[]): Queue =>
   () => ({ size: async () => songs.length, at: async (index) => songs[index] })
 
-export const coverOf = ({ poster, poster_url, picture }: Pick<MusicAlbum, "poster" | "poster_url" | "picture">) =>
+export const coverOf = ({ poster, poster_url, picture }: MusicCover) =>
   poster
     ? apiUrl("/media/{key}", { key: poster.s })
     : (poster_url ?? (picture && thumbUrl({ id: picture.file_id, version: picture.version })))

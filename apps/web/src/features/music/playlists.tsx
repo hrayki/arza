@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ListPlus, Plus } from "lucide-react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { MoreHorizontal, Plus } from "lucide-react"
+import type { ReactNode } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { refresh } from "@/api/keys"
@@ -8,11 +10,15 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { askValue } from "@/components/confirm"
 import { useOpenEntity } from "@/lib/open-entity"
+import { playNext } from "./player"
 import { allSongsKey, useMusic, type AllSongs } from "./songs"
 
 type Change = (ids: string[]) => string[]
@@ -45,11 +51,11 @@ async function changePlaylist(id: string, change: Change) {
 const failed = (err: unknown) =>
   toast.error("Couldn't change the playlist", { description: err instanceof Error ? err.message : undefined })
 
-export function useCreatePlaylist() {
+function useCreatePlaylist() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (song: Song | undefined) => {
-      const playlist = await unwrap(api.POST("/api/v1/entities", { body: { type: "playlist", title: "New playlist" } }))
+    mutationFn: async ({ title, song }: { title: string; song?: Song }) => {
+      const playlist = await unwrap(api.POST("/api/v1/entities", { body: { type: "playlist", title } }))
       if (song) await changePlaylist(playlist.id, withLast(song.id))
       return playlist
     },
@@ -92,23 +98,61 @@ export function useArrange(playlist: string) {
   }
 }
 
-export function AddToPlaylist({ song }: { song: Song }) {
+export function SongMenu({ song, home, children }: { song: Song; home?: string; children?: ReactNode }) {
+  const goes = [
+    { id: song.album_id, says: "Go to the album" },
+    { id: song.artist_id, says: "Go to the artist" },
+  ]
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
-          aria-label={`Add ${song.title} to a playlist`}
-          title="Add to a playlist"
-          className="rounded-[3px] p-1 text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 max-md:p-2.5 max-md:opacity-100"
+          aria-label={`More for ${song.title}`}
+          title="More"
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:size-11 max-md:opacity-100"
         >
-          <ListPlus className="size-3.5" />
+          <MoreHorizontal className="size-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <Playlists song={song} />
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuItem
+          onSelect={() => {
+            playNext(song)
+            toast.success(`“${song.title}” plays next`)
+          }}
+        >
+          Play next
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>Add to a playlist</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+            <Playlists song={song} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {goes.map(
+          ({ id, says }) =>
+            id &&
+            id !== home && (
+              <DropdownMenuItem key={says} asChild>
+                <Link to="/music/$id" params={{ id }}>
+                  {says}
+                </Link>
+              </DropdownMenuItem>
+            ),
+        )}
+        {children}
       </DropdownMenuContent>
     </DropdownMenu>
   )
+}
+
+export function useNewPlaylist() {
+  const create = useCreatePlaylist()
+  const navigate = useNavigate()
+  return async () => {
+    const title = (await askValue("New playlist", { label: "Name", action: "Create" }))?.trim()
+    if (title) create.mutate({ title }, { onSuccess: ({ id }) => void navigate({ to: "/music/$id", params: { id } }) })
+  }
 }
 
 function Playlists({ song }: { song: Song }) {
@@ -128,14 +172,18 @@ function Playlists({ song }: { song: Song }) {
   })
   return (
     <>
-      <DropdownMenuLabel>Add to a playlist</DropdownMenuLabel>
       {data?.playlists.map((p) => (
         <DropdownMenuItem key={p.id} onSelect={() => add.mutate(p)}>
           <span className="max-w-64 truncate">{p.title}</span>
         </DropdownMenuItem>
       ))}
       {data && data.playlists.length > 0 && <DropdownMenuSeparator />}
-      <DropdownMenuItem onSelect={() => create.mutate(song, { onSuccess: (p) => said(p.id, p.title) })}>
+      <DropdownMenuItem
+        onSelect={async () => {
+          const title = (await askValue("New playlist", { label: "Name", action: "Create" }))?.trim()
+          if (title) create.mutate({ title, song }, { onSuccess: (p) => said(p.id, p.title) })
+        }}
+      >
         <Plus className="size-3.5" />
         New playlist
       </DropdownMenuItem>
