@@ -179,7 +179,7 @@ func TestCleanupDeletesOnlyWhatNothingNeeds(t *testing.T) {
 	_, err := l.EditText(owner, note.ID, FileEditInput{Mode: "append", NewText: "second"})
 	l.ok(err)
 	trashed := l.upload("b.txt", []byte("trashed"))
-	l.ok(l.DeleteEntity(owner, trashed.ID))
+	l.trash(trashed.ID)
 	sending := l.sent("c.txt", "sending")
 	l.ok(l.blobs.Put(owner, l.one(`SELECT key FROM uploads WHERE id = ?`, sending.String()), []byte("sending"), ""))
 	poster, oldPoster := strings.Repeat("ab", 20)+"-s.jpg", strings.Repeat("cd", 20)+"-l.jpg"
@@ -213,7 +213,7 @@ func TestPurgingAFileDeletesItsContentAndVersions(t *testing.T) {
 	e := l.upload("a.txt", []byte("first"))
 	_, err := l.EditText(owner, e.ID, FileEditInput{Mode: "append", NewText: "second"})
 	l.ok(err)
-	l.ok(l.DeleteEntity(owner, e.ID))
+	l.trash(e.ID)
 	l.ok(l.RunMaintenance(context.Background(), after(TrashRetention+time.Hour)))
 	if keys := l.blobKeys(); keys != "" {
 		t.Fatalf("left behind: %s", keys)
@@ -369,7 +369,7 @@ func TestDeletingDuringAnExportTakesNothingFromIt(t *testing.T) {
 	l.ok(l.ExportZip(owner, writerFunc(func(p []byte) (int, error) {
 		if !disturbed {
 			disturbed = true
-			l.ok(l.DeleteEntity(owner, kept.ID))
+			l.trash(kept.ID)
 			l.ok(l.purgeTrash(context.Background(), after(time.Hour)))
 			l.item("note", "Written during the export", nil)
 		}
@@ -449,7 +449,7 @@ func TestTurningAPhotoBackGivesTheUploadedOne(t *testing.T) {
 func TestADeletedFileIsNotRead(t *testing.T) {
 	l := newLibrary(t)
 	song := l.upload("song.mp3", []byte("a song"))
-	l.ok(l.DeleteEntity(owner, song.ID))
+	l.trash(song.ID)
 	err := l.saveReading(access.AsServer(owner), song, files.Result{Kind: "audio", Thumb: picture(t, 4, 4)}, nil)
 	if domain.ReasonOf(err) != domain.Missing || l.blobKeys() != song.Metadata["key"] {
 		t.Fatalf("reading a file that was deleted meanwhile: %v, stored %s", err, l.blobKeys())

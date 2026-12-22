@@ -89,7 +89,7 @@ func TestFilesComeNewestFirstAPageAtATime(t *testing.T) {
 	third := l.file("third.pdf", domain.FilePDF, &inside)
 	fourth := l.file("fourth.pdf", domain.FilePDF, &folder)
 	fifth := l.file("fifth.txt", domain.FileText, nil)
-	l.ok(l.DeleteEntity(owner, l.file("gone.pdf", domain.FilePDF, nil)))
+	l.trash(l.file("gone.pdf", domain.FilePDF, nil))
 
 	read := func(q FilesQuery) (ids []uuid.UUID, total int) {
 		t.Helper()

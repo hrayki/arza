@@ -339,21 +339,21 @@ func TestUndoingAnOldDeletionBringsBackNothingDeletedSince(t *testing.T) {
 		return domain.ReasonOf(err) == domain.Missing
 	}
 
-	l.ok(l.DeleteEntity(owner, folder.ID))
+	l.trash(folder.ID)
 	first := l.last(folder.ID)
 	_, err = l.RestoreEntity(owner, note.ID)
 	l.ok(err)
-	l.ok(l.DeleteEntity(owner, note.ID))
+	l.trash(note.ID)
 	l.ok(l.UndoActivity(owner, first.ID))
 	if inTrash(folder.ID) || !inTrash(note.ID) {
 		t.Fatal("undoing the folder's deletion brought back a note deleted on its own afterwards")
 	}
 
-	l.ok(l.DeleteEntity(owner, folder.ID))
+	l.trash(folder.ID)
 	second := l.last(folder.ID)
 	_, err = l.RestoreEntity(owner, folder.ID)
 	l.ok(err)
-	l.ok(l.DeleteEntity(owner, folder.ID))
+	l.trash(folder.ID)
 	if err := l.UndoActivity(owner, second.ID); domain.ReasonOf(err) != domain.BadInput || !inTrash(folder.ID) {
 		t.Fatalf("undoing a deletion that was already reversed: %v", err)
 	}

@@ -220,7 +220,7 @@ func TestSeriesEditsKeepMembersTheCallerCannotSee(t *testing.T) {
 	}
 	same(order(), books[1], books[0], books[2], books[3], books[4])
 
-	if err := h.svc.DeleteEntity(uctx, books[2]); err != nil {
+	if _, err := h.svc.DeleteEntity(uctx, books[2]); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.svc.SetSeriesItems(uctx, ser.ID, entries(books[0], books[1], books[3], books[4])); err != nil {

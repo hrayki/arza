@@ -61,6 +61,12 @@ func (b *builder) ok(err error) {
 	}
 }
 
+func (b *builder) delete(id uuid.UUID) {
+	b.t.Helper()
+	_, err := b.svc.DeleteEntity(b.owner, id)
+	b.ok(err)
+}
+
 func (b *builder) name(name string, id uuid.UUID) uuid.UUID {
 	if _, taken := b.lib.names[name]; taken {
 		b.t.Fatalf("two things are called %s", name)
@@ -397,19 +403,19 @@ func (b *builder) schedule() {
 
 func (b *builder) trash() {
 	old := b.name("trashed", b.item("note", "Old list", nil, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, old))
+	b.delete(old)
 	quiet := b.hide("trashed_diary", add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar old diary", Locked: true}))
-	b.ok(b.svc.DeleteEntity(b.owner, quiet))
+	b.delete(quiet)
 
 	attic := b.name("attic", b.item("folder", "Attic", nil, nil))
 	b.name("attic_note", b.item("note", "Dusty note", &attic, nil))
 	b.hide("attic_diary", add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar attic diary", ParentID: &attic, Locked: true}))
-	b.ok(b.svc.DeleteEntity(b.owner, attic))
+	b.delete(attic)
 	b.lib.names["attic_deleted"] = lastActivity(b.t, b.svc, b.owner, &attic).ID.String()
 
 	cellar := b.hide("cellar", add(b.t, b.svc, service.CreateEntityInput{Type: "folder", Title: "Zanzibar cellar", Locked: true}))
 	b.hide("cellar_note", b.item("note", "Zanzibar cellar note", &cellar, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, cellar))
+	b.delete(cellar)
 
 	mine, err := b.svc.CreateEntity(b.ai, service.CreateEntityInput{Type: "folder", Title: "Made by the AI"})
 	b.ok(err)
@@ -419,13 +425,13 @@ func (b *builder) trash() {
 
 	tail := b.name("shed", b.item("folder", "Shed", nil, nil))
 	b.name("shed_note", b.item("note", "Rake", &tail, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, tail))
+	b.delete(tail)
 	b.lib.names["shed_deleted"] = lastActivity(b.t, b.svc, b.owner, &tail).ID.String()
 
 	gone := b.lib.names
 	gone["purged"] = add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar purged diary", Locked: true}).String()
 	b.lib.hidden = append(b.lib.hidden, gone["purged"])
-	b.ok(b.svc.DeleteEntity(b.owner, uuid.MustParse(gone["purged"])))
+	b.delete(uuid.MustParse(gone["purged"]))
 	asServer(b.t, b.svc, func(tx *store.Admin) error {
 		return tx.Purge(context.Background(), []uuid.UUID{uuid.MustParse(gone["purged"])})
 	})

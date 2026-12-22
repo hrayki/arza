@@ -502,6 +502,12 @@ data class CreateTokenResponse(
 )
 
 @Serializable
+data class Deleted(
+    /** How many items were inside it and went along. */
+    val inside: Int = 0,
+)
+
+@Serializable
 enum class Direction(override val value: String) : Coded {
     @SerialName("in") In("in"),
     @SerialName("out") Out("out"),
@@ -1099,13 +1105,26 @@ enum class LiveAction(override val value: String) : Coded {
 @Serializable
 data class LiveEvent(
     val action: LiveAction? = null,
+    /** What was written of an item. Missing when it could be anything. */
+    val fields: List<LivePart> = emptyList(),
     /** The item that changed. Missing when several did. */
     val id: String? = null,
     /** The folder, show or podcast it is in. */
     @SerialName("parent_id") val parentId: String? = null,
     /** What changed: a type of item, or something that isn't an item. */
     val type: LiveTopic? = null,
+    /** The item's version after the change. */
+    val version: Int? = null,
 )
+
+@Serializable
+enum class LivePart(override val value: String) : Coded {
+    @SerialName("title") Title("title"),
+    @SerialName("body") Body("body"),
+    @SerialName("properties") Properties("properties"),
+    @SerialName("place") Place("place"),
+    @SerialName("locked") Locked("locked"),
+}
 
 @Serializable
 enum class LiveTopic(override val value: String) : Coded {
@@ -1269,6 +1288,8 @@ data class MusicStatsSummary(
 data class NewArticle(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1280,6 +1301,8 @@ data class NewArticle(
 data class NewArtist(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1290,6 +1313,8 @@ data class NewArtist(
 data class NewBook(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: BookProperties? = null,
@@ -1300,6 +1325,8 @@ data class NewBook(
 @Serializable(with = NewEntitySerializer::class)
 sealed interface NewEntity : Typed {
     val body: String?
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    val id: String?
     val locked: Boolean?
     val parentId: String?
     val title: String
@@ -1331,6 +1358,8 @@ object NewEntitySerializer :
 data class NewEpisode(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: EpisodeProperties? = null,
@@ -1342,6 +1371,8 @@ data class NewEpisode(
 data class NewEvent(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: EventProperties? = null,
@@ -1353,6 +1384,8 @@ data class NewEvent(
 data class NewFileFolder(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1363,6 +1396,8 @@ data class NewFileFolder(
 data class NewFolder(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1373,6 +1408,8 @@ data class NewFolder(
 data class NewGame(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: GameProperties? = null,
@@ -1384,6 +1421,8 @@ data class NewGame(
 data class NewMovie(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1395,6 +1434,8 @@ data class NewMovie(
 data class NewNote(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: NoteProperties? = null,
@@ -1406,6 +1447,8 @@ data class NewNote(
 data class NewPlaylist(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1416,6 +1459,8 @@ data class NewPlaylist(
 data class NewPodcast(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1427,6 +1472,8 @@ data class NewPodcast(
 data class NewSeries(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: SeriesProperties? = null,
@@ -1438,6 +1485,8 @@ data class NewSeries(
 data class NewShow(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1449,6 +1498,8 @@ data class NewShow(
 data class NewTask(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TaskProperties? = null,
@@ -2585,9 +2636,7 @@ abstract class Endpoints {
     suspend fun createEntity(body: NewEntity): Entity = wire.decodeFromString(send("POST", address("/api/v1/entities"), wire.encodeToString(body)))
 
     /** Move an item to the trash. What is inside it goes along. */
-    suspend fun deleteEntity(id: String) {
-        send("DELETE", address("/api/v1/entities/${segment(id)}"))
-    }
+    suspend fun deleteEntity(id: String): Deleted = wire.decodeFromString(send("DELETE", address("/api/v1/entities/${segment(id)}")))
 
     /** Read an item and its links */
     suspend fun getEntity(id: String): GetEntityResponse = wire.decodeFromString(send("GET", address("/api/v1/entities/${segment(id)}")))
@@ -2690,7 +2739,7 @@ abstract class Endpoints {
     /** List events and tasks between two days. Repeating events are listed once for each day they fall on. */
     suspend fun listSchedule(from: String? = null, to: String? = null, tz: String? = null): List<ScheduleItem> = wire.decodeFromString(send("GET", address("/api/v1/schedule", "from" to from, "to" to to, "tz" to tz)))
 
-    /** Search titles and text */
+    /** Search titles and text. A web address finds the article saved from it first. */
     suspend fun searchEntities(q: String? = null, type: List<EntityType>? = null, kind: FileKind? = null, limit: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/search", "q" to q, "type" to type, "kind" to kind, "limit" to limit)))
 
     /** List series */

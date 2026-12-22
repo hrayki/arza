@@ -1097,7 +1097,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search titles and text */
+        /**
+         * Search titles and text
+         * @description A web address finds the article saved from it first.
+         */
         get: operations["searchEntities"];
         put?: never;
         post?: never;
@@ -1727,6 +1730,13 @@ export interface components {
             item: components["schemas"]["APIToken"];
             token: string;
         };
+        Deleted: {
+            /**
+             * Format: int32
+             * @description How many items were inside it and went along.
+             */
+            inside: number;
+        };
         /** @enum {string} */
         Direction: "in" | "out";
         DisableTOTPRequest: {
@@ -2179,13 +2189,22 @@ export interface components {
         LiveAction: "created" | "updated" | "deleted" | "undone" | "read";
         LiveEvent: {
             action: components["schemas"]["LiveAction"];
+            /** @description What was written of an item. Missing when it could be anything. */
+            fields?: components["schemas"]["LivePart"][];
             /** @description The item that changed. Missing when several did. */
             id?: string;
             /** @description The folder, show or podcast it is in. */
             parent_id?: string;
             /** @description What changed: a type of item, or something that isn't an item. */
             type: components["schemas"]["LiveTopic"];
+            /**
+             * Format: int32
+             * @description The item's version after the change.
+             */
+            version?: number;
         };
+        /** @enum {string} */
+        LivePart: "title" | "body" | "properties" | "place" | "locked";
         /** @enum {string} */
         LiveTopic: "folder" | "note" | "event" | "task" | "file" | "file_folder" | "movie" | "show" | "book" | "game" | "podcast" | "article" | "episode" | "series" | "album" | "track" | "artist" | "playlist" | "settings" | "activity" | "import" | "music_listen" | "notification";
         MemberBefore: {
@@ -2327,6 +2346,8 @@ export interface components {
         NewEntity: components["schemas"]["NewFolder"] | components["schemas"]["NewNote"] | components["schemas"]["NewEvent"] | components["schemas"]["NewTask"] | components["schemas"]["NewFileFolder"] | components["schemas"]["NewMovie"] | components["schemas"]["NewShow"] | components["schemas"]["NewBook"] | components["schemas"]["NewGame"] | components["schemas"]["NewPodcast"] | components["schemas"]["NewArticle"] | components["schemas"]["NewEpisode"] | components["schemas"]["NewSeries"] | components["schemas"]["NewArtist"] | components["schemas"]["NewPlaylist"];
         NewEntityFields: {
             body?: string;
+            /** @description Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+            id?: string;
             locked?: boolean;
             parent_id?: string;
             title: string;
@@ -3206,6 +3227,7 @@ export type CompleteTaskRequest = components['schemas']['CompleteTaskRequest'];
 export type Cover = components['schemas']['Cover'];
 export type CreateTokenRequest = components['schemas']['CreateTokenRequest'];
 export type CreateTokenResponse = components['schemas']['CreateTokenResponse'];
+export type Deleted = components['schemas']['Deleted'];
 export type Direction = components['schemas']['Direction'];
 export type DisableTotpRequest = components['schemas']['DisableTOTPRequest'];
 export type EnableTotpRequest = components['schemas']['EnableTOTPRequest'];
@@ -3253,6 +3275,7 @@ export type LinkUse = components['schemas']['LinkUse'];
 export type LinkedItem = components['schemas']['LinkedItem'];
 export type LiveAction = components['schemas']['LiveAction'];
 export type LiveEvent = components['schemas']['LiveEvent'];
+export type LivePart = components['schemas']['LivePart'];
 export type LiveTopic = components['schemas']['LiveTopic'];
 export type MemberBefore = components['schemas']['MemberBefore'];
 export type MovieEntity = components['schemas']['MovieEntity'];
@@ -3967,6 +3990,7 @@ export interface operations {
             /** @description No Content */
             204: {
                 headers: {
+                    "Clear-Site-Data"?: string;
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
@@ -4320,12 +4344,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Deleted"];
+                };
             };
             /** @description Error */
             default: {

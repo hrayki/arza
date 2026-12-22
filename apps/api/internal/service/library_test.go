@@ -61,6 +61,12 @@ func (l *testLibrary) ok(err error) {
 	}
 }
 
+func (l *testLibrary) trash(id uuid.UUID) {
+	l.t.Helper()
+	_, err := l.DeleteEntity(owner, id)
+	l.ok(err)
+}
+
 func (l *testLibrary) sql(query string, args ...any) {
 	l.t.Helper()
 	_, err := l.db.Exec(query, args...)

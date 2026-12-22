@@ -60,6 +60,7 @@ func described() huma.Config {
 	closed[catalog.Kind](r)
 	closed[live.Topic](r)
 	closed[live.Action](r)
+	closed[live.Part](r)
 	closed[updater.State](r)
 	closed[service.Direction](r)
 	closed[service.Theme](r)
@@ -87,6 +88,7 @@ var clearer = map[reflect.Type]string{
 	reflect.TypeFor[live.Event]():      "LiveEvent",
 	reflect.TypeFor[live.Action]():     "LiveAction",
 	reflect.TypeFor[live.Topic]():      "LiveTopic",
+	reflect.TypeFor[live.Part]():       "LivePart",
 	reflect.TypeFor[updater.Status]():  "UpdateStatus",
 	reflect.TypeFor[updater.State]():   "UpdateState",
 }

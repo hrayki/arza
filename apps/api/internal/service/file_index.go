@@ -199,6 +199,7 @@ func (s *Service) saveReading(ctx context.Context, e *domain.Entity, found files
 	if err != nil {
 		return err
 	}
+	s.publish(domain.TypeFile, e.ID, e.ParentID, live.Updated)
 	if action != "" {
 		s.publish(domain.TypeTrack, track, nil, action)
 	}

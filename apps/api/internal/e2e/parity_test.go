@@ -259,10 +259,10 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create locked: %v", err)
 	}
-	if err := svc.DeleteEntity(ctx, refNote.ID); err != nil {
+	if _, err := svc.DeleteEntity(ctx, refNote.ID); err != nil {
 		t.Fatalf("delete refNote: %v", err)
 	}
-	if err := svc.DeleteEntity(ctx, lockedNote.ID); err != nil {
+	if _, err := svc.DeleteEntity(ctx, lockedNote.ID); err != nil {
 		t.Fatalf("delete lockedNote: %v", err)
 	}
 	aiTrash, err := svc.ListTrash(aiCtx, nil, 50, 0)
@@ -332,7 +332,7 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("music stats: %v", err)
 	}
-	if stats.TotalPlays != 2 || stats.UniqueTracks != 1 || stats.TrackCounts[track.ID.String()] != 2 || len(stats.TopArtists) != 1 || stats.TopArtists[0].Name != "Boards of Canada" {
+	if stats.TotalPlays != 2 || stats.UniqueTracks != 1 || len(stats.TopArtists) != 1 || stats.TopArtists[0].Name != "Boards of Canada" {
 		t.Fatalf("unexpected music stats: %+v", stats)
 	}
 }

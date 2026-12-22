@@ -3,16 +3,19 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type CreateEntityInput struct {
+	ID         *uuid.UUID     `json:"id,omitempty" doc:"Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one."`
 	Type       domain.Type    `json:"type"`
 	Title      string         `json:"title"`
 	Body       *string        `json:"body,omitempty"`
@@ -33,13 +36,29 @@ type UpdateEntityInput struct {
 
 func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*domain.Entity, error) {
 	var e *domain.Entity
+	made := false
 	if err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		if in.ID != nil {
+			if !tx.Who().SeesLocked() {
+				return domain.ErrForbidden
+			}
+			e, err = tx.GetEntity(ctx, *in.ID, true)
+			if err == nil && e.Type != in.Type {
+				return domain.Invalid("id", "belongs to another item")
+			}
+			if !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+		}
 		e, err = createEntity(ctx, tx, in)
+		made = true
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	s.publish(e.Type, e.ID, e.ParentID, live.Created)
+	if made {
+		s.publish(e.Type, e.ID, e.ParentID, live.Created)
+	}
 	return e, nil
 }
 
@@ -69,8 +88,12 @@ func createEntity(ctx context.Context, tx *store.Tx, in CreateEntityInput) (*dom
 		}
 		body = &b
 	}
+	id := domain.NewID()
+	if in.ID != nil {
+		id = *in.ID
+	}
 	e := &domain.Entity{
-		ID:         domain.NewID(),
+		ID:         id,
 		Type:       t.Name,
 		Title:      strings.TrimSpace(in.Title),
 		Body:       body,
@@ -116,10 +139,28 @@ func (s *Service) GetEntity(ctx context.Context, id uuid.UUID) (*domain.Entity, 
 }
 
 func (s *Service) UpdateEntity(ctx context.Context, id uuid.UUID, in UpdateEntityInput) (*domain.Entity, error) {
-	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) { return updateEntity(ctx, tx, id, in) })
+	return s.changeParts(ctx, in.parts(), func(tx *store.Tx) (*domain.Entity, error) { return updateEntity(ctx, tx, id, in) })
+}
+
+func (in UpdateEntityInput) parts() []live.Part {
+	var out []live.Part
+	for part, given := range map[live.Part]bool{
+		live.Title: in.Title != nil, live.Body: in.Body != nil, live.Properties: len(in.Properties) > 0,
+		live.Place: in.MoveTo != nil || in.ClearParent, live.Locked: in.Locked != nil,
+	} {
+		if given {
+			out = append(out, part)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (s *Service) changeEntity(ctx context.Context, change func(tx *store.Tx) (*domain.Entity, error)) (*domain.Entity, error) {
+	return s.changeParts(ctx, nil, change)
+}
+
+func (s *Service) changeParts(ctx context.Context, parts []live.Part, change func(tx *store.Tx) (*domain.Entity, error)) (*domain.Entity, error) {
 	var e *domain.Entity
 	err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
 		e, err = change(tx)
@@ -128,7 +169,7 @@ func (s *Service) changeEntity(ctx context.Context, change func(tx *store.Tx) (*
 	if err != nil {
 		return nil, err
 	}
-	s.publish(e.Type, e.ID, e.ParentID, live.Updated)
+	s.tell(live.Event{Type: live.Topic(e.Type), Action: live.Updated, Version: e.Version, Fields: parts}, e.ID, e.ParentID)
 	return e, nil
 }
 
@@ -211,8 +252,13 @@ func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateE
 	return tx.GetEntity(ctx, id, false)
 }
 
-func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
+type Deleted struct {
+	Inside int `json:"inside" doc:"How many items were inside it and went along."`
+}
+
+func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) (*Deleted, error) {
 	var e *domain.Entity
+	gone := &Deleted{}
 	err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
 		if e, err = tx.GetEntity(ctx, id, false); err != nil {
 			return err
@@ -220,23 +266,25 @@ func (s *Service) DeleteEntity(ctx context.Context, id uuid.UUID) error {
 		if isBuiltinFolder(e) {
 			return domain.Invalid("id", "built-in folders cannot be deleted")
 		}
-		return trash(ctx, tx, e)
+		along, err := trash(ctx, tx, e)
+		gone.Inside = len(along)
+		return err
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.publish(e.Type, id, e.ParentID, live.Deleted)
-	return nil
+	return gone, nil
 }
 
-func trash(ctx context.Context, tx *store.Tx, e *domain.Entity) error {
+func trash(ctx context.Context, tx *store.Tx, e *domain.Entity) ([]uuid.UUID, error) {
 	along, err := tx.Trash(ctx, e.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	changes := subject(e)
 	changes.Cascade = along
-	return tx.Record(ctx, &e.ID, domain.ActionDeleted, changes)
+	return along, tx.Record(ctx, &e.ID, domain.ActionDeleted, changes)
 }
 
 func restore(ctx context.Context, tx *store.Tx, id uuid.UUID, deletion *uuid.UUID) (*domain.Entity, error) {
@@ -301,7 +349,39 @@ func (s *Service) Search(ctx context.Context, query string, types []domain.Type,
 	if err := knownTypes(types); err != nil {
 		return nil, err
 	}
-	return view.SearchEntities(ctx, query, types, kind, limit)
+	found, err := view.SearchEntities(ctx, query, types, kind, limit)
+	if err != nil || kind != "" || (len(types) > 0 && !slices.Contains(types, domain.TypeArticle)) {
+		return found, err
+	}
+	saved, err := s.savedFrom(ctx, view, query)
+	if err != nil || saved == nil {
+		return found, err
+	}
+	others := slices.DeleteFunc(found, func(e domain.EntitySummary) bool { return e.ID == saved.ID })
+	found = append([]domain.EntitySummary{*saved}, others...)
+	if limit > 0 {
+		found = found[:min(limit, len(found))]
+	}
+	return found, nil
+}
+
+func (s *Service) savedFrom(ctx context.Context, view *store.Queries, address string) (*domain.EntitySummary, error) {
+	link, err := catalog.CanonicalURL(address)
+	if err != nil {
+		return nil, nil
+	}
+	known, err := view.FindByExternalID(ctx, s.providerFor(catalog.KindArticle).Name(), link)
+	if err != nil || known == nil {
+		return nil, err
+	}
+	items, err := view.SummariesOf(ctx, []uuid.UUID{known.ID})
+	if err != nil {
+		return nil, err
+	}
+	if item, ok := items[known.ID]; ok {
+		return &item, nil
+	}
+	return nil, nil
 }
 
 func (s *Service) editBody(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {

@@ -347,7 +347,7 @@ func TestAIRelationsLeaveOutLockedAndTrashedItems(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := svc.DeleteEntity(uctx, trashed.ID); err != nil {
+	if _, err := svc.DeleteEntity(uctx, trashed.ID); err != nil {
 		t.Fatal(err)
 	}
 	rels, err := svc.ListRelations(actx, note.ID)

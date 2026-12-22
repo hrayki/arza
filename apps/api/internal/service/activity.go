@@ -117,7 +117,8 @@ func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Act
 		if live, err := tx.IsLive(ctx, id); err != nil || !live {
 			return cur.Type, err
 		}
-		return cur.Type, trash(ctx, tx, cur)
+		_, err := trash(ctx, tx, cur)
+		return cur.Type, err
 	case domain.ActionDeleted:
 		_, err := restore(ctx, tx, id, &act.ID)
 		return cur.Type, err
@@ -125,7 +126,8 @@ func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Act
 		changes := domain.Read[domain.Changes](act.Changes)
 		switch {
 		case changes.Restored:
-			return cur.Type, trash(ctx, tx, cur)
+			_, err := trash(ctx, tx, cur)
+			return cur.Type, err
 		case changes.TracksBefore != nil:
 			return cur.Type, undoMembers(ctx, tx, cur, tracksOf, slotsBefore(changes.TracksBefore))
 		case changes.SeriesBefore != nil:

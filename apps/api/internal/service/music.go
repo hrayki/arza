@@ -174,8 +174,19 @@ func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, t
 		if e.Type != domain.TypePlaylist {
 			return domain.Invalid("id", "not a playlist")
 		}
+		members, err := tx.Members(ctx, playlistID, domain.RelationInPlaylist)
+		if err != nil {
+			return err
+		}
+		trashed := map[uuid.UUID]bool{}
+		for _, m := range members {
+			trashed[m.ID] = m.Trashed && !m.Hidden
+		}
 		var chosen []slot
 		for i, id := range trackIDs {
+			if trashed[id] {
+				continue
+			}
 			t, err := tx.GetEntity(ctx, id, false)
 			if errors.Is(err, domain.ErrNotFound) || (err == nil && t.Type != domain.TypeTrack) {
 				return domain.Invalid("track_ids", "%s is not a track", id)
