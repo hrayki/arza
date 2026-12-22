@@ -1,221 +1,41 @@
 [
   {
-    "created_at": "2026-12-22T05:29:38.255110774Z",
-    "id": "01a29c3a-06cf-71a0-a175-b991dd306cb2",
-    "locked": true,
-    "metadata": {},
-    "properties": {
-      "pinned": true
-    },
-    "title": "Zanzibar diary",
-    "type": "note",
-    "updated_at": "2026-12-22T05:29:38.260521716Z",
-    "version": 2
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.255798434Z",
-    "id": "01a29c3a-06cf-7c24-8865-837551d7b3b6",
+    "created_at": "2026-12-22T08:58:02.454840884Z",
+    "id": "01a29cf8-d356-7ccd-9ba6-c5de61f8e302",
     "locked": true,
     "metadata": {},
     "properties": {},
     "title": "Zanzibar journal",
     "type": "folder",
-    "updated_at": "2026-12-22T05:29:38.781623893Z",
+    "updated_at": "2026-12-22T08:58:03.38242925Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.256429774Z",
-    "id": "01a29c3a-06d0-75f3-90d6-2e00c7b5d2ce",
+    "created_at": "2026-12-22T08:58:02.455499174Z",
+    "id": "01a29cf8-d357-7675-bc3d-c399161c6ee2",
     "metadata": {},
-    "parent_id": "01a29c3a-06cf-7c24-8865-837551d7b3b6",
+    "parent_id": "01a29cf8-d356-7ccd-9ba6-c5de61f8e302",
     "properties": {},
     "title": "Zanzibar drafts",
     "type": "folder",
-    "updated_at": "2026-12-22T05:29:38.256429774Z",
+    "updated_at": "2026-12-22T08:58:02.455499174Z",
     "version": 1
   },
   {
-    "created_at": "2026-12-22T05:29:38.257064034Z",
-    "id": "01a29c3a-06d1-705f-948f-bc4df1027d25",
-    "metadata": {},
-    "parent_id": "01a29c3a-06d0-75f3-90d6-2e00c7b5d2ce",
-    "properties": {
-      "pinned": true
-    },
-    "title": "Zanzibar entry",
-    "type": "note",
-    "updated_at": "2026-12-22T05:29:38.257064034Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.258250955Z",
-    "id": "01a29c3a-06d2-7331-892a-bc3cdecba44b",
+    "created_at": "2026-12-22T08:58:02.486043877Z",
+    "id": "01a29cf8-d376-700e-b48d-9c63c90cc0d0",
     "locked": true,
     "metadata": {},
-    "parent_id": "01a29c3a-06d1-79ea-bdec-65c2db2b94de",
+    "parent_id": "01a29cf8-d354-70bb-a3ce-55e52743202b",
     "properties": {},
-    "title": "Zanzibar visa",
-    "type": "note",
-    "updated_at": "2026-12-22T05:29:38.782210573Z",
+    "title": "Zanzibar album",
+    "type": "file_folder",
+    "updated_at": "2026-12-22T08:58:03.384690011Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.275832232Z",
-    "id": "01a29c3a-06e3-760d-b979-03d025ae8a4c",
-    "locked": true,
-    "metadata": {
-      "indexed": true,
-      "key": "files/01a29c3a-06e3-760d-b979-03d025ae8a4c/original.txt",
-      "kind": "text",
-      "mime": "text/plain",
-      "original_name": "Zanzibar passport.txt",
-      "sha256": "6c629f395162a575921fa724bd561becf178fbc26c494fda247dea950ca4233d",
-      "size": 29
-    },
-    "parent_id": "01a29c3a-06d7-701c-b16f-8672f4ab64ed",
-    "properties": {},
-    "title": "Zanzibar passport.txt",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.783294374Z",
-    "version": 2
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.277064883Z",
-    "id": "01a29c3a-06e4-790f-b2c4-e34e12257896",
-    "metadata": {
-      "indexed": true,
-      "key": "files/01a29c3a-06e4-790f-b2c4-e34e12257896/original.txt",
-      "kind": "text",
-      "mime": "text/plain",
-      "original_name": "Zanzibar keys.txt",
-      "sha256": "274710099b4e698cc91b786b00387bcdc2a024e4c26d1c5f5dd4764baead4f79",
-      "size": 18
-    },
-    "parent_id": "01a29c3a-06d8-7372-a316-3a8f4e31cea6",
-    "properties": {},
-    "title": "Zanzibar keys.txt",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.277064883Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.279516704Z",
-    "id": "01a29c3a-06e7-70d7-be5d-1b64cb1c021d",
-    "metadata": {
-      "indexed": true,
-      "key": "files/01a29c3a-06e7-70d7-be5d-1b64cb1c021d/original.pdf",
-      "kind": "pdf",
-      "mime": "application/pdf",
-      "original_name": "Zanzibar deed.pdf",
-      "pages": 2,
-      "sha256": "9342ca7add5161e8e4c88f17b9cf97366b17956229b2fe112293f07328aa7864",
-      "size": 860,
-      "thumb": "files/01a29c3a-06e7-70d7-be5d-1b64cb1c021d/thumb-93c7ca1b.jpg"
-    },
-    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
-    "properties": {},
-    "title": "Zanzibar deed.pdf",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.279516704Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.281989485Z",
-    "id": "01a29c3a-06e9-7891-8c19-6149f18f423e",
-    "metadata": {
-      "duration": 0.4,
-      "indexed": true,
-      "key": "files/01a29c3a-06e9-7891-8c19-6149f18f423e/original.wav",
-      "kind": "audio",
-      "mime": "audio/wav",
-      "original_name": "Zanzibar tape.wav",
-      "sha256": "d123b56f89c27fc2f58a3c1b729d799c92870b66f4f57139b03ffe967deea7e4",
-      "size": 6444
-    },
-    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
-    "properties": {},
-    "title": "Zanzibar tape.wav",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.281989485Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.283402115Z",
-    "id": "01a29c3a-06ea-7ebd-a463-86432d51810a",
-    "metadata": {
-      "dhash": "0000000000000000",
-      "height": 25,
-      "indexed": true,
-      "key": "files/01a29c3a-06ea-7ebd-a463-86432d51810a/original.png",
-      "kind": "image",
-      "mime": "image/png",
-      "original_name": "Zanzibar scan.png",
-      "sha256": "c745b90bcecba38bff21cef84b26a7bbcce6f2af83dd1248831aa78b9bc1491b",
-      "size": 134,
-      "thumb": "files/01a29c3a-06ea-7ebd-a463-86432d51810a/thumb-318d56ac.jpg",
-      "width": 50
-    },
-    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
-    "properties": {},
-    "title": "Zanzibar scan.png",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.283402115Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.291187249Z",
-    "id": "01a29c3a-06f2-7a3b-b11d-721803b4024d",
-    "locked": true,
-    "metadata": {
-      "dhash": "0000000000000000",
-      "height": 32,
-      "indexed": true,
-      "key": "files/01a29c3a-06f2-7a3b-b11d-721803b4024d/original.png",
-      "kind": "image",
-      "mime": "image/png",
-      "original_name": "Zanzibar sunset.png",
-      "sha256": "5ee1d5dfdba8d85e7cdbe8f6ce55af501614a5480dbd433de8256df3f0c8b6e7",
-      "size": 146,
-      "taken_at": "2025-12-22T05:29:38.780996603Z",
-      "thumb": "files/01a29c3a-06f2-7a3b-b11d-721803b4024d/thumb-a3c1acd5.jpg",
-      "width": 64
-    },
-    "parent_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
-    "properties": {
-      "favourite": true
-    },
-    "title": "Zanzibar sunset.png",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.784386614Z",
-    "version": 3
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.292512739Z",
-    "id": "01a29c3a-06f4-70f1-a893-eb9c2075e2ff",
-    "metadata": {
-      "dhash": "0000000000000000",
-      "height": 32,
-      "indexed": true,
-      "key": "files/01a29c3a-06f4-70f1-a893-eb9c2075e2ff/original.png",
-      "kind": "image",
-      "mime": "image/png",
-      "original_name": "Zanzibar harbour.png",
-      "sha256": "27308dbb13dea1bd97ab8427a51b96304e0b5af9faa662e9caff327ab35910b4",
-      "size": 147,
-      "taken_at": "2023-12-22T05:29:38.781087843Z",
-      "thumb": "files/01a29c3a-06f4-70f1-a893-eb9c2075e2ff/thumb-5cad2a36.jpg",
-      "width": 64
-    },
-    "parent_id": "01a29c3a-06ee-72b3-9f65-12583ddb8126",
-    "properties": {},
-    "title": "Zanzibar harbour.png",
-    "type": "file",
-    "updated_at": "2026-12-22T05:29:38.292512739Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.29513465Z",
-    "id": "01a29c3a-06f7-71ff-b1d3-9a540b12075d",
+    "created_at": "2026-12-22T08:58:02.500314333Z",
+    "id": "01a29cf8-d384-74bc-bd80-c897189f7994",
     "locked": true,
     "metadata": {
       "poster": {
@@ -224,29 +44,16 @@
       }
     },
     "properties": {
-      "status": "want"
+      "status": "in_progress"
     },
-    "title": "Zanzibar II",
+    "title": "Zanzibar film",
     "type": "movie",
-    "updated_at": "2026-12-22T05:29:38.784923364Z",
+    "updated_at": "2026-12-22T08:58:03.386894652Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.299982302Z",
-    "id": "01a29c3a-06fb-7eed-9c10-b2263392fb46",
-    "locked": true,
-    "metadata": {},
-    "properties": {
-      "status": "want"
-    },
-    "title": "Zanzibar IV",
-    "type": "movie",
-    "updated_at": "2026-12-22T05:29:38.785472995Z",
-    "version": 2
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.307428105Z",
-    "id": "01a29c3a-0703-767b-a161-222dd9142ed5",
+    "created_at": "2026-12-22T08:58:02.505905565Z",
+    "id": "01a29cf8-d389-7dc3-bbf3-3aa9b272f002",
     "locked": true,
     "metadata": {},
     "properties": {
@@ -254,74 +61,264 @@
     },
     "title": "Zanzibar saga",
     "type": "series",
-    "updated_at": "2026-12-22T05:29:38.787040315Z",
+    "updated_at": "2026-12-22T08:58:03.387924002Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.311088247Z",
-    "id": "01a29c3a-0707-70b9-a5ef-f7e765cc238c",
+    "created_at": "2026-12-22T08:58:02.510777667Z",
+    "id": "01a29cf8-d38e-7bce-a15f-f15c83300bb7",
     "locked": true,
     "metadata": {},
-    "parent_id": "01a29c3a-0705-7d40-8a18-2de476f79a25",
     "properties": {
-      "done": false,
-      "number": 2,
-      "season": 1
+      "status": "in_progress"
     },
-    "title": "Zanzibar loop",
-    "type": "episode",
-    "updated_at": "2026-12-22T05:29:38.788728576Z",
+    "title": "Zanzibar drama",
+    "type": "show",
+    "updated_at": "2026-12-22T08:58:03.390344633Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.312954868Z",
-    "id": "01a29c3a-0708-7df4-8c1e-45213fc539bb",
-    "metadata": {},
-    "parent_id": "01a29c3a-0708-75b2-9f24-c98d3f5bdc17",
-    "properties": {
-      "done": false,
-      "number": 1,
-      "season": 1
-    },
-    "title": "Zanzibar pilot",
-    "type": "episode",
-    "updated_at": "2026-12-22T05:29:38.312954868Z",
-    "version": 1
-  },
-  {
-    "created_at": "2026-12-22T05:29:38.314540928Z",
-    "id": "01a29c3a-070a-77fd-b42e-48f8c56d0d0a",
+    "created_at": "2026-12-22T08:58:02.512877388Z",
+    "id": "01a29cf8-d390-7d22-be6f-525f55a032cb",
     "locked": true,
     "metadata": {
-      "feed_url": "http://127.0.0.1:46347/feed"
+      "feed_url": "http://127.0.0.1:46625/feed"
     },
     "properties": {
       "status": "in_progress"
     },
     "title": "Zanzibar weekly",
     "type": "podcast",
-    "updated_at": "2026-12-22T05:29:38.789810356Z",
+    "updated_at": "2026-12-22T08:58:03.390894904Z",
     "version": 2
   },
   {
-    "created_at": "2026-12-22T05:29:38.321502371Z",
-    "id": "01a29c3a-0711-7656-ae98-9ead03ef20cf",
+    "created_at": "2026-12-22T08:58:02.524583773Z",
+    "id": "01a29cf8-d39c-78a6-b0e6-aa14e4c5482d",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "album": "01a29cf8-d39a-787a-ad60-47f466acc648",
+      "artist": "01a29cf8-d399-7629-8c5d-2828bf8cd904",
+      "duration": 100
+    },
+    "title": "Zanzibar song",
+    "type": "track",
+    "updated_at": "2026-12-22T08:58:03.395810856Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.480366294Z",
+    "id": "01a29cf8-d36f-7dfc-838f-fb2c6951f6ae",
+    "metadata": {
+      "indexed": true,
+      "key": "files/01a29cf8-d36f-7dfc-838f-fb2c6951f6ae/original.zip",
+      "kind": "other",
+      "mime": "application/zip",
+      "original_name": "Zanzibar archive.zip",
+      "sha256": "43a3c5a7352a12bfc807ec54dda30abd00d844464b9e1e578c41e4ac82614c38",
+      "size": 153
+    },
+    "parent_id": "01a29cf8-d35e-7d87-9b82-549b9f6919f5",
+    "properties": {},
+    "title": "Zanzibar archive.zip",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:02.480366294Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.481652305Z",
+    "id": "01a29cf8-d371-73ce-a724-b4ff02fd916c",
+    "metadata": {
+      "duration": 0.4,
+      "indexed": true,
+      "key": "files/01a29cf8-d371-73ce-a724-b4ff02fd916c/original.wav",
+      "kind": "audio",
+      "mime": "audio/wav",
+      "original_name": "Zanzibar tape.wav",
+      "sha256": "d123b56f89c27fc2f58a3c1b729d799c92870b66f4f57139b03ffe967deea7e4",
+      "size": 6444
+    },
+    "parent_id": "01a29cf8-d35e-7d87-9b82-549b9f6919f5",
+    "properties": {},
+    "title": "Zanzibar tape.wav",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:02.481652305Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.483058836Z",
+    "id": "01a29cf8-d372-7a2c-8e82-5651e18bbc54",
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 25,
+      "indexed": true,
+      "key": "files/01a29cf8-d372-7a2c-8e82-5651e18bbc54/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "Zanzibar scan.png",
+      "sha256": "c745b90bcecba38bff21cef84b26a7bbcce6f2af83dd1248831aa78b9bc1491b",
+      "size": 134,
+      "thumb": "files/01a29cf8-d372-7a2c-8e82-5651e18bbc54/thumb-0d363fd5.jpg",
+      "width": 50
+    },
+    "parent_id": "01a29cf8-d35e-7d87-9b82-549b9f6919f5",
+    "properties": {},
+    "title": "Zanzibar scan.png",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:02.483058836Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.489684668Z",
+    "id": "01a29cf8-d379-7420-8ca3-fa96027b8ddb",
     "locked": true,
     "metadata": {
-      "attribution": "Saved from 127.0.0.1.",
-      "provider": "web",
-      "provider_id": "http://127.0.0.1:46347/hidden",
-      "reading_minutes": 2,
-      "site": "127.0.0.1",
-      "url": "http://127.0.0.1:46347/hidden",
-      "words": 360
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29cf8-d379-7420-8ca3-fa96027b8ddb/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "Zanzibar sunset.png",
+      "sha256": "5ee1d5dfdba8d85e7cdbe8f6ce55af501614a5480dbd433de8256df3f0c8b6e7",
+      "size": 146,
+      "taken_at": "2025-12-22T08:58:03.381665900Z",
+      "thumb": "files/01a29cf8-d379-7420-8ca3-fa96027b8ddb/thumb-f4e1ceaa.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29cf8-d375-756c-b96b-c88886df8d50",
+    "properties": {
+      "favourite": true
+    },
+    "title": "Zanzibar sunset.png",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:03.385237611Z",
+    "version": 3
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.490878599Z",
+    "id": "01a29cf8-d37a-7754-9875-fc47b791bce6",
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29cf8-d37a-7754-9875-fc47b791bce6/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "Zanzibar harbour.png",
+      "sha256": "27308dbb13dea1bd97ab8427a51b96304e0b5af9faa662e9caff327ab35910b4",
+      "size": 147,
+      "taken_at": "2023-12-22T08:58:03.381878580Z",
+      "thumb": "files/01a29cf8-d37a-7754-9875-fc47b791bce6/thumb-fb31c899.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29cf8-d376-700e-b48d-9c63c90cc0d0",
+    "properties": {},
+    "title": "Zanzibar harbour.png",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:02.490878599Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T08:58:03.40519456Z",
+    "id": "01a29cf8-d70c-7c92-b4c4-c1654cc3dac6",
+    "locked": true,
+    "metadata": {
+      "key": "files/01a29cf8-d70c-7c92-b4c4-c1654cc3dac6/original.txt",
+      "kind": "text",
+      "mime": "text/plain",
+      "original_name": "Zanzibar memo.txt",
+      "sha256": "c4f565cba536e7c07e6982c40f8de939d5b5b341f5db68487a1cc9b7a77fc749",
+      "size": 16
+    },
+    "properties": {},
+    "title": "Zanzibar memo.txt",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:03.408021681Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.522571762Z",
+    "id": "01a29cf8-d39a-787a-ad60-47f466acc648",
+    "locked": true,
+    "metadata": {
+      "poster": {
+        "l": "abababababababababababababababababababab-s.jpg",
+        "s": "abababababababababababababababababababab-s.jpg"
+      }
     },
     "properties": {
-      "status": "want"
+      "artist": "01a29cf8-d39a-7005-b661-2ae07b3afa2b"
     },
-    "title": "Zanzibar wasps",
-    "type": "article",
-    "updated_at": "2026-12-22T05:29:38.790837667Z",
-    "version": 3
+    "title": "Zanzibar nights",
+    "type": "album",
+    "updated_at": "2026-12-22T08:58:03.394119945Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.533099066Z",
+    "id": "01a29cf8-d3a4-79fc-a60e-a2983f8bd731",
+    "locked": true,
+    "metadata": {
+      "duration": 0.9,
+      "indexed": true,
+      "key": "files/01a29cf8-d3a4-79fc-a60e-a2983f8bd731/original.wav",
+      "kind": "audio",
+      "mime": "audio/wav",
+      "original_name": "Zanzibar locked take.wav",
+      "sha256": "51ff69c458e1682c5c4c59d2e13c0ab636fd00c3222e49e015f793f34d32f2ba",
+      "size": 14444
+    },
+    "parent_id": "01a29cf8-d353-7563-93fc-d45fc1e81311",
+    "properties": {},
+    "title": "Zanzibar locked take.wav",
+    "type": "file",
+    "updated_at": "2026-12-22T08:58:03.396880026Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.456118674Z",
+    "id": "01a29cf8-d358-7138-ab57-935205e98c1d",
+    "metadata": {},
+    "parent_id": "01a29cf8-d357-7675-bc3d-c399161c6ee2",
+    "properties": {
+      "pinned": true
+    },
+    "snippet": "⟦Zanzibar⟧ entry in full",
+    "title": "Zanzibar entry",
+    "type": "note",
+    "updated_at": "2026-12-22T08:58:02.456118674Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.457295325Z",
+    "id": "01a29cf8-d359-73db-98f4-ef2d0fae5e08",
+    "locked": true,
+    "metadata": {},
+    "parent_id": "01a29cf8-d358-7a78-81c2-e4094439385e",
+    "properties": {},
+    "snippet": "⟦Zanzibar⟧ visa in full",
+    "title": "Zanzibar visa",
+    "type": "note",
+    "updated_at": "2026-12-22T08:58:03.3830239Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T08:58:02.509575677Z",
+    "id": "01a29cf8-d38d-7800-ae4b-099f0ff470aa",
+    "locked": true,
+    "metadata": {},
+    "parent_id": "01a29cf8-d38c-7418-a8a9-cd1760ec009f",
+    "properties": {
+      "done": false,
+      "number": 2,
+      "season": 1
+    },
+    "snippet": "⟦Zanzibar⟧ loop in full",
+    "title": "Zanzibar loop",
+    "type": "episode",
+    "updated_at": "2026-12-22T08:58:03.389736673Z",
+    "version": 2
   }
 ]

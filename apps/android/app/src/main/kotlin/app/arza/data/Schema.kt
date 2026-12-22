@@ -106,7 +106,7 @@ data class AlbumEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -192,7 +192,7 @@ data class ArticleEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -253,7 +253,7 @@ data class ArtistEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -316,7 +316,7 @@ data class BookEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -541,7 +541,7 @@ sealed interface Entity : Typed {
     val metadataFetchedAt: String?
     val metadataSource: String?
     val parentId: String?
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     val snippet: String?
     val title: String
     val updatedAt: String
@@ -560,7 +560,7 @@ data class UnknownEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -660,7 +660,7 @@ data class EpisodeEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -757,7 +757,7 @@ data class EventEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -818,7 +818,7 @@ data class FileEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -841,7 +841,7 @@ data class FileFolderEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -934,7 +934,7 @@ data class FolderEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -965,7 +965,7 @@ data class GameEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1178,7 +1178,7 @@ data class MovieEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1532,7 +1532,7 @@ data class NoteEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1635,7 +1635,7 @@ data class PlaylistEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1656,7 +1656,7 @@ data class PodcastEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1838,7 +1838,7 @@ data class SeriesEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -1957,7 +1957,7 @@ data class ShowEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -2154,7 +2154,7 @@ data class TaskEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -2219,7 +2219,7 @@ sealed interface TitleEntity : Entity {
     override val metadataFetchedAt: String?
     override val metadataSource: String?
     override val parentId: String?
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String?
     override val title: String
     override val updatedAt: String
@@ -2240,7 +2240,7 @@ data class UnknownTitleEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",
@@ -2388,7 +2388,7 @@ data class TrackEntity(
     @SerialName("metadata_fetched_at") override val metadataFetchedAt: String? = null,
     @SerialName("metadata_source") override val metadataSource: String? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    /** The words around a match. Only in search answers. */
+    /** The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
     override val snippet: String? = null,
     override val title: String = "",
     @SerialName("updated_at") override val updatedAt: String = "",

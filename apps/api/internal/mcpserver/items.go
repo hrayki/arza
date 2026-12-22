@@ -308,6 +308,11 @@ func updateOne(ctx context.Context, svc *service.Service, rawID string, in servi
 }
 
 func searched(ctx context.Context, svc *service.Service, found []domain.EntitySummary, detail, more bool) (any, error) {
+	if detail {
+		for i := range found {
+			found[i].Snippet = service.BracketMatches(found[i].Snippet)
+		}
+	}
 	out, err := listedItems(ctx, svc, found, detail, 0, more, "")
 	if l, ok := out.(*listing); ok && l.NextOffset > 0 {
 		l.NextOffset, l.Note = 0, "There are more matches: narrow the search with types or more words, or raise limit (at most 100) without detail."

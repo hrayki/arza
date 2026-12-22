@@ -65,7 +65,7 @@ type EntitySummary struct {
 	Version    int            `json:"version"`
 	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
-	Snippet    string         `json:"snippet,omitempty" doc:"The words around a match. Only in search answers."`
+	Snippet    string         `json:"snippet,omitempty" doc:"The words around a match, with each match between ⟦ and ⟧. Only in search answers."`
 	Locked     bool           `json:"locked,omitempty"`
 }
 

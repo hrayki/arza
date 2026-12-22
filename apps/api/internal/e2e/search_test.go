@@ -41,8 +41,22 @@ func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
 		t.Fatalf("the item titled Alfama ranks below %q", hits[0].Title)
 	}
 	for _, h := range hits {
-		if h.ID == doc.ID && !strings.Contains(h.Snippet, "[Alfama]") {
+		if h.ID == doc.ID && !strings.Contains(h.Snippet, "⟦Alfama⟧") {
 			t.Fatalf("the document's hit has no quote from it: %q", h.Snippet)
+		}
+	}
+}
+
+func TestAnAIClientReadsMatchesInBrackets(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	session := o.mcp(o.token(cookies, "write"))
+	if answer, failed := callTool(t, session, "create_item", map[string]any{"type": "note", "title": "Lisbon days", "body": "Down to Alfama for dinner."}); failed {
+		t.Fatal(answer)
+	}
+	for _, detail := range []bool{false, true} {
+		answer, failed := callTool(t, session, "search", map[string]any{"query": "alfama", "detail": detail})
+		if failed || !strings.Contains(answer, "[Alfama]") || strings.ContainsAny(answer, "⟦⟧") {
+			t.Errorf("with detail %v the search answers %s", detail, answer)
 		}
 	}
 }

@@ -1775,7 +1775,7 @@ export interface components {
             metadata_fetched_at?: string;
             metadata_source?: string;
             parent_id?: string;
-            /** @description The words around a match. Only in search answers. */
+            /** @description The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
             snippet?: string;
             title: string;
             /** Format: date-time */

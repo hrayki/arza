@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -87,15 +86,17 @@ func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]Ite
 		if it.ParentID != nil {
 			row.Parent = titles[*it.ParentID]
 		}
-		if snippetMark.MatchString(it.Snippet) {
-			row.Snippet = it.Snippet
+		if strings.Contains(it.Snippet, "⟦") {
+			row.Snippet = BracketMatches(it.Snippet)
 		}
 		out = append(out, row)
 	}
 	return out, nil
 }
 
-var snippetMark = regexp.MustCompile(`\[[^\]]+\]([^(]|$)`)
+var bracketed = strings.NewReplacer("⟦", "[", "⟧", "]")
+
+func BracketMatches(snippet string) string { return bracketed.Replace(snippet) }
 
 func byline(it domain.EntitySummary) string {
 	names := domain.Read[domain.TitleMetadata](it.Metadata).Authors
