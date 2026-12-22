@@ -44,9 +44,9 @@ and background workers call into it so validation, activity logging and undo beh
 
 - **Single-user model:** A server belongs to one owner account (username and password, created via a first-run setup
   link or `arza invite`). Sessions authenticate the web and Android apps; OAuth (with a rate-limited `/oauth/register`)
-  and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session. Tokens
-  reach the library only: account settings, tokens, sessions, push devices, live updates, export, import and updates
-  need a signed-in session. Over MCP, an AI client can check for an update, and install one only while the owner has
+  and bearer tokens authenticate MCP clients and API callers; `/mcp` takes only those tokens, never a session, and each
+  request acts as the token it carries, whichever token opened its MCP session. Tokens reach the library only: account
+  settings, tokens, sessions, push devices, live updates, export, import and updates need a signed-in session. Over MCP, an AI client can check for an update, and install one only while the owner has
   **AI clients can install updates** on; no AI client can change that setting or undo the owner's change to it. Sign-in
   is rate-limited per address. A two-factor or recovery code signs in once, five wrong codes end that sign-in, and so
   does a new password.

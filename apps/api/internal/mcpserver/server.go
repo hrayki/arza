@@ -39,9 +39,9 @@ const (
 
 func NewHandler(svc *service.Service, version string) http.Handler {
 	server := NewServer(svc, version)
-	return mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
+	return withCaller(mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server {
 		return server
-	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true, MaxRequestBodyBytes: MaxRequest, SessionTimeout: idleSession})
+	}, &mcp.StreamableHTTPOptions{DisableLocalhostProtection: true, MaxRequestBodyBytes: MaxRequest, SessionTimeout: idleSession}))
 }
 
 func NewServer(svc *service.Service, version string) *mcp.Server {
@@ -64,5 +64,6 @@ func NewServer(svc *service.Service, version string) *mcp.Server {
 	registerMusic(s, svc)
 	registerSystem(s, svc, version)
 	registerApps(s, svc)
+	s.AddReceivingMiddleware(hideAppsFromOtherHosts, actAsCaller)
 	return s
 }

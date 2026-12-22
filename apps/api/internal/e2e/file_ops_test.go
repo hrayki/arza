@@ -12,15 +12,12 @@ import (
 	"image/color"
 	"image/png"
 	"math"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/mcpserver"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/testtools"
 )
@@ -89,7 +86,7 @@ func buildTestWAV(seconds float64) []byte {
 func TestMCPFileOperationsTier1And2(t *testing.T) {
 	testtools.Need(t, "pdfinfo", "pdftoppm", "pdfseparate", "pdfunite", "ffmpeg", "ffprobe")
 	ctx := context.Background()
-	h, _ := newOwnerServer(t)
+	h, cookies := newOwnerServer(t)
 	uCtx := userCtx("dev")
 
 	note, err := h.svc.CreateEntity(uCtx, service.CreateEntityInput{Type: "note", Title: "Lab Notes"})
@@ -109,19 +106,7 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mcpHandler := mcpserver.NewHandler(h.svc, "test")
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := domain.Principal{Username: "dev", CanWrite: true, Actor: domain.Actor{Kind: domain.ActorClient, Label: "test-ai"}}
-		mcpHandler.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
-	}))
-	defer ts.Close()
-
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, nil)
-	session, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: ts.URL}, nil)
-	if err != nil {
-		t.Fatalf("connect mcp: %v", err)
-	}
-	defer session.Close()
+	session := h.mcp(h.token(cookies, "write"))
 
 	callText := func(res *mcp.CallToolResult) string {
 		for _, c := range res.Content {

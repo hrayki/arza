@@ -56,6 +56,7 @@ func connect(t *testing.T, svc *service.Service, canWrite, apps bool) *mcp.Clien
 	h := NewHandler(svc, "test")
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, _ := domain.PrincipalFrom(ai(canWrite))
+		r.Header.Set("Authorization", "Bearer test")
 		h.ServeHTTP(w, r.WithContext(domain.WithPrincipal(r.Context(), p)))
 	}))
 	t.Cleanup(ts.Close)

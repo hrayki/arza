@@ -148,8 +148,6 @@ func registerApps(s *mcp.Server, svc *service.Service) {
 		}
 		return jsonResult(out), nil, nil
 	})
-
-	s.AddReceivingMiddleware(hideAppsFromOtherHosts)
 }
 
 func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Result) (mcp.Meta, error) {

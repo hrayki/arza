@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -719,5 +720,34 @@ func TestPhotosAreEmptyForAnAIWhenTheirFolderIsLocked(t *testing.T) {
 	}
 	if groups, err := svc.ListPhotoDuplicates(ai); err != nil || len(groups) != 0 {
 		t.Errorf("duplicates: %v %v", groups, err)
+	}
+}
+
+type changingToken struct{ token *string }
+
+func (c changingToken) RoundTrip(r *http.Request) (*http.Response, error) {
+	return bearer{*c.token}.RoundTrip(r)
+}
+
+func TestAnMCPSessionActsAsTheTokenOfEachRequest(t *testing.T) {
+	o, cookies := newOwnerServer(t)
+	token := o.token(cookies, "write")
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{
+		Endpoint: o.ts.URL + "/mcp", HTTPClient: &http.Client{Transport: changingToken{&token}}, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if answer, failed := callTool(t, session, "create_item", map[string]any{"type": "note", "title": "First"}); failed {
+		t.Fatalf("a token that may write could not: %s", answer)
+	}
+	token = o.token(cookies, "read")
+	if answer, failed := callTool(t, session, "create_item", map[string]any{"type": "note", "title": "Second"}); !failed {
+		t.Fatalf("a read-only token wrote in a session that another token opened: %s", answer)
+	}
+	if answer, failed := callTool(t, session, "search", map[string]any{"query": "First"}); failed || !strings.Contains(answer, "First") {
+		t.Fatalf("a read-only token could not read: %s", answer)
 	}
 }
