@@ -1,6 +1,7 @@
 import { Repeat } from "lucide-react"
-import { addDays, format, isSameDay, isSameMonth, isToday } from "date-fns"
+import { addDays, format, isSameDay, isSameMonth } from "date-fns"
 import { useEffect, useRef, useState, type RefObject } from "react"
+import { useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import { TaskMark } from "./task-mark"
 import { dayKey, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
@@ -35,6 +36,7 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   const grid = useRef<HTMLDivElement>(null)
   const fits = useFits(grid)
+  const today = useToday()
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid grid-cols-7 border-b text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
@@ -66,7 +68,7 @@ export function MonthView({ gridStart, anchor, events, onCreate, onOpen, onShowD
                   className={cn(
                     "flex size-6 items-center justify-center rounded-full text-xs tabular-nums hover:bg-accent",
                     !isSameMonth(day, anchor) && "text-muted-foreground",
-                    isToday(day) && "bg-today font-semibold text-white hover:bg-today",
+                    dayKey(day) === today && "bg-today font-semibold text-white hover:bg-today",
                   )}
                 >
                   {format(day, "d")}

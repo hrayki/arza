@@ -8,6 +8,7 @@ import { PageHeader, PageTools, Stepper } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/select"
 import { oneOf, stored } from "@/lib/stored"
+import { useToday } from "@/lib/today"
 import { useIsMobile, useMedia } from "@/lib/use-mobile"
 import { ZoneNotice } from "./zone-notice"
 import { EventDialog, targetOf, type EventTarget } from "./event-dialog"
@@ -30,7 +31,8 @@ export function CalendarPage() {
   const pane = search.tasks ? "tasks" : "calendar"
   const asked = search.view ?? lastView.get()
   const view: View = asked === "month" ? "month" : mobile ? "day" : "week"
-  const day = search.date ?? dayKey(new Date())
+  const today = useToday()
+  const day = search.date ?? today
   const anchor = parseISO(day)
   const [target, setTarget] = useState<EventTarget | null>(null)
 
@@ -147,7 +149,12 @@ export function CalendarPage() {
               }
             >
               <Stepper label={title} onStep={step}>
-                <Button variant="outline" size="sm" className="ml-2 h-8" onClick={() => go({ date: new Date() })}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-2 h-8"
+                  onClick={() => void navigate({ search: (s) => ({ ...s, date: undefined }) })}
+                >
                   Today
                 </Button>
               </Stepper>
