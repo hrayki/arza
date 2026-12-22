@@ -33,10 +33,13 @@ and destructive hints, and every write is logged in Recent activity and can be u
 
 ## Apps
 
+Both open on Home: today's events and tasks, the next episode or page, articles to read, and the notes and files you
+used last. You tick, move and mark things there, without opening them.
+
 - **Web:** Built into the server.
-- **Android:** Native Kotlin companion app for Today's schedule and reminders, Markdown notes with `arza:` links, photo
-  timeline and automatic camera roll backup, files, Up Next and article reader, share-in capture, and offline music with
-  Now Playing queue. Download the APK from GitHub releases.
+- **Android:** Native Kotlin companion app with the same Home, calendar and reminders, Markdown notes with `arza:` links,
+  photo timeline and automatic camera roll backup, files, Up Next and article reader, share-in capture, and offline
+  music with Now Playing queue. Download the APK from GitHub releases.
 
 ## Self-hosting
 

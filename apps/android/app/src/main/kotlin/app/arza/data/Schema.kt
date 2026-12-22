@@ -478,7 +478,7 @@ data class CheckPasswordResetResponse(
 @Serializable
 data class CompleteTaskRequest(
     val done: Boolean,
-    /** The due date being completed. When a repeating task has already moved on from it, nothing changes. */
+    /** The due date being completed. When a repeating task has already moved on from it, nothing changes. When reopening a repeating task, the day it goes back to. */
     @SerialName("due_date") val dueDate: String? = null,
 )
 
@@ -518,6 +518,12 @@ enum class Direction(override val value: String) : Coded {
 @Serializable
 data class DisableTOTPRequest(
     val password: String,
+)
+
+@Serializable
+data class DueChange(
+    @SerialName("due_date") val dueDate: String,
+    val id: String,
 )
 
 @Serializable
@@ -1044,6 +1050,30 @@ data class GetOAuthClientResponse(
 data class Health(
     val ok: Boolean = false,
     val version: String = "",
+)
+
+@Serializable
+data class Home(
+    /** The day it is for the owner. */
+    val date: String = "",
+    /** True while the library holds nothing at all. */
+    val empty: Boolean = false,
+    /** The last added, without photos and videos. */
+    val files: List<FileEntity> = emptyList(),
+    /** The last changed. */
+    val notes: List<NoteEntity> = emptyList(),
+    /** Photos taken on this day in earlier years. */
+    @SerialName("on_this_day") val onThisDay: List<PhotoItem> = emptyList(),
+    /** Open tasks that were due before today, the last due first. */
+    val overdue: List<TaskEntity> = emptyList(),
+    /** The events and tasks of today and the week after it. */
+    val schedule: List<ScheduleItem> = emptyList(),
+    /** The IANA time zone its days and times are in. */
+    @SerialName("time_zone") val timeZone: String = "",
+    /** Unread articles: the ones begun, then the newest. */
+    @SerialName("to_read") val toRead: List<ArticleEntity> = emptyList(),
+    /** The first of listUpNext, without episodes that aren't out. */
+    @SerialName("up_next") val upNext: List<UpNextItem> = emptyList(),
 )
 
 @Serializable
@@ -1779,6 +1809,12 @@ enum class Repeat(override val value: String) : Coded {
 }
 
 @Serializable
+data class RescheduleTasksRequest(
+    /** At most 200. */
+    val tasks: List<DueChange>,
+)
+
+@Serializable
 data class ResetPasswordRequest(
     val password: String,
     val token: String,
@@ -2445,6 +2481,7 @@ data class UnregisterPushDeviceRequest(
 data class UpNextItem(
     val item: TitleEntity,
     val aired: String? = null,
+    @SerialName("following_episode") val followingEpisode: EpisodeEntity? = null,
     @SerialName("next_episode") val nextEpisode: EpisodeEntity? = null,
     val remaining: Int = 0,
     val series: UpNextSeries? = null,
@@ -2664,10 +2701,13 @@ abstract class Endpoints {
     /** List folders with what is inside each */
     suspend fun listFileFolders(parentId: String? = null): List<FolderContents> = wire.decodeFromString(send("GET", address("/api/v1/files/folders", "parent_id" to parentId)))
 
+    /** Read what matters now. Today and the week ahead, what to go on with, and what was added and changed last. */
+    suspend fun getHome(tz: String? = null): Home = wire.decodeFromString(send("GET", address("/api/v1/home", "tz" to tz)))
+
     /** Count the episodes out and watched of each show and podcast */
     suspend fun listShowCounts(): List<ShowCount> = wire.decodeFromString(send("GET", address("/api/v1/media/progress")))
 
-    /** List the next episode of each show and podcast in progress */
+    /** List what is up next. The next episode of each show and podcast in progress, the next title of each started series, and the other books, games and movies in progress. */
     suspend fun listUpNext(): List<UpNextItem> = wire.decodeFromString(send("GET", address("/api/v1/media/up-next")))
 
     /** Read how far a show or podcast is, season by season */
@@ -2772,6 +2812,9 @@ abstract class Endpoints {
 
     /** List tasks in the order to do them. Open ones by due date, time and priority; completed ones with the latest first. */
     suspend fun listTasks(done: Boolean? = null, limit: Int? = null, offset: Int? = null): TasksPage = wire.decodeFromString(send("GET", address("/api/v1/tasks", "done" to done, "limit" to limit, "offset" to offset)))
+
+    /** Move tasks to other days. Their times and repeats stay. Either all of them move or none, and the ones that are gone are left out of the answer. */
+    suspend fun rescheduleTasks(body: RescheduleTasksRequest): List<TaskEntity> = wire.decodeFromString(send("POST", address("/api/v1/tasks/reschedule"), wire.encodeToString(body)))
 
     /** Complete a task, or reopen it. A repeating task moves on to its next date instead. */
     suspend fun completeTask(id: String, body: CompleteTaskRequest): TaskEntity = wire.decodeFromString(send("POST", address("/api/v1/tasks/${segment(id)}/complete"), wire.encodeToString(body)))

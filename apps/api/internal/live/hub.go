@@ -67,7 +67,7 @@ func NewHub() *Hub {
 }
 
 func (h *Hub) Subscribe() (<-chan Event, func()) {
-	ch := make(chan Event, 32)
+	ch := make(chan Event, 256)
 	h.mu.Lock()
 	h.subs[ch] = struct{}{}
 	h.mu.Unlock()

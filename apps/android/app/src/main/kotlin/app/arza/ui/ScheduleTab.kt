@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,13 +39,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,69 +55,51 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.EventEntity
 import app.arza.data.NewTask
 import app.arza.data.Repeat
-import app.arza.data.ScheduleItem
 import app.arza.data.TaskEntity
-import app.arza.data.attempt
-import app.arza.data.userMessage
+import app.arza.data.after
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 private val en = Locale.ENGLISH
-private const val PAGE = 100
 
 @Composable
-fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) {
+fun ScheduleTab(today: LocalDate, onSheet: (Sheet) -> Unit) {
     val app = LocalContext.current.arza
-    val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
     val weekDays = remember(today) { List(7) { today.plusDays(it.toLong()) } }
-    val open =
-        rememberShown("open tasks") { Pages<TaskEntity>(PAGE, { it.id }) { limit, offset -> tasksPage(app, done = false, limit, offset) } }
-    val done =
-        rememberShown("done tasks") { Pages<TaskEntity>(PAGE, { it.id }) { limit, offset -> tasksPage(app, done = true, limit, offset) } }
-
-    var schedule by rememberShown("schedule") { mutableStateOf<List<ScheduleItem>>(emptyList()) }
-    var scheduleError by remember { mutableStateOf<String?>(null) }
+    val answer = rememberAnswer(app.questions.openTasks.question)
+    val open by answer.now.collectAsState()
+    val scheduleAnswer = rememberAnswer(app.questions.schedule)
+    val scheduled by scheduleAnswer.now.collectAsState()
+    val pending by app.acts.pending.collectAsState()
     var view by rememberSaveable { mutableStateOf("upcoming") }
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val doneAnswer = rememberAnswer(app.questions.doneTasks.question, asks = view == "done")
+    val done by doneAnswer.now.collectAsState()
     val unfinished by app.events.all.collectAsState()
 
     BackHandler(enabled = picked != null) { picked = null }
 
-    LaunchedEffect(refreshSignal, reloads, today) {
-        launch { open.refresh() }
-        attempt {
-            app.api.listSchedule(from = today.toString(), to = today.plusDays(30).toString(), tz = ZoneId.systemDefault().id)
-        }
-            .onSuccess {
-                schedule = it
-                scheduleError = null
-            }
-            .onFailure { scheduleError = it.userMessage() }
-    }
-    LaunchedEffect(refreshSignal, reloads, view) { if (view == "done") done.refresh() }
-
+    val schedule = scheduled.value.orEmpty()
     val events = remember(schedule) { schedule.mapNotNull { at -> (at.item as? EventEntity)?.let { toCalEvent(it, at) } } }
     val dueSoon =
         remember(schedule) { schedule.mapNotNull { at -> (at.item as? TaskEntity)?.takeIf { !it.properties.done }?.let(::taskEvent) } }
-    val openTasks = open.items.orEmpty()
+    val more = open.value?.more == true
+    val openTasks = remember(open.value, pending) { open.value?.items.orEmpty().filterNot { it.properties.done }.after(pending) }
     val groups =
-        remember(open.items, open.more, events, today) {
-            val until = openTasks.lastOrNull()?.properties?.dueDate?.takeIf { open.more }
+        remember(openTasks, more, events, today) {
+            val until = openTasks.lastOrNull()?.properties?.dueDate?.takeIf { more }
             val loaded = if (until == null) events else events.filter { it.start.toLocalDate().toString() <= until }
             upcomingGroups(openTasks, loaded, today)
         }
@@ -131,23 +109,17 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
             if (pickedDay == null) emptyList() else (events + dueSoon).filter { onDay(it, pickedDay) }.sortedWith(eventOrder)
         }
     val busyDays = remember(events, dueSoon, weekDays) { weekDays.associateWith { d -> (events + dueSoon).count { onDay(it, d) } } }
-    val error = open.error ?: scheduleError
-
-    fun toggle(t: TaskEntity, isDone: Boolean) {
-        scope.launch {
-            completeTaskAndTell(app, t.id, isDone, t.properties.dueDate)
-            reloads++
-        }
-    }
-
     fun newEvent(day: LocalDate) = onSheet(Sheet.Event(EventTarget(blank = EventForm.blank(day))))
 
     val list = rememberLazyListState()
-    if (pickedDay == null) LoadMore(list, if (view == "done") done else open)
+    ToTop { list.animateScrollToItem(0) }
+    if (pickedDay == null) {
+        if (view == "done") LoadMore(list, app.questions.doneTasks, doneAnswer) else LoadMore(list, app.questions.openTasks, answer)
+    }
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
     ) {
         items(unfinished.toList(), key = { "left-${it.first}" }) { (key, left) ->
             NoticeBox(
@@ -206,8 +178,8 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
             HorizontalDivider(color = colors.border, modifier = Modifier.padding(top = 8.dp))
         }
 
-        if (open.items == null) {
-            item(key = "state") { error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState() }
+        if (open.value == null) {
+            item(key = "waiting") { NotYet(answer, open) }
         } else if (pickedDay != null) {
             item(key = "day-head") {
                 Row(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -241,7 +213,7 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
             item(key = "tabs") {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SegmentedPills(
-                        options = listOf(if (open.total > 0) "Upcoming ${open.total}" else "Upcoming", "Done"),
+                        options = listOf(open.value?.total?.takeIf { it > 0 }?.let { "Upcoming $it" } ?: "Upcoming", "Done"),
                         selectedIndex = if (view == "done") 1 else 0,
                         onSelect = { view = if (it == 1) "done" else "upcoming" },
                         modifier = Modifier.weight(1f),
@@ -253,21 +225,25 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
                     }
                 }
             }
-            error?.let { item(key = "err") { InlineNotice(it) { reloads++ } } }
+            if (open.problem != null) item(key = "old") { OutOfDate(answer, open) }
+            else if (scheduled.problem != null) item(key = "old") { OutOfDate(scheduleAnswer, scheduled) }
             if (view == "upcoming") {
-                item(key = "quick") { QuickAddTask() }
+                item(key = "quick") {
+                    QuickAddField(
+                        null,
+                        "Add a task, like “Pay rent tomorrow”",
+                        app::add,
+                        Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                    )
+                }
                 if (groups.isEmpty()) {
                     item(key = "empty") {
-                        when {
-                            open.items == null -> if (open.error == null) LoadingState()
-                            open.more -> {}
-                            else ->
-                                EmptyPlaceholder(
-                                    icon = Icons.Default.CalendarToday,
-                                    title = "Nothing to do",
-                                    subtitle = "Type a task above. A date, a time or “every monday” in it is understood.",
-                                )
-                        }
+                        if (!more)
+                            EmptyPlaceholder(
+                                icon = Icons.Default.CalendarToday,
+                                title = "Nothing to do",
+                                subtitle = "Type a task above. A date, a time or “every monday” in it is understood.",
+                            )
                     }
                 }
                 groups.forEach { (key, entries) ->
@@ -296,7 +272,7 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
                                 task = t,
                                 today = today,
                                 showDue = key == "!",
-                                onToggle = { toggle(t, true) },
+                                onToggle = { app.complete(t) },
                                 onOpen = { onSheet(Sheet.Task(t.id)) },
                             )
                         }
@@ -310,9 +286,8 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
                     }
                 }
             } else {
-                val doneTasks = done.items
-                if (doneTasks == null)
-                    item(key = "done-loading") { done.error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState() }
+                val doneTasks = done.value?.items?.filter { it.properties.done }?.after(pending)
+                if (doneTasks == null) item(key = "done-waiting") { NotYet(doneAnswer, done) }
                 if (doneTasks?.isEmpty() == true) {
                     item(key = "done-empty") {
                         Text(
@@ -330,7 +305,7 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
                         task = t,
                         today = today,
                         showDue = true,
-                        onToggle = { toggle(t, false) },
+                        onToggle = { app.complete(t) },
                         onOpen = { onSheet(Sheet.Task(t.id)) },
                     )
                 }
@@ -338,9 +313,6 @@ fun ScheduleTab(refreshSignal: Int, today: LocalDate, onSheet: (Sheet) -> Unit) 
         }
     }
 }
-
-private suspend fun tasksPage(app: ArzaApp, done: Boolean, limit: Int, offset: Int): Page<TaskEntity> =
-    app.api.listTasks(done = done, limit = limit, offset = offset).let { Page(it.tasks, it.total) }
 
 fun readsMore(task: NewTask): Boolean = task.properties?.let { it.dueDate != null || it.priority != null || it.repeat != null } ?: false
 
@@ -353,8 +325,7 @@ fun Understood(task: NewTask) {
 }
 
 @Composable
-private fun QuickAddTask() {
-    val app = LocalContext.current.arza
+fun QuickAddField(day: LocalDate?, placeholder: String, onAdd: (NewTask) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalArzaColors.current
     var text by rememberSaveable { mutableStateOf("") }
     val parsed = remember(text) { if (text.isBlank()) null else parseQuickAdd(text) }
@@ -363,17 +334,17 @@ private fun QuickAddTask() {
         val p = parsed ?: return
         if (p.title.isBlank()) return
         text = ""
-        app.scope.launch { if (app.editing.create(p) != null) app.touched() }
+        onAdd(p.dueBy(day))
     }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+    Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("Add a task, like “Pay rent tomorrow”") },
+            placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Default.Add, null, tint = colors.mutedText) },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -419,7 +390,7 @@ private fun TaskRow(task: TaskEntity, today: LocalDate, showDue: Boolean, onTogg
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TaskCheck(done = done, priority = p.priority, repeating = p.repeat != null, onToggle = onToggle)
+        TaskCheck(done, p.priority, p.repeat != null, task.title, onToggle)
         Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
                 task.title.ifBlank { "Untitled task" },
@@ -476,7 +447,7 @@ private fun EventRow(e: CalEvent, day: LocalDate, onOpen: () -> Unit) {
                 .padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(if (e.allDay) colors.azurite.copy(alpha = 0.4f) else colors.azurite))
         }
         Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {

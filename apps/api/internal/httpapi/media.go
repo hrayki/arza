@@ -59,7 +59,8 @@ func (s *Server) registerMedia() {
 			})
 		})
 
-	huma.Register(s.api, op("listUpNext", "GET /api/v1/media/up-next", "List the next episode of each show and podcast in progress"), read(s, s.svc.UpNext))
+	huma.Register(s.api, op("listUpNext", "GET /api/v1/media/up-next", "List what is up next",
+		"The next episode of each show and podcast in progress, the next title of each started series, and the other books, games and movies in progress."), read(s, s.svc.UpNext))
 	huma.Register(s.api, op("listShowCounts", "GET /api/v1/media/progress", "Count the episodes out and watched of each show and podcast"), read(s, s.svc.CountShows))
 	huma.Register(s.api, op("getShowProgress", "GET /api/v1/media/{id}/progress", "Read how far a show or podcast is, season by season"), readOne(s, s.svc.ShowProgress))
 

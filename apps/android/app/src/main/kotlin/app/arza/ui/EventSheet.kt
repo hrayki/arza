@@ -18,9 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.arza.arza
-import app.arza.data.ApiException
 import app.arza.data.Entity
 import app.arza.data.EventEntity
 import app.arza.data.NewEvent
@@ -56,11 +55,12 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
     val left = remember(target.key) { app.events.all.value[target.key] }
     var before by rememberSaveable(stateSaver = eventFormSaver) { mutableStateOf(left?.before ?: target.blank) }
     var form by rememberSaveable(stateSaver = eventFormSaver) { mutableStateOf(left?.form ?: target.typed ?: target.blank) }
-    var event by remember { mutableStateOf<EventEntity?>(null) }
+    val answer = rememberAnswer(app.questions.item(target.key), asks = id != null)
+    val there by answer.now.collectAsState()
+    val event = there.value as? EventEntity
+    val gone = there.problem?.gone == true || (there.value != null && event == null)
     var error by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var reloads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(form, before) {
         val (was, now) = before to form
@@ -73,19 +73,11 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
         }
     }
 
-    LaunchedEffect(id, reloads) {
-        if (id == null) return@LaunchedEffect
-        attempt { app.api.getItem(id) as? EventEntity }
-            .onSuccess { e ->
-                event = e
-                gone = e == null
-                error = null
-                if (e == null || (before != null && left == null)) return@onSuccess
-                val there = EventForm.from(e)
-                form = if (left != null) there.withChanges(left.before, form ?: left.form) else there
-                before = there
-            }
-            .onFailure { if (it is ApiException && it.code == 404) gone = true else error = it.userMessage() }
+    LaunchedEffect(event) {
+        val now = EventForm.from(event ?: return@LaunchedEffect)
+        val (was, mine) = before to form
+        form = if (was != null && mine != null) now.withChanges(was, mine) else now
+        before = now
     }
 
     fun done() {
@@ -111,6 +103,7 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
                 }
             }
                 .onSuccess { made ->
+                    made?.let { app.answers.changed(it) }
                     done()
                     if (id == null && made != null) onAdded(made)
                 }
@@ -127,11 +120,8 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
     ) {
         val problem = error
         if (f == null || gone) {
-            when {
-                gone -> Text("This event no longer exists.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
-                problem != null -> ErrorState(problem, onRetry = { reloads++ })
-                else -> LoadingState()
-            }
+            if (gone) Text("This event no longer exists.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
+            else NotYet(answer, there)
             return@Column
         }
         OutlinedTextField(

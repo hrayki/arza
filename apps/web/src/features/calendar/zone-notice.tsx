@@ -16,7 +16,7 @@ export function ZoneNotice() {
   return (
     <div role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
       <span className="min-w-0">
-        This device is on {cityOf(deviceTimeZone)} time. Your AI and reminders go by {cityOf(setting)} time.
+        This device is on {cityOf(deviceTimeZone)} time. Home, your AI and reminders go by {cityOf(setting)} time.
       </span>
       <span className="flex gap-2">
         <Button size="sm" variant="outline" disabled={change.isPending} onClick={() => change.mutate({ time_zone: deviceTimeZone })}>

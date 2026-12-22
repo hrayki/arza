@@ -22,9 +22,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,15 +32,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import app.arza.arza
-import app.arza.data.ApiException
 import app.arza.data.BODY
 import app.arza.data.Edit
 import app.arza.data.Priority
 import app.arza.data.TITLE
 import app.arza.data.TaskEntity
-import app.arza.data.attempt
+import app.arza.data.after
 import app.arza.data.taskChange
-import app.arza.data.userMessage
 import app.arza.data.with
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -60,19 +55,12 @@ fun TaskSheet(id: String, today: LocalDate, onClose: () -> Unit, onOpenId: (Stri
     val colors = LocalArzaColors.current
     val edits = rememberEdits(id)
     val now by edits.now.collectAsState()
+    val pending by app.acts.pending.collectAsState()
     val title = rememberWords(edits, TITLE)
     val notes = rememberWords(edits, BODY)
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(id, reloads) {
-        attempt { app.api.getItem(id) }
-            .onSuccess {
-                edits.seen(it)
-                loadError = null
-            }
-            .onFailure { loadError = if (it is ApiException && it.code == 404) "This task no longer exists." else it.userMessage() }
-    }
+    val answer = rememberAnswer(app.questions.item(id))
+    val there by answer.now.collectAsState()
+    LaunchedEffect(there.value) { there.value?.let(edits::seen) }
     DisposableEffect(edits) { onDispose { if (title.text.isBlank()) edits.takeBack(TITLE) } }
 
     fun set(change: JsonObject) {
@@ -97,16 +85,14 @@ fun TaskSheet(id: String, today: LocalDate, onClose: () -> Unit, onOpenId: (Stri
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
         }
         if (task == null) {
-            loadError?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+            NotYet(answer, there, gone = "This task no longer exists.")
             return@Column
         }
         SaveNotice(edits, onOpenId)
-        val p = task.with(now.properties).properties
+        val p = task.with(now.properties).after(pending).properties
         val done = p.done
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TaskCheck(done = done, priority = p.priority, repeating = p.repeat != null) {
-                app.scope.launch { completeTaskAndTell(app, id, !done, p.dueDate) }
-            }
+            TaskCheck(done, p.priority, p.repeat != null, task.title) { app.complete(task.copy(properties = p)) }
             OutlinedTextField(
                 value = title.value,
                 onValueChange = { title.type(it.copy(text = it.text.replace("\n", " ")), required = true) },

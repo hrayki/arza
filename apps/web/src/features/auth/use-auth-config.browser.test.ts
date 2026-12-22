@@ -11,6 +11,6 @@ test.each(["/notes/1?focus=title", "/oauth/authorize?client_id=a&redirect_uri=ht
 test.each([undefined, "", "notes", "https://evil.test", "//evil.test", "/\\evil.test", "/\t/evil.test", "/a b", "javascript:alert(1)"])(
   "signing in never leaves Arza for %j",
   (next) => {
-    expect(safeNext(next)).toBe("/calendar")
+    expect(safeNext(next)).toBe("/")
   },
 )

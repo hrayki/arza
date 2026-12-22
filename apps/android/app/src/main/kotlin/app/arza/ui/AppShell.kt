@@ -10,38 +10,38 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
@@ -57,6 +57,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,20 +72,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import app.arza.arza
 import app.arza.backup.Backup
 import app.arza.data.Activity
 import app.arza.data.ApiException
-import app.arza.data.Connection
 import app.arza.data.Entity
 import app.arza.data.EntityType
 import app.arza.data.PhotoItem
@@ -99,22 +96,13 @@ import app.arza.music.Track
 import app.arza.push.Shade
 import java.io.File
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
-
-private enum class MainTab(val label: String, val icon: ImageVector) {
-    Schedule("Calendar", Icons.Default.CalendarMonth),
-    Notes("Notes", Icons.Default.Description),
-    Vault("Photos", Icons.Default.PhotoLibrary),
-    Library("Media", Icons.AutoMirrored.Filled.LibraryBooks),
-    Music("Music", Icons.Default.MusicNote),
-}
 
 @Serializable private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
 
@@ -135,22 +123,18 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     val colors = LocalArzaColors.current
     val today = rememberToday()
     val playing by app.music.player.now.collectAsState()
-    val changes by app.changes.collectAsState()
     val unread by Shade.unread.collectAsState()
+    val catchingUp by app.answers.catchingUp.collectAsState()
 
-    var tab by rememberSaveable { mutableStateOf(MainTab.Schedule) }
-    var screens by rememberSaveable(stateSaver = stateSaver(ListSerializer(Screen.serializer()))) { mutableStateOf(emptyList()) }
+    var stack by rememberSaveable(stateSaver = stateSaver(Stack.serializer())) { mutableStateOf(Stack()) }
     var sheet by rememberSaveable(stateSaver = stateSaver(Sheet.serializer().nullable)) { mutableStateOf(null) }
     var viewer by
         rememberSaveable(stateSaver = stateSaver(ViewerState.serializer().nullable) { it == null || it.photos.size <= MOST_KEPT }) {
             mutableStateOf(null)
         }
-    var notesFolder by rememberSaveable { mutableStateOf<String?>(null) }
-    var photosAt by rememberSaveable(stateSaver = stateSaver(PhotosAt.serializer())) { mutableStateOf(PhotosAt()) }
-    var mediaKind by rememberSaveable { mutableStateOf(lastKind(context)) }
-    var musicAt by rememberSaveable(stateSaver = stateSaver(MusicAt.serializer())) { mutableStateOf(MusicAt()) }
-    val tabs = rememberSaveableStateHolder()
+    val states = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
+    val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
     LaunchedEffect(Unit) {
         app.notices.collect { n ->
@@ -173,30 +157,25 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    fun openTab(next: MainTab) {
-        screens = emptyList()
+    fun turn(next: Stack) {
+        (stack.keys - next.keys.toSet() - Place.entries.map { it.name }.toSet()).forEach(states::removeState)
+        stack = next
+    }
+
+    fun show(screen: Screen) = turn(stack.with(screen))
+
+    fun back() = turn(stack.without())
+
+    fun start(screen: Screen) {
         viewer = null
-        tab = next
+        turn(stack.startingAt(screen))
     }
 
-    fun show(screen: Screen) {
-        if (screens.lastOrNull() != screen) screens = screens + screen
-    }
+    fun go(place: Place) = if (place.screen.page == null) show(place.screen) else start(place.screen)
 
-    fun back() {
-        screens = screens.dropLast(1)
-        app.touched()
-    }
-
-    fun openShelf(kind: TitleKind?) {
-        mediaKind = kind
+    fun turnToKind(kind: TitleKind?) {
         keepKind(context, kind)
-        openTab(MainTab.Library)
-    }
-
-    fun openMusic(at: MusicAt) {
-        musicAt = at
-        openTab(MainTab.Music)
+        turn(stack.turnedTo(Screen.Media(kind)))
     }
 
     fun open(type: EntityType?, id: String, parent: String? = null) {
@@ -213,18 +192,12 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.File -> sheet = Sheet.File(id)
             EntityType.Task -> sheet = Sheet.Task(id)
             EntityType.Event -> sheet = Sheet.Event(EventTarget(id = id))
-            EntityType.Track -> openMusic(MusicAt(SONGS, song = id))
-            EntityType.Album -> openMusic(MusicAt(ALBUMS, open = id))
-            EntityType.Artist -> openMusic(MusicAt(ARTISTS, open = id))
-            EntityType.Playlist -> openMusic(MusicAt(PLAYLISTS, open = id))
-            EntityType.Folder -> {
-                notesFolder = id
-                openTab(MainTab.Notes)
-            }
-            EntityType.FileFolder -> {
-                photosAt = PhotosAt(FILES, folder = id)
-                openTab(MainTab.Vault)
-            }
+            EntityType.Track -> show(Screen.Music(MusicAt(SONGS, song = id)))
+            EntityType.Album -> show(Screen.Music(MusicAt(ALBUMS, open = id)))
+            EntityType.Artist -> show(Screen.Music(MusicAt(ARTISTS, open = id)))
+            EntityType.Playlist -> show(Screen.Music(MusicAt(PLAYLISTS, open = id)))
+            EntityType.Folder -> show(Screen.Notes(id))
+            EntityType.FileFolder -> show(Screen.Files(id))
             null -> app.notify("Update the app to open this.")
         }
     }
@@ -244,29 +217,6 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    fun go(place: Place) {
-        when (place) {
-            Place.Calendar -> openTab(MainTab.Schedule)
-            Place.Notes -> openTab(MainTab.Notes)
-            Place.Articles -> openShelf(TitleKind.Article)
-            Place.Media -> openShelf(null)
-            Place.Movies -> openShelf(TitleKind.Movie)
-            Place.Shows -> openShelf(TitleKind.Show)
-            Place.Books -> openShelf(TitleKind.Book)
-            Place.Games -> openShelf(TitleKind.Game)
-            Place.Podcasts -> openShelf(TitleKind.Podcast)
-            Place.Music -> openMusic(MusicAt())
-            Place.Files,
-            Place.Photos -> {
-                photosAt = PhotosAt(if (place == Place.Files) FILES else PHOTOS)
-                openTab(MainTab.Vault)
-            }
-            Place.Settings -> show(Screen.Settings)
-            Place.Activity -> show(Screen.Activity)
-            Place.Backup -> show(Screen.Backup)
-        }
-    }
-
     val adding = remember { Adding(app, onOpen = ::open, onOpenNote = { show(Screen.Note(it, isNew = true)) }) }
     val pickPhotos =
         rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { app.uploads.add(it, toPhotos = true) }
@@ -274,6 +224,10 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { app.uploads.add(it, toPhotos = false) }
     val askNotifications =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scope.launch { attempt { Shade.sync(app) } } }
+
+    fun askFiles() = pickFiles.launch(arrayOf("*/*"))
+
+    fun askPhotos() = pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
 
     LaunchedEffect(asked) {
         if (asked == null) return@LaunchedEffect
@@ -305,143 +259,127 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            app.touched()
-            while (true) {
-                attempt { Shade.sync(app) }
-                delay(LOOKS_FOR_REMINDERS)
-            }
-        }
-    }
-    val reached by Connection.reached.collectAsState()
-    var missed by remember { mutableStateOf(false) }
-    LaunchedEffect(reached) {
-        if (reached && missed) app.touched()
-        missed = !reached
-        while (missed) {
-            delay(ASKS_AGAIN)
-            app.touched()
-        }
-    }
-    val arrived by remember { app.uploads.now.map { it.arrived }.distinctUntilChanged() }.collectAsState(0)
-    val backingUp by remember { app.backup.now.map { it.running }.distinctUntilChanged() }.collectAsState(false)
-    LaunchedEffect(arrived, backingUp) {
-        delay(SETTLES)
-        app.touched()
-    }
+    BackHandler(enabled = viewer != null || !stack.atHome) { if (viewer != null) viewer = null else back() }
 
-    BackHandler(enabled = viewer != null || screens.isNotEmpty() || tab != MainTab.Schedule) {
-        when {
-            viewer != null -> viewer = null
-            screens.isNotEmpty() -> back()
-            else -> tab = MainTab.Schedule
-        }
-    }
-
-    val screen = screens.lastOrNull()
+    val screen = stack.top
+    val page = screen.page
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.imePadding()) },
             topBar = {
-                if (screen == null) {
+                if (page != null) {
                     MainBar(
-                        tab.label,
+                        page.label,
                         unread,
-                        onReminders = { sheet = Sheet.Reminders },
+                        catchingUp,
+                        onPlaces = { sheet = Sheet.Places },
                         onSearch = { show(Screen.Search) },
-                        onSettings = { show(Screen.Settings) },
+                        onReminders = { sheet = Sheet.Reminders },
                     )
-                }
-            },
-            floatingActionButton = {
-                if (screen == null) {
-                    FloatingActionButton(
-                        onClick = { show(Screen.Search) },
-                        shape = CircleShape,
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = "Search or add")
-                    }
                 }
             },
             bottomBar = {
                 Column(
                     modifier =
                         Modifier.background(MaterialTheme.colorScheme.background).let {
-                            if (screen == null) it else it.navigationBarsPadding()
+                            if (page != null) it else it.navigationBarsPadding()
                         }
                 ) {
                     UnsavedBar(onOpenId = ::openId)
                     UploadBar(onOpenId = ::openId, onGo = ::go)
-                    if (screen == null) {
+                    if (page != null) {
                         playing?.let { MiniPlayerBar(now = it, onOpenSheet = { sheet = Sheet.NowPlaying }) }
-                        MainTabs(tab) { if (it == tab) app.touched() else tab = it }
+                        PlacesBar(page) {
+                            val was = stack
+                            if (it == Place.Media) start(Screen.Media(lastKind(context))) else go(it)
+                            if (it == page) app.answers.refreshShown()
+                            if (stack == was) toTop.tryEmit(Unit)
+                        }
                     }
                 }
             },
         ) { pad ->
             Box(modifier = Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
-                when (screen) {
-                    null ->
-                        tabs.SaveableStateProvider(tab) {
-                            when (tab) {
-                                MainTab.Schedule -> ScheduleTab(changes, today, onSheet = { sheet = it })
-                                MainTab.Notes ->
-                                    NotesTab(
-                                        changes,
-                                        reveal = notesFolder,
-                                        onRevealed = { notesFolder = null },
-                                        onOpenNote = { show(Screen.Note(it)) },
-                                        onNewNote = { adding.note(parent = it) },
-                                    )
-                                MainTab.Vault ->
-                                    VaultTab(
-                                        changes,
-                                        at = photosAt,
-                                        onGo = { photosAt = it },
-                                        onOpenBackup = { show(Screen.Backup) },
-                                        onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
-                                        onOpenFile = { sheet = Sheet.File(it) },
-                                    )
-                                MainTab.Library ->
-                                    LibraryTab(
-                                        changes,
-                                        mediaKind,
-                                        onKind = ::openShelf,
-                                        onOpenTitle = { show(Screen.Title(it)) },
-                                        onSheet = { sheet = it },
-                                    )
-                                MainTab.Music -> MusicTab(changes, musicAt, onGo = { musicAt = it })
-                            }
+                CompositionLocalProvider(LocalToTop provides toTop) {
+                    states.SaveableStateProvider(stack.keys.last()) {
+                        when (screen) {
+                            Screen.Home ->
+                                HomeScreen(
+                                    onGo = ::show,
+                                    onOpen = ::open,
+                                    onSheet = { sheet = it },
+                                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
+                                    onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
+                                    onWriteNote = { adding.note() },
+                                    onUpload = ::askFiles,
+                                )
+                            Screen.Calendar -> ScheduleTab(today, onSheet = { sheet = it })
+                            is Screen.Notes ->
+                                NotesTab(
+                                    reveal = screen.folder,
+                                    onRevealed = { turn(stack.turnedTo(Screen.Notes())) },
+                                    onOpenNote = { show(Screen.Note(it)) },
+                                    onNewNote = { adding.note(parent = it) },
+                                )
+                            Screen.Articles ->
+                                LibraryTab(
+                                    TitleKind.Article,
+                                    onKind = {},
+                                    onOpenTitle = { show(Screen.Title(it)) },
+                                    onSheet = { sheet = it },
+                                )
+                            is Screen.Media ->
+                                LibraryTab(
+                                    screen.kind,
+                                    onKind = ::turnToKind,
+                                    onOpenTitle = { show(Screen.Title(it)) },
+                                    onSheet = { sheet = it },
+                                )
+                            is Screen.Music -> MusicTab(screen.at, onGo = { turn(stack.turnedTo(Screen.Music(it))) })
+                            is Screen.Files ->
+                                FilesTab(
+                                    screen.folder,
+                                    onFolder = { show(Screen.Files(it)) },
+                                    onUp = { turn(stack.outOf(Screen.Files(it))) },
+                                    onOpenFile = { sheet = Sheet.File(it) },
+                                )
+                            is Screen.Photos ->
+                                PhotosTab(
+                                    screen,
+                                    onGo = { turn(stack.turnedTo(it)) },
+                                    onAlbum = { show(Screen.Photos(it)) },
+                                    onUp = { turn(stack.outOf(Screen.Photos(albums = true))) },
+                                    onOpenBackup = { show(Screen.Backup) },
+                                    onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
+                                )
+                            Screen.Search ->
+                                SearchScreen(
+                                    adding = adding,
+                                    onBack = ::back,
+                                    onGo = ::go,
+                                    onOpen = ::open,
+                                    onSheet = { sheet = it },
+                                    onPickFiles = ::askFiles,
+                                    onPickPhotos = ::askPhotos,
+                                )
+                            Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
+                            Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
+                            Screen.Backup -> BackupScreen(onBack = ::back)
+                            is Screen.Note ->
+                                NoteDetailScreen(screen.id, screen.isNew, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open)
+                            is Screen.Title ->
+                                TitleDetailScreen(
+                                    screen.id,
+                                    screen.reading,
+                                    today,
+                                    onBack = ::back,
+                                    onOpenId = ::openId,
+                                    onOpenEntity = ::open,
+                                )
                         }
-
-                    Screen.Search ->
-                        SearchScreen(
-                            adding = adding,
-                            onBack = ::back,
-                            onGo = ::go,
-                            onOpen = ::open,
-                            onSheet = { sheet = it },
-                            onPickFiles = { pickFiles.launch(arrayOf("*/*")) },
-                            onPickPhotos = {
-                                pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                            },
-                        )
-                    Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
-                    Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
-                    Screen.Backup -> BackupScreen(onBack = ::back)
-                    is Screen.Note ->
-                        key(screen.id) {
-                            NoteDetailScreen(screen.id, screen.isNew, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open)
-                        }
-                    is Screen.Title ->
-                        key(screen.id) { TitleDetailScreen(screen.id, today, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open) }
+                    }
                 }
             }
         }
@@ -468,10 +406,9 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             Sheets(
                 shown,
                 today,
-                onClose = {
-                    if (sheet == shown) sheet = null
-                    app.touched()
-                },
+                here = page,
+                onGo = ::go,
+                onClose = { if (sheet == shown) sheet = null },
                 onOpen = ::open,
                 onOpenId = ::openId,
                 onAdded = adding::confirm,
@@ -491,13 +428,18 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     }
 }
 
-private const val SETTLES = 400L
-private const val ASKS_AGAIN = 10_000L
-private const val LOOKS_FOR_REMINDERS = 60_000L
+private const val NOTICEABLE = 400L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainBar(title: String, unread: Int, onReminders: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
+private fun MainBar(
+    title: String,
+    unread: Int,
+    catchingUp: Boolean,
+    onPlaces: () -> Unit,
+    onSearch: () -> Unit,
+    onReminders: () -> Unit,
+) {
     val colors = LocalArzaColors.current
     Column {
         TopAppBar(
@@ -506,33 +448,64 @@ private fun MainBar(title: String, unread: Int, onReminders: () -> Unit, onSearc
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground,
                 ),
-            title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+            title = {
+                Row(
+                    modifier =
+                        Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable(onClickLabel = "go to another page", onClick = onPlaces)
+                            .heightIn(min = 48.dp)
+                            .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Icon(Icons.Default.ExpandMore, null, tint = colors.mutedText, modifier = Modifier.padding(top = 3.dp).size(20.dp))
+                }
+            },
             actions = {
+                IconButton(onClick = onSearch) { Icon(Icons.Default.Add, contentDescription = "Add") }
+                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "Search") }
                 IconButton(onClick = onReminders) {
                     Box {
                         Icon(Icons.Default.Notifications, contentDescription = if (unread > 0) "Reminders, $unread new" else "Reminders")
                         if (unread > 0) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(colors.rubric))
                     }
                 }
-                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "Search or add") }
-                IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
             },
         )
-        HorizontalDivider(color = colors.border)
+        Box(Modifier.fillMaxWidth().height(2.dp)) {
+            HorizontalDivider(color = colors.border)
+            if (catchingUp) CatchingUp()
+        }
     }
 }
 
 @Composable
-private fun MainTabs(selected: MainTab, onSelect: (MainTab) -> Unit) {
+private fun CatchingUp() {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(NOTICEABLE)
+        late = true
+    }
+    if (late)
+        LinearProgressIndicator(
+            color = LocalArzaColors.current.mutedText,
+            trackColor = LocalArzaColors.current.border,
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+        )
+}
+
+@Composable
+private fun PlacesBar(here: Place, onGo: (Place) -> Unit) {
     val colors = LocalArzaColors.current
     HorizontalDivider(color = colors.border)
     NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-        for (one in MainTab.entries) {
+        for (place in barPlaces) {
             NavigationBarItem(
-                selected = one == selected,
-                onClick = { onSelect(one) },
-                icon = { Icon(one.icon, null) },
-                label = { Text(one.label) },
+                selected = place == here,
+                onClick = { onGo(place) },
+                icon = { Icon(place.icon, null) },
+                label = { Text(place.label, maxLines = 1) },
                 colors =
                     NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onBackground,

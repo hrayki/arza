@@ -1,0 +1,193 @@
+{
+  "days": [
+    {
+      "name": "a day in order: all day, tasks without a time, then by time",
+      "zone": "Europe/Berlin",
+      "now": "2026-12-22T09:20:00Z",
+      "schedule": [
+        { "type": "task", "title": "Call the bank", "properties": { "due_date": "2026-12-22", "due_time": "10:00" } },
+        { "type": "task", "title": "Pay rent", "properties": { "due_date": "2026-12-22", "due_time": "11:00" } },
+        { "type": "event", "title": "Dentist", "properties": { "start": "2026-12-22T10:00:00Z", "end": "2026-12-22T10:45:00Z" } },
+        { "type": "event", "title": "Standup", "properties": { "start": "2026-12-22T08:00:00Z", "end": "2026-12-22T08:15:00Z" } },
+        { "type": "event", "title": "Writing", "properties": { "start": "2026-12-22T09:00:00Z", "end": "2026-12-22T09:45:00Z" } },
+        { "type": "task", "title": "Water the plants", "properties": { "due_date": "2026-12-22" } },
+        { "type": "task", "title": "Post the parcel", "properties": { "due_date": "2026-12-22", "done": true } },
+        {
+          "type": "event",
+          "title": "Anna's birthday",
+          "properties": { "all_day": true, "start_date": "2026-12-22", "end_date": "2026-12-22" }
+        }
+      ],
+      "overdue": [],
+      "day": "2026-12-22",
+      "lines": [
+        ["All day", "Anna's birthday", "", ""],
+        ["", "Water the plants", "", ""],
+        ["", "Post the parcel", "", "over"],
+        ["09:00", "Standup", "until 09:15", "over"],
+        ["10:00", "Writing", "until 10:45", "now"],
+        ["10:00", "Call the bank", "", "late"],
+        ["11:00", "Dentist", "until 11:45", "in 40 min"],
+        ["11:00", "Pay rent", "", ""]
+      ],
+      "late": [],
+      "coming": []
+    },
+    {
+      "name": "what began before today and what goes on after it",
+      "zone": "Europe/Berlin",
+      "now": "2026-12-22T07:00:00Z",
+      "schedule": [
+        { "type": "event", "title": "Night train", "properties": { "start": "2026-12-21T20:00:00Z", "end": "2026-12-22T08:30:00Z" } },
+        { "type": "event", "title": "Hackathon", "properties": { "start": "2026-12-21T09:00:00Z", "end": "2026-12-23T17:00:00Z" } },
+        { "type": "event", "title": "Holiday", "properties": { "all_day": true, "start_date": "2026-12-20", "end_date": "2026-12-27" } },
+        { "type": "event", "title": "Night shift", "properties": { "start": "2026-12-22T21:00:00Z", "end": "2026-12-23T05:00:00Z" } },
+        { "type": "event", "title": "Ended at midnight", "properties": { "start": "2026-12-21T20:00:00Z", "end": "2026-12-21T23:00:00Z" } },
+        { "type": "event", "title": "Doors open", "properties": { "start": "2026-12-22T11:05:00Z", "end": "2026-12-22T11:05:00Z" } }
+      ],
+      "overdue": [],
+      "day": "2026-12-22",
+      "lines": [
+        ["All day", "Hackathon", "until 23 Dec", ""],
+        ["All day", "Holiday", "until 27 Dec", ""],
+        ["until 09:30", "Night train", "", "now"],
+        ["12:05", "Doors open", "", "in 4 h 5 min"],
+        ["22:00", "Night shift", "until 23 Dec, 06:00", ""]
+      ],
+      "late": [],
+      "coming": []
+    },
+    {
+      "name": "the day is the zone's, not the device's",
+      "zone": "Pacific/Auckland",
+      "now": "2026-12-22T19:30:00Z",
+      "schedule": [
+        { "type": "event", "title": "Swim", "properties": { "start": "2026-12-22T19:00:00Z", "end": "2026-12-22T20:00:00Z" } },
+        { "type": "task", "title": "Yesterday's", "properties": { "due_date": "2026-12-22" } },
+        { "type": "task", "title": "Today's", "properties": { "due_date": "2026-12-23" } },
+        { "type": "task", "title": "Tomorrow's", "properties": { "due_date": "2026-12-24" } }
+      ],
+      "overdue": [],
+      "day": "2026-12-23",
+      "lines": [
+        ["", "Today's", "", ""],
+        ["08:00", "Swim", "until 09:00", "now"]
+      ],
+      "late": [["Yesterday", "Yesterday's"]],
+      "coming": []
+    },
+    {
+      "name": "an answer kept over midnight still tells the new day",
+      "zone": "Europe/Berlin",
+      "now": "2026-12-22T23:00:30Z",
+      "schedule": [
+        { "type": "event", "title": "Concert", "properties": { "start": "2026-12-22T19:00:00Z", "end": "2026-12-22T21:00:00Z" } },
+        { "type": "task", "title": "Left from today", "properties": { "due_date": "2026-12-22", "due_time": "18:00" } },
+        { "type": "task", "title": "Done today", "properties": { "due_date": "2026-12-22", "done": true } },
+        { "type": "task", "title": "Shop", "properties": { "due_date": "2026-12-23" } },
+        { "type": "event", "title": "Lunch", "properties": { "start": "2026-12-23T11:00:00Z", "end": "2026-12-23T12:00:00Z" } }
+      ],
+      "overdue": [
+        { "type": "task", "title": "Late already", "properties": { "due_date": "2026-12-18" } },
+        { "type": "task", "title": "Left from today", "properties": { "due_date": "2026-12-22", "due_time": "18:00" } }
+      ],
+      "day": "2026-12-23",
+      "lines": [
+        ["", "Shop", "", ""],
+        ["12:00", "Lunch", "until 13:00", ""]
+      ],
+      "late": [
+        ["Yesterday", "Left from today"],
+        ["5 days ago", "Late already"]
+      ],
+      "coming": []
+    },
+    {
+      "name": "an overdue task moved to today joins the day at once",
+      "zone": "Europe/Berlin",
+      "now": "2026-12-22T09:20:00Z",
+      "schedule": [],
+      "overdue": [
+        { "type": "task", "title": "Moved", "properties": { "due_date": "2026-12-22" } },
+        { "type": "task", "title": "Ticked", "properties": { "due_date": "2026-12-20", "done": true } },
+        { "type": "task", "title": "Last year's", "properties": { "due_date": "2025-11-30" } },
+        { "type": "task", "title": "A week late", "properties": { "due_date": "2026-12-15" } },
+        { "type": "task", "title": "Still late", "properties": { "due_date": "2026-12-21" } }
+      ],
+      "day": "2026-12-22",
+      "lines": [["", "Moved", "", ""]],
+      "late": [
+        ["Yesterday", "Still late"],
+        ["15 Dec", "A week late"],
+        ["Nov 2025", "Last year's"]
+      ],
+      "coming": []
+    },
+    {
+      "name": "what comes in the week after: each once, five at most, not what is today as well",
+      "zone": "America/New_York",
+      "now": "2026-12-22T17:00:00Z",
+      "schedule": [
+        {
+          "type": "event",
+          "title": "Standup",
+          "properties": { "start": "2026-12-01T14:00:00Z", "end": "2026-12-01T14:15:00Z", "repeat": "daily" },
+          "start": "2026-12-22T14:00:00Z",
+          "end": "2026-12-22T14:15:00Z",
+          "date": "2026-12-22"
+        },
+        {
+          "type": "event",
+          "title": "Standup",
+          "properties": { "start": "2026-12-01T14:00:00Z", "end": "2026-12-01T14:15:00Z", "repeat": "daily" },
+          "start": "2026-12-23T14:00:00Z",
+          "end": "2026-12-23T14:15:00Z",
+          "date": "2026-12-23"
+        },
+        {
+          "type": "event",
+          "title": "Yoga",
+          "properties": { "start": "2026-12-03T23:00:00Z", "end": "2026-12-04T00:00:00Z", "repeat": "daily" },
+          "start": "2026-12-23T23:00:00Z",
+          "end": "2026-12-24T00:00:00Z",
+          "date": "2026-12-23"
+        },
+        {
+          "type": "event",
+          "title": "Yoga",
+          "properties": { "start": "2026-12-03T23:00:00Z", "end": "2026-12-04T00:00:00Z", "repeat": "daily" },
+          "start": "2026-12-24T23:00:00Z",
+          "end": "2026-12-25T00:00:00Z",
+          "date": "2026-12-24"
+        },
+        {
+          "type": "event",
+          "title": "Christmas",
+          "properties": { "all_day": true, "start_date": "2020-12-25", "end_date": "2020-12-26", "repeat": "yearly" },
+          "date": "2026-12-25"
+        },
+        { "type": "task", "title": "A task isn't coming up", "properties": { "due_date": "2026-12-24" } },
+        { "type": "event", "title": "Lunch", "properties": { "start": "2026-12-27T17:00:00Z", "end": "2026-12-27T18:00:00Z" } },
+        { "type": "event", "title": "Breakfast", "properties": { "start": "2026-12-27T13:00:00Z", "end": "2026-12-27T14:00:00Z" } },
+        {
+          "type": "event",
+          "title": "On the last day",
+          "properties": { "all_day": true, "start_date": "2026-12-29", "end_date": "2026-12-29" }
+        },
+        { "type": "event", "title": "Too far", "properties": { "all_day": true, "start_date": "2026-12-30", "end_date": "2026-12-30" } },
+        { "type": "event", "title": "The sixth", "properties": { "start": "2026-12-29T20:00:00Z", "end": "2026-12-29T21:00:00Z" } }
+      ],
+      "overdue": [],
+      "day": "2026-12-22",
+      "lines": [["09:00", "Standup", "until 09:15", "over"]],
+      "late": [],
+      "coming": [
+        ["Tomorrow", "18:00", "Yoga"],
+        ["Fri 25", "", "Christmas"],
+        ["Sun 27", "08:00", "Breakfast"],
+        ["Sun 27", "12:00", "Lunch"],
+        ["Tue 29", "", "On the last day"]
+      ]
+    }
+  ]
+}

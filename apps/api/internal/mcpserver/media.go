@@ -119,7 +119,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "up_next",
-		Description: "List the next episode of each show and podcast in progress, and the next title of each started series.",
+		Description: "List the next episode of each show and podcast in progress, the next title of each started series, and the other books, games and movies in progress.",
 		Annotations: reads,
 	}, func(ctx context.Context, in offsetIn) (any, error) {
 		offset, _, err := window(in.Offset, 0, 0, 0)

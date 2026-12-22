@@ -1,4 +1,4 @@
-import { Link, type LinkProps } from "@tanstack/react-router"
+import { Link, useRouterState, type LinkProps } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { ComponentProps, ComponentType, ReactNode } from "react"
 import { usePageName, usePageNames } from "@/components/places"
@@ -6,15 +6,32 @@ import { Button } from "@/components/ui/button"
 import { useCameFrom } from "@/lib/back"
 import { cn } from "@/lib/utils"
 
-export function Page({ bar, className, children }: { bar?: ReactNode; className?: string; children: ReactNode }) {
+export function Page({
+  bar,
+  className,
+  children,
+  scroller,
+}: {
+  bar?: ReactNode
+  className?: string
+  children: ReactNode
+  scroller?: Pick<ComponentProps<"div">, "ref" | "onScroll">
+}) {
   return (
     <div className="flex h-full flex-col print:block print:h-auto">
       {bar}
-      <div className="min-h-0 flex-1 overflow-y-auto print:overflow-visible">
+      <div data-page="" className="min-h-0 flex-1 overflow-y-auto print:overflow-visible" {...scroller}>
         <div className={cn("w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10", className)}>{children}</div>
       </div>
     </div>
   )
+}
+
+export function useToTop() {
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  return (to: string) => {
+    if (path === to) document.querySelector("[data-page]")?.scrollTo({ top: 0 })
+  }
 }
 
 export function TopBar({ back, children }: { back?: ReactNode; children?: ReactNode }) {
@@ -176,6 +193,18 @@ export function PageHeader<T extends string = string>({
   )
 }
 
+export function Masthead({ title, beside, actions }: { title: string; beside?: ReactNode; actions?: ReactNode }) {
+  return (
+    <header className="mb-6 flex items-end gap-x-4 border-b pb-4 max-md:mb-3 max-md:gap-x-1 max-md:pt-2 max-md:pb-2.5">
+      <h1 className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-3 font-serif leading-none font-medium tracking-tight">
+        <span className="text-[44px] max-md:text-[40px]">{title}</span>
+        {beside && <span className="text-[24px] text-muted-foreground max-md:w-full max-md:text-[20px]">{beside}</span>}
+      </h1>
+      {actions && <div className="ml-auto flex shrink-0 items-center gap-1 max-md:-mb-1.5 max-md:gap-0">{actions}</div>}
+    </header>
+  )
+}
+
 export function PageTools({ right, className, children }: { right?: ReactNode; className?: string; children?: ReactNode }) {
   return (
     <div className={cn("mb-6 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 max-md:mb-4", className)}>
@@ -235,6 +264,8 @@ export function Tag({ children }: { children: ReactNode }) {
 
 export function Section({
   title,
+  to,
+  search,
   action,
   className,
   children,
@@ -243,10 +274,19 @@ export function Section({
   action?: ReactNode
   className?: string
   children: ReactNode
-}) {
+} & Pick<LinkProps, "to" | "search">) {
   return (
     <section className={cn("mt-10 first:mt-0", className)}>
-      <SectionTitle action={action}>{title}</SectionTitle>
+      <SectionTitle action={action}>
+        {to ? (
+          <Link to={to} search={search} className="group/title -my-2 flex items-center gap-1 py-2">
+            {title}
+            <ChevronRight className="mt-0.5 size-4 text-faint group-hover/title:text-foreground" />
+          </Link>
+        ) : (
+          title
+        )}
+      </SectionTitle>
       {children}
     </section>
   )

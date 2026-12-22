@@ -1,0 +1,205 @@
+package app.arza.data
+
+import app.arza.music.MusicStore
+import app.arza.music.Track
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+
+private const val TASKS = 100
+private const val FILES = 100
+private const val CHANGES = 50
+private const val MOST_CHANGES = 200
+private const val PHOTOS = 90
+private const val MOST_PHOTOS = 500
+private const val SONGS = 500
+private const val DAYS_AHEAD = 30L
+
+private fun here() = ZoneId.systemDefault().id
+
+@Serializable data class Titles(val titles: List<TitleEntity>, val counts: List<ShowCount>)
+
+@Serializable data class Tree(val folders: List<FolderEntity>, val notes: List<NoteEntity>)
+
+data class PhotoView(val album: String? = null, val favourites: Boolean = false, val year: Int? = null) {
+    val all: Boolean
+        get() = this == PhotoView()
+}
+
+private fun topicsOf(kind: TitleKind) =
+    listOfNotNull(kind.asA<LiveTopic>(), LiveTopic.Episode.takeIf { kind == TitleKind.Show || kind == TitleKind.Podcast })
+
+private val titleTopics =
+    arrayOf(LiveTopic.Movie, LiveTopic.Show, LiveTopic.Book, LiveTopic.Game, LiveTopic.Podcast, LiveTopic.Series, LiveTopic.Episode)
+
+class Questions(private val api: Api, private val music: MusicStore) {
+    val home =
+        Question(
+            "home",
+            about(
+                LiveTopic.Note,
+                LiveTopic.Folder,
+                LiveTopic.Event,
+                LiveTopic.Task,
+                LiveTopic.Article,
+                LiveTopic.File,
+                LiveTopic.FileFolder,
+                LiveTopic.Settings,
+                *titleTopics,
+                text = true,
+            ),
+            Keep(Home.serializer()),
+        ) {
+            api.getHome(here())
+        }
+
+    val openTasks = tasks("open-tasks", done = false, TaskEntity.serializer())
+    val doneTasks = tasks("done-tasks", done = true, null)
+
+    private fun tasks(name: String, done: Boolean, kept: KSerializer<TaskEntity>?) =
+        Pages(name, about(LiveTopic.Task), TASKS, kept, { it.id }) { limit, offset ->
+            api.listTasks(done = done, limit = limit, offset = offset).let { Paged(it.tasks, it.total) }
+        }
+
+    val schedule =
+        Question("schedule", about(LiveTopic.Event, LiveTopic.Task), Keep(ListSerializer(ScheduleItem.serializer()))) {
+            val today = LocalDate.now()
+            api.listSchedule(from = today.toString(), to = today.plusDays(DAYS_AHEAD).toString(), tz = here())
+        }
+
+    val notes =
+        Question("notes", about(LiveTopic.Note, LiveTopic.Folder), Keep(Tree.serializer())) {
+            coroutineScope {
+                val folders = async { api.listAll<FolderEntity>() }
+                Tree(folders.await(), api.listAll<NoteEntity>())
+            }
+        }
+
+    val folders = Question<List<FolderEntity>>("folders", about(LiveTopic.Folder)) { api.listAll<FolderEntity>() }
+
+    fun shelf(kind: TitleKind?): Question<Titles> {
+        val kinds = kind?.let(::listOf) ?: (TitleKind.entries - TitleKind.Article)
+        return Question(
+            "shelf-${kind?.value ?: "all"}",
+            about(*kinds.flatMap(::topicsOf).toTypedArray()),
+            Keep(Titles.serializer()),
+        ) {
+            coroutineScope {
+                val titles = kinds.map { async { api.listAll<TitleEntity>(listOfNotNull(it.asA<EntityType>())) } }
+                val counts = async { if (TitleKind.Show in kinds) api.listShowCounts() else emptyList() }
+                Titles(titles.awaitAll().flatten(), counts.await())
+            }
+        }
+    }
+
+    fun series(kind: TitleKind?) =
+        Question("series-${kind?.value ?: "all"}", about(*titleTopics), Keep(ListSerializer(SeriesView.serializer()))) {
+            api.listSeries(kind?.asA<SeriesKind>())
+        }
+
+    val upNext = Question("up-next", about(*titleTopics), Keep(ListSerializer(UpNextItem.serializer()))) { api.listUpNext() }
+
+    fun photos(view: PhotoView) =
+        Question(
+            "photos ${view.album} ${view.favourites} ${view.year}".takeUnless { view.all } ?: "photos",
+            about(LiveTopic.File, LiveTopic.FileFolder),
+            if (view.all) Keep(PhotosPage.serializer()) { it.copy(photos = it.photos.take(PHOTOS), nextCursor = null) } else null,
+        ) { shown ->
+            val wanted = shown?.photos?.size ?: 0
+            val first = photosAfter(view, null, wanted.coerceIn(PHOTOS, MOST_PHOTOS))
+            val all = first.photos.toMutableList()
+            var next = first.nextCursor
+            while (next != null && all.size < wanted) {
+                val page = photosAfter(view, next, (wanted - all.size).coerceIn(PHOTOS, MOST_PHOTOS))
+                all += page.photos
+                next = page.nextCursor
+            }
+            first.copy(photos = all.distinctBy { it.id }, nextCursor = next)
+        }
+
+    suspend fun morePhotos(view: PhotoView, answer: Answer<PhotosPage>) = answer.more { shown ->
+        val page = photosAfter(view, shown.nextCursor ?: return@more shown, PHOTOS)
+        shown.copy(photos = (shown.photos + page.photos).distinctBy { it.id }, nextCursor = page.nextCursor)
+    }
+
+    private suspend fun photosAfter(view: PhotoView, cursor: String?, limit: Int) =
+        api.listPhotos(albumId = view.album, favourite = true.takeIf { view.favourites }, year = view.year, cursor = cursor, limit = limit)
+
+    val onThisDay =
+        Question("on-this-day", about(LiveTopic.File, LiveTopic.FileFolder), Keep(ListSerializer(PhotoItem.serializer()))) {
+            api.listPhotosOnThisDay(here())
+        }
+
+    fun files(folder: String?) =
+        Pages(
+            folder?.let { "files $it" } ?: "files",
+            about(LiveTopic.File, LiveTopic.FileFolder),
+            FILES,
+            FileEntity.serializer().takeIf { folder == null },
+            { it.id },
+        ) { limit, offset ->
+            api.listFiles(folderId = folder, top = true.takeIf { folder == null }, limit = limit, offset = offset).let {
+                Paged(it.files, it.total)
+            }
+        }
+
+    val fileFolders =
+        Question("file-folders", about(LiveTopic.FileFolder), Keep(ListSerializer(FileFolderEntity.serializer()))) {
+            api.listAll<FileFolderEntity>()
+        }
+
+    val songs =
+        Question<List<Track>>("songs", about(LiveTopic.Track, LiveTopic.Album, LiveTopic.Artist)) {
+            music.refresh().also { music.downloadMissing() }
+        }
+
+    val playlists =
+        Question("playlists", about(LiveTopic.Playlist, LiveTopic.Track), Keep(ListSerializer(MusicPlaylist.serializer()))) {
+            api.getMusic().playlists
+        }
+
+    val musicStats =
+        Question("music-stats", about(LiveTopic.MusicListen, LiveTopic.Track), Keep(MusicStatsSummary.serializer())) {
+            api.getMusicStats(days = 30)
+        }
+
+    fun songsOf(playlist: String) =
+        Question<List<Song>>("songs $playlist", about(LiveTopic.Playlist, LiveTopic.Track)) {
+            val songs = mutableListOf<Song>()
+            do {
+                val page = api.listSongs(playlistId = playlist, limit = SONGS, offset = songs.size)
+                songs += page.songs
+            } while (page.songs.isNotEmpty() && songs.size < page.total)
+            songs.toList()
+        }
+
+    fun item(id: String) = Question<Entity>(itemName(id), aboutItem(id)) { api.getItem(id) }
+
+    fun links(id: String) = Question<EntityLinks>("links $id", aboutAnyItem) { api.getEntityLinks(id) }
+
+    fun seriesOf(id: String) = Question<List<ItemSeriesContext>>("series of $id", about(*titleTopics)) { api.listSeriesOf(id) }
+
+    fun oneSeries(id: String) = Question<SeriesView>("series $id", about(*titleTopics)) { api.getSeries(id) }
+
+    fun episodes(id: String) =
+        Question<List<EpisodeEntity>>("episodes $id", aboutItem(id)) {
+            api.listAll<EpisodeEntity>(parentId = id)
+                .sortedWith(compareBy({ it.properties.season }, { it.properties.number }, { it.metadata.aired }))
+        }
+
+    fun activity(deleted: Boolean) =
+        Pages(if (deleted) "deleted" else "activity", { it.type != LiveTopic.MusicListen }, CHANGES, null, Activity::id) { limit, offset ->
+            val most = minOf(limit, MOST_CHANGES)
+            val got = api.listActivity(action = Action.Deleted.takeIf { deleted }, limit = most, offset = offset)
+            Paged(got, offset + got.size + if (got.size < most) 0 else 1)
+        }
+
+    val notifications = Question<List<Notification>>("notifications", about(LiveTopic.Notification)) { api.listNotifications() }
+
+    val sessions = Question<List<SessionInfo>>("sessions", about(LiveTopic.Settings)) { api.listSessions() }
+}

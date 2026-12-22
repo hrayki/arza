@@ -20,6 +20,7 @@ class Editing(
     private val scope: CoroutineScope,
     private val api: Api,
     private val drafts: Kept<Draft>,
+    private val onSaved: (Entity, List<LivePart>) -> Unit,
     private val signedIn: () -> Boolean,
 ) : EditServer, Shelf {
     private val open = linkedMapOf<String, Edits>()
@@ -109,14 +110,23 @@ class Editing(
     override suspend fun save(id: String, change: Edit, version: Int, item: Entity): Entity {
         if (!signedIn()) throw SignedOut()
         val size = change.body.orEmpty().length + change.title.orEmpty().length
-        return within(PATIENCE + size / SLOWEST) {
-            if (version == 0) api.createEntity(made(id, change, item))
-            else
-                api.updateEntity(
-                    id,
-                    EntityChange(change.body, title = change.title, properties = change.properties, expectedVersion = version),
-                )
-        }
+        val saved =
+            within(PATIENCE + size / SLOWEST) {
+                if (version == 0) api.createEntity(made(id, change, item))
+                else
+                    api.updateEntity(
+                        id,
+                        EntityChange(change.body, title = change.title, properties = change.properties, expectedVersion = version),
+                    )
+            }
+        val parts =
+            listOfNotNull(
+                LivePart.Title.takeIf { change.title != null },
+                LivePart.Body.takeIf { change.body != null },
+                LivePart.Properties.takeIf { change.properties != null },
+            )
+        onSaved(saved, parts.takeIf { version != 0 }.orEmpty())
+        return saved
     }
 
     override fun explain(error: Exception): Trouble =

@@ -105,7 +105,7 @@ android {
     }
 }
 
-tasks.withType<Test>().configureEach { inputs.file("../../../testdata/quick-add.json") }
+tasks.withType<Test>().configureEach { inputs.dir("../../../testdata") }
 
 val releaseSigned = signing.getProperty("storeFile") != null
 

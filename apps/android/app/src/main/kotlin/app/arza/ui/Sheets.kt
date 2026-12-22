@@ -49,21 +49,8 @@ sealed interface Sheet {
     @Serializable data object Reminders : Sheet
 
     @Serializable data object NowPlaying : Sheet
-}
 
-@Serializable
-sealed interface Screen {
-    @Serializable data object Search : Screen
-
-    @Serializable data object Activity : Screen
-
-    @Serializable data object Settings : Screen
-
-    @Serializable data object Backup : Screen
-
-    @Serializable data class Note(val id: String, val isNew: Boolean = false) : Screen
-
-    @Serializable data class Title(val id: String) : Screen
+    @Serializable data object Places : Sheet
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +58,8 @@ sealed interface Screen {
 fun Sheets(
     sheet: Sheet,
     today: LocalDate,
+    here: Place?,
+    onGo: (Place) -> Unit,
     onClose: () -> Unit,
     onOpen: (Entity) -> Unit,
     onOpenId: (String) -> Unit,
@@ -118,6 +107,11 @@ fun Sheets(
                 is Sheet.LookUp -> AddCatalogSheet(sheet.kind, sheet.words, onClose = onClose, onOpen = ::openId)
                 Sheet.Reminders -> NotificationsSheet(onOpenId = ::openId)
                 Sheet.NowPlaying -> playing?.let { NowPlayingSheetContent(it) }
+                Sheet.Places ->
+                    PlacesSheet(here) {
+                        onClose()
+                        onGo(it)
+                    }
             }
             SnackbarHost(notices, modifier = Modifier.align(Alignment.BottomCenter).imePadding())
         }

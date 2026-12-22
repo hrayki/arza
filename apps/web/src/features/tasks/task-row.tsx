@@ -1,10 +1,11 @@
 import { parseISO } from "date-fns"
 import { Check, Repeat } from "lucide-react"
-import { toast } from "sonner"
+import { useActedTask } from "@/features/home/acting"
 import { useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import type { Priority, TaskEntity } from "@/api/schema"
-import { dueLabel, isDone, repeatLabel, useCompleteTask, ymd } from "./api"
+import { useTaskActs } from "./acts"
+import { dueLabel, isDone, repeatLabel, ymd } from "./api"
 
 const ring: Record<Priority, string> = {
   high: "border-rubric hover:bg-rubric-soft",
@@ -12,29 +13,22 @@ const ring: Record<Priority, string> = {
   low: "border-azurite hover:bg-azurite-soft",
 }
 
-export function TaskCheck({ task }: { task: Pick<TaskEntity, "id" | "properties"> }) {
-  const complete = useCompleteTask()
+export function TaskCheck({ task: kept }: { task: TaskEntity }) {
+  const { complete } = useTaskActs()
+  const task = useActedTask(kept)
   const p = task.properties
   const done = isDone(task)
-  const toggle = () =>
-    complete.mutate(
-      { id: task.id, done: !done, due: p.due_date },
-      {
-        onSuccess: ({ properties: now }) => {
-          if (!done && !now.done && now.due_date) toast.success(`Done. Next: ${dueLabel(now.due_date)}`)
-        },
-      },
-    )
+  const label = done ? "Mark not done" : p.repeat ? "Complete (moves to next date)" : "Complete"
   return (
     <button
-      title={done ? "Mark not done" : p.repeat ? "Complete (moves to next date)" : "Complete"}
-      disabled={complete.isPending}
+      title={label}
+      aria-label={`${label}: ${task.title || "Untitled task"}`}
       onClick={(e) => {
         e.stopPropagation()
-        toggle()
+        complete(task)
       }}
       className={cn(
-        "flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors",
+        "group/check relative flex size-[18px] shrink-0 items-center justify-center rounded-full border-[1.5px] transition-colors before:absolute before:-inset-2 max-md:before:-inset-3",
         done
           ? "border-foreground/40 bg-foreground/40 text-background"
           : p.priority
@@ -42,13 +36,13 @@ export function TaskCheck({ task }: { task: Pick<TaskEntity, "id" | "properties"
             : "border-foreground/40 hover:bg-accent",
       )}
     >
-      <Check className={cn("size-3", done ? "opacity-100" : "opacity-0 hover:opacity-50")} strokeWidth={3} />
+      <Check className={cn("size-3", done ? "opacity-100" : "opacity-0 group-hover/check:opacity-50")} strokeWidth={3} />
     </button>
   )
 }
 
 export function TaskRow({
-  task,
+  task: kept,
   selected,
   onOpen,
   showDue = true,
@@ -58,6 +52,7 @@ export function TaskRow({
   onOpen?: (id: string) => void
   showDue?: boolean
 }) {
+  const task = useActedTask(kept)
   const p = task.properties
   const done = isDone(task)
   const today = useToday()

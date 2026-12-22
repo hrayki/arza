@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"slices"
@@ -38,9 +39,12 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 	if err != nil {
 		return nil, err
 	}
-	fromDate, toDate = fromT.Format(time.DateOnly), toT.Format(time.DateOnly)
+	return schedule(ctx, view, fromT, toT, loc)
+}
 
-	items, err := view.ScheduleCandidates(ctx, fromDate, toDate, store.Span{From: fromT.AddDate(0, 0, -2), To: toT.AddDate(0, 0, 2)})
+func schedule(ctx context.Context, view *store.Queries, from, to time.Time, zone *time.Location) ([]ScheduleItem, error) {
+	days := store.Span{From: from.AddDate(0, 0, -2), To: to.AddDate(0, 0, 2)}
+	items, err := view.ScheduleCandidates(ctx, from.Format(time.DateOnly), to.Format(time.DateOnly), days)
 	if err != nil {
 		return nil, err
 	}
@@ -50,13 +54,18 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 			out = append(out, ScheduleItem{Item: it, Date: domain.Read[domain.TaskProperties](it.Properties).DueDate})
 			continue
 		}
-		out = append(out, expandEvent(it, fromT, toT, loc)...)
+		out = append(out, expandEvent(it, from, to, zone)...)
 	}
 	slices.SortStableFunc(out, func(a, b ScheduleItem) int {
 		if (a.Date == "") != (b.Date == "") {
 			return cmp.Compare(b.Date, a.Date)
 		}
-		return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.clock(), b.clock()))
+		return cmp.Or(
+			cmp.Compare(a.Date, b.Date),
+			cmp.Compare(a.clock(), b.clock()),
+			a.Item.CreatedAt.Compare(b.Item.CreatedAt),
+			bytes.Compare(a.Item.ID[:], b.Item.ID[:]),
+		)
 	})
 	return out, nil
 }

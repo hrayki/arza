@@ -710,6 +710,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what matters now
+         * @description Today and the week ahead, what to go on with, and what was added and changed last.
+         */
+        get: operations["getHome"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/import": {
         parameters: {
             query?: never;
@@ -754,7 +774,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the next episode of each show and podcast in progress */
+        /**
+         * List what is up next
+         * @description The next episode of each show and podcast in progress, the next title of each started series, and the other books, games and movies in progress.
+         */
         get: operations["listUpNext"];
         put?: never;
         post?: never;
@@ -1214,6 +1237,26 @@ export interface paths {
         get: operations["listTasks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move tasks to other days
+         * @description Their times and repeats stay. Either all of them move or none, and the ones that are gone are left out of the answer.
+         */
+        post: operations["rescheduleTasks"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1713,7 +1756,7 @@ export interface components {
             done: boolean;
             /**
              * Format: date
-             * @description The due date being completed. When a repeating task has already moved on from it, nothing changes.
+             * @description The due date being completed. When a repeating task has already moved on from it, nothing changes. When reopening a repeating task, the day it goes back to.
              */
             due_date?: string;
         };
@@ -1743,6 +1786,11 @@ export interface components {
         Direction: "in" | "out";
         DisableTOTPRequest: {
             password: string;
+        };
+        DueChange: {
+            /** Format: date */
+            due_date: string;
+            id: string;
         };
         EnableTOTPRequest: {
             code: string;
@@ -2152,6 +2200,31 @@ export interface components {
         Health: {
             ok: boolean;
             version: string;
+        };
+        Home: {
+            /**
+             * Format: date
+             * @description The day it is for the owner.
+             */
+            date: string;
+            /** @description True while the library holds nothing at all. */
+            empty: boolean;
+            /** @description The last added, without photos and videos. */
+            files: components["schemas"]["FileEntity"][];
+            /** @description The last changed. */
+            notes: components["schemas"]["NoteEntity"][];
+            /** @description Photos taken on this day in earlier years. */
+            on_this_day: components["schemas"]["PhotoItem"][];
+            /** @description Open tasks that were due before today, the last due first. */
+            overdue: components["schemas"]["TaskEntity"][];
+            /** @description The events and tasks of today and the week after it. */
+            schedule: components["schemas"]["ScheduleItem"][];
+            /** @description The IANA time zone its days and times are in. */
+            time_zone: string;
+            /** @description Unread articles: the ones begun, then the newest. */
+            to_read: components["schemas"]["ArticleEntity"][];
+            /** @description The first of listUpNext, without episodes that aren't out. */
+            up_next: components["schemas"]["UpNextItem"][];
         };
         ImportResult: {
             /** Format: int32 */
@@ -2668,6 +2741,10 @@ export interface components {
         RelationType: "attached_to" | "in_playlist" | "in_series";
         /** @enum {string} */
         Repeat: "daily" | "weekly" | "monthly" | "yearly";
+        RescheduleTasksRequest: {
+            /** @description At most 200. */
+            tasks: components["schemas"]["DueChange"][];
+        };
         ResetPasswordRequest: {
             password: string;
             token: string;
@@ -3141,6 +3218,7 @@ export interface components {
         UpNextItem: {
             /** Format: date */
             aired?: string;
+            following_episode?: components["schemas"]["EpisodeEntity"];
             item: components["schemas"]["TitleEntity"];
             next_episode?: components["schemas"]["EpisodeEntity"];
             /** Format: int32 */
@@ -3239,6 +3317,7 @@ export type CreateTokenResponse = components['schemas']['CreateTokenResponse'];
 export type Deleted = components['schemas']['Deleted'];
 export type Direction = components['schemas']['Direction'];
 export type DisableTotpRequest = components['schemas']['DisableTOTPRequest'];
+export type DueChange = components['schemas']['DueChange'];
 export type EnableTotpRequest = components['schemas']['EnableTOTPRequest'];
 export type EnableTotpResponse = components['schemas']['EnableTOTPResponse'];
 export type Entity = components['schemas']['Entity'];
@@ -3275,6 +3354,7 @@ export type GetArticleCopyResponse = components['schemas']['GetArticleCopyRespon
 export type GetEntityResponse = components['schemas']['GetEntityResponse'];
 export type GetOAuthClientResponse = components['schemas']['GetOAuthClientResponse'];
 export type Health = components['schemas']['Health'];
+export type Home = components['schemas']['Home'];
 export type ImportResult = components['schemas']['ImportResult'];
 export type ItemSeriesContext = components['schemas']['ItemSeriesContext'];
 export type LeftOut = components['schemas']['LeftOut'];
@@ -3335,6 +3415,7 @@ export type RegisterPushDeviceRequest = components['schemas']['RegisterPushDevic
 export type Relation = components['schemas']['Relation'];
 export type RelationType = components['schemas']['RelationType'];
 export type Repeat = components['schemas']['Repeat'];
+export type RescheduleTasksRequest = components['schemas']['RescheduleTasksRequest'];
 export type ResetPasswordRequest = components['schemas']['ResetPasswordRequest'];
 export type RotatePhotoRequest = components['schemas']['RotatePhotoRequest'];
 export type ScheduleItem = components['schemas']['ScheduleItem'];
@@ -4885,6 +4966,38 @@ export interface operations {
             };
         };
     };
+    getHome: {
+        parameters: {
+            query?: {
+                /** @description IANA time zone the days are in. Defaults to the time_zone setting. */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Home"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     importLibrary: {
         parameters: {
             query?: never;
@@ -5894,6 +6007,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TasksPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    rescheduleTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RescheduleTasksRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskEntity"][];
                 };
             };
             /** @description Error */

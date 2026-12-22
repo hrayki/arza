@@ -1,19 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { format } from "date-fns"
-import {
-  FileAudio,
-  FileText,
-  FileVideo,
-  File as FileIcon,
-  FolderPlus,
-  FolderUp,
-  Image as ImageIcon,
-  Loader2,
-  Lock,
-  Search,
-  Upload,
-} from "lucide-react"
+import { File as FileIcon, FolderPlus, FolderUp, Loader2, Lock, Search, Upload } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
 import { api, unwrap } from "@/api/client"
 import { isOneOf, type EntityOf } from "@/api/items"
@@ -30,6 +18,7 @@ import { usePicture } from "@/lib/picture"
 import { plural } from "@/lib/utils"
 import { canPickFolders, kindLabel, pickedFromDrop, pickedFromInput, readText, thumbUrl } from "./api"
 import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions, useFoldersIn } from "./folders"
+import { kindColor, KindIcon } from "./kind-icon"
 import { useUpload } from "./uploads"
 
 const filters: { id: FileKind | ""; label: string }[] = [
@@ -271,30 +260,6 @@ function Contents({ view, folders, onUpload }: { view: View; folders: FileFolder
       </Tiles>
     </>
   )
-}
-
-export function KindIcon({ kind, className }: { kind?: FileKind; className?: string }) {
-  const Icon =
-    kind === "image"
-      ? ImageIcon
-      : kind === "video"
-        ? FileVideo
-        : kind === "audio"
-          ? FileAudio
-          : kind === "pdf" || kind === "document" || kind === "text"
-            ? FileText
-            : FileIcon
-  return <Icon className={className} />
-}
-
-const kindColor: Record<FileKind, string> = {
-  image: "var(--chart-5)",
-  pdf: "var(--chart-4)",
-  document: "var(--chart-1)",
-  video: "var(--chart-3)",
-  audio: "var(--chart-2)",
-  text: "var(--muted-foreground)",
-  other: "var(--muted-foreground)",
 }
 
 function FileTile({ f }: { f: FileItem }) {

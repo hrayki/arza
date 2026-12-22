@@ -29,15 +29,17 @@ afterEach(() => {
 test("what the main pages showed is there again at once, and marked to be refreshed", async () => {
   usedArza([
     [["me"], me],
+    [["home"], { date: "2026-12-22" }],
     [["tasks", "all"], [{ id: "t", title: "Water plants" }]],
     [["library", "list", "book"], [{ id: "b", title: "Dune" }]],
   ])
 
   const { qc, user, kept } = await openedAgain()
   expect(user).toBe("dev")
+  expect(qc.getQueryData(["home"])).toEqual({ date: "2026-12-22" })
   expect(qc.getQueryData(["tasks", "all"])).toEqual([{ id: "t", title: "Water plants" }])
   expect(qc.getQueryData(["library", "list", "book"])).toEqual([{ id: "b", title: "Dune" }])
-  expect(kept.map((q) => q.state.isInvalidated)).toEqual([true, true, true])
+  expect(kept.map((q) => q.state.isInvalidated)).toEqual([true, true, true, true])
 })
 
 test("settings, access, searches and the text of files never stay in the browser", async () => {

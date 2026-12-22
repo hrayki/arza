@@ -2,13 +2,14 @@ package app.arza.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -26,30 +27,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.arza.ArzaApp
-import app.arza.data.CompleteTaskRequest
 import app.arza.data.Priority
 import app.arza.data.Repeat
-import app.arza.data.TaskEntity
-import app.arza.data.attempt
-import app.arza.data.userMessage
-
-suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean, due: String? = null): TaskEntity? = attempt {
-    app.editing.saveFirst(id)
-    app.api.completeTask(id, CompleteTaskRequest(done = done, dueDate = due))
-}
-    .onSuccess { e ->
-        app.editing.seen(e)
-        val next = e.properties.dueDate
-        if (done && !e.properties.done && next != null) app.notify("Done. Next: ${dueLabel(next)}")
-    }
-    .onFailure { app.notify(it.userMessage()) }
-    .getOrNull()
 
 @Composable
-fun TaskCheck(done: Boolean, priority: Priority?, repeating: Boolean, onToggle: () -> Unit) {
+fun TaskCheck(done: Boolean, priority: Priority?, repeating: Boolean, title: String, onToggle: () -> Unit) {
     val colors = LocalArzaColors.current
     val ring =
         when (priority.takeUnless { done }) {
@@ -60,12 +47,13 @@ fun TaskCheck(done: Boolean, priority: Priority?, repeating: Boolean, onToggle: 
         }
     Box(
         modifier =
-            Modifier.size(40.dp)
+            Modifier.requiredSize(48.dp)
                 .clip(CircleShape)
-                .clickable(
-                    onClickLabel = if (done) "Mark not done" else if (repeating) "Complete (moves to next date)" else "Complete",
-                    onClick = onToggle,
-                ),
+                .toggleable(value = done, role = Role.Checkbox, onValueChange = { onToggle() })
+                .semantics {
+                    contentDescription = title.ifBlank { "Untitled task" }
+                    onClick(if (done) "Mark not done" else if (repeating) "Complete (moves to next date)" else "Complete", null)
+                },
         contentAlignment = Alignment.Center,
     ) {
         Box(

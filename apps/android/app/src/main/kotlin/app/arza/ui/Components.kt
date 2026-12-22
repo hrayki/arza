@@ -47,6 +47,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 @Composable
 fun OnOff(on: Boolean, onChange: ((Boolean) -> Unit)?) {
@@ -484,10 +486,17 @@ fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
     }
 }
 
+private const val NOTICEABLE = 300L
+
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(color = LocalArzaColors.current.mutedText, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(NOTICEABLE)
+        late = true
+    }
+    Box(modifier.fillMaxWidth().padding(vertical = 48.dp).size(24.dp), contentAlignment = Alignment.Center) {
+        if (late) CircularProgressIndicator(color = LocalArzaColors.current.mutedText, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
     }
 }
 

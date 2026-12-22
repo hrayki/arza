@@ -27,6 +27,7 @@ class Events {
 }
 
 const seen = [
+  ["home"],
   ["tree", "folders"],
   ["notes", "recent"],
   ["calendar", "October"],
@@ -100,12 +101,12 @@ afterEach(async () => {
 const found = ["entity-links other", "search x", "activity recent"]
 
 test.each([
-  ["note", ["tree folders", "notes recent"]],
-  ["event", ["calendar October"]],
-  ["task", ["calendar October", "tasks open"]],
-  ["movie", ["library list movie", "series list"]],
+  ["note", ["home", "tree folders", "notes recent"]],
+  ["event", ["home", "calendar October"]],
+  ["task", ["home", "calendar October", "tasks open"]],
+  ["movie", ["home", "library list movie", "series list"]],
   ["track", ["music library", "music stats"]],
-  ["file", ["music library", "music stats", "files top", "file-folders", "photos meta"]],
+  ["file", ["home", "music library", "music stats", "files top", "file-folders", "photos meta"]],
 ])("a changed %s refreshes only what shows one", async (type, shown) => {
   say({ type, id: "changed", action: "updated", version: 2 })
   expect((await refreshed()).sort()).toEqual(["entity changed", ...found, ...shown].sort())
@@ -113,7 +114,7 @@ test.each([
 
 test("a note whose text changed somewhere else doesn't reload the lists of notes", async () => {
   say({ type: "note", id: "changed", action: "updated", version: 2, fields: ["body"] })
-  expect((await refreshed()).sort()).toEqual(["entity changed", "notes recent", ...found].sort())
+  expect((await refreshed()).sort()).toEqual(["entity changed", "home", "notes recent", ...found].sort())
 })
 
 test("a change made here isn't fetched again when the server tells of it, and a later one from elsewhere is", async () => {
@@ -128,7 +129,7 @@ test("a change made here isn't fetched again when the server tells of it, and a 
 test("a change inside something refreshes what it is in", async () => {
   say({ type: "episode", id: "changed", parent_id: "parent", action: "updated" })
   expect((await refreshed()).sort()).toEqual(
-    ["activity recent", "entity changed", "entity parent", "library list show", "library episodes", "series list"].sort(),
+    ["activity recent", "entity changed", "entity parent", "home", "library list show", "library episodes", "series list"].sort(),
   )
 })
 

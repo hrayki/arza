@@ -163,6 +163,10 @@ CREATE INDEX idx_entities_file_unread ON entities(json_extract(metadata, '$.inde
 	WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL;
 CREATE INDEX idx_entities_reminding ON entities(id)
 	WHERE type = 'event' AND deleted_at IS NULL AND json_extract(properties, '$.remind_minutes_before') IS NOT NULL;
+CREATE INDEX idx_entities_files_added ON entities(id)
+	WHERE type = 'file' AND deleted_at IS NULL AND COALESCE(json_extract(metadata, '$.kind'), '') NOT IN ('image', 'video', 'audio');
+CREATE INDEX idx_entities_episodes ON entities(parent_id, COALESCE(json_extract(properties, '$.season'), 0), COALESCE(json_extract(properties, '$.number'), 0), created_at,
+	id, COALESCE(json_extract(properties, '$.done'), 0), COALESCE(json_extract(metadata, '$.aired'), '')) WHERE type = 'episode' AND deleted_at IS NULL;
 ALTER TABLE notifications ADD COLUMN occasion TEXT;
 CREATE UNIQUE INDEX idx_notifications_occasion ON notifications(entity_id, occasion) WHERE occasion IS NOT NULL;
 `

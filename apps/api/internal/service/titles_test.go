@@ -254,7 +254,16 @@ func TestARepeatingTaskKeepsItsDay(t *testing.T) {
 	complete("", "2027-03-31")
 	complete("2027-02-28", "2027-03-31")
 	complete("2027-03-31", "2027-04-30")
-	_, err := l.UpdateEntity(owner, rent.ID, UpdateEntityInput{Properties: map[string]any{"due_date": "2027-05-15"}})
+	back, err := l.CompleteTask(owner, rent.ID, false, "2027-03-31")
+	l.ok(err)
+	if got := back.Properties["due_date"]; got != "2027-03-31" {
+		t.Fatalf("taking it back left it due %v", got)
+	}
+	_, err = l.CompleteTask(owner, rent.ID, false, "2027-02-28")
+	l.ok(err)
+	complete("", "2027-03-31")
+	complete("", "2027-04-30")
+	_, err = l.UpdateEntity(owner, rent.ID, UpdateEntityInput{Properties: map[string]any{"due_date": "2027-05-15"}})
 	l.ok(err)
 	complete("", "2027-06-15")
 }

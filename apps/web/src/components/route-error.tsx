@@ -27,7 +27,7 @@ export function NotFound() {
       title="Nothing here"
       action={
         <Button size="sm" asChild>
-          <Link to={startPage}>Go to Calendar</Link>
+          <Link to={startPage}>Go to Home</Link>
         </Button>
       }
     >

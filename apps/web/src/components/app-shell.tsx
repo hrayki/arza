@@ -1,9 +1,10 @@
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, Search } from "lucide-react"
+import { ChevronDown, Plus, Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { meQuery } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
+import { useToTop } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
 import { Reminders } from "@/components/reminders"
 import { UpdateButton } from "@/components/update-button"
@@ -11,6 +12,7 @@ import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/pla
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
 import { UnsavedBar } from "@/components/saving"
+import { StartersProvider } from "@/features/adding/starters"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
 import { stop } from "@/features/music/player"
@@ -23,6 +25,14 @@ import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
 export function AppShell() {
+  return (
+    <StartersProvider>
+      <Shell />
+    </StartersProvider>
+  )
+}
+
+function Shell() {
   const newNote = useNewNote()
   const mobile = useIsMobile()
   const typing = useTyping()
@@ -117,6 +127,7 @@ export function AppShell() {
     </div>
   )
 }
+
 function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
   const rows: HTMLElement[] = []
   for (let el: Element | null = from; el && el !== root; el = el.parentElement) {
@@ -188,6 +199,9 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
       </button>
       <div className="ml-auto flex shrink-0 items-center">
         <UpdateButton className={cn(headButton, "[&>svg]:size-5")} side="bottom" align="end" />
+        <button onClick={onSearch} aria-label="Add" className={headButton}>
+          <Plus className="size-5" />
+        </button>
         <button onClick={onSearch} aria-label="Search" className={headButton}>
           <Search className="size-5" />
         </button>
@@ -201,12 +215,14 @@ function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => voi
 function MobileBar() {
   const places = usePlaces()
   const { place } = usePlace()
+  const toTop = useToTop()
   const tab = "flex flex-col items-center gap-0.5 pt-2 text-[11px] font-medium"
   const link = (id: PlaceId) => {
     const p = places.find((x) => x.id === id)!
     return (
       <Link
         to={p.to}
+        onClick={() => toTop(p.to)}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}
       >
@@ -220,12 +236,13 @@ function MobileBar() {
   return (
     <nav
       aria-label="Places"
-      className="grid shrink-0 grid-cols-4 border-t bg-background/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur print:hidden"
+      className="grid shrink-0 grid-cols-5 border-t bg-background/95 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur print:hidden"
     >
-      {link("calendar")}
+      {link("home")}
       {link("notes")}
+      {link("photos")}
       {link("media")}
-      {link("files")}
+      {link("music")}
     </nav>
   )
 }

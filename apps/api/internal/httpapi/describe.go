@@ -332,6 +332,7 @@ func (s *Server) describeAnswers() {
 	} {
 		doc.Paths[path].Post.Responses["200"].Content["application/json"].Schema = entitiesOf(string(answer))
 	}
+	doc.Paths["/api/v1/tasks/reschedule"].Post.Responses["200"].Content["application/json"].Schema.Items = entitiesOf(string(domain.TypeTask))
 }
 
 func onlyChecks(r huma.Registry, op *huma.Operation, documented string) *huma.Schema {

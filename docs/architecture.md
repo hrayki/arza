@@ -30,9 +30,9 @@ How Arza is put together, and why. [Development](development.md) covers running 
       aside and uses the snapshot.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
-  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,
-    photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds things,
-    share-in capture, and offline music sync and playback.
+  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with Home, schedule and reminders, Markdown
+    notes, photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds
+    things, share-in capture, and offline music sync and playback.
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
   - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
@@ -98,11 +98,16 @@ and background workers call into it so validation, activity logging and undo beh
   stored files (for example, an EPUB linked to a book or a mod archive linked to a game). Same-type media titles can be
   grouped into ordered series (`in_series` relations with position and optional volume label, optionally collapsed on
   the shelf). The server decides Up next for every client: in a started series only the first member underway (or else
-  the first one not done) shows, as its next episode or as the title to start; the members behind it don't. Adding a
-  catalog title whose source names its series files it there in volume order: under the series that already holds its
-  siblings or has the same name, or in a new series once two of its titles are in the library. Marking an episode also
-  sets its show's status, in the same change: none watched is want, all aired ones watched is done, anything between is
-  in progress. A stopped show stays stopped until another episode is watched.
+  the first one not done) shows, as its next episode or as the title to start; the members behind it don't. A title in
+  progress that is in no series shows too. Adding a catalog title whose source names its series files it there in volume
+  order: under the series that already holds its siblings or has the same name, or in a new series once two of its
+  titles are in the library. Marking an episode also sets its show's status, in the same change: none watched is want,
+  all aired ones watched is done, anything between is in progress. A stopped show stays stopped until another episode is
+  watched.
+- **Home:** `GET /api/v1/home` answers everything the page shows, so it is drawn after one request: the schedule of today
+  and the week after it, overdue tasks, the first of Up next, unread articles, the last notes and files (photos, videos
+  and songs have their own pages), and the photos of this day in earlier years. The apps work out from it what is now, next, late and over (`features/home/day.ts`,
+  `ui/DayPlan.kt`), so that stays right as the hours pass, and ask again when the day changes.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
@@ -175,17 +180,19 @@ and background workers call into it so validation, activity logging and undo beh
   from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
   editor and dialogs add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://`
   `ARZA_PUBLIC_URL` on the default port, answers to that name also tell the browser to use HTTPS only for a year.
-- **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
-  clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. Each event names the item,
-  its version and the parts that changed. The web refreshes only what shows those parts, skips a version it saved
-  itself, and a reminder of a task or an event appears as a toast and under the bell.
+- **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream over SSE to the owner's open
+  web pages and to the Android app while it is on screen. A stream closes as soon as its session is signed out, revoked
+  or expired. Each event names the item, its version and the parts that changed. The apps refresh only what shows those
+  parts and skip a version they saved themselves. After a lost connection they refresh everything that is shown. On the
+  web, a reminder of a task or an event appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. Browsers also keep a file's
   content, thumbnail and preview when the address carries the item's version (`?v=`), and check again each time when it
   doesn't. The web app loads a page's code when you point at, focus or touch a link to it, and the editor when a note
   opens. It draws only the part of a long list that is on screen. It keeps what its main pages showed in the browser for
   a week (the first page of a long list, never a file's text) and draws that first, as out of date until it has
-  refreshed, then asks the server whether the session still stands.
+  refreshed, then asks the server whether the session still stands. Android keeps Home and the first page of its main
+  screens on the phone in the same way (`data/Answers.kt`).
 - **Saving what you type:** Every editor saves through `apps/web/src/lib/edits.ts` on the web and `data/Edits.kt` on
   Android, which follow the same rules: a note, a title, a task, a book's page, an article's highlights.
   - It saves 600 ms after the last key, or 5 seconds after the first, one save at a time. Newer words wait for the save
@@ -204,9 +211,10 @@ and background workers call into it so validation, activity logging and undo beh
   unsaved words and view settings. When words can't be saved within 4 seconds, or an event's form was never saved, it
   asks first and offers them as a download. When the server ends the session, the browser is erased the same way, and
   unsaved words stay only in the open page, which offers to save them after you sign in again. Other tabs follow.
-  - Android erases everything of the account too: uploads, what camera backup knows, downloaded music and notifications.
-    It signs out even when the server can't be reached. When the server ends the session, unsaved words stay on the
-    phone. The sign-in screen names them, and they are saved after you sign in to the same server.
+  - Android erases everything of the account too: what its screens showed, uploads, what camera backup knows,
+    downloaded music and notifications. It signs out even when the server can't be reached. When the server ends the
+    session, unsaved words stay on the phone. The sign-in screen names them, and they are saved after you sign in to
+    the same server.
 - **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which parts
   arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only read
   while it is open is copied first.
@@ -238,7 +246,8 @@ and background workers call into it so validation, activity logging and undo beh
 Tests focus on failures that corrupt or lose data, leak it, or only appear in deployment: stored file handling,
 full-text search and document indexing, export/import round-trips, backup/restore, schema upgrades, locks and
 permissions, and what reminds when. The web's tests cover saving over a slow, failing and changing server, an event's
-unsaved form, dates and repeating events, the day changing at midnight, reading a typed task, the series shelf, what
-stays in the browser, what a live update refreshes, and the MCP views inside a host. Android's cover the same saving,
-also in random sessions with failures and a killed app, uploads that break off, which photos are still to back up, and
-reading the server's answers.
+unsaved form, dates and repeating events, the day changing at midnight, what an action on Home shows when the server
+refuses it, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, and the
+MCP views inside a host. Android's cover the same saving, also in random sessions with failures and a killed app,
+uploads that break off, which photos are still to back up, what is kept of the screens and erased, what a live update
+refreshes, where Back leads, and reading the server's answers.
