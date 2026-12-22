@@ -2,14 +2,10 @@ package app.arza.ui
 
 import app.arza.data.EventEntity
 import app.arza.data.EventProperties
-import app.arza.data.NewTask
-import app.arza.data.Priority
 import app.arza.data.Repeat
 import app.arza.data.ScheduleItem
 import app.arza.data.TaskEntity
-import app.arza.data.TaskProperties
 import app.arza.data.eventChange
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -17,7 +13,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -26,8 +21,6 @@ private val en = Locale.ENGLISH
 private val rfc3339 = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)
 
 fun hhmm(t: LocalDateTime): String = t.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
-
-fun nextWeek(from: LocalDate): LocalDate = from.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
 
 fun dueLabel(due: String, time: String? = null, today: LocalDate = LocalDate.now()): String {
     val d = runCatching { LocalDate.parse(due.take(10)) }.getOrNull() ?: return due
@@ -60,77 +53,6 @@ fun repeatLabel(repeat: Repeat?, every: Int?): String =
         every == null || every <= 1 -> "Every ${repeat.unit}"
         else -> "Every $every ${repeat.unit}s"
     }
-
-private val weekdays =
-    mapOf(
-        "sun" to DayOfWeek.SUNDAY,
-        "mon" to DayOfWeek.MONDAY,
-        "tue" to DayOfWeek.TUESDAY,
-        "tues" to DayOfWeek.TUESDAY,
-        "wed" to DayOfWeek.WEDNESDAY,
-        "thu" to DayOfWeek.THURSDAY,
-        "thur" to DayOfWeek.THURSDAY,
-        "thurs" to DayOfWeek.THURSDAY,
-        "fri" to DayOfWeek.FRIDAY,
-        "sat" to DayOfWeek.SATURDAY,
-    )
-
-fun parseQuickAdd(input: String, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): NewTask {
-    var text = " $input "
-    var repeat: Repeat? = null
-    var every: Int? = null
-    var priority: Priority? = null
-    var due: String? = null
-    var time: String? = null
-    fun take(re: Regex, fn: (MatchResult) -> Unit) {
-        val m = re.find(text) ?: return
-        fn(m)
-        text = text.replaceFirst(m.value, " ")
-    }
-    val ci = setOf(RegexOption.IGNORE_CASE)
-    take(Regex("""\severy\s+(?:(\d+)\s+)?(day|week|month|year)s?\b""", ci)) { m ->
-        repeat = Repeat.entries.find { it.unit == m.groupValues[2].lowercase() }
-        every = m.groupValues[1].toIntOrNull()?.takeIf { it > 1 }
-    }
-    take(Regex("""\s!(high|medium|low|1|2|3)\b""", ci)) { m ->
-        priority =
-            when (m.groupValues[1].lowercase()) {
-                "high",
-                "1" -> Priority.High
-                "medium",
-                "2" -> Priority.Medium
-                else -> Priority.Low
-            }
-    }
-    take(Regex("""\s(\d{4}-\d{2}-\d{2})\b""")) { m -> due = m.groupValues[1] }
-    take(Regex("""\s(today|tonight)\b""", ci)) { m ->
-        due = today.toString()
-        if (m.groupValues[1].lowercase() == "tonight") time = "20:00"
-    }
-    take(Regex("""\s(tomorrow|tmrw)\b""", ci)) { due = today.plusDays(1).toString() }
-    take(Regex("""\snext week\b""", ci)) { due = nextWeek(today).toString() }
-    take(Regex("""\s(?:on\s+)?(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|sday|urday)?\b""", ci)) { m ->
-        due = today.with(TemporalAdjusters.next(weekdays.getValue(m.groupValues[1].lowercase()))).toString()
-    }
-    take(Regex("""\s(?:at\s+)?(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*([ap])\.?m\.?(?!\w)""", ci)) { m ->
-        val hour = (m.groupValues[1].toInt() % 12) + if (m.groupValues[3].lowercase() == "p") 12 else 0
-        time = "%02d:%s".format(Locale.ROOT, hour, m.groupValues[2].ifBlank { "00" })
-    }
-    take(Regex("""\s(?:at\s+)?([01]?\d|2[0-3]):([0-5]\d)\b""")) { m -> time = "${m.groupValues[1].padStart(2, '0')}:${m.groupValues[2]}" }
-    if (due == null && (time != null || repeat != null)) due = today.toString()
-    return NewTask(
-        title = text.replace(Regex("""\s+"""), " ").trim().ifBlank { input.trim() },
-        properties =
-            TaskProperties(
-                dueDate = due,
-                dueTime = time,
-                timeZone = if (time != null) zone.id else null,
-                priority = priority,
-                repeat = repeat,
-                repeatEvery = every,
-            ),
-    )
-}
 
 fun openTasksInOrder(all: List<TaskEntity>): List<TaskEntity> =
     all.filter { !it.properties.done }
