@@ -1,6 +1,6 @@
-import { EditorState } from "@codemirror/state"
+import { EditorState, Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react"
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, type Ref } from "react"
 import { editorExtensions, externalUpdate, type EditorHooks } from "./extensions"
 
 export type MarkdownEditorHandle = {
@@ -13,47 +13,52 @@ type Props = EditorHooks & {
   onChange: (value: string) => void
   autoFocus?: boolean
   placeholder?: string
-  readOnly?: boolean
   ref?: Ref<MarkdownEditorHandle>
 }
 
-export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus, placeholder, readOnly, ref }: Props) {
+export function difference(from: string, to: string) {
+  const most = Math.min(from.length, to.length)
+  let start = 0
+  while (start < most && from[start] === to[start]) start++
+  let end = 0
+  while (end < most - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++
+  return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) }
+}
+
+export function MarkdownEditor({ initialValue, onChange, onOpenEntity, autoFocus, placeholder, ref }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<EditorView | null>(null)
   const latest = useRef({ onChange, onOpenEntity })
   latest.current = { onChange, onOpenEntity }
 
-  useEffect(() => {
-    const stable: EditorHooks = { onOpenEntity: (id) => latest.current.onOpenEntity(id) }
-    const v = new EditorView({
-      parent: host.current!,
+  const open = useEffectEvent((parent: HTMLElement) => {
+    const hooks: EditorHooks = { onOpenEntity: (id) => latest.current.onOpenEntity(id) }
+    const editor = new EditorView({
+      parent,
       state: EditorState.create({
         doc: initialValue,
-        extensions: [
-          editorExtensions(stable, (value) => latest.current.onChange(value), placeholder),
-          readOnly ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
-        ],
+        extensions: editorExtensions(hooks, (value) => latest.current.onChange(value), placeholder),
       }),
     })
-    view.current = v
-    if (autoFocus) v.focus()
+    if (autoFocus) editor.focus()
+    return editor
+  })
+  useEffect(() => {
+    if (!host.current) return
+    const editor = open(host.current)
+    view.current = editor
     return () => {
-      v.destroy()
+      editor.destroy()
       view.current = null
     }
-    // oxlint-disable-next-line react/exhaustive-deps -- the editor owns its document after mount; remount (via key) to switch documents
   }, [])
 
   useImperativeHandle(ref, () => ({
     replace(value) {
       const v = view.current
-      if (!v || v.state.doc.toString() === value) return
-      const head = Math.min(v.state.selection.main.head, value.length)
-      v.dispatch({
-        changes: { from: 0, to: v.state.doc.length, insert: value },
-        selection: { anchor: head },
-        annotations: externalUpdate.of(true),
-      })
+      const shown = v?.state.sliceDoc() ?? value
+      if (!v || shown === value) return
+      v.dispatch({ changes: difference(shown, value), annotations: [externalUpdate.of(true), Transaction.addToHistory.of(false)] })
     },
     focus() {
       view.current?.focus()

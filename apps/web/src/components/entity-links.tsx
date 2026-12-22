@@ -4,38 +4,21 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
-import type { EntityType } from "@/api/schema"
 import { searchItems } from "@/api/items"
 import { Section } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useOpenEntity } from "@/lib/open-entity"
+import { lookOf } from "@/lib/type-icon"
 
-const linksKey = (id: string) => [...keys.links, id]
-
-const typeLabel: Partial<Record<EntityType, string>> = {
-  note: "Note",
-  file: "File",
-  book: "Book",
-  movie: "Movie",
-  show: "Show",
-  game: "Game",
-  podcast: "Podcast",
-  article: "Article",
-  task: "Task",
-  event: "Event",
-  album: "Album",
-  artist: "Artist",
-}
-
-export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId: string; className?: string }) {
+export function EntityLinksSection({ entityId, className }: { entityId: string; className: string }) {
   const qc = useQueryClient()
   const open = useOpenEntity()
   const [picking, setPicking] = useState(false)
 
   const { data } = useQuery({
-    queryKey: linksKey(entityId),
+    queryKey: [...keys.links, entityId],
     queryFn: () => unwrap(api.GET("/api/v1/entities/{id}/links", { params: { path: { id: entityId } } })),
   })
 
@@ -43,7 +26,7 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
     mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) =>
       unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: sourceId, target_id: targetId } } })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: linksKey(entityId) })
+      void qc.invalidateQueries({ queryKey: keys.links })
       toast.success("Unlinked")
     },
   })
@@ -73,7 +56,7 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
                   <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
                   <button onClick={() => void open(r.item)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left hover:underline">
                     <span className="truncate font-medium">{r.item.title || "Untitled"}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{typeLabel[r.item.type] ?? r.item.type}</span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{lookOf(r.item.type).name}</span>
                     {r.label && <span className="truncate text-xs text-muted-foreground">· {r.label}</span>}
                   </button>
                   <button
@@ -100,7 +83,7 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
                 <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
                 <button onClick={() => void open(b)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left hover:underline">
                   <span className="truncate font-medium">{b.title || "Untitled"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{typeLabel[b.type] ?? b.type}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{lookOf(b.type).name}</span>
                 </button>
               </li>
             ))}
@@ -119,7 +102,7 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
   const [label, setLabel] = useState("")
 
   const hits = useQuery({
-    queryKey: ["link-search", q],
+    queryKey: [...keys.search, "to link", q],
     enabled: open,
     queryFn: () =>
       q.trim().length >= 2 ? searchItems(q.trim()) : unwrap(api.GET("/api/v1/entities", { params: { query: { limit: 20 } } })),
@@ -129,7 +112,7 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
     mutationFn: (targetId: string) =>
       unwrap(api.POST("/api/v1/relations", { body: { source_id: entityId, target_id: targetId, label: label.trim() || undefined } })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: linksKey(entityId) })
+      void qc.invalidateQueries({ queryKey: keys.links })
       toast.success("Linked")
       setQ("")
       setLabel("")
@@ -153,11 +136,17 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
+              aria-label="Search"
               placeholder="Search notes, files, books, movies…"
               className="pl-9"
             />
           </div>
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Optional label (e.g. EPUB, receipt)" />
+          <Input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            aria-label="Label"
+            placeholder="Optional label (e.g. EPUB, receipt)"
+          />
           <div className="max-h-64 divide-y overflow-y-auto rounded-xl border">
             {candidates.length === 0 ? (
               <p className="p-4 text-center text-sm text-muted-foreground">No matching items.</p>
@@ -170,7 +159,7 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
                   className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
                 >
                   <span className="truncate font-medium">{it.title || "Untitled"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{typeLabel[it.type] ?? it.type}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{lookOf(it.type).name}</span>
                 </button>
               ))
             )}

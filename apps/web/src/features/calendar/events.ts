@@ -1,4 +1,4 @@
-import { addDays, differenceInCalendarDays, format, parseISO, startOfDay } from "date-fns"
+import { addDays, addMinutes, differenceInCalendarDays, format, parseISO, startOfDay } from "date-fns"
 import type { EventEntity, Repeat, ScheduleItem } from "@/api/schema"
 
 export const WEEK_STARTS_ON = 1 as const
@@ -36,6 +36,15 @@ export function toCalEvent({ id, title, properties: p }: EventLike, at: Omit<Sch
 export const eventsIn = (schedule: ScheduleItem[]) =>
   schedule.flatMap(({ item, ...at }) => (item.type === "event" ? (toCalEvent(item, at) ?? []) : []))
 
+export const tasksIn = (schedule: ScheduleItem[]): CalEvent[] =>
+  schedule.flatMap(({ item }) => {
+    if (item.type !== "task" || !item.properties.due_date) return []
+    const { due_date, due_time, repeat } = item.properties
+    const start = parseISO(due_time ? `${due_date}T${due_time}` : due_date)
+    const end = due_time ? addMinutes(start, 30) : addDays(start, 1)
+    return [{ key: `task:${item.id}`, id: item.id, recurring: !!repeat, title: item.title, task: true, allDay: !due_time, start, end }]
+  })
+
 export const REPEATS: { value: Repeat; label: string }[] = [
   { value: "daily", label: "Daily" },
   { value: "weekly", label: "Weekly" },
@@ -59,15 +68,18 @@ export function sortEvents(a: CalEvent, b: CalEvent) {
 
 export const timeLabel = (d: Date) => format(d, "HH:mm")
 
+const DAY = 24 * 60
+const SHORTEST = 20
+
 export function layoutDay(events: CalEvent[], day: Date) {
-  const dayStart = startOfDay(day).getTime()
-  const dayEnd = addDays(startOfDay(day), 1).getTime()
+  const dayStart = startOfDay(day)
+  const dayEnd = addDays(dayStart, 1)
+  const clock = (at: Date) => (at <= dayStart ? 0 : at >= dayEnd ? DAY : at.getHours() * 60 + at.getMinutes())
   const items = events
-    .map((e) => ({
-      e,
-      top: Math.max(e.start.getTime(), dayStart),
-      bottom: Math.min(Math.max(e.end.getTime(), e.start.getTime() + 20 * 60_000), dayEnd),
-    }))
+    .map((e) => {
+      const top = clock(e.start)
+      return { e, top, bottom: Math.min(DAY, Math.max(clock(e.end), top + SHORTEST)) }
+    })
     .sort((a, b) => a.top - b.top || b.bottom - a.bottom)
 
   const out: { e: CalEvent; top: number; bottom: number; col: number; cols: number; cluster: number }[] = []
@@ -93,9 +105,5 @@ export function layoutDay(events: CalEvent[], day: Date) {
     clusterEnd = Math.max(clusterEnd, it.bottom)
   }
   if (cluster.length) close()
-  return out.map((o) => ({
-    ...o,
-    topMin: (o.top - dayStart) / 60_000,
-    durationMin: (o.bottom - o.top) / 60_000,
-  }))
+  return out.map(({ top, bottom, ...o }) => ({ ...o, topMin: top, durationMin: bottom - top }))
 }

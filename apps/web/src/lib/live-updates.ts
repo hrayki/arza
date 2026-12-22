@@ -4,7 +4,7 @@ import { useEffect } from "react"
 import { toast } from "sonner"
 import { apiUrl } from "@/api/client"
 import { meQuery } from "@/api/hooks"
-import { keys, refresh, refreshEverything } from "@/api/keys"
+import { keys, refreshChanged, refreshEverything } from "@/api/keys"
 import type { LiveEvent } from "@/api/schema"
 import { dueLine, fetchNotifications } from "@/components/reminders"
 import { useOpenEntity } from "@/lib/open-entity"
@@ -32,23 +32,24 @@ export function useLiveUpdates() {
   const router = useRouter()
   const openEntity = useOpenEntity()
   useEffect(() => {
-    let pending = new Map<string, LiveEvent>()
+    let pending: LiveEvent[] = []
     let timer: number | undefined
     let resync = false
 
     const flush = () => {
       timer = undefined
-      const changes = [...pending.values()]
-      pending = new Map()
+      const changes = pending
+      pending = []
       if (resync) {
         resync = false
         refreshEverything(qc)
       }
       const isReminder = (c: LiveEvent) => c.type === "notification" && c.action === "created"
       if (changes.some(isReminder)) void remind(qc, (id) => void openEntity(id))
-      const others = changes.filter((c) => !isReminder(c))
-      refresh(qc, ...others.map((c) => c.type))
-      for (const id of new Set(others.flatMap((c) => [c.id, c.parent_id]))) if (id) void qc.invalidateQueries({ queryKey: keys.entity(id) })
+      refreshChanged(
+        qc,
+        changes.filter((c) => !isReminder(c)),
+      )
     }
     const schedule = () => {
       timer ??= window.setTimeout(flush, 300)
@@ -61,8 +62,7 @@ export function useLiveUpdates() {
       source = new EventSource(apiUrl("/api/v1/events", {}))
       source.onmessage = (e) => {
         try {
-          const c = JSON.parse(e.data) as LiveEvent
-          pending.set(`${c.type}:${c.id ?? ""}:${c.action}`, c)
+          pending.push(JSON.parse(e.data) as LiveEvent)
           schedule()
         } catch {
           return

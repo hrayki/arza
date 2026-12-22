@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react"
-import { Fragment, useState } from "react"
+import { Fragment } from "react"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,6 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { usePicture } from "@/lib/picture"
 import { cn } from "@/lib/utils"
 import type { TitleKind, TitleStatus } from "@/api/schema"
 import { STATUSES, statusLabel } from "./api"
@@ -14,8 +15,6 @@ import { kindInfo, type StatusOption } from "./kinds"
 
 const soft = ["madder", "azurite", "earth", "ochre", "tyrian", "rubric"]
 
-// A soft tint for a picture-less card, the same for every card of a site: one of the pigments picked by the name, so
-// a shelf of made covers isn't mostly one colour.
 const pigments = ["#a8506a", "#b8862b", "#3e6a9e", "#5b7a57", "#2a241e", "#b93e27", "#66023c", "#6e4a1e"]
 
 function madeCover(title: string) {
@@ -36,23 +35,21 @@ export function Poster({
   kind,
   site,
   className,
-  style,
 }: {
   src?: string
   title: string
   kind: TitleKind
   site?: string
   className?: string
-  style?: React.CSSProperties
 }) {
-  const [failed, setFailed] = useState(false)
   const { shape } = kindInfo(kind)
-  const pic = !!src && !failed
+  const picture = usePicture(src)
+  const pic = !!picture.src
   if (site && !pic) {
     return (
       <div
         className={cn("relative flex items-center justify-center overflow-hidden rounded-md p-3 text-center", shape, className)}
-        style={{ ...style, background: tint(site) }}
+        style={{ background: tint(site) }}
       >
         <span className="line-clamp-2 text-lg font-semibold tracking-tight text-foreground/70">{site}</span>
       </div>
@@ -66,19 +63,11 @@ export function Poster({
         shape,
         className,
       )}
-      style={pic ? style : { ...style, background: made.colour }}
+      style={pic ? undefined : { background: made.colour }}
     >
       {pic ? (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={() => setFailed(true)}
-          className="absolute inset-0 size-full object-cover"
-        />
+        <img {...picture} alt="" loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 size-full object-cover" />
       ) : (
-        // A cover made from the title, in the pigment its name picks, until the real one is found.
         <div className="absolute inset-0 flex flex-col justify-end p-[9cqw] text-left text-white">
           <span className="absolute inset-0 bg-linear-105 from-white/10 via-transparent via-30% to-black/10" />
           {made.motif === 0 ? (

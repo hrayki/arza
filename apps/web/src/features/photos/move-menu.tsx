@@ -11,7 +11,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useAlbums, useMovePhotos } from "./api"
 
-/** "Move to album" for one photo or several; current is their album, null for no album, undefined when they're mixed. */
 export function MoveToAlbum({
   ids,
   current,

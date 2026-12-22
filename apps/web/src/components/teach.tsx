@@ -1,9 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
 
-/**
- * What an empty page shows: one line on what goes here and the page's own way to add something.
- */
 export function Teach({
   icon: Icon,
   title,

@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button"
 import { useCameFrom } from "@/lib/back"
 import { cn } from "@/lib/utils"
 
-/** A page: it fills the space beside the list, the same padding on every page. */
 export function Page({ bar, className, children }: { bar?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <div className="flex h-full flex-col print:block print:h-auto">
@@ -92,13 +91,10 @@ export function BarButton({
   )
 }
 
+const inView = (tab: HTMLElement | null) => tab?.scrollIntoView({ block: "nearest", inline: "nearest" })
+
 type HeaderTabs<T extends string> = { value: T | undefined; options: readonly (readonly [T, ReactNode])[]; onChange: (v: T) => void }
 
-/**
- * The top of every page, the same on each: its title, the views it has as tabs beside the title, what can be done on
- * the right (or the page's answer in a sentence), and a rule under them. A phone's top bar already names the page, so
- * the title isn't drawn twice there.
- */
 export function PageHeader<T extends string = string>({
   title,
   plain,
@@ -147,6 +143,7 @@ export function PageHeader<T extends string = string>({
             {tabs.options.map(([k, label]) => (
               <button
                 key={k}
+                ref={tabs.value === k ? inView : undefined}
                 role="tab"
                 aria-selected={tabs.value === k}
                 onClick={() => tabs.onChange(k)}
@@ -179,8 +176,6 @@ export function PageHeader<T extends string = string>({
   )
 }
 
-/** The row under a page's header that shapes what's shown: its filters or its place in time on the left, how it's
- * sorted and laid out on the right. */
 export function PageTools({ right, className, children }: { right?: ReactNode; className?: string; children?: ReactNode }) {
   return (
     <div className={cn("mb-6 flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 max-md:mb-4", className)}>
@@ -190,7 +185,6 @@ export function PageTools({ right, className, children }: { right?: ReactNode; c
   )
 }
 
-/** The one way through time, in a page's tools row: back, where you are, forward. */
 export function Stepper({ label, onStep, children }: { label: ReactNode; onStep: (dir: 1 | -1) => void; children?: ReactNode }) {
   return (
     <div className="-ml-2 flex items-center">
@@ -206,7 +200,6 @@ export function Stepper({ label, onStep, children }: { label: ReactNode; onStep:
   )
 }
 
-/** The filters of a list, one of them on. */
 export function FilterChips<T extends string>({
   value,
   options,
@@ -236,7 +229,6 @@ export function FilterChips<T extends string>({
   )
 }
 
-/** A word that describes a thing, like a genre: not pressed, only read. */
 export function Tag({ children }: { children: ReactNode }) {
   return <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{children}</span>
 }
@@ -260,9 +252,9 @@ export function Section({
   )
 }
 
-function SectionTitle({ action, className, children }: { action?: ReactNode; className?: string; children: ReactNode }) {
+function SectionTitle({ action, children }: { action?: ReactNode; children: ReactNode }) {
   return (
-    <div className={cn("mb-3 flex min-h-7 items-center gap-2", className)}>
+    <div className="mb-3 flex min-h-7 items-center gap-2">
       <h2 className="font-serif text-xl leading-none font-medium">{children}</h2>
       {action && <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">{action}</div>}
     </div>
@@ -272,7 +264,6 @@ function SectionTitle({ action, className, children }: { action?: ReactNode; cla
 export const inlineField =
   "h-8 w-full rounded-md bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground/50 hover:bg-accent/60 focus:bg-accent/60 max-md:text-base"
 
-/** A part of a page: a rule, a title, and what it shows. */
 export function Card({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section className="border-t pt-5">
@@ -282,7 +273,6 @@ export function Card({ title, children }: { title: ReactNode; children: ReactNod
   )
 }
 
-/** A thing's icon on a soft wash of its colour, so a kind of thing is known by sight in every list. */
 export function IconChip({
   icon: Icon,
   color,

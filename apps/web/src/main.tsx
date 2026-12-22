@@ -4,17 +4,17 @@ import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { Dialogs } from "@/components/confirm"
 import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { makeQueryClient, reportUnhandled } from "@/lib/query-client"
 import { reloadOnNewVersion } from "@/lib/new-version"
 import { keepCache, restoreCache } from "@/lib/persist"
-import { confirmSession } from "@/lib/session"
+import { confirmSession, sessionEnded, watchSession } from "@/lib/session"
 import { reportUncaught } from "@/lib/report-error"
 import { trackHistory } from "@/lib/back"
+import { startEditing } from "@/lib/editing"
+import { whenSignedOut } from "@/api/client"
 import { makeRouter } from "@/router"
 import "./index.css"
 
-// Windows and Linux draw a grey scrollbar with arrows; Apple's overlay ones already suit the page.
 if (!/Mac|iPhone|iPad/.test(navigator.userAgent)) document.documentElement.classList.add("drawn-bars")
 
 const queryClient = makeQueryClient()
@@ -23,11 +23,14 @@ void restored.then(() => keepCache(queryClient))
 reportUnhandled()
 reportUncaught()
 reloadOnNewVersion()
+startEditing(queryClient)
 
 async function start() {
   await Promise.race([restored, new Promise((r) => setTimeout(r, 400))])
   const router = makeRouter(queryClient)
   trackHistory(router)
+  watchSession(queryClient, router)
+  whenSignedOut(() => void sessionEnded(queryClient, router))
   for (const match of router.matchRoutes(router.latestLocation))
     void router.loadRouteChunk(router.routesById[match.routeId as keyof typeof router.routesById])?.catch(() => {})
   void restored.then((user) => {
@@ -37,11 +40,9 @@ async function start() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
-        <TooltipProvider delayDuration={400}>
-          <RouterProvider router={router} />
-          <Toaster position="bottom-right" />
-          <Dialogs />
-        </TooltipProvider>
+        <RouterProvider router={router} />
+        <Toaster position="bottom-right" />
+        <Dialogs />
       </QueryClientProvider>
     </StrictMode>,
   )

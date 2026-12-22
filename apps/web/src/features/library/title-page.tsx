@@ -1,10 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router"
 import { BookCopy, BookOpen, Check, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 import { ApiError } from "@/api/client"
-import { restoreDeleted, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { useEntity } from "@/api/hooks"
 import { isOneOf } from "@/api/items"
 import type { BookChange, TitleEntity } from "@/api/schema"
 import { Clamp, Detail, Fact, Facts } from "@/components/detail"
@@ -18,10 +17,13 @@ import { cn } from "@/lib/utils"
 import { coverOf, statusesFor, useBookEditions, useRefreshMedia, useSetBookEdition } from "./api"
 import { Attribution, Poster, StatusPicker } from "./bits"
 import { kindInfo, MEDIA_KINDS } from "./kinds"
-import { LogViewingButton } from "./title-viewings"
 import { Episodes, PodcastEpisodes } from "./title-episodes"
 import { ExternalLinks, factsOf, PageCell, PageProgress, plainText, SeriesLine } from "./title-parts"
+import { TitleField } from "@/components/saving"
 import { useDocumentTitle } from "@/lib/document-title"
+import { save, useEdits } from "@/lib/editing"
+import { useRemove } from "@/lib/remove"
+import { Unanswered } from "./unanswered"
 
 export function TitlePage() {
   const { id } = useParams({ from: "/app/library/$id" })
@@ -30,26 +32,16 @@ export function TitlePage() {
   const missing = <div className="p-10 text-sm text-muted-foreground">This title doesn’t exist (or was deleted).</div>
   if (error instanceof ApiError && error.status === 404) return missing
   if (!entity) return null
-  if (entity.type === "episode" && entity.parent_id) {
-    return <Redirect to={entity.parent_id} />
-  }
+  if (entity.type === "episode" && entity.parent_id) return <Navigate to="/library/$id" params={{ id: entity.parent_id }} replace />
   if (entity.type === "album") return <Navigate to="/music/$id" params={{ id: entity.id }} replace />
   return isOneOf(entity, MEDIA_KINDS) ? <Title key={entity.id} entity={entity} /> : missing
 }
 
-function Redirect({ to }: { to: string }) {
-  const navigate = useNavigate()
-  useEffect(() => {
-    navigate({ to: "/library/$id", params: { id: to }, replace: true })
-  }, [navigate, to])
-  return null
-}
-
-function Title({ entity }: { entity: TitleEntity }) {
-  const update = useUpdateEntity()
-  const del = useDeleteEntity()
+function Title({ entity: kept }: { entity: TitleEntity }) {
+  const edits = useEdits(kept)
+  const entity = edits.over(kept)
+  const remove = useRemove()
   const refreshMedia = useRefreshMedia()
-  const qc = useQueryClient()
   const navigate = useNavigate()
   const isShow = entity.type === "show"
   const isPodcast = entity.type === "podcast"
@@ -58,22 +50,10 @@ function Title({ entity }: { entity: TitleEntity }) {
   const info = kindInfo(entity.type)
   const section = mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural
   const { status } = entity.properties
-  const [title, setTitle] = useState(entity.title)
   const [pickingEdition, setPickingEdition] = useState(false)
   useBelongsTo(info.path)
 
-  const setProp = (properties: BookChange) => update.mutate({ id: entity.id, properties })
-
-  const remove = async () => {
-    await del.mutateAsync(entity)
-    navigate({ to: info.path })
-    toast(`Deleted “${entity.title}”`, {
-      action: {
-        label: "Undo",
-        onClick: () => void restoreDeleted(qc, entity),
-      },
-    })
-  }
+  const set = (properties: BookChange) => save(edits, { properties })
 
   const facts = factsOf(entity)
   const { genres = [], overview } = entity.metadata
@@ -111,7 +91,7 @@ function Title({ entity }: { entity: TitleEntity }) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem variant="destructive" onSelect={remove}>
+          <DropdownMenuItem variant="destructive" onSelect={() => void remove(kept, () => void navigate({ to: info.path }))}>
             <Trash2 />
             Delete
           </DropdownMenuItem>
@@ -123,7 +103,7 @@ function Title({ entity }: { entity: TitleEntity }) {
   const done = info.doneVerb.toLowerCase()
   const page = isBook ? (entity.properties.current_page ?? 0) : 0
   const setPage = (current_page: number) =>
-    setProp(current_page > 0 && status !== "in_progress" && status !== "done" ? { current_page, status: "in_progress" } : { current_page })
+    set(current_page > 0 && status !== "in_progress" && status !== "done" ? { current_page, status: "in_progress" } : { current_page })
   const reading = isBook && status !== "done" && (status === "in_progress" || page > 0)
   const about = overview ? plainText(overview) : ""
 
@@ -140,19 +120,10 @@ function Title({ entity }: { entity: TitleEntity }) {
         }
         title={
           <div className="@max-3xl:text-center">
-            <textarea
-              rows={1}
-              value={title}
-              aria-label="Title"
-              onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
-              onBlur={() => title.trim() && title !== entity.title && update.mutate({ id: entity.id, title })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault()
-                  e.currentTarget.blur()
-                }
-              }}
-              className="field-sizing-content w-full resize-none bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight text-balance italic outline-none max-md:text-[24px] @max-3xl:text-center"
+            <TitleField
+              item={kept}
+              required
+              className="font-serif text-[32px] leading-tight font-medium tracking-tight text-balance italic max-md:text-[24px] @max-3xl:text-center"
             />
             {facts.length > 0 && <div className="mt-1 text-sm text-muted-foreground">{facts.join(" · ")}</div>}
             {genres.length > 0 && (
@@ -166,7 +137,7 @@ function Title({ entity }: { entity: TitleEntity }) {
         }
         rail={
           <>
-            <StatusPicker className="w-full" value={status} options={statusesFor(entity.type)} onChange={(to) => setProp({ status: to })} />
+            <StatusPicker className="w-full" value={status} options={statusesFor(entity.type)} onChange={(to) => set({ status: to })} />
             {entity.type === "article" && (
               <Button asChild className="w-full">
                 <Link to="/library/$id/read" params={{ id: entity.id }}>
@@ -175,7 +146,15 @@ function Title({ entity }: { entity: TitleEntity }) {
               </Button>
             )}
             {!isShow && entity.type !== "podcast" && status !== "done" && (
-              <LogViewingButton ids={[entity.id]} verb={done} main={entity.type !== "article"} />
+              <Button
+                size={entity.type === "article" ? "sm" : "default"}
+                variant={entity.type === "article" ? "outline" : "default"}
+                className={cn(entity.type === "article" ? "self-start" : "w-full")}
+                onClick={() => set({ status: "done" })}
+              >
+                <Check className="size-3.5" />
+                Mark {done}
+              </Button>
             )}
             <ExternalLinks entity={entity} />
           </>
@@ -221,7 +200,7 @@ function EditionPickerDialog({
   bookId: string
   currentEdition?: string
 }) {
-  const { data: editions = [], isLoading } = useBookEditions(bookId, open)
+  const { data: editions = [], isLoading, error, isFetching, refetch } = useBookEditions(bookId, open)
   const choose = useSetBookEdition()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -233,6 +212,8 @@ function EditionPickerDialog({
           <div className="flex justify-center py-8">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
+        ) : error ? (
+          <Unanswered error={error} source="Open Library" trying={isFetching} onAgain={() => void refetch()} />
         ) : editions.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">No editions found on Open Library.</p>
         ) : (

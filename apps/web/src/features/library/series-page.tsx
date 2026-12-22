@@ -1,10 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, Layers, Plus, Trash2, X } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ApiError } from "@/api/client"
-import { restoreDeleted, useDeleteEntity, useUpdateEntity } from "@/api/hooks"
+import { useUpdateEntity } from "@/api/hooks"
 import type { SeriesKind, SeriesView } from "@/api/schema"
 import { BackLink, Page, Section, TopBar } from "@/components/page"
 import { mediaDoors, useBelongsTo } from "@/components/places"
@@ -12,7 +11,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
+import { TitleField } from "@/components/saving"
 import { useDocumentTitle } from "@/lib/document-title"
+import { useRemove } from "@/lib/remove"
 import { coverOf, statusLabel, useLibrary } from "./api"
 import { Poster, Progress, StatusDot } from "./bits"
 import { kindInfo } from "./kinds"
@@ -118,16 +119,14 @@ export function SeriesPage() {
 
 function SeriesDetailView({ detail }: { detail: SeriesView }) {
   const update = useUpdateEntity()
-  const del = useDeleteEntity()
+  const remove = useRemove()
   const setItems = useSetSeriesItems()
-  const qc = useQueryClient()
   const navigate = useNavigate()
   const info = kindInfo(detail.kind)
   const backLabel = mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural
   useBelongsTo(info.path)
 
   const { data: candidates = [] } = useLibrary(detail.kind)
-  const [title, setTitle] = useState(detail.series.title)
   const [picking, setPicking] = useState(false)
   const [filter, setFilter] = useState("")
 
@@ -173,24 +172,18 @@ function SeriesDetailView({ detail }: { detail: SeriesView }) {
     update.mutate({ id: detail.series.id, properties: { collapse: on } })
   }
 
-  const removeSeries = async () => {
-    await del.mutateAsync(detail.series)
-    navigate({ to: info.path })
-    toast(`Deleted series “${detail.series.title}”`, {
-      action: {
-        label: "Undo",
-        onClick: () => void restoreDeleted(qc, detail.series),
-      },
-    })
-  }
-
   return (
     <Page>
       <TopBar back={<BackLink to={info.path} label={backLabel} />}>
         <Button size="sm" variant="outline" onClick={() => setPicking(true)}>
           <Plus className="size-3.5" /> Add {info.noun}
         </Button>
-        <Button size="sm" variant="ghost" aria-label="Delete series" onClick={() => void removeSeries()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Delete series"
+          onClick={() => void remove(detail.series, () => void navigate({ to: info.path }))}
+        >
           <Trash2 className="size-4 text-muted-foreground" />
         </Button>
       </TopBar>
@@ -203,17 +196,7 @@ function SeriesDetailView({ detail }: { detail: SeriesView }) {
               {info.plural} series · {detail.done} of {detail.total} completed
             </span>
           </div>
-          <input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => {
-              const trimmed = title.trim()
-              if (trimmed && trimmed !== detail.series.title) {
-                update.mutate({ id: detail.series.id, title: trimmed })
-              }
-            }}
-            className="w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight outline-none"
-          />
+          <TitleField item={detail.series} required className="font-serif text-[32px] leading-tight font-medium tracking-tight" />
           {detail.total > 0 && <Progress done={detail.done} total={detail.total} className="max-w-sm" />}
           <div className="flex items-center justify-between gap-4 rounded-xl border px-3.5 py-2.5">
             <div>
@@ -261,6 +244,7 @@ function SeriesDetailView({ detail }: { detail: SeriesView }) {
                     </div>
                     <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:justify-between max-sm:pl-8">
                       <input
+                        key={entry.label}
                         defaultValue={entry.label ?? ""}
                         placeholder={`#${idx + 1}`}
                         aria-label={`Volume label for ${entry.item.title}`}

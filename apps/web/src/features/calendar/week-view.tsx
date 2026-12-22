@@ -1,5 +1,5 @@
 import { Repeat } from "lucide-react"
-import { addMinutes, format, isToday, startOfDay } from "date-fns"
+import { format, isToday, set } from "date-fns"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
@@ -88,8 +88,8 @@ export function WeekView({ days, events, onCreate, onOpen }: Props) {
               className="relative cursor-pointer border-l"
               onClick={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect()
-                const minutes = Math.floor(((e.clientY - rect.top) / HOUR) * 2) * 30
-                onCreate(d, addMinutes(startOfDay(d), minutes))
+                const half = Math.min(47, Math.floor(((e.clientY - rect.top) / HOUR) * 2))
+                onCreate(d, set(d, { hours: Math.floor(half / 2), minutes: (half % 2) * 30, seconds: 0, milliseconds: 0 }))
               }}
             >
               {Array.from({ length: 24 }, (_, h) => (

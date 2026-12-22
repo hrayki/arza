@@ -2,29 +2,21 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router"
 import { keys } from "@/api/keys"
 import { KINDS } from "@/features/library/kinds"
+import { stored } from "@/lib/stored"
 
-const visitedKey = "arza.visited"
-const visited = new Map<number, string>(readVisited())
+type Visit = [index: number, href: string]
 
-function readVisited(): [number, string][] {
-  try {
-    return JSON.parse(sessionStorage.getItem(visitedKey) ?? "[]")
-  } catch {
-    return []
-  }
-}
+const isVisit = (kept: unknown): kept is Visit => Array.isArray(kept) && typeof kept[0] === "number" && typeof kept[1] === "string"
+
+const visited = stored("arza.visited", (kept) => (Array.isArray(kept) ? kept.filter(isVisit) : []), "session")
 
 export function trackHistory(router: AnyRouter) {
-  const note = () => {
-    visited.set(router.state.location.state.__TSR_index, router.state.location.href)
-    try {
-      sessionStorage.setItem(visitedKey, JSON.stringify([...visited].slice(-200)))
-    } catch {
-      return
-    }
-  }
-  note()
-  router.subscribe("onResolved", note)
+  router.subscribe("onResolved", () => {
+    const { matches, location } = router.state
+    if (!matches.some((m) => m.routeId === "/app")) return
+    const { href, state } = location
+    visited.set([...visited.get().filter(([index]) => index !== state.__TSR_index), [state.__TSR_index, href] satisfies Visit].slice(-200))
+  })
 }
 
 const sections: Record<string, string> = {
@@ -84,7 +76,7 @@ export function useCameFrom(): { href: string; label: string; go: () => void } |
   const router = useRouter()
   const qc = useQueryClient()
   const index = useRouterState({ select: (s) => s.location.state.__TSR_index })
-  const href = visited.get(index - 1)
+  const href = visited.get().find(([at]) => at === index - 1)?.[1]
   if (href === undefined) return null
   return { href, label: labelFor(qc, href), go: () => router.history.back() }
 }

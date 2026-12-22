@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router"
 import { Check } from "lucide-react"
 import { toast } from "sonner"
+import { useUpdateEntity } from "@/api/hooks"
 import type { EpisodeEntity, UpNextItem, UpNextSeries } from "@/api/schema"
-import { coverOf, statusLabel, useLogViewings, useUpNext, type MediaKind } from "./api"
+import { coverOf, statusLabel, useMarkEpisodes, useUpNext, type MediaKind } from "./api"
 import { Poster, Progress } from "./bits"
 import { kindInfo } from "./kinds"
 
@@ -43,7 +44,7 @@ function Done({ label, onClick, disabled }: { label: string; onClick: () => void
 }
 
 function EpisodeRow({ u, episode: ep }: { u: UpNextItem; episode: EpisodeEntity }) {
-  const log = useLogViewings()
+  const mark = useMarkEpisodes()
   const { season = 0, number: num = 0 } = ep.properties
   const epLabel = u.item.type === "show" && season > 0 ? `S${season}E${num} · ${ep.title}` : ep.title
   return (
@@ -59,11 +60,11 @@ function EpisodeRow({ u, episode: ep }: { u: UpNextItem; episode: EpisodeEntity 
         <Progress done={u.watched} total={u.total} className="mt-auto" />
       </div>
       <Done
-        label={u.item.type === "podcast" ? `Mark ${ep.title} listened` : `Mark ${ep.title} watched today`}
-        disabled={log.isPending}
+        label={u.item.type === "podcast" ? `Mark ${ep.title} listened` : `Mark ${ep.title} watched`}
+        disabled={mark.isPending}
         onClick={() =>
-          log.mutate(
-            { ids: [ep.id] },
+          mark.mutate(
+            { ids: [ep.id], done: true },
             { onSuccess: () => toast.success(u.item.type === "podcast" ? `Listened: ${ep.title}` : `Watched S${season}E${num}`) },
           )
         }
@@ -73,7 +74,7 @@ function EpisodeRow({ u, episode: ep }: { u: UpNextItem; episode: EpisodeEntity 
 }
 
 function TitleRow({ item: it, series }: { item: UpNextItem["item"]; series: UpNextSeries }) {
-  const log = useLogViewings()
+  const update = useUpdateEntity()
   const episodic = it.type === "show" || it.type === "podcast"
   const done = statusLabel("done", it.type)
   return (
@@ -94,8 +95,13 @@ function TitleRow({ item: it, series }: { item: UpNextItem["item"]; series: UpNe
       {!episodic && (
         <Done
           label={`Mark ${it.title} ${done.toLowerCase()}`}
-          disabled={log.isPending}
-          onClick={() => log.mutate({ ids: [it.id] }, { onSuccess: () => toast.success(`${kindInfo(it.type).doneVerb}: ${it.title}`) })}
+          disabled={update.isPending}
+          onClick={() =>
+            update.mutate(
+              { id: it.id, properties: { status: "done" } },
+              { onSuccess: () => toast.success(`${kindInfo(it.type).doneVerb}: ${it.title}`) },
+            )
+          }
         />
       )}
     </div>

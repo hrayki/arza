@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { listAll } from "@/api/items"
-import { keys } from "@/api/keys"
+import { refresh } from "@/api/keys"
 import { uploadFile } from "@/lib/upload"
 import { junk, type Picked } from "./api"
 
@@ -14,6 +14,7 @@ export type UploadItem = {
   sent: number
   state: "waiting" | "sending" | "done" | "known" | "failed" | "stopped"
   error?: string
+  made?: string
   file: File
   folder?: string
 }
@@ -22,7 +23,6 @@ type State = { reading: number; items: UploadItem[] }
 
 const parallel = 3
 
-// One queue for the whole app: an upload keeps going, and stays in view, while the user moves around Arza.
 let state: State = { reading: 0, items: [] }
 const listeners = new Set<() => void>()
 let stopper = new AbortController()
@@ -69,7 +69,7 @@ async function folders(files: Picked[], into?: string) {
       found?.id ?? (await unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", title, parent_id: parent } }))).id,
     )
   }
-  void client?.invalidateQueries({ queryKey: keys.folders })
+  if (client) refresh(client, "file_folder")
   return made
 }
 
@@ -82,17 +82,12 @@ async function send(item: UploadItem) {
       signal,
       onProgress: (fraction) => patch(item.id, { sent: Math.round(fraction * item.size) }),
     })
-    patch(item.id, { state: res.duplicate ? "known" : "done", sent: item.size })
+    patch(item.id, { state: res.duplicate ? "known" : "done", sent: item.size, made: res.entity.id })
   } catch (err) {
     if (signal.aborted) patch(item.id, { state: "stopped" })
     else patch(item.id, { state: "failed", error: err instanceof Error && err.message ? err.message : "upload failed" })
   }
-  void client?.invalidateQueries({ queryKey: keys.files })
-  if (!state.items.some(open)) for (const ms of [0, 2000, 6000, 12000]) window.setTimeout(lookAgain, ms)
-}
-
-function lookAgain() {
-  for (const queryKey of [keys.photos, keys.music]) void client?.invalidateQueries({ queryKey })
+  if (client && !state.items.some(open)) refresh(client, "file")
 }
 
 function pump() {

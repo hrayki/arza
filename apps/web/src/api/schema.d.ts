@@ -2305,9 +2305,6 @@ export interface components {
             total_plays: number;
             /** Format: double */
             total_seconds: number;
-            track_counts: {
-                [key: string]: number;
-            };
             /** Format: int32 */
             unique_tracks: number;
         };

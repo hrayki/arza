@@ -1,14 +1,13 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Check, ChevronRight, FolderInput, Lock, MoreHorizontal, Trash2 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap } from "@/api/client"
-import { restoreDeleted, useAILock, useDeleteEntity, useEntity, useTree, useUpdateEntity } from "@/api/hooks"
-import { getItem } from "@/api/items"
-import { keys } from "@/api/keys"
+import { ApiError } from "@/api/client"
+import { useAILock, useEntity, useNoteFolders, useUpdateEntity } from "@/api/hooks"
 import type { Entity } from "@/api/schema"
-import { Button } from "@/components/ui/button"
+import { EntityLinksSection } from "@/components/entity-links"
+import { BackLink, barButton } from "@/components/page"
+import { SaveIndicator, SaveNotice } from "@/components/saving"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,136 +16,45 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MarkdownEditor, type MarkdownEditorHandle } from "@/features/editor/markdown-editor"
-import { useOpenEntity } from "@/lib/open-entity"
-import { cn } from "@/lib/utils"
-import { BackLink, barButton } from "@/components/page"
-import { EntityLinksSection } from "@/components/entity-links"
-import { typedInto } from "./new-note"
-import { folderPaths } from "./note-tree"
+import { BodyEditor } from "@/features/editor/lazy-editor"
+import type { MarkdownEditorHandle } from "@/features/editor/markdown-editor"
 import { useDocumentTitle } from "@/lib/document-title"
+import { useEdits, useUnsaved } from "@/lib/editing"
+import { useRemove } from "@/lib/remove"
+import { folderPaths, pathTo } from "./folders"
+import { takeTyped, typedPastTitle } from "./new-note"
 
 export function NotePage() {
   const { noteId } = useParams({ from: "/app/notes/$noteId" })
   const { data: note, error } = useEntity(noteId)
+  const unsaved = useUnsaved().some((e) => e.id === noteId)
   useDocumentTitle(note ? note.title || "Untitled" : undefined)
-  if (error instanceof ApiError && error.status === 404) {
+  if (error instanceof ApiError && error.status === 404 && !(note && unsaved)) {
     return <div className="p-10 text-sm text-muted-foreground">This note doesn’t exist (or was deleted).</div>
   }
   if (!note) return null
   return <NoteEditor key={noteId} note={note} />
 }
 
-type SaveState = "saved" | "pending" | "saving" | "error"
-
 function NoteEditor({ note }: { note: Entity }) {
-  const qc = useQueryClient()
-  const openEntity = useOpenEntity()
   const { focus } = useSearch({ from: "/app/notes/$noteId" })
+  const edits = useEdits(note)
   const editor = useRef<MarkdownEditorHandle>(null)
-  const titleInput = useRef<HTMLInputElement>(null)
-  const [typed] = useState(() => (focus === "title" ? typedInto(note.id) : null))
-
-  const [title, setTitle] = useState(note.title || typed?.title || "")
-  const [saveState, setSaveState] = useState<SaveState>("saved")
-  const [conflict, setConflict] = useState<Entity | null>(null)
-
-  const version = useRef(note.version)
-  const pending = useRef<{ title?: string; body?: string }>({})
-  const inFlight = useRef(false)
-  const timer = useRef<number | undefined>(undefined)
-
-  const flush = useCallback(
-    async (opts?: { force?: boolean }) => {
-      window.clearTimeout(timer.current)
-      if (inFlight.current || Object.keys(pending.current).length === 0) return
-      const changes = pending.current
-      pending.current = {}
-      inFlight.current = true
-      setSaveState("saving")
-      try {
-        const e = await unwrap(
-          api.PATCH("/api/v1/entities/{id}", {
-            params: { path: { id: note.id } },
-            body: { ...changes, expected_version: opts?.force ? undefined : version.current },
-          }),
-        )
-        version.current = e.version
-        qc.setQueryData(keys.entity(e.id), e)
-        if (changes.title !== undefined) qc.invalidateQueries({ queryKey: keys.tree })
-        setSaveState(Object.keys(pending.current).length ? "pending" : "saved")
-      } catch (err) {
-        pending.current = { ...changes, ...pending.current }
-        if (err instanceof ApiError && err.isConflict) {
-          setConflict(await getItem(note.id))
-        }
-        setSaveState("error")
-      } finally {
-        inFlight.current = false
-      }
-      if (Object.keys(pending.current).length && !opts?.force) schedule()
-    },
-    // oxlint-disable-next-line react/exhaustive-deps -- schedule is declared below, and both change only with the note
-    [note.id, qc],
-  )
-
-  const schedule = useCallback(() => {
-    setSaveState("pending")
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => flush(), 600)
-  }, [flush])
-
-  const queue = (change: { title?: string; body?: string }) => {
-    pending.current = { ...pending.current, ...change }
-    if (!conflict) schedule()
+  const [inWords, setInWords] = useState(() => focus !== "title" || typedPastTitle(note.id))
+  const title = edits.text("title")
+  const intoWords = () => {
+    setInWords(true)
+    editor.current?.focus()
   }
 
   useEffect(() => {
-    if (!typed) return
-    if (typed.title || typed.body) queue({ ...(typed.title ? { title: typed.title } : {}), ...(typed.body ? { body: typed.body } : {}) })
-    if (typed.enter) editor.current?.focus()
-    else titleInput.current?.setSelectionRange(typed.title.length, typed.title.length)
-    // oxlint-disable-next-line react/exhaustive-deps -- what was typed before the note opened goes in once
-  }, [])
-
-  useEffect(() => {
-    const onUnload = (e: BeforeUnloadEvent) => {
-      if (Object.keys(pending.current).length) {
-        void flush()
-        e.preventDefault()
-      }
-    }
-    window.addEventListener("beforeunload", onUnload)
-    return () => {
-      window.removeEventListener("beforeunload", onUnload)
-      void flush()
-    }
-  }, [flush])
-
-  useEffect(() => {
-    if (note.version <= version.current) return
-    qc.invalidateQueries({ queryKey: keys.tree })
-    if (inFlight.current || Object.keys(pending.current).length) return
-    version.current = note.version
-    setTitle(note.title)
-    editor.current?.replace(note.body ?? "")
-  }, [note, qc])
-
-  const resolveConflict = (keep: "mine" | "theirs") => {
-    if (!conflict) return
-    if (keep === "theirs") {
-      pending.current = {}
-      version.current = conflict.version
-      setTitle(conflict.title)
-      editor.current?.replace(conflict.body ?? "")
-      qc.setQueryData(keys.entity(conflict.id), conflict)
-      setSaveState("saved")
-    } else {
-      version.current = conflict.version
-      void flush({ force: true })
-    }
-    setConflict(null)
-  }
+    const typed = takeTyped(note.id)
+    if (typed?.title || typed?.body)
+      edits.putBack({
+        ...(typed.title && { title: edits.text("title") + typed.title }),
+        ...(typed.body && { body: edits.text("body") + typed.body }),
+      })
+  }, [note.id, edits])
 
   return (
     <div className="flex h-full flex-col">
@@ -155,10 +63,10 @@ function NoteEditor({ note }: { note: Entity }) {
         <Breadcrumb parentId={note.parent_id} />
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           <span className="mr-1.5">
-            <SaveIndicator state={saveState} />
+            <SaveIndicator edits={edits} />
           </span>
           {note.locked && (
-            <span title="Hidden from Arza" className="mr-1 flex items-center">
+            <span title="Hidden from AI" className="mr-1 flex items-center">
               <Lock className="size-3.5" />
             </span>
           )}
@@ -166,46 +74,25 @@ function NoteEditor({ note }: { note: Entity }) {
         </div>
       </header>
 
-      {conflict && (
-        <div className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-3 rounded-xl border border-ochre/40 bg-ochre-soft px-4 py-2.5 text-sm">
-          <span className="flex-1">This note was changed somewhere else while you were editing.</span>
-          <Button size="sm" variant="outline" onClick={() => resolveConflict("theirs")}>
-            Use their version
-          </Button>
-          <Button size="sm" onClick={() => resolveConflict("mine")}>
-            Keep mine
-          </Button>
-        </div>
-      )}
+      <SaveNotice edits={edits} className="mx-auto mb-2 w-full max-w-3xl max-md:rounded-none" />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-8 pt-6 pb-16 max-md:px-4 max-md:pt-2">
           <input
-            ref={titleInput}
             value={title}
             aria-label="Title"
-            autoFocus={focus === "title" && !typed?.enter}
+            autoFocus={!inWords}
             placeholder="Untitled"
-            onChange={(e) => {
-              setTitle(e.target.value)
-              queue({ title: e.target.value })
-            }}
+            onChange={(e) => edits.edit({ title: e.target.value })}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === "ArrowDown") {
-                e.preventDefault()
-                editor.current?.focus()
-              }
+              if ((e.key !== "Enter" && e.key !== "ArrowDown") || e.nativeEvent.isComposing) return
+              e.preventDefault()
+              intoWords()
             }}
             className="w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight outline-none placeholder:text-muted-foreground/50 max-md:text-[24px]"
           />
           <div className="mt-4">
-            <MarkdownEditor
-              ref={editor}
-              initialValue={note.body || typed?.body || ""}
-              autoFocus={focus !== "title" || Boolean(typed?.enter)}
-              onChange={(body) => queue({ body })}
-              onOpenEntity={openEntity}
-            />
+            <BodyEditor ref={editor} edits={edits} autoFocus={inWords} />
           </div>
           <EntityLinksSection entityId={note.id} className="mt-10 border-t pt-6" />
         </div>
@@ -215,13 +102,12 @@ function NoteEditor({ note }: { note: Entity }) {
 }
 
 function NoteActions({ note }: { note: Entity }) {
-  const qc = useQueryClient()
   const navigate = useNavigate()
-  const { data: items = [] } = useTree()
+  const { data } = useNoteFolders()
   const update = useUpdateEntity()
-  const remove = useDeleteEntity()
+  const remove = useRemove()
   const aiLock = useAILock()
-  const folders = useMemo(() => folderPaths(items), [items])
+  const folders = useMemo(() => folderPaths(data ?? []), [data])
 
   const move = (parentId: string) => {
     if (parentId === (note.parent_id ?? "")) return
@@ -230,18 +116,6 @@ function NoteActions({ note }: { note: Entity }) {
       { onSuccess: () => toast(`Moved to ${folders.find((f) => f.id === parentId)?.path ?? "the top level"}`) },
     )
   }
-  const del = () =>
-    remove.mutate(note, {
-      onSuccess: () => {
-        navigate({ to: "/notes" })
-        toast(`Deleted “${note.title || "Untitled"}”`, {
-          action: {
-            label: "Undo",
-            onClick: () => restoreDeleted(qc, note),
-          },
-        })
-      },
-    })
 
   return (
     <>
@@ -275,10 +149,10 @@ function NoteActions({ note }: { note: Entity }) {
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => aiLock.mutate({ id: note.id, locked: !note.locked })}>
             <Lock />
-            {note.locked ? "Show to Arza" : "Hide from Arza"}
+            {note.locked ? "Show to AI" : "Hide from AI"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={del}>
+          <DropdownMenuItem variant="destructive" onSelect={() => void remove(note, () => void navigate({ to: "/notes" }))}>
             <Trash2 />
             Delete
           </DropdownMenuItem>
@@ -289,33 +163,21 @@ function NoteActions({ note }: { note: Entity }) {
 }
 
 function Breadcrumb({ parentId }: { parentId?: string }) {
-  const { data: items = [] } = useTree()
-  const path = useMemo(() => {
-    const byId = new Map(items.map((i) => [i.id, i]))
-    const out: string[] = []
-    let cur = parentId ? byId.get(parentId) : undefined
-    while (cur && out.length < 10) {
-      out.unshift(cur.title || "Untitled")
-      cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
-    }
-    return out
-  }, [items, parentId])
+  const { data } = useNoteFolders()
+  const path = useMemo(() => pathTo(data ?? [], parentId), [data, parentId])
   return (
     <div className="flex min-w-0 items-center gap-1 truncate">
       <Link to="/notes" className="hover:text-foreground hover:underline">
         Notes
       </Link>
-      {path.map((p, i) => (
-        <span key={i} className="flex items-center gap-1">
+      {path.map((f) => (
+        <span key={f.id} className="flex items-center gap-1">
           <ChevronRight className="size-3 opacity-50" />
-          {p}
+          <Link to="/notes" search={{ folder: f.id }} className="hover:text-foreground hover:underline">
+            {f.title || "Untitled"}
+          </Link>
         </span>
       ))}
     </div>
   )
-}
-
-function SaveIndicator({ state }: { state: SaveState }) {
-  const label = { saved: "Saved", pending: "Editing…", saving: "Saving…", error: "Not saved" }[state]
-  return <span className={cn("tabular-nums", state === "error" && "text-destructive", state === "saved" && "opacity-60")}>{label}</span>
 }

@@ -43,7 +43,6 @@ type MusicStatsSummary struct {
 	TotalPlays   int                `json:"total_plays"`
 	TotalSeconds float64            `json:"total_seconds"`
 	UniqueTracks int                `json:"unique_tracks"`
-	TrackCounts  map[string]int     `json:"track_counts"`
 	TopTracks    []TrackListenStat  `json:"top_tracks"`
 	TopArtists   []ArtistListenStat `json:"top_artists"`
 	Recent       []RecentListen     `json:"recent"`
@@ -91,14 +90,13 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 		return nil, err
 	}
 	out := &MusicStatsSummary{
-		Days: days, UniqueTracks: len(counts), TrackCounts: make(map[string]int, len(counts)),
+		Days: days, UniqueTracks: len(counts),
 		TopTracks: []TrackListenStat{}, TopArtists: []ArtistListenStat{}, Recent: []RecentListen{},
 	}
 	byArtist := map[uuid.UUID]int{}
 	for _, c := range counts {
 		out.TotalPlays += c.Plays
 		out.TotalSeconds += c.Seconds
-		out.TrackCounts[c.TrackID.String()] = c.Plays
 		if c.ArtistID != nil {
 			byArtist[*c.ArtistID] += c.Plays
 		}

@@ -32,7 +32,6 @@ export function confirmAction(title: string, opts: { body?: string; action?: str
   })
 }
 
-/** Asks for a value; with expect, the action waits until exactly that is typed (a name to confirm a deletion). */
 export function askValue(
   title: string,
   { action, body, destructive, ...field }: NonNullable<Ask["field"]> & { action?: string; body?: string; destructive?: boolean } = {},
@@ -40,6 +39,13 @@ export function askValue(
   return new Promise((resolve) => {
     if (!show) return resolve(window.prompt(title, field.initial))
     show({ title, body, destructive, action: action ?? "OK", field, resolve })
+  })
+}
+
+export function askWhich(title: string, { body, choices }: { body?: string; choices: Choice[] }): Promise<string | null> {
+  return new Promise((resolve) => {
+    if (!show) return resolve(null)
+    show({ title, body, choices, resolve })
   })
 }
 

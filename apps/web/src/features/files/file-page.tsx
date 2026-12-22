@@ -1,19 +1,21 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
 import { format } from "date-fns"
 import { Download, ExternalLink, Loader2, Trash2 } from "lucide-react"
-import { useEffect, useState } from "react"
-import { toast } from "sonner"
-import { useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { useState } from "react"
+import { useEntity } from "@/api/hooks"
 import { keys } from "@/api/keys"
 import type { FileKind } from "@/api/schema"
 import { BackLink, BarButton, barButton, Page, TopBar } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
-import { contentUrl, downloadUrl, formatDuration, formatSize, kindLabel, readText, thumbUrl } from "./api"
+import { clock } from "@/lib/clock"
+import { contentUrl, downloadUrl, formatSize, kindLabel, readText, thumbUrl } from "./api"
 import { KindIcon } from "./files-page"
+import { TitleField } from "@/components/saving"
 import { useDocumentTitle } from "@/lib/document-title"
+import { useRemove } from "@/lib/remove"
 
 const textPeek = 1 << 16
 
@@ -23,46 +25,27 @@ export function FilePage() {
   const f = item?.type === "file" ? item : undefined
   useDocumentTitle(item?.title)
   const { data: folders = [] } = useFileFolders()
-  const qc = useQueryClient()
   const navigate = useNavigate()
-  const update = useUpdateEntity()
-  const remove = useDeleteEntity()
-  const [title, setTitle] = useState("")
-  useEffect(() => {
-    if (f) setTitle(f.title)
-  }, [f])
+  const remove = useRemove()
   const { data: text } = useQuery({
     queryKey: [...keys.files, "text", id],
     enabled: f?.metadata.kind === "text",
     queryFn: () => readText(id, textPeek),
   })
   const reading = f && !f.metadata.indexed
-  useEffect(() => {
-    if (!reading) return
-    const t = setInterval(() => qc.invalidateQueries({ queryKey: keys.entity(id) }), 2000)
-    return () => clearInterval(t)
-  }, [reading, id, qc])
-
   if (isLoading) return null
   if (!f) {
     return <div className="p-10 text-sm text-muted-foreground">This file no longer exists.</div>
   }
   const { kind = "other", mime = "", size, width = 0, height = 0, pages, duration, taken_at: taken, tags = {}, thumb } = f.metadata
-  // A file with nothing to look at but its text (a text file, a document without a picture) shows the text itself.
   const textOnly = Boolean(text) && !["image", "pdf", "video", "audio"].includes(kind) && !thumb
   const facts = [
     kindLabel[kind],
     formatSize(size),
     kind !== "audio" && width ? `${width} × ${height}` : "",
     pages ? `${pages} pages` : "",
-    formatDuration(duration),
+    duration && clock(duration),
   ].filter(Boolean)
-
-  const saveTitle = () => {
-    const t = title.trim()
-    if (t && t !== f.title) update.mutate({ id, title: t })
-    else setTitle(f.title)
-  }
 
   const folderName = f.parent_id ? folders.find((x) => x.id === f.parent_id)?.title : undefined
   const bar = (
@@ -78,27 +61,14 @@ export function FilePage() {
         label="Delete"
         showLabel={false}
         className="hover:text-destructive"
-        onClick={() =>
-          remove.mutate(f, {
-            onSuccess: () => {
-              toast.success("Deleted")
-              navigate({ to: "/files" })
-            },
-          })
-        }
+        onClick={() => void remove(f, () => void navigate({ to: "/files", search: f.parent_id ? { folder: f.parent_id } : {} }))}
       />
     </TopBar>
   )
 
   return (
     <Page bar={bar} className="pt-2">
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        onBlur={saveTitle}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        className="w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight outline-none"
-      />
+      <TitleField item={f} required className="font-serif text-[32px] leading-tight font-medium tracking-tight max-md:text-[24px]" />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
         <span>{facts.join(" · ")}</span>
         {taken && <span>Taken {format(new Date(taken), "d MMM yyyy, HH:mm")}</span>}
@@ -180,7 +150,6 @@ function Preview({
   )
 }
 
-/** A song: its cover and what its tags say, above the player. */
 function Song({ id, version, tags, hasCover }: { id: string; version: number; tags: Record<string, string>; hasCover: boolean }) {
   const rows = [
     ["Artist", tags.artist || tags.album_artist],

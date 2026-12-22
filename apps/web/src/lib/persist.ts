@@ -1,9 +1,7 @@
-import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query"
+import { dehydrate, hashKey, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query"
 import { keys } from "@/api/keys"
 import type { AuthStatus } from "@/api/schema"
 
-// What the main views show is kept in the browser, so opening Arza again draws them at once while they refresh. Only these
-// kinds of data are kept, never the account or the server's settings.
 const kept = new Set<unknown>(
   [
     keys.me,
@@ -21,6 +19,8 @@ const kept = new Set<unknown>(
     keys.folders,
   ].map(([head]) => head),
 )
+
+const firstSongs = hashKey([...keys.songs, {}, 0])
 
 type Saved = { build: string; user: string; at: number; state: DehydratedState }
 
@@ -52,12 +52,15 @@ export async function forgetCache() {
 }
 
 function keep(q: Query) {
-  const [head, view, words] = q.queryKey
+  const [head, view] = q.queryKey
   if (q.state.status !== "success" || q.state.data === undefined || !kept.has(head)) return false
-  return !(head === keys.files[0] && (view === "text" || (q.queryKey.length === 4 && words)))
+  if (head === keys.files[0]) {
+    const [kind, words, , page] = q.queryKey.slice(2)
+    return view === "folders" || (view === "list" && !kind && !words && page === 0)
+  }
+  return head !== keys.music[0] || view !== keys.songs[1] || hashKey(q.queryKey) === firstSongs
 }
 
-/** Draws what was kept, at once, and says whose it was: the caller asks the server whether that person is still signed in. */
 export async function restoreCache(qc: QueryClient): Promise<string | undefined> {
   for (const head of kept) qc.setQueryDefaults([head], { gcTime: maxAge })
   try {
@@ -72,7 +75,6 @@ export async function restoreCache(qc: QueryClient): Promise<string | undefined>
   }
 }
 
-/** Keeps the main views' data as it changes, and at once when the page is left. */
 export function keepCache(qc: QueryClient) {
   let timer: number | undefined
   const save = async () => {

@@ -4,14 +4,15 @@ import { ChevronRight, Folder, Lock, MoreHorizontal } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
-import { useAILock, useDeleteEntity, useUpdateEntity } from "@/api/hooks"
+import { useAILock, useUpdateEntity } from "@/api/hooks"
 import { listAll } from "@/api/items"
-import { keys, refresh } from "@/api/keys"
-import type { FileEntity, FileFolderEntity, FolderContents, Picture } from "@/api/schema"
-import { askValue, confirmAction } from "@/components/confirm"
+import { keepItem, keys, refresh } from "@/api/keys"
+import type { Entity, FileEntity, FileFolderEntity, FolderContents, Picture } from "@/api/schema"
+import { askValue } from "@/components/confirm"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
+import { useRemove } from "@/lib/remove"
 import { cn } from "@/lib/utils"
 import { thumbUrl } from "./api"
 
@@ -33,18 +34,20 @@ export function folderPath(all: FileFolderEntity[], id?: string): FileFolderEnti
 
 export function useFolderActions() {
   const qc = useQueryClient()
-  const moved = () => refresh(qc, "file")
+  const keep = (item: Entity) => {
+    keepItem(qc, item)
+    refresh(qc, item.type)
+  }
   const create = useMutation({
     mutationFn: (body: { title: string; parent_id?: string }) =>
       unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", ...body } })),
-    onSuccess: moved,
+    onSuccess: keep,
     onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't make the folder"),
   })
-  // The refresh lives on the mutation, not the call: a menu that started the move may be gone by the time it's done.
   const moving = useMutation({
     mutationFn: ({ id, to }: { id: string; to: string | null }) =>
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: to ? { move_to: to } : { clear_parent: true } })),
-    onSuccess: moved,
+    onSuccess: keep,
     onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't move it"),
   })
   const move = (id: string, to: string | null) => moving.mutate({ id, to })
@@ -150,7 +153,7 @@ export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; 
             e.dataTransfer.effectAllowed = "move"
           }}
           onClick={open}
-          onKeyDown={(e) => e.key === "Enter" && open()}
+          onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
           {...dropTarget(folder.id, move, setOver)}
           className="group block cursor-pointer"
         >
@@ -164,7 +167,7 @@ export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; 
             >
               <Folder className="size-4 shrink-0" />
               {folder.locked && (
-                <span title="Hidden from Arza">
+                <span title="Hidden from AI">
                   <Lock className="size-3.5" />
                 </span>
               )}
@@ -173,7 +176,7 @@ export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    className="rounded-md bg-background/80 p-1 opacity-0 group-hover:opacity-100 hover:bg-background data-[state=open]:opacity-100"
+                    className="rounded-md bg-background/80 p-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-background data-[state=open]:opacity-100 pointer-coarse:opacity-100"
                     aria-label="Folder actions"
                   >
                     <MoreHorizontal className="size-4" />
@@ -227,7 +230,7 @@ function Collage({ pictures }: { pictures: Picture[] }) {
 function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: FileFolderEntity; all: FileFolderEntity[] }) {
   const { move, newFolder } = useFolderActions()
   const update = useUpdateEntity()
-  const remove = useDeleteEntity()
+  const remove = useRemove()
   const aiLock = useAILock()
   return (
     <>
@@ -244,21 +247,11 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: FileF
       )}
       {!folder.metadata.builtin && <MoveTo parts={P} id={folder.id} current={folder.parent_id ?? null} all={all} onMove={move} />}
       <P.Item onSelect={() => aiLock.mutate({ id: folder.id, locked: !folder.locked })}>
-        {folder.locked ? "Show to Arza" : "Hide folder from Arza"}
+        {folder.locked ? "Show to AI" : "Hide folder from AI"}
       </P.Item>
       {!folder.metadata.builtin && <P.Separator />}
       {!folder.metadata.builtin && (
-        <P.Item
-          variant="destructive"
-          onSelect={async () => {
-            const ok = await confirmAction(`Delete “${folder.title || "Untitled"}”?`, {
-              body: "The folder and everything in it are deleted. You can restore them from Recent activity.",
-              action: "Delete",
-              destructive: true,
-            })
-            if (ok) remove.mutate(folder)
-          }}
-        >
+        <P.Item variant="destructive" onSelect={() => void remove(folder)}>
           Delete
         </P.Item>
       )}
@@ -319,7 +312,7 @@ export function FileTileMenu({ file, all, children }: { file: FileEntity; all: F
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
-                  className="rounded-md bg-background/80 p-1 opacity-0 group-hover/file:opacity-100 hover:bg-background data-[state=open]:opacity-100 max-md:opacity-100"
+                  className="rounded-md bg-background/80 p-1 opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 hover:bg-background data-[state=open]:opacity-100 pointer-coarse:opacity-100"
                   aria-label="File actions"
                 >
                   <MoreHorizontal className="size-4" />
@@ -342,7 +335,7 @@ export function FileTileMenu({ file, all, children }: { file: FileEntity; all: F
 function FileMenu({ parts: P, file, all }: { parts: MenuParts; file: FileEntity; all: FileFolderEntity[] }) {
   const { move } = useFolderActions()
   const update = useUpdateEntity()
-  const remove = useDeleteEntity()
+  const remove = useRemove()
   const aiLock = useAILock()
   return (
     <>
@@ -355,11 +348,9 @@ function FileMenu({ parts: P, file, all }: { parts: MenuParts; file: FileEntity;
         Rename
       </P.Item>
       <MoveTo parts={P} id={file.id} current={file.parent_id ?? null} all={all} onMove={move} />
-      <P.Item onSelect={() => aiLock.mutate({ id: file.id, locked: !file.locked })}>
-        {file.locked ? "Show to Arza" : "Hide from Arza"}
-      </P.Item>
+      <P.Item onSelect={() => aiLock.mutate({ id: file.id, locked: !file.locked })}>{file.locked ? "Show to AI" : "Hide from AI"}</P.Item>
       <P.Separator />
-      <P.Item variant="destructive" onSelect={() => remove.mutate(file)}>
+      <P.Item variant="destructive" onSelect={() => void remove(file)}>
         Delete
       </P.Item>
     </>

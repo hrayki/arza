@@ -1,18 +1,22 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { addDays, format, parseISO } from "date-fns"
-import { CalendarDays, Flag, MapPin, Plus, Repeat, Trash2, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
-import { toast } from "sonner"
-import { restoreDeleted, useCalendar, useCreateEntity, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { MapPin, Repeat, Trash2, X } from "lucide-react"
+import { useCallback, useMemo, type ReactNode } from "react"
+import { useCalendar, useEntity, useUpdateEntity } from "@/api/hooks"
 import type { Priority, TaskChange, TaskEntity } from "@/api/schema"
 import { PageHeader } from "@/components/page"
+import { TitleField } from "@/components/saving"
 import { Teach } from "@/components/teach"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/select"
+import { Rows } from "@/components/virtual"
 import { eventsIn, REPEATS, timeLabel, type CalEvent } from "@/features/calendar/events"
 import { EntityNotes } from "@/features/editor/entity-notes"
+import { useRemove } from "@/lib/remove"
+import { deviceTimeZone } from "@/lib/settings"
 import { cn } from "@/lib/utils"
-import { dueLabel, isDone, nextWeek, parseQuickAdd, repeatLabel, useTasks, ymd, type TaskItem, type TaskView } from "./api"
+import { isDone, useTasks, ymd, type TaskView } from "./api"
+import { nextWeek } from "./quick-add"
+import { QuickAdd } from "./quick-add-field"
 import { TaskCheck, TaskRow } from "./task-row"
 
 const views: { id: TaskView; label: string }[] = [
@@ -24,27 +28,41 @@ const AHEAD_DAYS = 30
 
 const priorities: (Priority | "")[] = ["", "low", "medium", "high"]
 
-type Entry = { at: string; task?: TaskItem; event?: CalEvent }
+type Entry = { at: string; task?: TaskEntity; event?: CalEvent }
+type Line = { key: string; day?: string; first?: boolean; task?: TaskEntity; event?: CalEvent }
 
-function upcoming(tasks: TaskItem[], events: CalEvent[], today: string) {
+const OVERDUE = "!"
+const UNDATED = "~"
+
+function upcoming(tasks: TaskEntity[], events: CalEvent[], today: string, more: boolean): Line[] {
   const groups = new Map<string, Entry[]>()
-  const put = (key: string, entry: Entry) => groups.set(key, [...(groups.get(key) ?? []), entry])
+  const put = (key: string, entry: Entry) => {
+    const group = groups.get(key)
+    if (group) group.push(entry)
+    else groups.set(key, [entry])
+  }
   for (const task of tasks) {
     const { due_date: due, due_time: time } = task.properties
-    put(!due ? "~" : due < today ? "!" : due, { at: time ? `1${time}` : "2", task })
+    put(!due ? UNDATED : due < today ? OVERDUE : due, { at: time ? `1${time}` : "2", task })
   }
+  const until = more ? (tasks.at(-1)?.properties.due_date ?? UNDATED) : UNDATED
   for (const event of events) {
     const day = ymd(event.start)
-    put(day < today ? today : day, { at: event.allDay || day < today ? "0" : `1${timeLabel(event.start)}`, event })
+    if (day <= until) put(day < today ? today : day, { at: event.allDay || day < today ? "0" : `1${timeLabel(event.start)}`, event })
   }
-  const rank = (k: string) => (k === "!" ? "0" : k === "~" ? "2" : "1" + k)
+  const rank = (k: string) => (k === OVERDUE ? "0" : k === UNDATED ? "2" : "1" + k)
   return [...groups.entries()]
-    .sort(([a], [b]) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0))
-    .map(
-      ([key, entries]) =>
-        [key, key === "!" || key === "~" ? entries : entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))] as const,
-    )
+    .sort(([a], [b]) => (rank(a) < rank(b) ? -1 : 1))
+    .flatMap(([day, entries], i) => {
+      if (day !== OVERDUE && day !== UNDATED) entries.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+      return [
+        { key: `day ${day}`, day, first: i === 0 },
+        ...entries.map(({ task, event }) => ({ key: task?.id ?? `${day} ${event?.key}`, day, task, event })),
+      ]
+    })
 }
+
+const doneLines = (tasks: TaskEntity[]): Line[] => tasks.map((task) => ({ key: task.id, task }))
 
 export function TasksPanel({
   view,
@@ -57,18 +75,20 @@ export function TasksPanel({
   view: TaskView
   onView: (v: TaskView) => void
   selected?: string
-  onOpen: (id?: string) => void
+  onOpen: (id: string) => void
   onOpenEvent: (id: string) => void
   pane?: boolean
 }) {
-  const { data: open = [], isLoading } = useTasks("open")
-  const { data: done = [] } = useTasks("done")
+  const { tasks, total, more, loadMore } = useTasks(view)
   const today = ymd(new Date())
-  const { data: schedule = [] } = useCalendar(today, ymd(addDays(parseISO(today), AHEAD_DAYS)))
-  const events = useMemo(() => eventsIn(schedule), [schedule])
-  const groups = useMemo(() => upcoming(open, events, today), [open, events, today])
-  const empty = view === "done" ? done.length === 0 : groups.length === 0
-  const counts = { upcoming: open.length, done: 0 }
+  const { data: schedule } = useCalendar(today, ymd(addDays(parseISO(today), AHEAD_DAYS)))
+  const events = useMemo(() => eventsIn(schedule ?? []), [schedule])
+  const lines = useMemo(
+    () => (view === "done" ? doneLines(tasks) : upcoming(tasks, events, today, more)),
+    [view, tasks, events, today, more],
+  )
+  const near = lines.length - 30
+  const onRange = useCallback((_: number, to: number) => to >= near && loadMore(), [near, loadMore])
 
   return (
     <div className="px-4 pt-5 pb-6 max-md:pt-2">
@@ -80,89 +100,71 @@ export function TasksPanel({
         tabs={{
           value: view,
           onChange: onView,
-          options: views.map(
-            (v) =>
-              [
-                v.id,
-                <>
-                  {v.label}
-                  {counts[v.id] > 0 && <span className="ml-1 font-normal text-muted-foreground tabular-nums">{counts[v.id]}</span>}
-                </>,
-              ] as const,
-          ),
+          options: views.map((v) => [v.id, <TabLabel key={v.id} label={v.label} count={v.id === view ? total : undefined} />] as const),
         }}
       />
 
       {view !== "done" && <QuickAdd />}
 
       <div className="mt-3">
-        {isLoading ? null : empty ? (
-          <EmptyState view={view} none={open.length === 0 && done.length === 0} />
-        ) : view === "upcoming" ? (
-          <Grouped groups={groups} today={today} selected={selected} onOpen={onOpen} onOpenEvent={onOpenEvent} />
+        {total === undefined ? null : lines.length === 0 ? (
+          view === "done" ? (
+            <p className="px-2 py-6 text-center text-xs text-muted-foreground">Nothing completed yet.</p>
+          ) : (
+            <Teach title="Nothing to do" className="mt-2 p-4">
+              Type a task above. A date, a time or “every monday” in it is understood.
+            </Teach>
+          )
         ) : (
-          <div>
-            {done.map((t) => (
-              <TaskRow key={t.id} task={t} selected={selected === t.id} onOpen={onOpen} />
-            ))}
-          </div>
+          <Rows
+            key={view}
+            count={lines.length}
+            height={(i) => (lines[i].task || lines[i].event ? 40 : 36)}
+            keyOf={(i) => lines[i].key}
+            onRange={onRange}
+          >
+            {(i) => {
+              const { day, first, task, event } = lines[i]
+              if (task) return <TaskRow task={task} selected={selected === task.id} onOpen={onOpen} showDue={!day || day === OVERDUE} />
+              if (event && day) return <EventRow event={event} day={day} onOpen={onOpenEvent} />
+              return day ? <DayHeading day={day} today={today} first={first} /> : null
+            }}
+          </Rows>
         )}
       </div>
     </div>
   )
 }
 
-function EmptyState({ view, none }: { view: TaskView; none: boolean }) {
-  if (none && view !== "done")
-    return (
-      <Teach title="No tasks yet" className="mt-2 p-4">
-        Type one above.
-      </Teach>
-    )
-  const text = view === "upcoming" ? "Nothing to do. Add something above." : "Nothing completed yet."
-  return <p className="px-2 py-6 text-center text-xs text-muted-foreground">{text}</p>
+function TabLabel({ label, count }: { label: string; count?: number }): ReactNode {
+  return (
+    <>
+      {label}
+      {count !== undefined && count > 0 && (
+        <span className="ml-1 font-normal text-muted-foreground tabular-nums">{count.toLocaleString()}</span>
+      )}
+    </>
+  )
 }
 
-function Grouped({
-  groups,
-  today,
-  selected,
-  onOpen,
-  onOpenEvent,
-}: {
-  groups: (readonly [string, Entry[]])[]
-  today: string
-  selected?: string
-  onOpen: (id: string) => void
-  onOpenEvent: (id: string) => void
-}) {
+function DayHeading({ day, today, first }: { day: string; today: string; first?: boolean }) {
   const tomorrow = ymd(addDays(parseISO(today), 1))
+  const dated = day !== OVERDUE && day !== UNDATED
+  const name =
+    day === OVERDUE
+      ? "Overdue"
+      : day === UNDATED
+        ? "No date"
+        : day === today
+          ? "Today"
+          : day === tomorrow
+            ? "Tomorrow"
+            : format(parseISO(day), "EEEE")
   return (
-    <div className="space-y-5">
-      {groups.map(([key, entries]) => (
-        <div key={key}>
-          <h3 className={cn("mb-1 flex items-baseline gap-2 px-2 text-xs font-medium", key === "!" && "text-rubric")}>
-            {key === "!"
-              ? "Overdue"
-              : key === "~"
-                ? "No date"
-                : key === today
-                  ? "Today"
-                  : key === tomorrow
-                    ? "Tomorrow"
-                    : format(parseISO(key), "EEEE")}
-            {key !== "!" && key !== "~" && <span className="font-normal text-muted-foreground">{format(parseISO(key), "d MMM")}</span>}
-          </h3>
-          {entries.map(({ task, event }) =>
-            task ? (
-              <TaskRow key={task.id} task={task} selected={selected === task.id} onOpen={onOpen} showDue={key === "!"} />
-            ) : event ? (
-              <EventRow key={event.key} event={event} day={key} onOpen={onOpenEvent} />
-            ) : null,
-          )}
-        </div>
-      ))}
-    </div>
+    <h3 className={cn("flex items-baseline gap-2 px-2 pb-1 text-xs font-medium", !first && "pt-5", day === OVERDUE && "text-rubric")}>
+      {name}
+      {dated && <span className="font-normal text-muted-foreground">{format(parseISO(day), "d MMM")}</span>}
+    </h3>
   )
 }
 
@@ -207,59 +209,9 @@ function EventRow({ event, day, onOpen }: { event: CalEvent; day: string; onOpen
   )
 }
 
-function QuickAdd() {
-  const add = useCreateEntity()
-  const [text, setText] = useState("")
-  const parsed = text.trim() ? parseQuickAdd(text) : null
-  const submit = () => {
-    if (!parsed?.title) return
-    add.mutate({ type: "task", ...parsed }, { onSuccess: () => setText("") })
-  }
-  const p = parsed?.properties ?? {}
-  return (
-    <div className="mt-1">
-      <div className="flex items-center gap-2 rounded-md border px-3 focus-within:ring-1 focus-within:ring-ring">
-        <Plus className="size-4 shrink-0 text-muted-foreground" />
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && submit()}
-          aria-label="New task"
-          placeholder="Add a task, like “Pay rent tomorrow”"
-          className="h-8 w-full bg-transparent text-sm outline-none"
-        />
-      </div>
-      {parsed && Boolean(p.due_date || p.priority || p.repeat) && (
-        <div className="mt-1.5 flex flex-wrap gap-1.5 px-1 text-xs text-muted-foreground">
-          {p.due_date && (
-            <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
-              <CalendarDays className="size-3" />
-              {dueLabel(p.due_date, p.due_time)}
-            </span>
-          )}
-          {p.priority && (
-            <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
-              <Flag className="size-3" />
-              {p.priority}
-            </span>
-          )}
-          {p.repeat && (
-            <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
-              <Repeat className="size-3" />
-              {repeatLabel(p)}
-            </span>
-          )}
-          <span className="py-0.5">→ “{parsed.title}”</span>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const { data: task } = useEntity(id)
-  if (!task) return null
-  if (task.type !== "task") return null
+  if (task?.type !== "task") return null
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="gap-0 p-0 sm:max-w-lg" showCloseButton={false} onOpenAutoFocus={(e) => e.preventDefault()}>
@@ -271,12 +223,9 @@ export function TaskDetail({ id, onClose }: { id: string; onClose: () => void })
 }
 
 function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => void }) {
-  const qc = useQueryClient()
   const update = useUpdateEntity()
-  const del = useDeleteEntity()
+  const remove = useRemove()
   const p = task.properties
-  const [title, setTitle] = useState(task.title)
-  useEffect(() => setTitle(task.title), [task.title])
   const set = (properties: TaskChange) => update.mutate({ id: task.id, properties })
 
   return (
@@ -286,24 +235,13 @@ function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => vo
         <div className="ml-auto flex items-center gap-1">
           <button
             title="Delete task"
-            onClick={() =>
-              del.mutate(task, {
-                onSuccess: () => {
-                  onClose()
-                  toast(`Deleted “${task.title}”`, {
-                    action: {
-                      label: "Undo",
-                      onClick: () => void restoreDeleted(qc, task),
-                    },
-                  })
-                },
-              })
-            }
+            aria-label="Delete task"
+            onClick={() => void remove(task, onClose)}
             className="rounded-[3px] p-1 hover:bg-accent hover:text-foreground"
           >
             <Trash2 className="size-3.5" />
           </button>
-          <button title="Close" onClick={onClose} className="rounded-[3px] p-1 hover:bg-accent hover:text-foreground">
+          <button title="Close" aria-label="Close" onClick={onClose} className="rounded-[3px] p-1 hover:bg-accent hover:text-foreground">
             <X className="size-4" />
           </button>
         </div>
@@ -314,22 +252,7 @@ function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => vo
           <div className="pt-1.5">
             <TaskCheck task={task} />
           </div>
-          <textarea
-            value={title}
-            rows={1}
-            onChange={(e) => setTitle(e.target.value)}
-            onBlur={() => title.trim() && title !== task.title && update.mutate({ id: task.id, title: title.trim() })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault()
-                e.currentTarget.blur()
-              }
-            }}
-            className={cn(
-              "field-sizing-content w-full resize-none bg-transparent text-lg font-semibold outline-none",
-              isDone(task) && "text-muted-foreground line-through",
-            )}
-          />
+          <TitleField item={task} required className={cn("text-lg font-semibold", isDone(task) && "text-muted-foreground line-through")} />
         </div>
 
         <div className="grid grid-cols-[6rem_1fr] items-center gap-x-3 gap-y-3 text-sm">
@@ -345,7 +268,9 @@ function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => vo
               <input
                 type="time"
                 value={p.due_time ?? ""}
-                onChange={(e) => set({ due_time: e.target.value || null })}
+                onChange={(e) =>
+                  set(e.target.value ? { due_time: e.target.value, time_zone: deviceTimeZone } : { due_time: null, time_zone: null })
+                }
                 title="You're reminded at this time"
                 className="h-8 rounded-md border bg-transparent px-2 text-sm"
               />

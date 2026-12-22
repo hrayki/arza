@@ -561,5 +561,4 @@ export function editorExtensions(hooks: EditorHooks, onChange: (value: string) =
   ]
 }
 
-// Marks transactions that apply a newer server copy, so they are not echoed back as edits.
 export const externalUpdate = Annotation.define<boolean>()

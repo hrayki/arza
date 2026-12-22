@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap } from "@/api/client"
-import { keys, refresh } from "@/api/keys"
+import { keepItem, keys, refresh } from "@/api/keys"
 import type { SeriesEntry, SeriesKind, SeriesProperties } from "@/api/schema"
 
 export function useSeriesList(kind?: SeriesKind, enabled = true) {
@@ -31,7 +31,10 @@ export function useCreateSeries() {
   return useMutation({
     mutationFn: ({ title, ...properties }: { title: string } & SeriesProperties) =>
       unwrap(api.POST("/api/v1/entities", { body: { type: "series", title, properties } })),
-    onSuccess: () => refresh(qc, "series"),
+    onSuccess: (series) => {
+      keepItem(qc, series)
+      refresh(qc, "series")
+    },
   })
 }
 

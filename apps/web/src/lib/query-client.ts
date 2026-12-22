@@ -18,7 +18,7 @@ export function makeQueryClient() {
         retry: (count, err) => (!(err instanceof ApiError && err.status < 500) || err.refusedOnTheWay) && count < 2,
         throwOnError: (err, query) => query.state.data === undefined && !(err instanceof ApiError && err.status < 500),
       },
-      mutations: { retry: (count, err) => err instanceof ApiError && err.refusedOnTheWay && count < 2 },
+      mutations: { networkMode: "always", retry: (count, err) => err instanceof ApiError && err.refusedOnTheWay && count < 2 },
     },
   })
 }

@@ -1,8 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
 
-/** A sheet that rises over the page on a phone, to the top or only as tall as what it holds (fit). Its top edge is a
- * handle: pulled down past a third of a hand's width, or flicked, the sheet goes back down; what's inside scrolls as
- * usual, since only the handle drags. */
 export function PhoneSheet({
   label,
   bar,
@@ -22,7 +19,6 @@ export function PhoneSheet({
   const dragged = useRef(false)
   const closing = useRef(false)
 
-  // The sheet may be kept in the page while it's closed: each time it's shown again it starts from rest.
   useLayoutEffect(() => {
     closing.current = false
     for (const el of [sheet.current, shade.current]) el?.removeAttribute("style")

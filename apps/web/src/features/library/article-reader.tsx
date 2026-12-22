@@ -1,16 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useParams } from "@tanstack/react-router"
 import { ExternalLink, Highlighter, Loader2, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 import { api, ApiError, unwrap } from "@/api/client"
-import { getItem } from "@/api/items"
 import type { ArticleEntity } from "@/api/schema"
 import { useEntity } from "@/api/hooks"
-import { keys } from "@/api/keys"
 import { BackLink, barButton, TopBar } from "@/components/page"
 import { useBelongsTo } from "@/components/places"
+import { SaveNotice } from "@/components/saving"
 import { Button } from "@/components/ui/button"
+import { save, useEdits } from "@/lib/editing"
 
 const copyKey = (id: string) => ["article-copy", id] as const
 
@@ -88,7 +88,6 @@ function Reader({ entity }: { entity: ArticleEntity }) {
 
 const clean = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase()
 
-/** The passages quoted in the notes ("> …"), which the copy marks. */
 function quotesIn(body: string) {
   const out: string[] = []
   let cur: string[] = []
@@ -127,7 +126,6 @@ function withoutQuote(body: string, quote: string) {
     .trim()
 }
 
-// Marks each quote where it appears in the copy, across the elements it spans.
 function markQuotes(root: HTMLElement, quotes: string[]) {
   for (const m of root.querySelectorAll("mark[data-hl]")) m.replaceWith(...m.childNodes)
   root.normalize()
@@ -179,14 +177,21 @@ function markQuotes(root: HTMLElement, quotes: string[]) {
   }
 }
 
-function prepare(html: string) {
-  return html.replace(/<img\s/gi, '<img loading="lazy" referrerpolicy="no-referrer" ').replace(/\ssrc="http:\/\//gi, ' src="https://')
+export function prepare(html: string) {
+  const { body } = new DOMParser().parseFromString(html, "text/html")
+  for (const img of body.querySelectorAll("img")) {
+    img.setAttribute("loading", "lazy")
+    img.setAttribute("referrerpolicy", "no-referrer")
+    const src = img.getAttribute("src")
+    if (src) img.setAttribute("src", src.replace(/^http:\/\//i, "https://"))
+  }
+  return body.innerHTML
 }
 
 function Copy({ entity, html }: { entity: ArticleEntity; html: string }) {
-  const qc = useQueryClient()
+  const edits = useEdits(entity)
   const root = useRef<HTMLDivElement>(null)
-  const body = entity.body ?? ""
+  const body = edits.text("body")
   const quotes = useMemo(() => quotesIn(body), [body])
   const [pick, setPick] = useState<{ text: string; x: number; y: number } | null>(null)
   const [picked, setPicked] = useState<{ q: number; x: number; y: number } | null>(null)
@@ -195,22 +200,6 @@ function Copy({ entity, html }: { entity: ArticleEntity; html: string }) {
   useLayoutEffect(() => {
     if (root.current) markQuotes(root.current, quotes)
   }, [quotes, prepared])
-
-  const save = useMutation({
-    mutationFn: async (next: (body: string) => string) => {
-      const cur = await getItem(entity.id)
-      return unwrap(
-        api.PATCH("/api/v1/entities/{id}", {
-          params: { path: { id: entity.id } },
-          body: { body: next(cur.body ?? ""), expected_version: cur.version },
-        }),
-      )
-    },
-    onSuccess: (e) => {
-      qc.setQueryData(keys.entity(e.id), e)
-    },
-    onError: (e) => toast.error(e.message),
-  })
 
   const onSelect = useCallback(() => {
     const sel = window.getSelection()
@@ -237,15 +226,15 @@ function Copy({ entity, html }: { entity: ArticleEntity; html: string }) {
       .split(/\n+/)
       .map((l) => `> ${l.trim()}`)
       .join("\n>\n")
-    save.mutate((b) => (b.trim() ? `${b.trimEnd()}\n\n${quote}\n` : `${quote}\n`), {
-      onSuccess: () => toast.success("Highlighted"),
-    })
+    save(edits, { body: body.trim() ? `${body.trimEnd()}\n\n${quote}\n` : `${quote}\n` })
+    toast.success("Highlighted")
     window.getSelection()?.removeAllRanges()
     setPick(null)
   }
 
   return (
     <div className="relative">
+      <SaveNotice edits={edits} className="mt-6" />
       <div
         ref={root}
         className="article-copy font-reading mt-8"
@@ -271,7 +260,7 @@ function Copy({ entity, html }: { entity: ArticleEntity; html: string }) {
       {picked && quotes[picked.q] && (
         <button
           onClick={() => {
-            save.mutate((b) => withoutQuote(b, quotes[picked.q]))
+            save(edits, { body: withoutQuote(body, quotes[picked.q]) })
             setPicked(null)
           }}
           style={{ left: picked.x, top: picked.y }}

@@ -1,8 +1,9 @@
 {
   "name": "Arza",
   "short_name": "Arza",
-  "description": "Your notes, calendar, library and an AI that works for you.",
-  "start_url": "/today",
+  "description": "Your notes, calendar, tasks, files, photos, music and media, in one library on your own server.",
+  "id": "/today",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#15120f",

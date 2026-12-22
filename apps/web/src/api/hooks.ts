@@ -1,7 +1,8 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { letGoOf, saveFirst } from "@/lib/editing"
 import { api, ApiError, unwrap } from "./client"
 import { getItem, listAll, searchItems } from "./items"
-import { keys, refresh } from "./keys"
+import { keepItem, keys, refresh } from "./keys"
 import type { Entity, EntityChange, EntityType, NewEntity } from "./schema"
 
 export const meQuery = queryOptions({
@@ -16,12 +17,7 @@ export const meQuery = queryOptions({
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
-export function useTree() {
-  return useQuery({
-    queryKey: keys.tree,
-    queryFn: async () => (await Promise.all([listAll(["folder"]), listAll(["note"])])).flat(),
-  })
-}
+export const useNoteFolders = () => useQuery({ queryKey: keys.treeFolders, queryFn: () => listAll(["folder"]) })
 
 export const entityQuery = (id: string) => queryOptions({ queryKey: keys.entity(id), queryFn: () => getItem(id) })
 
@@ -49,13 +45,14 @@ export function useCalendar(from: string, to: string) {
   })
 }
 
-export function useCreateEntity() {
+export function useCreateEntity({ quiet = false } = {}) {
   const qc = useQueryClient()
   return useMutation({
+    meta: { quiet },
     mutationFn: (item: NewEntity) => unwrap(api.POST("/api/v1/entities", { body: item })),
     onSuccess: (e) => {
+      keepItem(qc, e)
       refresh(qc, e.type)
-      qc.setQueryData(keys.entity(e.id), e)
     },
   })
 }
@@ -70,14 +67,15 @@ function toChange({ version, parent_id, ...rest }: ItemChange): EntityChange {
   }
 }
 
-export function useUpdateEntity() {
+export function useUpdateEntity({ quiet = false } = {}) {
   const qc = useQueryClient()
   return useMutation({
+    meta: { quiet },
     mutationFn: ({ id, ...change }: ItemChange & { id: string }) =>
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: toChange(change) })),
-    onSuccess: (e, { title, parent_id, properties }) => {
-      if (title !== undefined || parent_id !== undefined || properties !== undefined) refresh(qc, e.type)
-      qc.setQueryData(keys.entity(e.id), e)
+    onSuccess: (e) => {
+      keepItem(qc, e)
+      refresh(qc, e.type)
     },
   })
 }
@@ -85,8 +83,12 @@ export function useUpdateEntity() {
 export function useDeleteEntity() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (e: Pick<Entity, "id" | "type">) => unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: e.id } } })),
+    mutationFn: async ({ id }: Pick<Entity, "id" | "type">) => {
+      await saveFirst(id)
+      return unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id } } }))
+    },
     onSuccess: (_res, { id, type }) => {
+      letGoOf(id)
       qc.removeQueries({ queryKey: keys.entity(id) })
       refresh(qc, type)
     },
@@ -106,8 +108,8 @@ export function useAILock() {
     mutationFn: ({ id, locked }: { id: string; locked: boolean }) =>
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { locked } })),
     onSuccess: (e) => {
+      keepItem(qc, e)
       refresh(qc, e.type)
-      qc.setQueryData(keys.entity(e.id), e)
     },
   })
 }

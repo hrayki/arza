@@ -8,3 +8,8 @@ export function safeNext(next: string | undefined) {
     return startPage
   }
 }
+
+export function goOn(next: string | undefined) {
+  const href = safeNext(next)
+  return { href, reloadDocument: href.startsWith("/oauth/") }
+}

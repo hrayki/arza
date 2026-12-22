@@ -56,10 +56,13 @@ export function PageProgress({
   pages?: number
   onChange: (page: number) => void
 }) {
-  const [draft, setDraft] = useState(String(current || ""))
+  const [typed, setTyped] = useState<string | null>(null)
+  const draft = typed ?? String(current || "")
   const commit = () => {
-    const n = Math.max(0, Math.round(Number(draft) || 0))
+    if (typed === null) return
+    const n = Math.max(0, Math.round(Number(typed) || 0))
     if (n !== current) onChange(n)
+    setTyped(null)
   }
   const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : null
   return (
@@ -76,7 +79,7 @@ export function PageProgress({
           max={total || undefined}
           value={draft}
           placeholder="0"
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => setTyped(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           style={{ width: `calc(${Math.max(draft.length, 1)}ch + 0.5rem)` }}
@@ -109,7 +112,6 @@ export function PageCell({ pages, onChange }: { pages?: number; onChange: (page:
   )
 }
 
-/** A description from a catalog as plain text: its markdown marks and footnote links taken out. */
 export function plainText(text: string) {
   return text
     .replace(/^\s*\[[^\]]+\]:\s*\S+.*$/gm, "")
@@ -174,7 +176,7 @@ function linksOf(e: TitleEntity): [string, string | undefined][] {
 }
 
 export function ExternalLinks({ entity }: { entity: TitleEntity }) {
-  const links = linksOf(entity).filter(([, href]) => href)
+  const links = linksOf(entity).filter(([, href]) => isWebAddress(href))
   if (!links.length) return null
   return (
     <div className="flex flex-wrap gap-2">
@@ -192,6 +194,8 @@ export function ExternalLinks({ entity }: { entity: TitleEntity }) {
     </div>
   )
 }
+
+const isWebAddress = (href?: string) => /^https?:$/.test(URL.parse(href ?? "")?.protocol ?? "")
 
 const releasedOn = ({ metadata }: TitleEntity) => metadata.released || String(metadata.year ?? "")
 

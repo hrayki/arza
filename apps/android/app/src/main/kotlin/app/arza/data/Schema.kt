@@ -1280,7 +1280,6 @@ data class MusicStatsSummary(
     @SerialName("top_tracks") val topTracks: List<TrackListenStat> = emptyList(),
     @SerialName("total_plays") val totalPlays: Int = 0,
     @SerialName("total_seconds") val totalSeconds: Double = 0.0,
-    @SerialName("track_counts") val trackCounts: Map<String, Int> = emptyMap(),
     @SerialName("unique_tracks") val uniqueTracks: Int = 0,
 )
 

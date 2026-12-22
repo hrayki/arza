@@ -23,8 +23,6 @@ export function dueLine(n: Notification) {
   return isToday(at) ? `Due at ${due[2]}` : `Due ${format(at, "EEE d MMM")}, ${due[2]}`
 }
 
-/** Tasks that came due: a bell with a mark while some are unseen, and the latest of them under it. Opening it marks
- * them seen. */
 export function Reminders({
   className,
   align = "start",

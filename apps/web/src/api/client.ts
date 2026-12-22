@@ -1,5 +1,4 @@
 import createClient, { createFinalURL, createQuerySerializer, defaultPathSerializer } from "openapi-fetch"
-import { forgetCache } from "@/lib/persist"
 import type { ErrorModel, paths } from "./schema"
 
 const querySerializer = createQuerySerializer({ array: { style: "form", explode: false } })
@@ -18,14 +17,29 @@ export function apiUrl<Path extends keyof paths>(path: Path, blanks: Record<Blan
   })
 }
 
+let onSignedOut = () => {}
+
+export const whenSignedOut = (then: () => void) => (onSignedOut = then)
+
+export class Unreachable extends Error {
+  constructor(cause: unknown) {
+    super(
+      cause instanceof DOMException
+        ? "The server took too long to answer"
+        : navigator.onLine
+          ? "The server can't be reached"
+          : "There's no connection",
+      { cause },
+    )
+  }
+}
+
 api.use({
+  onError({ error }) {
+    if (error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError")) return new Unreachable(error)
+  },
   onResponse({ request, response }) {
-    const path = new URL(request.url).pathname
-    if (request.method === "POST" && path.startsWith("/api/v1/auth/") && response.ok) void forgetCache()
-    if (response.status === 401 && !path.startsWith("/api/v1/auth/") && path !== "/api/v1/auth/status") {
-      const here = window.location.pathname + window.location.search
-      void forgetCache().finally(() => window.location.assign(`/login?next=${encodeURIComponent(here)}`))
-    }
+    if (response.status === 401 && !new URL(request.url).pathname.startsWith("/api/v1/auth/")) onSignedOut()
   },
 })
 
@@ -69,7 +83,6 @@ export class ApiError extends Error {
     return this.status === 409
   }
 
-  // A 429 that isn't the server's own answer came from something in front of it, before the request arrived: safe to send again.
   get refusedOnTheWay() {
     return this.status === 429 && (typeof this.problem !== "object" || this.problem === null)
   }

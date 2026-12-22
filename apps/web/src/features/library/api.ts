@@ -1,9 +1,9 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { useEffect, useRef } from "react"
 import { api, apiUrl, unwrap } from "@/api/client"
-import { getItem, isOneOf, listAll } from "@/api/items"
-import { keys, refresh } from "@/api/keys"
+import { listAll } from "@/api/items"
+import { keepItem, keys, refresh } from "@/api/keys"
 import type { Cover, EpisodeEntity, TitleEntity, TitleMetadata, TitleStatus } from "@/api/schema"
 import { KINDS, kindInfo, MEDIA_KINDS, type MediaKind } from "./kinds"
 
@@ -40,7 +40,7 @@ export const isOut = ({ metadata }: EpisodeEntity) => !!metadata.aired && metada
 
 function libraryList(kind: MediaKind) {
   return {
-    queryKey: [...keys.library, "list", kind],
+    queryKey: keys.titles(kind),
     queryFn: async (): Promise<LibraryItem[]> => {
       const [items, shows] = await Promise.all([listAll([kind]), kind === "show" ? unwrap(api.GET("/api/v1/media/progress")) : []])
       const counts = new Map(shows.map((s) => [s.id, s]))
@@ -66,41 +66,48 @@ export function useLibraries(kinds: readonly MediaKind[]) {
 
 export function useShowEpisodes(id: string, enabled = true) {
   return useQuery({
-    queryKey: [...keys.library, "episodes", id],
+    queryKey: [...keys.episodes, id],
     queryFn: () => episodesOf(id),
     enabled,
   })
 }
 
 export function useRefreshPodcast(id: string) {
-  const refresh = useRefreshLibrary()
+  const qc = useQueryClient()
   const asked = useRef(false)
   useEffect(() => {
     if (asked.current) return
     asked.current = true
     api.POST("/api/v1/podcasts/{id}/refresh", { params: { path: { id } } }).then(
       ({ data }) => {
-        if (data && data.added > 0) refresh()
+        if (data && data.added > 0) episodesChanged(qc)
       },
       () => {},
     )
-  }, [id, refresh])
+  }, [id, qc])
+}
+
+function episodesChanged(qc: QueryClient) {
+  refresh(qc, "show", "podcast", "episode")
+  void qc.invalidateQueries({ queryKey: keys.entities })
 }
 
 export function useUpNext() {
   return useQuery({
-    queryKey: [...keys.library, "up-next"],
+    queryKey: keys.upNext,
     queryFn: () => unwrap(api.GET("/api/v1/media/up-next")),
   })
 }
 
 export function useRefreshMedia() {
-  const refresh = useRefreshLibrary()
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => unwrap(api.POST("/api/v1/media/{id}/refresh", { params: { path: { id } } })),
-    onSuccess: refresh,
+    onSuccess: () => episodesChanged(qc),
   })
 }
+
+const outside = { retry: false, throwOnError: false }
 
 export function useBookEditions(id: string, enabled: boolean) {
   return useQuery({
@@ -108,15 +115,19 @@ export function useBookEditions(id: string, enabled: boolean) {
     enabled,
     queryFn: () => unwrap(api.GET("/api/v1/books/{id}/editions", { params: { path: { id } } })),
     staleTime: 5 * 60_000,
+    ...outside,
   })
 }
 
 export function useSetBookEdition() {
-  const refresh = useRefreshLibrary()
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: ({ id, editionId }: { id: string; editionId: string }) =>
       unwrap(api.POST("/api/v1/books/{id}/edition", { params: { path: { id } }, body: { edition_id: editionId } })),
-    onSuccess: refresh,
+    onSuccess: (book) => {
+      keepItem(qc, book)
+      refresh(qc, "book")
+    },
   })
 }
 
@@ -127,65 +138,28 @@ export function useCatalogSearch(q: string, kind: MediaKind) {
     enabled: q.trim().length >= 2,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    ...outside,
   })
 }
 
-function useRefreshLibrary() {
+export function useMarkEpisodes() {
   const qc = useQueryClient()
-  return () => {
-    refresh(qc, "show", "episode")
-    void qc.invalidateQueries({ queryKey: keys.entities })
-  }
-}
-
-const setStatus = (id: string, status: TitleStatus) =>
-  unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { properties: { status } } }))
-
-async function settleShow(showId: string) {
-  const [show, episodes] = await Promise.all([getItem(showId), episodesOf(showId)])
-  if (show.type !== "show" && show.type !== "podcast") return
-  const out = episodes.filter((e) => e.season > 0 && isOut(e))
-  const want = out.length > 0 && out.every((e) => e.properties.done) ? "done" : "in_progress"
-  if (show.properties.status !== want) await setStatus(showId, want)
-}
-
-async function markWatched(ids: string[], done: boolean) {
-  const shows = new Set<string>()
-  for (const id of ids) {
-    const e = await getItem(id)
-    if (e.type === "episode") {
-      await unwrap(api.POST("/api/v1/episodes/{id}/done", { params: { path: { id } }, body: { done } }))
-      if (e.parent_id) shows.add(e.parent_id)
-    } else if (e.type === "podcast") {
-      if (done && e.properties.status !== "in_progress" && e.properties.status !== "done") await setStatus(id, "in_progress")
-    } else if (isOneOf(e, ["movie", "book", "game", "article"])) {
-      if (done && e.properties.status !== "done" && e.properties.status !== "dropped") await setStatus(id, "done")
-    }
-  }
-  for (const show of shows) await settleShow(show)
-}
-
-export function useLogViewings() {
-  const refresh = useRefreshLibrary()
   return useMutation({
-    mutationFn: ({ ids }: { ids: string[] }) => markWatched(ids, true),
-    onSuccess: refresh,
-  })
-}
-
-export function useRemoveViewing() {
-  const refresh = useRefreshLibrary()
-  return useMutation({
-    mutationFn: (id: string) => markWatched([id], false),
-    onSuccess: refresh,
+    mutationFn: async ({ ids, done }: { ids: string[]; done: boolean }) => {
+      for (const id of ids) await unwrap(api.POST("/api/v1/episodes/{id}/done", { params: { path: { id } }, body: { done } }))
+    },
+    onSettled: () => episodesChanged(qc),
   })
 }
 
 export function useAddTitle() {
-  const refresh = useRefreshLibrary()
+  const qc = useQueryClient()
   return useMutation({
     mutationFn: async ({ kind, providerId }: { kind: MediaKind; providerId: string }) =>
       (await unwrap(api.POST("/api/v1/catalog/add", { body: { kind, provider_id: providerId } }))).entity,
-    onSuccess: refresh,
+    onSuccess: (title) => {
+      keepItem(qc, title)
+      refresh(qc, title.type, "series")
+    },
   })
 }

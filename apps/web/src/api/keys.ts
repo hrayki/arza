@@ -1,19 +1,34 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query"
-import type { LiveTopic } from "./schema"
+import type { Entity, LiveEvent, LiveTopic, Subject, TitleKind } from "./schema"
+
+const library = ["library"] as const
+const music = ["music"] as const
+const notes = ["notes"] as const
+const tree = ["tree"] as const
 
 export const keys = {
   me: ["me"],
-  tree: ["tree"],
-  notes: ["notes"],
+  tree,
+  treeFolders: [...tree, "folders"],
+  notesIn: (folder: string | undefined) => [...tree, "in", folder ?? "top"],
+  notes,
+  recentNotes: [...notes, "recent"],
   entities: ["entity"],
   entity: (id: string) => ["entity", id],
   links: ["entity-links"],
   search: ["search"],
+  lately: ["lately"],
   calendar: ["calendar"],
   tasks: ["tasks"],
-  library: ["library"],
+  library,
+  titles: (kind: TitleKind) => [...library, "list", kind],
+  episodes: [...library, "episodes"],
+  upNext: [...library, "up-next"],
   series: ["series"],
-  music: ["music"],
+  music,
+  musicLibrary: [...music, "library"],
+  songs: [...music, "songs"],
+  listens: [...music, "stats"],
   photos: ["photos"],
   files: ["files"],
   folders: ["file-folders"],
@@ -26,41 +41,75 @@ export const keys = {
   sessions: ["account", "sessions"],
 } as const
 
-const titles = [keys.library, keys.series]
+const title = (kind: TitleKind): readonly QueryKey[] => [keys.titles(kind), keys.upNext, keys.series]
 const files = [keys.files, keys.folders, keys.photos, keys.music]
-const views = [keys.tree, keys.notes, keys.calendar, keys.tasks, ...titles, ...files]
+const views = [keys.tree, keys.notes, keys.calendar, keys.tasks, keys.library, keys.series, ...files]
+const anywhere = [keys.links, keys.search, keys.lately, keys.activity]
 
 const shownIn: Record<LiveTopic, readonly QueryKey[]> = {
-  note: [keys.tree, keys.notes],
-  folder: [keys.tree, keys.notes],
-  event: [keys.calendar],
-  task: [keys.tasks, keys.calendar],
-  movie: titles,
-  show: titles,
-  book: titles,
-  game: titles,
-  podcast: titles,
-  article: titles,
-  series: titles,
-  episode: [keys.library, keys.calendar],
-  album: [keys.music],
-  track: [keys.music],
-  artist: [keys.music],
-  playlist: [keys.music],
-  music_listen: [keys.music],
-  file: files,
-  file_folder: files,
-  import: views,
-  activity: [],
+  note: [keys.tree, keys.notes, ...anywhere],
+  folder: [keys.tree, keys.notes, keys.entities, ...anywhere],
+  event: [keys.calendar, ...anywhere],
+  task: [keys.tasks, keys.calendar, ...anywhere],
+  movie: [...title("movie"), ...anywhere],
+  show: [...title("show"), keys.episodes, ...anywhere],
+  book: [...title("book"), ...anywhere],
+  game: [...title("game"), ...anywhere],
+  podcast: [...title("podcast"), keys.episodes, ...anywhere],
+  article: [keys.titles("article"), ...anywhere],
+  series: [keys.series, keys.upNext, ...anywhere],
+  episode: [keys.titles("show"), keys.titles("podcast"), keys.upNext, keys.episodes, keys.series, keys.activity],
+  album: [keys.music, ...anywhere],
+  track: [keys.music, ...anywhere],
+  artist: [keys.music, ...anywhere],
+  playlist: [keys.musicLibrary, keys.songs, ...anywhere],
+  music_listen: [keys.listens, keys.songs],
+  file: [...files, ...anywhere],
+  file_folder: [...files, keys.entities, ...anywhere],
+  import: [...views, ...anywhere],
+  activity: [keys.activity],
   notification: [keys.notifications],
-  settings: [keys.settings],
+  settings: [keys.settings, keys.activity],
 }
 
-export function refresh(qc: QueryClient, ...topics: LiveTopic[]) {
-  const stale = new Set<QueryKey>(topics.flatMap((t) => (t in shownIn ? shownIn[t] : views)))
-  if (topics.some((t) => t !== "notification" && t !== "settings"))
-    for (const key of [keys.links, keys.search, keys.activity]) stale.add(key)
-  for (const queryKey of stale) void qc.invalidateQueries({ queryKey })
+const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = { note: [keys.recentNotes] }
+
+type Topic = LiveTopic | Subject
+type Parts = LiveEvent["fields"]
+
+const known = (topic: Topic): topic is LiveTopic => topic in shownIn
+
+const shows = (topic: Topic, parts: Parts): readonly QueryKey[] => {
+  if (!known(topic)) return [...views, ...anywhere]
+  if (parts?.length === 1 && parts[0] === "body") return [...(textShownIn[topic] ?? []), keys.links, keys.search, keys.activity]
+  return shownIn[topic]
+}
+
+function stale(qc: QueryClient, shown: Iterable<QueryKey>) {
+  for (const queryKey of new Set(shown)) void qc.invalidateQueries({ queryKey })
+}
+
+export function refresh(qc: QueryClient, ...topics: (Topic | undefined)[]) {
+  stale(
+    qc,
+    topics.flatMap((t) => shows(t ?? "import", undefined)),
+  )
+}
+
+const changedHere = new Set<string>()
+const remembered = 200
+
+export function keepItem(qc: QueryClient, item: Entity, parts?: Parts) {
+  changedHere.add(`${item.id} ${item.version}`)
+  if (changedHere.size > remembered) changedHere.delete([...changedHere][0])
+  qc.setQueryData<Entity>(keys.entity(item.id), (kept) => (kept && kept.version > item.version ? kept : item))
+  if (parts) stale(qc, shows(item.type, parts))
+}
+
+export function refreshChanged(qc: QueryClient, events: LiveEvent[]) {
+  const others = events.filter((e) => !changedHere.has(`${e.id} ${e.version}`))
+  const ids = new Set(others.flatMap((e) => [e.id, e.parent_id]))
+  stale(qc, [...others.flatMap((e) => shows(e.type, e.fields)), ...[...ids].flatMap((id) => (id ? [keys.entity(id)] : []))])
 }
 
 export function refreshEverything(qc: QueryClient) {

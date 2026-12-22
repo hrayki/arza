@@ -12,7 +12,6 @@ export function Select<V extends string>({
   placeholder = "Choose…",
   clearLabel,
   emptyIsChoice = false,
-  variant = "outline",
   size = "default",
   className,
   align = "start",
@@ -24,13 +23,11 @@ export function Select<V extends string>({
   placeholder?: string
   clearLabel?: string
   emptyIsChoice?: boolean
-  variant?: "outline" | "ghost"
   size?: "sm" | "default"
   className?: string
   align?: "start" | "end"
   "aria-label"?: string
 }) {
-  // Radix keeps "" for "nothing chosen", so the clearing option needs a value of its own.
   const none = "\u0000none"
   return (
     <SelectPrimitive.Root
@@ -40,10 +37,9 @@ export function Select<V extends string>({
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(
-          "group inline-flex min-w-0 items-center justify-between gap-1.5 rounded-md text-sm whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "inline-flex min-w-0 items-center justify-between gap-1.5 rounded-md text-sm whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
           !emptyIsChoice && "data-[placeholder]:text-muted-foreground/70",
-          variant === "outline" && "border bg-background px-2.5 shadow-xs hover:bg-accent dark:bg-input/30",
-          variant === "ghost" && "px-2 hover:bg-accent/60 data-[state=open]:bg-accent/60",
+          "border bg-background px-2.5 shadow-xs hover:bg-accent dark:bg-input/30",
           size === "sm" ? "h-8 text-[13px]" : "h-9",
           className,
         )}
@@ -51,12 +47,7 @@ export function Select<V extends string>({
         <span className="truncate">
           <SelectPrimitive.Value placeholder={placeholder} />
         </span>
-        <ChevronDown
-          className={cn(
-            "size-3.5 shrink-0 opacity-50",
-            variant === "ghost" && "opacity-0 group-hover:opacity-50 group-data-[state=open]:opacity-50",
-          )}
-        />
+        <ChevronDown className="size-3.5 shrink-0 opacity-50" />
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
@@ -102,7 +93,7 @@ export function SegmentedControl<T extends string>({
 }: {
   value: T
   onChange: (value: T) => void
-  options: { value: T; label: React.ReactNode; title?: string }[]
+  options: readonly { value: T; label: React.ReactNode; title?: string }[]
   size?: "sm" | "default"
   className?: string
 }) {

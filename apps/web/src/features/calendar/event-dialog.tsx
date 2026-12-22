@@ -1,9 +1,7 @@
-import { addDays, addHours, format, formatISO, parseISO } from "date-fns"
-import { useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
-import { toast } from "sonner"
-import { restoreDeleted, useCreateEntity, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
-import type { EventEntity, EventProperties, Repeat } from "@/api/schema"
+import { addDays, addHours, format, formatISO, isValid, parseISO } from "date-fns"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
+import { useCreateEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import type { Entity, EventChange, EventEntity, EventProperties } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -11,23 +9,13 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Select } from "@/components/ui/select"
+import { confirmAction } from "@/components/confirm"
+import { newId } from "@/lib/new-id"
+import { useRemove } from "@/lib/remove"
 import { REPEATS, repeatUnit, toCalEvent } from "./events"
+import { unfinishedEvents, type Form, type Unfinished } from "./unfinished"
 
-export type EventTarget = { kind: "new"; day: Date; start?: Date } | { kind: "edit"; id: string }
-
-type Form = {
-  title: string
-  allDay: boolean
-  startDate: string
-  startTime: string
-  endDate: string
-  endTime: string
-  location: string
-  notes: string
-  repeat: Repeat | ""
-  repeatEvery: number
-  repeatUntil: string
-}
+export type EventTarget = { kind: "new"; day: Date; start?: Date; typed?: Partial<Form>; key?: string } | { kind: "edit"; id: string }
 
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")
@@ -70,6 +58,8 @@ function formFromEntity(entity: EventEntity): Form {
   }
 }
 
+const iso = (x: Date) => (isValid(x) ? formatISO(x) : undefined)
+
 function toProperties(f: Form): EventProperties {
   const location = f.location.trim()
   const details: EventProperties = {
@@ -81,54 +71,138 @@ function toProperties(f: Form): EventProperties {
   const start = parseISO(`${f.startDate}T${f.startTime}`)
   let end = parseISO(`${f.endDate}T${f.endTime}`)
   if (end < start) end = addHours(start, 1)
-  return { all_day: false, start: formatISO(start), end: formatISO(end), ...details }
+  return { all_day: false, start: iso(start), end: iso(end), ...details }
 }
 
-export function EventDialog({ target, onClose }: { target: EventTarget | null; onClose: () => void }) {
+const cleared: EventChange = { location: null, repeat: null, repeat_every: null, repeat_until: null }
+
+function changesTo(before: Form, after: Form) {
+  const was: Record<string, unknown> = { ...cleared, ...toProperties(before) }
+  const now: EventChange = { ...cleared, ...toProperties(after) }
+  const properties = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]))
+  return {
+    ...(after.title !== before.title && { title: after.title }),
+    ...(after.notes !== before.notes && { body: after.notes }),
+    ...(Object.keys(properties).length > 0 && { properties }),
+  }
+}
+
+export function targetOf(key: string, { event, form }: Unfinished): EventTarget {
+  if (event) return { kind: "edit", id: event }
+  return { kind: "new", day: parseISO(form.startDate), typed: form, key }
+}
+
+function changedIn({ before, form }: Unfinished): Partial<Form> {
+  const was: Record<string, unknown> = before
+  return Object.fromEntries(Object.entries(form).filter(([key, value]) => value !== was[key]))
+}
+
+export function EventDialog({
+  target,
+  onClose,
+  onAdded,
+}: {
+  target: EventTarget | null
+  onClose: () => void
+  onAdded?: (event: Entity) => void
+}) {
+  if (!target) return null
+  return <OpenEvent key={target.kind === "edit" ? target.id : target.key} target={target} onClose={onClose} onAdded={onAdded} />
+}
+
+function OpenEvent({ target, onClose, onAdded }: { target: EventTarget; onClose: () => void; onAdded?: (event: Entity) => void }) {
+  const [key] = useState(() => (target.kind === "edit" ? target.id : (target.key ?? newId())))
+  const dirty = useRef<string | null>(null)
+  const done = () => {
+    dirty.current = null
+    unfinishedEvents.drop(key)
+    onClose()
+  }
+  const close = async () => {
+    if (dirty.current !== null) {
+      const sure = await confirmAction("Leave without saving?", {
+        body: `What you changed in ${dirty.current ? `“${dirty.current}”` : "this event"} is dropped.`,
+        action: "Leave",
+        destructive: true,
+      })
+      if (!sure) return
+    }
+    done()
+  }
+  const form: FormProps = {
+    onTyped: (before, form) => {
+      dirty.current = form && form.title
+      if (form) unfinishedEvents.put(key, { event: target.kind === "edit" ? key : undefined, before, form })
+      else unfinishedEvents.drop(key)
+    },
+    onClose: () => void close(),
+    onDone: done,
+    onAdded,
+  }
   return (
-    <Dialog open={!!target} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={() => void close()}>
       <DialogContent className="sm:max-w-md">
-        {target?.kind === "edit" ? (
-          <EditEvent key={target.id} id={target.id} onClose={onClose} />
-        ) : target ? (
-          <EventForm
-            key={target.day.toISOString() + (target.start?.toISOString() ?? "")}
-            initial={blankForm(target.day, target.start)}
-            onClose={onClose}
-          />
-        ) : null}
+        {target.kind === "edit" ? <EditEvent id={key} {...form} /> : <NewEvent id={key} target={target} {...form} />}
       </DialogContent>
     </Dialog>
   )
 }
 
-function EditEvent({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data, error } = useEntity(id)
-  if (error) return <p className="text-sm text-muted-foreground">This event no longer exists.</p>
-  if (data?.type !== "event") return <div className="h-64" />
-  return <EventForm entity={data} initial={formFromEntity(data)} onClose={onClose} />
+type FormProps = {
+  onTyped: (before: Form, form: Form | null) => void
+  onClose: () => void
+  onDone: () => void
+  onAdded?: (event: Entity) => void
 }
 
-function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial: Form; onClose: () => void }) {
-  const [f, setF] = useState(initial)
+function NewEvent({ id, target, ...form }: { id: string; target: Extract<EventTarget, { kind: "new" }> } & FormProps) {
+  const [blank] = useState(() => blankForm(isValid(target.day) ? target.day : new Date(), target.start))
+  return <EventForm newKey={id} before={blank} typed={{ ...target.typed }} {...form} />
+}
+
+function EditEvent({ id, ...form }: { id: string } & FormProps) {
+  const { data, error } = useEntity(id)
+  const [unfinished] = useState(() => unfinishedEvents.get()[id])
+  if (error && !data) return <p className="text-sm text-muted-foreground">This event no longer exists.</p>
+  if (data?.type !== "event") return <div className="h-64" />
+  return <EventForm entity={data} before={formFromEntity(data)} typed={unfinished ? changedIn(unfinished) : {}} {...form} />
+}
+
+function EventForm({
+  entity,
+  newKey,
+  before: initial,
+  typed,
+  onTyped,
+  onClose,
+  onDone,
+  onAdded,
+}: { entity?: EventEntity; newKey?: string; before: Form; typed: Partial<Form> } & FormProps) {
+  const [before] = useState(initial)
+  const [f, setF] = useState<Form>({ ...initial, ...typed })
   const [error, setError] = useState<string | null>(null)
-  const create = useCreateEntity()
-  const update = useUpdateEntity()
-  const remove = useDeleteEntity()
-  const qc = useQueryClient()
+  const create = useCreateEntity({ quiet: true })
+  const update = useUpdateEntity({ quiet: true })
+  const remove = useRemove()
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((prev) => ({ ...prev, [k]: v }))
+  const changes = changesTo(before, f)
+  const dirty = Object.keys(changes).length > 0
+
+  const tell = useEffectEvent((form: Form | null) => onTyped(before, form))
+  useEffect(() => {
+    tell(dirty ? f : null)
+  }, [dirty, f])
 
   const save = async () => {
     setError(null)
     try {
-      const properties = toProperties(f)
       if (entity) {
-        const emptied = { location: null, repeat: null, repeat_until: null }
-        await update.mutateAsync({ id: entity.id, title: f.title, body: f.notes, properties: { ...emptied, ...properties } })
+        if (dirty) await update.mutateAsync({ id: entity.id, ...changes })
       } else {
-        await create.mutateAsync({ type: "event", title: f.title, body: f.notes, properties })
+        const made = await create.mutateAsync({ id: newKey, type: "event", title: f.title, body: f.notes, properties: toProperties(f) })
+        onAdded?.(made)
       }
-      onClose()
+      onDone()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save")
     }
@@ -146,6 +220,7 @@ function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial
         <DialogTitle className="sr-only">{entity ? "Edit event" : "New event"}</DialogTitle>
         <input
           autoFocus
+          aria-label="Title"
           value={f.title}
           onChange={(e) => set("title", e.target.value)}
           placeholder={entity ? "Untitled" : "New event"}
@@ -164,6 +239,8 @@ function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial
         <span className="text-muted-foreground">From</span>
         <Input
           type="date"
+          required
+          aria-label="First day"
           value={f.startDate}
           onChange={(e) => {
             const v = e.target.value
@@ -171,13 +248,38 @@ function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial
           }}
         />
         {!f.allDay ? (
-          <Input type="time" className="w-28" value={f.startTime} onChange={(e) => set("startTime", e.target.value)} />
+          <Input
+            type="time"
+            required
+            aria-label="Starts at"
+            className="w-28"
+            value={f.startTime}
+            onChange={(e) => set("startTime", e.target.value)}
+          />
         ) : (
           <span />
         )}
         <span className="text-muted-foreground">To</span>
-        <Input type="date" value={f.endDate} min={f.startDate} onChange={(e) => set("endDate", e.target.value)} />
-        {!f.allDay ? <Input type="time" className="w-28" value={f.endTime} onChange={(e) => set("endTime", e.target.value)} /> : <span />}
+        <Input
+          type="date"
+          required
+          aria-label="Last day"
+          value={f.endDate}
+          min={f.startDate}
+          onChange={(e) => set("endDate", e.target.value)}
+        />
+        {!f.allDay ? (
+          <Input
+            type="time"
+            required
+            aria-label="Ends at"
+            className="w-28"
+            value={f.endTime}
+            onChange={(e) => set("endTime", e.target.value)}
+          />
+        ) : (
+          <span />
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -221,11 +323,15 @@ function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial
         <p className="-mt-2 text-xs text-muted-foreground">This is a repeating event; changes apply to every occurrence.</p>
       )}
 
-      <Input placeholder="Location" value={f.location} onChange={(e) => set("location", e.target.value)} />
+      <Input placeholder="Location" aria-label="Location" value={f.location} onChange={(e) => set("location", e.target.value)} />
 
-      <Textarea placeholder="Notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
+      <Textarea placeholder="Notes" aria-label="Notes" rows={4} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          Not saved: {error}
+        </p>
+      )}
 
       <DialogFooter className="items-center">
         {entity && (
@@ -233,16 +339,7 @@ function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial
             type="button"
             variant="ghost"
             className="mr-auto text-destructive hover:text-destructive"
-            onClick={async () => {
-              await remove.mutateAsync(entity)
-              onClose()
-              toast(`Deleted “${entity.title || "Untitled"}”`, {
-                action: {
-                  label: "Undo",
-                  onClick: () => void restoreDeleted(qc, entity),
-                },
-              })
-            }}
+            onClick={() => void remove(entity, onDone)}
           >
             Delete
           </Button>

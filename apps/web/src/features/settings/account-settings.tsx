@@ -29,8 +29,6 @@ export function AccountSettings() {
   )
 }
 
-/** One setting on a line of a card: what it is (and its state) on the left, its buttons on the right, anything it opens
- * underneath. */
 export function Line({
   label,
   detail,
@@ -58,24 +56,13 @@ export function Line({
   )
 }
 
-export function Section({
-  title,
-  description,
-  action,
-  children,
-}: {
-  title: string
-  description?: string
-  action?: React.ReactNode
-  children: React.ReactNode
-}) {
+export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="rounded-xl border p-5">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-sm font-semibold">{title}</h2>
         {action}
       </div>
-      {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
       <div className="mt-4">{children}</div>
     </section>
   )

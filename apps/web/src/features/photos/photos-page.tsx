@@ -1,19 +1,32 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
 import { Check, ChevronLeft, Copy, FolderInput, Heart, Images, Loader2, Play, Plus, Trash2, Upload } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
-import { useDeleteEntity, useEntity } from "@/api/hooks"
-import { askValue, confirmAction } from "@/components/confirm"
+import { useEntity } from "@/api/hooks"
+import { askValue } from "@/components/confirm"
 import { Page, PageHeader, Tag } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { pickedFromInput, thumbUrl } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
-import { clock } from "@/features/music/player-bar"
+import { clock } from "@/lib/clock"
+import { usePicture } from "@/lib/picture"
+import { fitting, Tiles } from "@/components/virtual"
+import { useRemove } from "@/lib/remove"
+import { useIsMobile } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 import type { PhotoItem } from "@/api/schema"
-import { type PhotoView, useAlbums, useNewAlbum, useOnThisDay, usePhotoDuplicates, usePhotos, usePhotosMeta } from "./api"
+import {
+  type PhotoView,
+  useAlbums,
+  useLoosePhotos,
+  useNewAlbum,
+  useOnThisDay,
+  usePhotoDuplicates,
+  usePhotos,
+  usePhotosMeta,
+  useTrashPhotos,
+} from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoViewer } from "./viewer"
 
@@ -106,9 +119,10 @@ function Empty({ folder }: { folder?: string }) {
 
 function Duplicates() {
   const { data: groups = [], isLoading } = usePhotoDuplicates(true)
-  const remove = useDeleteEntity()
-  const qc = useQueryClient()
-  const [viewer, setViewer] = useState<{ photos: PhotoItem[]; index: number } | null>(null)
+  const remove = useRemove()
+  const trash = useTrashPhotos()
+  const [viewer, setViewer] = useState<{ group: number; index: number } | null>(null)
+  const viewed = viewer && groups[viewer.group]?.photos
 
   if (isLoading) return <Loader2 className="size-5 animate-spin text-muted-foreground" />
   if (!groups.length)
@@ -117,23 +131,6 @@ function Duplicates() {
         Exact copies and near-identical photos will show up here so you can keep the best one.
       </Teach>
     )
-
-  const trashRest = async (photos: PhotoItem[]) => {
-    const rest = photos.slice(1)
-    if (
-      !(await confirmAction(`Move ${rest.length} duplicate ${rest.length === 1 ? "photo" : "photos"} to trash?`, {
-        body: `Keeps “${photos[0].title}”. You can restore trashed photos from Recent activity.`,
-        action: "Trash duplicates",
-        destructive: true,
-      }))
-    )
-      return
-    for (const p of rest) {
-      await remove.mutateAsync({ id: p.id, type: "file" })
-    }
-    qc.invalidateQueries({ queryKey: ["photos"] })
-    toast.success(`Moved ${rest.length} to trash`)
-  }
 
   return (
     <div className="space-y-6">
@@ -144,18 +141,18 @@ function Duplicates() {
               <Tag>{g.reason === "exact" ? "Exact copy" : "Similar"}</Tag>
               <span className="text-xs text-muted-foreground tabular-nums">{g.photos.length} photos</span>
             </div>
-            <Button size="sm" variant="outline" disabled={remove.isPending} onClick={() => void trashRest(g.photos)}>
-              <Trash2 className="size-3.5" /> Keep best, trash {g.photos.length - 1}
+            <Button size="sm" variant="outline" disabled={trash.isPending} onClick={() => trash.mutate(g.photos.slice(1))}>
+              <Trash2 className="size-3.5" /> Keep the best, delete {g.photos.length - 1}
             </Button>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {g.photos.map((p, pi) => (
               <div key={p.id} className="min-w-0">
                 <button
-                  onClick={() => setViewer({ photos: g.photos, index: pi })}
+                  onClick={() => setViewer({ group: gi, index: pi })}
                   className="relative block aspect-square w-full overflow-hidden rounded-xl bg-muted"
                 >
-                  <img src={thumbUrl(p)} alt={p.title} loading="lazy" className="size-full object-cover" />
+                  <Thumb photo={p} className="size-full object-cover" />
                   {pi === 0 && (
                     <span className="absolute top-2 left-2 rounded-md bg-foreground/85 px-1.5 py-0.5 text-[11px] font-medium text-background">
                       Best
@@ -171,13 +168,9 @@ function Duplicates() {
                     </div>
                   </div>
                   <button
-                    aria-label={`Trash ${p.title}`}
-                    title="Move to trash"
-                    onClick={async () => {
-                      await remove.mutateAsync({ id: p.id, type: "file" })
-                      qc.invalidateQueries({ queryKey: ["photos"] })
-                      toast.success("Moved to trash")
-                    }}
+                    aria-label={`Delete ${p.title}`}
+                    title="Delete"
+                    onClick={() => void remove({ ...p, type: "file" })}
                     className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-destructive"
                   >
                     <Trash2 className="size-3.5" />
@@ -188,9 +181,9 @@ function Duplicates() {
           </div>
         </section>
       ))}
-      {viewer && (
+      {viewer && viewed && (
         <PhotoViewer
-          photos={viewer.photos}
+          photos={viewed}
           index={viewer.index}
           onIndex={(index) => setViewer({ ...viewer, index })}
           onClose={() => setViewer(null)}
@@ -230,7 +223,7 @@ function useAskNewAlbum() {
 function NewAlbumButton({ parent }: { parent: string }) {
   const ask = useAskNewAlbum()
   return (
-    <Button variant="outline" onClick={() => ask(parent)}>
+    <Button size="sm" variant="outline" onClick={() => void ask(parent)}>
       <Plus /> New album
     </Button>
   )
@@ -257,11 +250,10 @@ function AlbumCover({ coverId, coverVersion }: { coverId?: string; coverVersion?
 
 function AlbumGrid({ parent, root, onLoose }: { parent?: string; root?: string; onLoose?: () => void }) {
   const { data, isLoading } = useAlbums(parent)
-  const loose = usePhotos({ loose: true })
+  const { data: loosePage } = useLoosePhotos(!!onLoose)
   const ask = useAskNewAlbum()
   if (isLoading) return null
-  const loosePage = loose.data?.pages[0]
-  const looseCount = onLoose ? (loosePage?.total ?? 0) : 0
+  const looseCount = loosePage?.total ?? 0
   const looseCover = loosePage?.photos[0]
   const tile = "flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-muted-foreground"
   return (
@@ -369,14 +361,7 @@ function OnThisDay() {
           const cover = m.photos[0]
           return (
             <button key={m.year} onClick={() => setOpen({ year: m.year, index: 0 })} className="group relative w-44 shrink-0 text-left">
-              {cover && (
-                <img
-                  src={thumbUrl(cover)}
-                  alt=""
-                  loading="lazy"
-                  className="aspect-[4/5] w-full rounded-xl object-cover group-hover:opacity-90"
-                />
-              )}
+              {cover && <Thumb photo={cover} className="aspect-[4/5] w-full rounded-xl object-cover group-hover:opacity-90" />}
               <span className="absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/70 to-transparent p-3 pt-8 text-white">
                 <span className="block text-sm font-semibold">{m.years_ago === 1 ? "1 year ago" : `${m.years_ago} years ago`}</span>
                 <span className="text-xs opacity-90">
@@ -394,7 +379,7 @@ function OnThisDay() {
   )
 }
 
-function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNode }) {
+function Timeline({ view: base, empty }: { view: PhotoView; empty: ReactNode }) {
   const [year, setYear] = useState<number | null>(null)
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const meta = usePhotosMeta()
@@ -461,86 +446,109 @@ function Days({
   onToggle,
 }: {
   view: PhotoView
-  empty: React.ReactNode
+  empty: ReactNode
   selected: Set<string> | null
   onToggle: (id: string) => void
 }) {
   const q = usePhotos(view)
   const photos = useMemo(() => q.data?.pages.flatMap((p) => p.photos) ?? [], [q.data])
   const days = useMemo(() => {
-    const out: { label: string; items: { p: PhotoItem; i: number }[] }[] = []
+    const out: { key: string; heading: ReactNode; count: number }[] = []
+    let last: string | undefined
     photos.forEach((p, i) => {
       const label = dayLabel(new Date(p.taken_at))
-      if (out.at(-1)?.label !== label) out.push({ label, items: [] })
-      out.at(-1)!.items.push({ p, i })
+      if (label === last) {
+        out[out.length - 1].count++
+        return
+      }
+      out.push({ key: p.id, heading: <h2 className={cn("pb-1 text-sm font-medium", i > 0 && "pt-5")}>{label}</h2>, count: 1 })
+      last = label
     })
     return out
   }, [photos])
   const [open, setOpen] = useState<number | null>(null)
-  const end = useRef<HTMLDivElement>(null)
+  const mobile = useIsMobile()
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = q
+  const onRange = useCallback(
+    (_: number, to: number) => {
+      if (to >= photos.length - near && hasNextPage && !isFetchingNextPage) void fetchNextPage()
+    },
+    [photos.length, hasNextPage, isFetchingNextPage, fetchNextPage],
+  )
   useEffect(() => {
-    const el = end.current
-    if (!el) return
-    const io = new IntersectionObserver(
-      (e) => {
-        if (e[0].isIntersecting && q.hasNextPage && !q.isFetchingNextPage) void q.fetchNextPage()
-      },
-      { rootMargin: "800px" },
-    )
-    io.observe(el)
-    return () => io.disconnect()
-  }, [q])
+    if (open !== null) onRange(open, open)
+  }, [open, onRange])
   if (q.isLoading) return <Loader2 className="size-5 animate-spin text-muted-foreground" />
   if (!photos.length) return <>{empty}</>
   return (
-    <div className="space-y-6">
-      {days.map((d) => (
-        <section key={d.label + d.items[0].i}>
-          <h2 className="mb-2 text-sm font-medium">{d.label}</h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(110px,1fr))] gap-1 max-md:grid-cols-3">
-            {d.items.map(({ p, i }) => (
-              <button
-                key={p.id}
-                onClick={() => (selected ? onToggle(p.id) : setOpen(i))}
-                className="relative aspect-square overflow-hidden rounded-[3px] bg-muted"
-              >
-                <img
-                  src={thumbUrl(p)}
-                  alt={p.title}
-                  loading="lazy"
-                  className={cn(
-                    "size-full object-cover transition-transform hover:opacity-90",
-                    selected?.has(p.id) && "scale-90 rounded-[3px] opacity-80",
-                  )}
-                />
-                {selected && (
-                  <span
-                    className={cn(
-                      "absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border-2 border-white shadow",
-                      selected.has(p.id) ? "bg-primary text-primary-foreground" : "bg-black/20",
-                    )}
-                  >
-                    {selected.has(p.id) && <Check className="size-3" strokeWidth={3} />}
-                  </span>
-                )}
-                {p.favourite && !selected && (
-                  <Heart className="absolute top-1.5 right-1.5 size-3.5 fill-current text-(--rubric) drop-shadow" />
-                )}
-                {p.kind === "video" && (
-                  <span className="absolute right-1 bottom-1 flex items-center gap-0.5 rounded-[3px] bg-black/60 px-1 text-[11px] text-white">
-                    <Play className="size-2.5 fill-current" />
-                    {p.duration ? clock(p.duration) : ""}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
-      <div ref={end} />
-      {q.isFetchingNextPage && <Loader2 className="size-5 animate-spin text-muted-foreground" />}
-      {open != null && <PhotoViewer photos={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    <div>
+      <Tiles
+        sections={days}
+        across={mobile ? () => 3 : fitting(110, 4)}
+        gap={4}
+        height={(width) => width}
+        headingHeight={48}
+        keyOf={(i) => photos[i].id}
+        onRange={onRange}
+      >
+        {(i) => (
+          <Tile
+            photo={photos[i]}
+            selected={selected ? selected.has(photos[i].id) : undefined}
+            onClick={() => (selected ? onToggle(photos[i].id) : setOpen(i))}
+          />
+        )}
+      </Tiles>
+      {isFetchingNextPage && <Loader2 className="size-5 animate-spin text-muted-foreground" />}
+      {open !== null && <PhotoViewer photos={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
     </div>
+  )
+}
+
+const near = 60
+
+function Tile({ photo: p, selected, onClick }: { photo: PhotoItem; selected?: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={p.title}
+      aria-pressed={selected}
+      className="relative block aspect-square w-full overflow-hidden rounded-[3px] bg-muted"
+    >
+      <Thumb
+        photo={p}
+        className={cn("size-full object-cover transition-transform hover:opacity-90", selected && "scale-90 rounded-[3px] opacity-80")}
+      />
+      {selected !== undefined && (
+        <span
+          className={cn(
+            "absolute top-1.5 left-1.5 flex size-5 items-center justify-center rounded-full border-2 border-white shadow",
+            selected ? "bg-primary text-primary-foreground" : "bg-black/20",
+          )}
+        >
+          {selected && <Check className="size-3" strokeWidth={3} />}
+        </span>
+      )}
+      {p.favourite && selected === undefined && (
+        <Heart className="absolute top-1.5 right-1.5 size-3.5 fill-current text-(--rubric) drop-shadow" />
+      )}
+      {p.kind === "video" && (
+        <span className="absolute right-1 bottom-1 flex items-center gap-0.5 rounded-[3px] bg-black/60 px-1 text-[11px] text-white">
+          <Play className="size-2.5 fill-current" />
+          {p.duration ? clock(p.duration) : ""}
+        </span>
+      )}
+    </button>
+  )
+}
+
+function Thumb({ photo, className }: { photo: PhotoItem; className: string }) {
+  const picture = usePicture(photo.thumb ? thumbUrl(photo) : undefined)
+  if (picture.src) return <img {...picture} alt="" loading="lazy" className={className} />
+  return (
+    <span className={cn("flex items-center justify-center bg-muted text-muted-foreground", className)}>
+      <Images className="size-6 opacity-50" />
+    </span>
   )
 }
 

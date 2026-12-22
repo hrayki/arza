@@ -375,7 +375,7 @@ private fun FolderLine(
             modifier = Modifier.weight(1f),
         )
         if (folder.locked)
-            Icon(Icons.Default.Lock, contentDescription = "Hidden from Arza", tint = colors.subtleText, modifier = Modifier.size(14.dp))
+            Icon(Icons.Default.Lock, contentDescription = "Hidden from AI", tint = colors.subtleText, modifier = Modifier.size(14.dp))
         IconButton(onClick = onNewNote) {
             Icon(Icons.Default.Add, contentDescription = "New note in ${folder.title}", tint = colors.subtleText)
         }
@@ -453,7 +453,7 @@ private fun NoteLine(note: NoteEntity, depth: Int, path: String, onClick: () -> 
         if (note.properties.pinned)
             Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = colors.subtleText, modifier = Modifier.size(14.dp))
         if (note.locked)
-            Icon(Icons.Default.Lock, contentDescription = "Hidden from Arza", tint = colors.subtleText, modifier = Modifier.size(14.dp))
+            Icon(Icons.Default.Lock, contentDescription = "Hidden from AI", tint = colors.subtleText, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -574,7 +574,7 @@ fun NoteDetailScreen(
             )
             SaveIndicator(state, Modifier.padding(horizontal = 6.dp))
             if (note?.locked == true)
-                Icon(Icons.Default.Lock, contentDescription = "Hidden from Arza", tint = colors.subtleText, modifier = Modifier.size(14.dp))
+                Icon(Icons.Default.Lock, contentDescription = "Hidden from AI", tint = colors.subtleText, modifier = Modifier.size(14.dp))
             IconButton(onClick = { editing = !isEditing }) {
                 Icon(
                     if (isEditing) Icons.Default.Visibility else Icons.Default.Edit,
@@ -600,7 +600,7 @@ fun NoteDetailScreen(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text(if (n.locked) "Show to Arza" else "Hide from Arza") },
+                            text = { Text(if (n.locked) "Show to AI" else "Hide from AI") },
                             leadingIcon = { Icon(Icons.Default.Lock, null) },
                             onClick = {
                                 menu = false

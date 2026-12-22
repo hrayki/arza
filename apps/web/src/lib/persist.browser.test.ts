@@ -43,11 +43,11 @@ test("what the main pages showed is there again at once, and marked to be refres
 test("settings, access, searches and the text of files never stay in the browser", async () => {
   usedArza([
     [["me"], me],
-    [["files", "", "", "root"], [{ id: "f" }]],
-    [["files", "", "tax return", "all"], [{ id: "f" }]],
+    [["files", "list", "", "", "top", 0], [{ id: "f" }]],
+    [["files", "list", "", "", "top", 7], [{ id: "f" }]],
+    [["files", "list", "", "tax return", "all", 0], [{ id: "f" }]],
     [["files", "text", "f"], "private words"],
     [["search", "tax", []], [{ id: "f" }]],
-    [["link-search", "tax"], [{ id: "f" }]],
     [["settings"], { time_zone: "Europe/Berlin" }],
     [["tokens"], [{ name: "Claude" }]],
     [["account", "sessions"], [{ id: "s" }]],
@@ -55,7 +55,7 @@ test("settings, access, searches and the text of files never stay in the browser
   ])
 
   const { kept } = await openedAgain()
-  expect(kept.map((q) => q.queryKey)).toEqual([["me"], ["files", "", "", "root"]])
+  expect(kept.map((q) => q.queryKey)).toEqual([["me"], ["files", "list", "", "", "top", 0]])
 })
 
 test("nothing is kept before anyone has signed in", async () => {
@@ -88,7 +88,7 @@ test.each([
   usedArza([[["me"], me]])
   const { qc, user } = await openedAgain()
   server()
-  await confirmSession(qc, { invalidate: async () => {} }, user!)
+  await confirmSession(qc, { navigate: async () => {} }, user!)
   expect(qc.getQueryData<{ username: string }>(["me"])?.username).toBe(left)
   expect((await openedAgain()).user).toBe(left)
 })
