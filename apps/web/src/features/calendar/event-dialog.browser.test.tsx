@@ -50,10 +50,22 @@ test("an event the server didn't take stays in the form and in the browser until
   expect(closed).toBe(false)
   expect(Object.values(unfinishedEvents.get()).map(({ form }) => form.title)).toEqual(["Dinner"])
 
-  answer("POST /api/v1/entities", event("Dinner"))
+  answer("POST /api/v1/entities", event("Dinner", { remind_minutes_before: 0 }))
   await page.getByRole("button", { name: "Create" }).click()
   await expect.poll(() => closed).toBe(true)
   expect(unfinishedEvents.get()).toEqual({})
+})
+
+test("what changed after a Create whose answer got lost is saved too", async () => {
+  const { id } = event("Dinner")
+  answer("POST /api/v1/entities", event("Dinner", { remind_minutes_before: 0 }))
+  answer(`PATCH /api/v1/entities/${id}`, event("Dinner with Ada"))
+  await show({ kind: "new", day: new Date(2026, 2, 2) })
+  await page.getByRole("textbox", { name: "Title" }).fill("Dinner with Ada")
+  await page.getByRole("textbox", { name: "Location" }).fill("Main street")
+  await page.getByRole("button", { name: "Create" }).click()
+  await expect.poll(() => closed).toBe(true)
+  expect(received(`PATCH /api/v1/entities/${id}`)).toEqual({ title: "Dinner with Ada", properties: { location: "Main street" } })
 })
 
 test("an event cut off while it was changed keeps what was typed and what changed elsewhere", async () => {
@@ -78,7 +90,7 @@ const pick = async (name: string) => {
 }
 
 test("a new event reminds, the all-day switch moves the usual time to the morning, and a choice stays", async () => {
-  answer("POST /api/v1/entities", event("Dinner"))
+  answer("POST /api/v1/entities", event("", { remind_minutes_before: 0 }))
   await show({ kind: "new", day: new Date(2026, 2, 2), start: new Date(2026, 2, 2, 19) })
   await expect.element(reminder()).toHaveTextContent("30 minutes before")
   await allDay().click()

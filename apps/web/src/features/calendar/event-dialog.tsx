@@ -247,8 +247,11 @@ function EventForm({
       if (entity) {
         if (dirty) await update.mutateAsync({ id: entity.id, ...changes })
       } else {
-        const made = await create.mutateAsync({ id: newKey, type: "event", title: f.title, body: f.notes, properties: toProperties(f) })
-        onAdded?.(made)
+        const now = { ...f, title: f.title.trim() }
+        const made = await create.mutateAsync({ id: newKey, type: "event", title: now.title, body: f.notes, properties: toProperties(f) })
+        const later = made.type === "event" ? changesTo(formFromEntity(made), now) : {}
+        const added = Object.keys(later).length > 0 ? await update.mutateAsync({ id: made.id, ...later }) : made
+        onAdded?.(added)
       }
       onDone()
     } catch (err) {
