@@ -59,6 +59,7 @@ type Changes struct {
 	After          any            `json:"after,omitempty" doc:"A setting's new value."`
 	MetadataBefore map[string]any `json:"metadata_before,omitempty" doc:"The details that were there."`
 	Restored       bool           `json:"restored,omitempty" doc:"True when it came back from the trash."`
+	Undo           bool           `json:"undo,omitempty" doc:"True when it is the undo of an earlier edit."`
 	Cascade        []uuid.UUID    `json:"cascade,omitempty" doc:"What was deleted along with it."`
 	Rotated        int            `json:"rotated,omitempty" doc:"Degrees a photo was turned."`
 	ContentBefore  *FileContent   `json:"content_before,omitempty" doc:"The file's content that was there."`

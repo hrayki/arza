@@ -160,6 +160,26 @@ func (q *Queries) NextEdit(ctx context.Context, of *domain.Activity) (*domain.Ac
 	return &found[0], nil
 }
 
+func (q *Queries) LatestActivity(ctx context.Context, entityID uuid.UUID) (*domain.Activity, error) {
+	found, err := q.activity(ctx, `INDEXED BY idx_activity_entity`, `a.entity_id = ?`, `ORDER BY a.created_at DESC, a.id DESC LIMIT 1`, entityID.String())
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
+func (q *Queries) UndoneSince(ctx context.Context, entityID uuid.UUID, since time.Time) (undone bool, err error) {
+	err = q.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM activity a WHERE a.entity_id = ? AND a.undone_at >= ? AND `+q.seesActivity()+`)`,
+		entityID.String(), domain.Timestamp(since)).Scan(&undone)
+	return undone, err
+}
+
+func (q *Tx) RenewActivity(ctx context.Context, id uuid.UUID, title string) error {
+	_, err := q.db.ExecContext(ctx, `UPDATE activity AS a SET changes_json = json_set(a.changes_json, '$.title', ?), created_at = ?
+		WHERE a.id = ? AND `+q.seesActivity(), title, domain.Timestamp(time.Now()), id.String())
+	return err
+}
+
 func (a *Admin) AsMakerOf(ctx context.Context, id uuid.UUID) (*Tx, error) {
 	maker := domain.Server
 	err := a.db.QueryRowContext(ctx, `SELECT actor_kind, actor_id, actor_label FROM activity WHERE entity_id = ? AND action = ? ORDER BY created_at, id LIMIT 1`,

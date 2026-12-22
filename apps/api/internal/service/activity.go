@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,6 +30,48 @@ var (
 	errVersionGone = domain.Invalid("id", "that version of the file is no longer kept")
 	errCannotUndo  = domain.Invalid("id", "activity cannot be undone")
 )
+
+const typingGoesOn = 10 * time.Minute
+
+func recordEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, before entitySnapshot, details map[string]any) error {
+	if tx.Who().IsOwner() && details == nil && onlyWordsDiffer(before, snapshotEntity(cur)) {
+		last, err := stillTyping(ctx, tx, cur.ID, before)
+		if err != nil {
+			return err
+		}
+		if last != nil {
+			return tx.RenewActivity(ctx, last.ID, cur.Title)
+		}
+	}
+	changes := subject(cur)
+	changes.Before, changes.MetadataBefore = before, details
+	return tx.Record(ctx, &cur.ID, domain.ActionUpdated, changes)
+}
+
+func stillTyping(ctx context.Context, tx *store.Tx, id uuid.UUID, before entitySnapshot) (*domain.Activity, error) {
+	last, err := tx.LatestActivity(ctx, id)
+	if err != nil || last == nil {
+		return nil, err
+	}
+	who, changes := tx.Who().Actor, domain.Read[domain.Changes](last.Changes)
+	was, edited := snapshotIn(last)
+	if last.Action != domain.ActionUpdated || last.ActorKind != who.Kind || last.ActorID != who.ID || last.UndoneAt != nil ||
+		time.Since(last.CreatedAt) > typingGoesOn || changes.Undo || changes.MetadataBefore != nil || !edited || !onlyWordsDiffer(was, before) {
+		return nil, nil
+	}
+	hidden, err := tx.AnyLocked(ctx, &id)
+	if err != nil || hidden != changes.Locked {
+		return nil, err
+	}
+	if undone, err := tx.UndoneSince(ctx, id, last.CreatedAt); err != nil || undone {
+		return nil, err
+	}
+	return last, nil
+}
+
+func onlyWordsDiffer(a, b entitySnapshot) bool {
+	return maps.EqualFunc(a.Properties, b.Properties, reflect.DeepEqual) && same(a.ParentID, b.ParentID) && a.Locked == b.Locked
+}
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
 	if _, err := access.Writer(ctx); err != nil {
@@ -195,7 +238,7 @@ func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain
 		return err
 	}
 	changes := subject(cur)
-	changes.Before = was
+	changes.Before, changes.Undo = was, true
 	if fields := domain.Read[domain.Changes](act.Changes).MetadataBefore; fields != nil {
 		if changes.MetadataBefore, err = patchMetadata(ctx, tx, cur.ID, fields); err != nil {
 			return err

@@ -1700,6 +1700,8 @@ export interface components {
             tracks_before?: components["schemas"]["MemberBefore"][];
             /** @description What was changed: an item's type, or settings, address or update. */
             type?: components["schemas"]["Subject"];
+            /** @description True when it is the undo of an earlier edit. */
+            undo?: boolean;
         };
         CheckInviteResponse: {
             valid: boolean;

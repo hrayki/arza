@@ -270,7 +270,8 @@ func TestUndoingAnEditKeepsWhatOtherEditsChanged(t *testing.T) {
 	title, body := "Plan 2027", "an hour of work"
 	note := l.item("note", "Plan", nil)
 	renamed := change(note.ID, UpdateEntityInput{Title: &title})
-	change(note.ID, UpdateEntityInput{Body: &body})
+	_, err := l.UpdateEntity(assistant, note.ID, UpdateEntityInput{Body: &body})
+	l.ok(err)
 	l.ok(l.UndoActivity(owner, renamed.ID))
 	if e := l.get(note.ID); e.Title != "Plan" || *e.Body != body {
 		t.Fatalf("undoing the new title left %q with %q", e.Title, *e.Body)

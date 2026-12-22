@@ -461,6 +461,8 @@ data class Changes(
     @SerialName("tracks_before") val tracksBefore: List<MemberBefore> = emptyList(),
     /** What was changed: an item's type, or settings, address or update. */
     val type: Subject? = null,
+    /** True when it is the undo of an earlier edit. */
+    val undo: Boolean = false,
 )
 
 @Serializable
