@@ -5,20 +5,29 @@ How Arza is put together, and why. [Development](development.md) covers running 
 
 ## The pieces
 
-- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
-  server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup that
-  empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
-  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per
-  data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does.
+- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the
+  MCP server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup
+  that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
+  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per data
+  directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does. The file says
+  whether the server is starting, serving or stopping. Commands that change the database beside a server do so only
+  while it serves, because it still saves what they change.
 - **SQLite:** Pure-Go SQLite in WAL mode. `arza.db` holds all user data and full-text search indexes (FTS5 with Porter
   stemming and trigram matching).
 - **Storage:** One storage configuration covers both files and database durability:
   - **Local disk (default):** `arza.db` and `files/` live in the data directory.
   - **Remote S3-compatible bucket:** Files live in the bucket, and `arza.db` runs on local (or ephemeral) disk while
     replicating snapshots to the same bucket: about 30 seconds after changes settle, at most 2 minutes behind (noting
-    when a session or token was last used doesn't count as a change), and once more on shutdown. A lease in the bucket
-    keeps it to one server: a new server answers 503 until the previous one has saved its last snapshot and let go (or
-    its lease has gone 90 seconds without a refresh), and a server that finds another has taken over stops.
+    when a session or token was last used doesn't count as a change), and once more on shutdown. Changes by another
+    process, such as `arza token create`, count too.
+    - **The lease**, `snapshots/lease.json`, keeps the bucket to one server. It names the server that holds the bucket
+      and the newest snapshot, and it changes only when it is still the one last read (`If-Match`). So a snapshot counts
+      only once the lease names it, and a server that lost the bucket can't change what the next one starts with. A new
+      server answers 503 until the previous one has saved its last snapshot and let go, or hasn't renewed the lease for
+      90 seconds by the bucket's own clock. A lease that can't be read stops the start.
+    - **`bucket.json`** in the data folder names the snapshots its `arza.db` was saved as or restored from. When the
+      bucket's newest isn't among them, the file is older than the bucket or a stranger to it, so the server sets it
+      aside and uses the snapshot.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
   - **Android (`apps/android`, Kotlin/Compose):** Native companion client with schedule and reminders, Markdown notes,

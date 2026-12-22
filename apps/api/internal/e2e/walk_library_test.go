@@ -34,6 +34,7 @@ var uuidPattern = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 
 type library struct {
 	withSecrets, without string
+	releases             string
 	names                map[string]string
 	groups               map[string][]string
 	tokens               map[string]string
@@ -139,9 +140,11 @@ func webOf(t *testing.T) string {
 
 func buildLibrary(t *testing.T) *library {
 	t.Helper()
-	o, cookies := newOwnerServerWith(t, func(cfg *config.Config, url string) { cfg.PublicURL = url })
+	releases := startReleases(t)
+	o, cookies := newOwnerServerWith(t, func(cfg *config.Config, url string) { cfg.PublicURL, cfg.ReleasesURL = url, releases })
 	b := &builder{t: t, svc: o.svc, owner: userCtx("dev"), lib: &library{
-		names: map[string]string{}, groups: map[string][]string{}, tokens: map[string]string{}, known: map[string]bool{}, cover: strings.Repeat("ab", 20) + "-s.jpg",
+		releases: releases,
+		names:    map[string]string{}, groups: map[string][]string{}, tokens: map[string]string{}, known: map[string]bool{}, cover: strings.Repeat("ab", 20) + "-s.jpg",
 	}}
 	lib := b.lib
 	for _, scope := range []string{"read", "write"} {
@@ -537,7 +540,9 @@ func inList(ids []string) string { return `('` + strings.Join(ids, `','`) + `')`
 func (l *library) serve(t *testing.T, dir string) *ownerServer {
 	t.Helper()
 	ts := httptest.NewUnstartedServer(nil)
-	svc := openTestService(t, dir, func(cfg *config.Config) { cfg.PublicURL = "http://" + ts.Listener.Addr().String() })
+	svc := openTestService(t, dir, func(cfg *config.Config) {
+		cfg.PublicURL, cfg.ReleasesURL = "http://"+ts.Listener.Addr().String(), l.releases
+	})
 	ts.Config.Handler = httpapi.New(svc)
 	ts.Start()
 	t.Cleanup(ts.Close)

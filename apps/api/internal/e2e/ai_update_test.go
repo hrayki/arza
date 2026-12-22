@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 )
@@ -71,14 +72,11 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 		fmt.Fprint(w, `{"tag_name": "v9.9.9", "html_url": "https://example.invalid/release"}`)
 	}))
 	defer releases.Close()
-	t.Setenv("ARZA_RELEASES_URL", releases.URL)
-	t.Setenv("ARZA_MANAGED", "1")
-	t.Setenv("ARZA_LAUNCHER_PUBKEY", "x")
 	old := httpapi.Version
 	httpapi.Version = "0.4.0"
 	t.Cleanup(func() { httpapi.Version = old })
 
-	o, cookies := newOwnerServer(t)
+	o, cookies := newOwnerServerWith(t, func(cfg *config.Config, _ string) { cfg.ReleasesURL, cfg.CanUpdate = releases.URL, true })
 	started := make(chan struct{}, 2)
 	o.svc.SetUpdateTrigger(func() { started <- struct{}{} })
 	token := o.token(cookies, "write")

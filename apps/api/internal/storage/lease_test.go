@@ -1,195 +1,219 @@
-package storage
+package storage_test
 
 import (
 	"context"
 	"errors"
-	"io"
-	"path/filepath"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/hrayki/arza/apps/api/internal/db"
-	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/s3test"
+	"github.com/hrayki/arza/apps/api/internal/storage"
 )
 
-func testManager(t *testing.T, bucket media.Store, id string) *Manager {
+func manager(t *testing.T, cfg storage.S3Config) *storage.Manager {
 	t.Helper()
-	return &Manager{dataDir: t.TempDir(), files: bucket, remote: true, id: id, poll: 10 * time.Millisecond, ttl: time.Minute}
+	m, err := storage.New(t.TempDir(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
-type watchedBucket struct {
-	media.Store
-	reads chan struct{}
+func hold(t *testing.T, m *storage.Manager) {
+	t.Helper()
+	if err := m.Acquire(t.Context(), 0, nil); err != nil {
+		t.Fatalf("take the bucket: %v", err)
+	}
 }
 
-func (b watchedBucket) Get(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+func isLost(m *storage.Manager) bool {
 	select {
-	case b.reads <- struct{}{}:
+	case <-m.Lost():
+		return true
 	default:
-	}
-	return b.Store.Get(ctx, key)
-}
-
-func countNotes(t *testing.T, path string) int {
-	t.Helper()
-	d, err := db.Open(path)
-	if err != nil {
-		t.Fatalf("open %s: %v", path, err)
-	}
-	defer d.Close()
-	var n int
-	if err := d.QueryRow(`SELECT count(*) FROM entities WHERE type = 'note'`).Scan(&n); err != nil {
-		t.Fatalf("count: %v", err)
-	}
-	return n
-}
-
-func TestNextServerWaitsForFinalSnapshot(t *testing.T) {
-	ctx := context.Background()
-	bucket := media.Dir(t.TempDir())
-	old := testManager(t, bucket, "old")
-	reads := make(chan struct{}, 1)
-	next := testManager(t, watchedBucket{bucket, reads}, "next")
-
-	if err := old.AcquireLease(ctx, time.Second, nil); err != nil {
-		t.Fatalf("old acquire: %v", err)
-	}
-	oldDB, err := db.Open(filepath.Join(old.dataDir, "arza.db"))
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer oldDB.Close()
-	add := func(id string) {
-		if _, err := oldDB.Exec(`INSERT INTO entities (id, type, title, properties, metadata, version, locked, created_at, updated_at)
-			VALUES (?, 'note', 'n', '{}', '{}', 1, 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`, id); err != nil {
-			t.Fatalf("insert: %v", err)
-		}
-	}
-	add("a")
-	if _, err := old.WriteSnapshot(ctx, oldDB, "auto"); err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
-
-	acquired := make(chan error, 1)
-	waited := make(chan struct{}, 1)
-	go func() {
-		acquired <- next.AcquireLease(ctx, 5*time.Second, func(Lease) { waited <- struct{}{} })
-	}()
-	select {
-	case <-waited:
-	case err := <-acquired:
-		t.Fatalf("next server took the bucket while the old one still held it: %v", err)
-	case <-time.After(2 * time.Second):
-		t.Fatal("next server neither waited nor acquired")
-	}
-
-	add("b")
-	for range 4 {
-		select {
-		case <-reads:
-		case err := <-acquired:
-			t.Fatalf("next server acquired before the old one let go: %v", err)
-		}
-	}
-	if _, err := old.WriteSnapshot(ctx, oldDB, "shutdown"); err != nil {
-		t.Fatalf("final snapshot: %v", err)
-	}
-	if err := old.ReleaseLease(ctx); err != nil {
-		t.Fatalf("release: %v", err)
-	}
-	if err := <-acquired; err != nil {
-		t.Fatalf("next acquire: %v", err)
-	}
-
-	dst := filepath.Join(next.dataDir, "arza.db")
-	if ok, err := next.RestoreLatestRemote(ctx, dst); err != nil || !ok {
-		t.Fatalf("restore: ok=%v err=%v", ok, err)
-	}
-	if n := countNotes(t, dst); n != 2 {
-		t.Fatalf("next server restored %d notes, want the 2 written before the handover", n)
-	}
-	if err := old.TouchLease(ctx); !errors.Is(err, ErrLeaseLost) {
-		t.Fatalf("old server should see it lost the bucket, got %v", err)
+		return false
 	}
 }
 
-func TestCrashedServerLeaseGoesStale(t *testing.T) {
-	ctx := context.Background()
-	bucket := media.Dir(t.TempDir())
-	crashed := testManager(t, bucket, "crashed")
-	crashed.ttl = 100 * time.Millisecond
-	next := testManager(t, bucket, "next")
-	next.ttl = 100 * time.Millisecond
+func isLeaseWrite(r *http.Request) bool {
+	return r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/lease.json")
+}
 
-	if err := crashed.AcquireLease(ctx, time.Second, nil); err != nil {
-		t.Fatalf("acquire: %v", err)
-	}
-	if err := next.AcquireLease(ctx, 2*time.Second, nil); err != nil {
-		t.Fatalf("next should take over a stale lease: %v", err)
-	}
-	if err := crashed.TouchLease(ctx); !errors.Is(err, ErrLeaseLost) {
-		t.Fatalf("crashed server coming back should see it lost the bucket, got %v", err)
+func TestOneOfSeveralServersStartedAtOnceGetsTheBucket(t *testing.T) {
+	released := `{"instance_id":"6a1f6f0e-1f3b-4a52-9d43-3f2d6c1f7b10","updated_at":"2026-12-01T10:00:00Z","released":true}`
+	for _, c := range []struct {
+		name       string
+		conditions s3test.Writes
+		lease      string
+		slowWrite  time.Duration
+	}{
+		{"an empty bucket", s3test.Honoured, "", 0},
+		{"a bucket handed over", s3test.Honoured, released, 0},
+		{"the first write takes five seconds to arrive", s3test.Honoured, released, 5 * time.Second},
+		{"a bucket that ignores conditions", s3test.Ignored, released, 0},
+		{"a bucket that refuses conditions", s3test.NotSupported, released, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				bucket := s3test.New(t)
+				bucket.Answer(c.conditions)
+				if c.lease != "" {
+					bucket.Put(t, "snapshots/lease.json", []byte(c.lease))
+				}
+				var writes atomic.Int32
+				bucket.OnRequest(func(r *http.Request) {
+					if isLeaseWrite(r) && writes.Add(1) == 1 {
+						synctest.Sleep(c.slowWrite)
+					}
+				})
+				servers := make([]*storage.Manager, 4)
+				got := make([]error, len(servers))
+				var all sync.WaitGroup
+				for i := range servers {
+					servers[i] = manager(t, bucket.Link().Config())
+					all.Go(func() { got[i] = servers[i].Acquire(t.Context(), 20*time.Second, nil) })
+				}
+				all.Wait()
+				synctest.Sleep(time.Minute)
+
+				holders := 0
+				for i, err := range got {
+					switch {
+					case err == nil && !isLost(servers[i]):
+						holders++
+						if err := servers[i].Release(t.Context()); err != nil {
+							t.Errorf("the server that got the bucket can't hand it back: %v", err)
+						}
+					case err == nil:
+						t.Error("a server was told it holds the bucket and lost it a moment later")
+					case !errors.Is(err, storage.ErrLeaseHeld):
+						t.Errorf("a server that didn't get the bucket says %v", err)
+					}
+				}
+				if holders != 1 {
+					t.Fatalf("%d of %d servers hold the bucket", holders, len(servers))
+				}
+			})
+		})
 	}
 }
 
-func TestSecondServerGivesUpWhileFirstIsAlive(t *testing.T) {
-	ctx := context.Background()
-	bucket := media.Dir(t.TempDir())
-	first := testManager(t, bucket, "first")
-	second := testManager(t, bucket, "second")
-	if err := first.AcquireLease(ctx, time.Second, nil); err != nil {
-		t.Fatalf("acquire: %v", err)
-	}
-	if err := second.AcquireLease(ctx, 100*time.Millisecond, nil); !errors.Is(err, ErrLeaseHeld) {
-		t.Fatalf("second server should refuse to start, got %v", err)
-	}
-	if err := first.TouchLease(ctx); err != nil {
-		t.Fatalf("first server should still own the bucket: %v", err)
+func TestALeaseIsJudgedByTheBucketsClock(t *testing.T) {
+	const holder = `{"instance_id":"6a1f6f0e-1f3b-4a52-9d43-3f2d6c1f7b10","updated_at":"`
+	for _, c := range []struct {
+		name  string
+		clock time.Duration
+	}{
+		{"the holder's clock is an hour slow", -time.Hour},
+		{"the holder's clock is an hour fast", time.Hour},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				bucket := s3test.New(t)
+				write := func() {
+					bucket.Put(t, "snapshots/lease.json", []byte(holder+time.Now().Add(c.clock).UTC().Format(time.RFC3339Nano)+`"}`))
+				}
+				next := manager(t, bucket.Link().Config())
+				write()
+				for range 5 {
+					if err := next.Acquire(t.Context(), 25*time.Second, nil); !errors.Is(err, storage.ErrLeaseHeld) {
+						t.Fatalf("a server took the bucket from one that still renews its lease: %v", err)
+					}
+					write()
+				}
+				stopped := time.Now()
+				if err := next.Acquire(t.Context(), 3*time.Minute, nil); err != nil {
+					t.Fatalf("nobody can take the bucket after its server died: %v", err)
+				}
+				if waited := time.Since(stopped); waited < storage.LeaseTTL || waited > storage.LeaseTTL+5*time.Second {
+					t.Fatalf("took over after %s, want about %s", waited, storage.LeaseTTL)
+				}
+				if err := next.Release(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
 	}
 }
 
-func TestSnapshotRetention(t *testing.T) {
-	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	var names []string
-	for ts := now.Add(-40 * 24 * time.Hour); !ts.After(now); ts = ts.Add(10 * time.Minute) {
-		names = append(names, snapshotPrefix+ts.Format("20060102T150405Z")+"-auto.db")
+func TestALeaseThatCantBeReadIsNotAFreeBucket(t *testing.T) {
+	for name, lease := range map[string]string{
+		"cut short":     `{"instance_id":"6a1f6f0e-1f3b-4a52-9d43-3f2d`,
+		"empty":         ``,
+		"without an id": `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				bucket := s3test.New(t)
+				bucket.Put(t, "snapshots/lease.json", []byte(lease))
+				err := manager(t, bucket.Link().Config()).Acquire(t.Context(), time.Minute, nil)
+				if err == nil || !strings.Contains(err.Error(), "snapshots/lease.json") {
+					t.Fatalf("starting on it answers %v", err)
+				}
+				if got := string(bucket.Get(t, "snapshots/lease.json")); got != lease {
+					t.Fatalf("the lease was changed to %s", got)
+				}
+			})
+		})
 	}
-	pruned := map[string]bool{}
-	for _, p := range snapshotsToPrune(names, now) {
-		pruned[p] = true
-	}
-	var kept []time.Time
-	for _, n := range names {
-		if !pruned[n] {
-			ts, _ := snapshotTime(n)
-			kept = append(kept, ts)
+}
+
+func TestAServerStartedWhileTheBucketIsAwayWaitsForIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bucket := s3test.New(t)
+		bucket.Down(true)
+		time.AfterFunc(2*time.Minute, func() { bucket.Down(false) })
+		var told []string
+		m := manager(t, bucket.Link().Config())
+		if err := m.Acquire(t.Context(), 3*time.Minute, func(why error) { told = append(told, why.Error()) }); err != nil {
+			t.Fatalf("the bucket is back and the server didn't take it: %v", err)
 		}
-	}
-	for _, n := range names[len(names)-24:] {
-		if pruned[n] {
-			t.Fatalf("newest snapshot %s was pruned", n)
+		if len(told) != 1 || !strings.Contains(told[0], "can't be reached") {
+			t.Fatalf("while it waited it said %q, want the reason once", told)
 		}
-	}
-	hours := map[string]bool{}
-	days := map[string]bool{}
-	for _, ts := range kept {
-		hours[ts.Format("2006010215")] = true
-		days[ts.Format("20060102")] = true
-		if now.Sub(ts) > 30*24*time.Hour {
-			t.Fatalf("kept a snapshot older than 30 days: %s", ts)
+		if err := m.Release(t.Context()); err != nil {
+			t.Fatal(err)
 		}
-	}
-	for h := now.Add(-47 * time.Hour); h.Before(now); h = h.Add(time.Hour) {
-		if !hours[h.Format("2006010215")] {
-			t.Fatalf("no snapshot kept for hour %s", h.Format("2006-01-02 15h"))
+	})
+}
+
+func TestAKeyThatCantWriteFailsAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bucket := s3test.New(t)
+		bucket.Answer(s3test.ReadOnly)
+		began := time.Now()
+		err := manager(t, bucket.Link().Config()).Acquire(t.Context(), 3*time.Minute, nil)
+		if err == nil || !strings.Contains(err.Error(), "refused this server: Access Denied") {
+			t.Fatalf("starting with a key that can't write answers %v", err)
 		}
-	}
-	for d := now.Add(-29 * 24 * time.Hour); d.Before(now); d = d.Add(24 * time.Hour) {
-		if !days[d.Format("20060102")] {
-			t.Fatalf("no snapshot kept for day %s", d.Format("2006-01-02"))
+		if waited := time.Since(began); waited > time.Second {
+			t.Fatalf("it took %s to say so", waited)
 		}
-	}
-	if len(kept) > 24+48+30 {
-		t.Fatalf("kept %d snapshots, expected at most %d", len(kept), 24+48+30)
-	}
+	})
+}
+
+func TestAServerStoppedWhileTakingTheBucketDoesntKeepIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bucket := s3test.New(t)
+		bucket.Answer(s3test.NotSupported)
+		stopped, stop := context.WithCancel(t.Context())
+		bucket.OnRequest(func(r *http.Request) {
+			if isLeaseWrite(r) {
+				time.AfterFunc(100*time.Millisecond, stop)
+			}
+		})
+		if err := manager(t, bucket.Link().Config()).Acquire(stopped, time.Minute, nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("stopping a server that is taking the bucket answers %v", err)
+		}
+		next := manager(t, bucket.Link().Config())
+		hold(t, next)
+		if err := next.Release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

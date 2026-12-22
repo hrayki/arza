@@ -3,19 +3,16 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/config"
-	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
@@ -44,11 +41,10 @@ type Service struct {
 	updateTrigger   func()
 	codeMu          sync.Mutex
 	codeTries       map[string]int
-	leaseLost       atomic.Bool
-	leaseLostHook   func()
 	sessionsChanged bell
-	snapMu          sync.Mutex
-	snapshotChanges int64
+	background      sync.WaitGroup
+	saveMu          sync.Mutex
+	saved           *store.Mark
 }
 
 func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub, log *slog.Logger) *Service {
@@ -96,12 +92,9 @@ func (s *Service) StartBackground(ctx context.Context) {
 	if err := s.EnsureBuiltins(ctx); err != nil {
 		s.log.Error("create the built-in folders", "err", err)
 	}
-	go s.runFileIndexer(ctx)
-	go s.runReminders(ctx)
-	go s.runSnapshots(ctx)
-	go s.runLease(ctx)
-	go s.runMaintenance(ctx)
-	go s.runMediaRefresh(ctx)
+	for _, run := range []func(context.Context){s.runFileIndexer, s.runReminders, s.runSnapshots, s.runMaintenance, s.runMediaRefresh} {
+		s.background.Go(func() { run(ctx) })
+	}
 }
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
@@ -259,124 +252,10 @@ func validSetting(key string, value any) (any, error) {
 	return str, nil
 }
 
-const (
-	snapshotCheckEvery = 15 * time.Second
-	snapshotQuietFor   = 30 * time.Second
-	snapshotMaxDelay   = 2 * time.Minute
-	leaseTouchEvery    = 30 * time.Second
-)
-
-func (s *Service) OnLeaseLost(f func()) { s.leaseLostHook = f }
-
-func (s *Service) runLease(ctx context.Context) {
-	if !s.storage.Remote() {
-		return
-	}
-	tick := time.NewTicker(leaseTouchEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			err := s.storage.TouchLease(ctx)
-			if errors.Is(err, storage.ErrLeaseLost) {
-				s.leaseLost.Store(true)
-				s.log.Error("another server took over the storage bucket; stopping without further snapshots")
-				if s.leaseLostHook != nil {
-					s.leaseLostHook()
-				}
-				return
-			}
-			if err != nil {
-				s.log.Warn("lease refresh failed", "err", err)
-			}
-		}
-	}
-}
-
-func (s *Service) runSnapshots(ctx context.Context) {
-	if !s.storage.Remote() {
-		return
-	}
-	tick := time.NewTicker(snapshotCheckEvery)
-	defer tick.Stop()
-	var seen int64
-	var lastChange, dirtySince time.Time
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		if s.leaseLost.Load() {
-			return
-		}
-		n, err := s.library.Changes(ctx)
-		if err != nil {
-			continue
-		}
-		now := time.Now()
-		if n != seen {
-			seen = n
-			lastChange = now
-			if dirtySince.IsZero() {
-				dirtySince = now
-			}
-		}
-		if dirtySince.IsZero() || (now.Sub(lastChange) < snapshotQuietFor && now.Sub(dirtySince) < snapshotMaxDelay) {
-			continue
-		}
-		if err := s.writeRemoteSnapshot(ctx, "auto"); err != nil {
-			s.log.Warn("remote snapshot failed", "err", err)
-			continue
-		}
-		dirtySince = time.Time{}
-	}
-}
-
-func (s *Service) writeRemoteSnapshot(ctx context.Context, label string) error {
-	s.snapMu.Lock()
-	defer s.snapMu.Unlock()
-	n, err := s.library.Changes(ctx)
-	if err != nil {
-		return err
-	}
-	if n == s.snapshotChanges {
-		return nil
-	}
-	if _, err := s.storage.WriteSnapshot(ctx, s.library.ForSnapshot(), label); err != nil {
-		return err
-	}
-	s.snapshotChanges = n
-	_ = s.storage.PruneSnapshots(ctx)
-	return nil
-}
-
-func (s *Service) Snapshot(ctx context.Context, path string) (string, error) {
-	if err := access.Console(ctx); err != nil {
-		return "", err
-	}
-	if path == "" {
-		return s.storage.WriteSnapshot(ctx, s.library.ForSnapshot(), "manual")
-	}
-	return path, db.Snapshot(ctx, s.library.ForSnapshot(), path)
-}
-
 func (s *Service) CountItems(ctx context.Context) (counts map[string]int, err error) {
 	err = s.library.Console(ctx, func(tx *store.Admin) error {
 		counts, err = tx.EntityCounts(ctx)
 		return err
 	})
 	return counts, err
-}
-
-func (s *Service) Shutdown(ctx context.Context) error {
-	if !s.storage.Remote() || s.leaseLost.Load() {
-		return nil
-	}
-	if err := s.writeRemoteSnapshot(ctx, "shutdown"); err != nil {
-		return fmt.Errorf("final snapshot: %w", err)
-	}
-	return s.storage.ReleaseLease(ctx)
 }

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/s3test"
 	"github.com/hrayki/arza/apps/api/internal/storage"
 )
 
@@ -143,7 +143,7 @@ func TestUpdateKeptInBucketSurvivesFreshDisk(t *testing.T) {
 	k := testKeys(t)
 	useImage(t, "0.1.0")
 
-	bucket := media.Dir(t.TempDir())
+	bucket := s3test.New(t)
 	newer := fakeBinary(t, filepath.Join(t.TempDir(), "arza"), "0.1.1")
 	sigs := sign(t, k, newer)
 
@@ -160,7 +160,7 @@ func TestUpdateKeptInBucketSurvivesFreshDisk(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dataDir := t.TempDir()
-			mgr, err := storage.NewRemote(dataDir, bucket, "")
+			mgr, err := storage.New(dataDir, bucket.Link().Config())
 			if err != nil {
 				t.Fatal(err)
 			}

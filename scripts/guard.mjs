@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { read } from "./source.mjs"
 
-const isTest = (path) => path.endsWith("_test.go")
+const isTest = (path) => path.endsWith("_test.go") || /^apps\/api\/internal\/\w+test\//.test(path)
 const generated = /^\s*(\/\/|\/\*)[\s\S]{0,300}(Code generated|auto-generated)/
 const licence = /copyright|spdx|licen[cs]e/i
 const directive =

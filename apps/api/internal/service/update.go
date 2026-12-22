@@ -2,14 +2,7 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"net/http"
-	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,30 +10,20 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
+	"github.com/hrayki/arza/apps/api/internal/updater"
 )
 
-type UpdateStatusFile struct {
-	Status  string    `json:"status"`
-	Version string    `json:"version,omitempty"`
-	Error   string    `json:"error,omitempty"`
-	At      time.Time `json:"at"`
-}
-
 type UpdateInfo struct {
-	CurrentVersion  string            `json:"current_version"`
-	LatestVersion   string            `json:"latest_version,omitempty"`
-	ReleaseURL      string            `json:"release_url,omitempty"`
-	UpdateAvailable bool              `json:"update_available"`
-	Managed         bool              `json:"managed"`
-	LastStatus      *UpdateStatusFile `json:"last_status,omitempty"`
-	CheckError      string            `json:"check_error,omitempty"`
+	CurrentVersion  string          `json:"current_version"`
+	LatestVersion   string          `json:"latest_version,omitempty"`
+	ReleaseURL      string          `json:"release_url,omitempty"`
+	UpdateAvailable bool            `json:"update_available"`
+	Managed         bool            `json:"managed"`
+	LastStatus      *updater.Status `json:"last_status,omitempty"`
+	CheckError      string          `json:"check_error,omitempty"`
 }
 
 const interruptedAfter = 10 * time.Minute
-
-func managed() bool {
-	return os.Getenv("ARZA_MANAGED") == "1" && strings.TrimSpace(os.Getenv("ARZA_LAUNCHER_PUBKEY")) != ""
-}
 
 func (s *Service) SetUpdateTrigger(fn func()) {
 	s.updateMu.Lock()
@@ -48,60 +31,15 @@ func (s *Service) SetUpdateTrigger(fn func()) {
 	s.updateTrigger = fn
 }
 
-func (s *Service) readUpdateStatus() *UpdateStatusFile {
-	b, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "update-status.json"))
+func (s *Service) lastUpdate() *updater.Status {
+	st, err := updater.ReadStatus(s.cfg.DataDir)
 	if err != nil {
-		return nil
+		s.log.Warn("read how the last update went", "err", err)
 	}
-	var st UpdateStatusFile
-	if err := json.Unmarshal(b, &st); err != nil {
-		return nil
+	if st != nil && st.Status == updater.Updating && time.Since(st.At) > interruptedAfter {
+		st.Status, st.Error = updater.Failed, "it was interrupted"
 	}
-	if st.Status == "updating" && time.Since(st.At) > interruptedAfter {
-		st.Status = "error"
-		st.Error = "it was interrupted"
-	}
-	return &st
-}
-
-func (s *Service) writeUpdateStatus(st UpdateStatusFile) {
-	st.At = time.Now().UTC()
-	b, err := json.Marshal(st)
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(filepath.Join(s.cfg.DataDir, "update-status.json"), b, 0o600)
-}
-
-func parseSemver(v string) ([3]int, bool) {
-	var out [3]int
-	core, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(v), "v"), "-")
-	parts := strings.Split(core, ".")
-	if len(parts) != 3 {
-		return out, false
-	}
-	for i, p := range parts {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 0 {
-			return out, false
-		}
-		out[i] = n
-	}
-	return out, true
-}
-
-func newerVersion(latest, current string) bool {
-	l, ok1 := parseSemver(latest)
-	c, ok2 := parseSemver(current)
-	if !ok1 || !ok2 {
-		return false
-	}
-	for i := range l {
-		if l[i] != c[i] {
-			return l[i] > c[i]
-		}
-	}
-	return false
+	return st
 }
 
 func (s *Service) CheckUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
@@ -138,62 +76,33 @@ func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (
 }
 
 func (s *Service) checkUpdate(ctx context.Context, currentVersion string, refresh bool) (*UpdateInfo, error) {
-	managed := managed()
-
 	s.updateMu.Lock()
-	if !refresh && s.updateCache != nil && time.Since(s.updateCheckedAt) < 10*time.Minute {
-		cached := *s.updateCache
+	var info UpdateInfo
+	fresh := !refresh && s.updateCache != nil && time.Since(s.updateCheckedAt) < 10*time.Minute
+	if fresh {
+		info = *s.updateCache
+	}
+	s.updateMu.Unlock()
+	if !fresh {
+		info = s.askForRelease(ctx, currentVersion)
+		s.updateMu.Lock()
+		kept := info
+		s.updateCache, s.updateCheckedAt = &kept, time.Now()
 		s.updateMu.Unlock()
-		cached.CurrentVersion = currentVersion
-		cached.Managed = managed
-		cached.LastStatus = s.readUpdateStatus()
-		return &cached, nil
 	}
-	s.updateMu.Unlock()
+	info.CurrentVersion, info.Managed, info.LastStatus = currentVersion, s.cfg.CanUpdate, s.lastUpdate()
+	return &info, nil
+}
 
-	info := &UpdateInfo{
-		CurrentVersion: currentVersion,
-		Managed:        managed,
-		LastStatus:     s.readUpdateStatus(),
+func (s *Service) askForRelease(ctx context.Context, currentVersion string) UpdateInfo {
+	rel, err := updater.Latest(ctx, s.cfg.ReleasesURL, "Arza/"+currentVersion)
+	switch {
+	case err != nil:
+		return UpdateInfo{CheckError: outside(err).Error()}
+	case rel == nil:
+		return UpdateInfo{}
 	}
-
-	apiURL := os.Getenv("ARZA_RELEASES_URL")
-	if apiURL == "" {
-		apiURL = "https://api.github.com/repos/hrayki/arza/releases/latest"
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err == nil {
-		req.Header.Set("User-Agent", "Arza/"+currentVersion)
-		client := &http.Client{Timeout: 10 * time.Second}
-		res, rerr := client.Do(req)
-		if rerr != nil {
-			info.CheckError = outside(rerr).Error()
-		} else {
-			defer res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				var rel struct {
-					TagName    string `json:"tag_name"`
-					HTMLURL    string `json:"html_url"`
-					Draft      bool   `json:"draft"`
-					Prerelease bool   `json:"prerelease"`
-				}
-				if derr := json.NewDecoder(res.Body).Decode(&rel); derr == nil && !rel.Draft && !rel.Prerelease && rel.TagName != "" {
-					info.LatestVersion = rel.TagName
-					info.ReleaseURL = rel.HTMLURL
-					info.UpdateAvailable = newerVersion(rel.TagName, currentVersion)
-				}
-			} else if res.StatusCode != http.StatusNotFound {
-				info.CheckError = fmt.Sprintf("release check returned HTTP %d", res.StatusCode)
-			}
-		}
-	}
-
-	s.updateMu.Lock()
-	copyInfo := *info
-	s.updateCache = &copyInfo
-	s.updateCheckedAt = time.Now()
-	s.updateMu.Unlock()
-	return info, nil
+	return UpdateInfo{LatestVersion: rel.Version, ReleaseURL: rel.Page, UpdateAvailable: updater.Newer(rel.Version, currentVersion)}
 }
 
 func (s *Service) TriggerUpdate(ctx context.Context) error {
@@ -239,7 +148,7 @@ func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*Upda
 }
 
 func (s *Service) updateBlocker() error {
-	if !managed() {
+	if !s.cfg.CanUpdate {
 		return domain.Invalid("update", "in-app updates require running inside the signed Arza launcher image")
 	}
 	s.updateMu.Lock()
@@ -272,7 +181,9 @@ func (s *Service) startUpdate(ctx context.Context, from, to string) error {
 		return err
 	}
 	s.publish("activity", uuid.Nil, nil, "started")
-	s.writeUpdateStatus(UpdateStatusFile{Status: "updating"})
+	if err := updater.WriteStatus(s.cfg.DataDir, updater.Status{Status: updater.Updating, Version: to}); err != nil {
+		s.log.Warn("note that an update started", "err", err)
+	}
 	go func() {
 		time.Sleep(250 * time.Millisecond)
 		trigger()

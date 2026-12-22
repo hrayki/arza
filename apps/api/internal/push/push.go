@@ -32,8 +32,14 @@ type Relay struct {
 }
 
 func (r *Relay) Send(ctx context.Context, token, kind string) error {
-	body, _ := json.Marshal(map[string]string{"token": token, "kind": kind})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(r.URL, "/")+"/api/v1/push/relay", bytes.NewReader(body))
+	body, err := json.Marshal(map[string]string{"token": token, "kind": kind})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(r.URL, "/")+"/api/v1/push/relay", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := client.Do(req)
 	if err != nil {

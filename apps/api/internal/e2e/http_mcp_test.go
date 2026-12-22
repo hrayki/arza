@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 )
 
@@ -150,7 +151,6 @@ func testTOTPCode(t *testing.T, secret string) string {
 }
 
 func TestTOTPAndSystemUpdate(t *testing.T) {
-	svc, _ := newTestService(t)
 	prevVer := httpapi.Version
 	httpapi.Version = "0.1.0"
 	defer func() { httpapi.Version = prevVer }()
@@ -160,7 +160,7 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 		_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","html_url":"https://github.com/hrayki/arza/releases/tag/v0.2.0","draft":false,"prerelease":false}`))
 	}))
 	defer relSrv.Close()
-	t.Setenv("ARZA_RELEASES_URL", relSrv.URL)
+	svc, dir := newTestServiceWith(t, func(cfg *config.Config) { cfg.ReleasesURL = relSrv.URL })
 
 	triggered := make(chan struct{}, 1)
 	svc.SetUpdateTrigger(func() { triggered <- struct{}{} })
@@ -303,8 +303,9 @@ func TestTOTPAndSystemUpdate(t *testing.T) {
 	}
 	r.Body.Close()
 
-	t.Setenv("ARZA_MANAGED", "1")
-	t.Setenv("ARZA_LAUNCHER_PUBKEY", "AAAA")
+	managed := openTestService(t, dir, func(cfg *config.Config) { cfg.ReleasesURL, cfg.CanUpdate = relSrv.URL, true })
+	managed.SetUpdateTrigger(func() { triggered <- struct{}{} })
+	ts.Config.Handler = httpapi.New(managed)
 	r = doJSON(http.MethodPost, "/api/v1/system/update", nil)
 	if r.StatusCode != http.StatusOK {
 		t.Fatalf("trigger managed update: %d", r.StatusCode)

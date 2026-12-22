@@ -57,11 +57,15 @@ func TestSQLiteFTSAndSnapshotRestore(t *testing.T) {
 	}
 	d.Close()
 
-	restoredPath := filepath.Join(dir, "restored.db")
-	if err := mgr.RestoreFromKey(ctx, snapPath, restoredPath); err != nil {
+	elsewhere := t.TempDir()
+	other, err := storage.New(elsewhere, storage.S3Config{SnapshotPassphrase: "test-passphrase"})
+	if err != nil {
+		t.Fatalf("storage new: %v", err)
+	}
+	if _, err := other.Restore(ctx, snapPath); err != nil {
 		t.Fatalf("restore snapshot: %v", err)
 	}
-	rd, err := db.Open(restoredPath)
+	rd, err := db.Open(filepath.Join(elsewhere, "arza.db"))
 	if err != nil {
 		t.Fatalf("open restored: %v", err)
 	}

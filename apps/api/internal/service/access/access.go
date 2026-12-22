@@ -92,11 +92,6 @@ func (l *Library) Server(ctx context.Context, fn func(tx *store.Admin) error) er
 	return l.store.Admin(ctx, domain.Server, fn)
 }
 
-func (l *Library) Changes(ctx context.Context) (int64, error) {
-	quiet := l.store.QuietChanges()
-	var n int64
-	err := l.store.DB().QueryRowContext(ctx, "SELECT total_changes()").Scan(&n)
-	return n - quiet, err
-}
+func (l *Library) Mark(ctx context.Context) (store.Mark, error) { return l.store.Mark(ctx) }
 
 func (l *Library) ForSnapshot() *sql.DB { return l.store.DB() }

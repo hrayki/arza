@@ -1709,6 +1709,13 @@ export interface components {
             chunk_size: number;
             id: string;
         };
+        Status: {
+            /** Format: date-time */
+            at: string;
+            error?: string;
+            status: string;
+            version?: string;
+        };
         TOTPSetup: {
             /**
              * Format: uri
@@ -1808,7 +1815,7 @@ export interface components {
             readonly $schema?: string;
             check_error?: string;
             current_version: string;
-            last_status?: components["schemas"]["UpdateStatusFile"];
+            last_status?: components["schemas"]["Status"];
             latest_version?: string;
             managed: boolean;
             release_url?: string;
@@ -1823,13 +1830,6 @@ export interface components {
             readonly $schema?: string;
             key: string;
             value: unknown;
-        };
-        UpdateStatusFile: {
-            /** Format: date-time */
-            at: string;
-            error?: string;
-            status: string;
-            version?: string;
         };
         ValidateInviteResponse: {
             /**

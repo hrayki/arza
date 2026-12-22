@@ -177,7 +177,11 @@ func VersionNewer(a, b string) bool {
 func binaryName() string { return fmt.Sprintf("arza-%s-%s", runtime.GOOS, runtime.GOARCH) }
 
 func remoteStorage(dataDir string) *storage.Manager {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "launcher: %v\n", err)
+		return nil
+	}
 	if !cfg.S3.Enabled() {
 		return nil
 	}

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/hrayki/arza/apps/api/internal/config"
 )
 
 func TestUpdateCheckOffersOnlyNewerReleases(t *testing.T) {
@@ -13,8 +15,7 @@ func TestUpdateCheckOffersOnlyNewerReleases(t *testing.T) {
 		fmt.Fprintf(w, `{"tag_name": %q, "html_url": "https://example.invalid/release"}`, latest)
 	}))
 	defer srv.Close()
-	t.Setenv("ARZA_RELEASES_URL", srv.URL)
-	svc, _ := newTestService(t)
+	svc, _ := newTestServiceWith(t, func(cfg *config.Config) { cfg.ReleasesURL = srv.URL })
 	ctx := userCtx("owner")
 	for _, c := range []struct {
 		latest, current string
