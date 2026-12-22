@@ -5,7 +5,7 @@ RUN npm install --global "$(node -p 'require("./package.json").packageManager')"
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
-RUN pnpm --filter web build
+RUN pnpm --filter web exec vite build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-bookworm AS go-build
 ARG VERSION=dev
