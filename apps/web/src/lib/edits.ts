@@ -90,7 +90,7 @@ function fingerprint(key: string, value: unknown): number {
 
 function withSent(sent: Sent, change: Values): Sent {
   const out = { ...sent }
-  for (const key of words) if (key in change) out[key] = [...(out[key] ?? []), fingerprint(key, change[key])].slice(-sentKept)
+  for (const [key, value] of Object.entries(change)) out[key] = [...(out[key] ?? []), fingerprint(key, value)].slice(-sentKept)
   return out
 }
 
@@ -424,7 +424,8 @@ export class Edits {
 
   private clashes(theirs: Entity): boolean {
     if (theirs.version < this.version) return false
-    this.pending = without(this.pending, (key) => same(key, this.pending[key], valueIn(theirs, key)))
+    const mayStillLand = (key: string) => key in this.sent && theirs.version === this.version
+    this.pending = without(this.pending, (key) => same(key, this.pending[key], valueIn(theirs, key)) && !mayStillLand(key))
     const mine = (key: string) => this.sent[key]?.includes(fingerprint(key, valueIn(theirs, key)))
     const clash = words.some(
       (key) => key in this.pending && key in this.base && !same(key, this.base[key], valueIn(theirs, key)) && !mine(key),
@@ -461,8 +462,8 @@ export class Edits {
   }
 
   private buildOn(item: Entity) {
+    if (item.version !== this.version) this.sent = {}
     this.version = item.version
-    this.sent = {}
     this.base = Object.fromEntries(Object.keys(this.pending).map((key) => [key, valueIn(item, key)]))
     this.keep()
   }

@@ -45,7 +45,9 @@ test("the titles picked are added under the status picked, and the AI hears of i
       },
     },
   ])
-  expect(toldModel).toEqual(["From the title picker, the user added to their Arza library as “Reading”: “Dune”, “Dune Messiah”."])
+  await expect
+    .poll(() => toldModel)
+    .toEqual(["From the title picker, the user added to their Arza library as “Reading”: “Dune”, “Dune Messiah”."])
   await expect(view.getByText("In library")).toHaveCount(2)
   await expect(view.getByRole("button", { name: /Dune/ })).toHaveCount(0)
   await expect(view.getByRole("button", { name: /Emma/ })).toBeEnabled()

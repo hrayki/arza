@@ -70,9 +70,9 @@ test("the arrow keys move a title, and saving sends the new order and tells the 
       ],
     },
   ])
-  expect(toldModel).toEqual([
-    "The user reordered the series “Discworld” in Arza: 1. The Light Fantastic (2); 2. Equal Rites; 3. The Colour of Magic (1).",
-  ])
+  await expect
+    .poll(() => toldModel)
+    .toEqual(["The user reordered the series “Discworld” in Arza: 1. The Light Fantastic (2); 2. Equal Rites; 3. The Colour of Magic (1)."])
 })
 
 test("dragging a title moves it", async () => {

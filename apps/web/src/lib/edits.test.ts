@@ -82,6 +82,7 @@ const opened = () => {
   return edits
 }
 const type = (edits: Edits, ...bodies: string[]) => bodies.forEach((body) => edits.edit({ body }))
+const edit = (edits: Edits, body: string, pinned: boolean | null) => edits.edit({ body, properties: { pinned } })
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
 beforeEach(() => {
@@ -245,6 +246,18 @@ describe("a server that can't be reached", () => {
     await pass(2000)
     expect(server.item.body).toBe("milk")
     expect(edits.state.is).toBe("saved")
+  })
+
+  test("a pin taken off again after an answer got lost is off there too", async () => {
+    const edits = opened()
+    server.loseAnswers = true
+    edits.edit({ properties: { pinned: true } })
+    await pass(600)
+    server.loseAnswers = false
+    edits.edit({ properties: { pinned: null } })
+    type(edits, "eggs")
+    await pass(2000)
+    expect(server.item).toMatchObject({ body: "eggs", properties: { pinned: null } })
   })
 
   test("doesn't bring back words that were dropped while a save was running", async () => {
@@ -419,6 +432,24 @@ describe("the next visit", () => {
     await edits.flush()
     expect(edits.state.is).toBe("saved")
     expect(server.item.body).toBe("eggs, tea")
+  })
+
+  test("nor when that save arrives only after the page is open again", async () => {
+    const before = opened()
+    const arrives = server.slow()
+    edit(before, "eggs", true)
+    void before.flush()
+    edit(before, "milk", null)
+    const [draft, taken] = closed(before, "a")
+
+    const edits = new Edits("n", server, shelf)
+    edits.seen(server.item)
+    edits.restore(draft, taken)
+    void edits.flush()
+    arrives()
+    await pass(2000)
+    expect(edits.state.is).toBe("saved")
+    expect(server.item).toMatchObject({ body: "milk", properties: { pinned: null } })
   })
 
   test("asks when the note was changed in between, and doesn't over an old copy of it", async () => {
