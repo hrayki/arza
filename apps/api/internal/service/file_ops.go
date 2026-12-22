@@ -38,15 +38,15 @@ type FileInspection struct {
 	ID             uuid.UUID            `json:"id"`
 	Title          string               `json:"title"`
 	FolderID       *uuid.UUID           `json:"folder_id,omitempty"`
-	Kind           string               `json:"kind"`
+	Kind           domain.FileKind      `json:"kind"`
 	Mime           string               `json:"mime"`
 	Size           int64                `json:"size"`
 	Width          int                  `json:"width,omitempty"`
 	Height         int                  `json:"height,omitempty"`
 	Pages          int                  `json:"pages,omitempty"`
 	Duration       float64              `json:"duration,omitempty"`
-	TakenAt        string               `json:"taken_at,omitempty"`
-	Tags           map[string]any       `json:"tags,omitempty"`
+	TakenAt        domain.Moment        `json:"taken_at,omitempty"`
+	Tags           map[string]string    `json:"tags,omitempty"`
 	ArchiveEntries []files.ArchiveEntry `json:"archive_entries,omitempty"`
 	Notes          []string             `json:"notes,omitempty"`
 	ImagePreview   []byte               `json:"-"`
@@ -132,7 +132,7 @@ func (s *Service) materializeFile(ctx context.Context, id uuid.UUID, maxBytes in
 	if err != nil {
 		return nil, "", nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, "", nil, domain.Invalid("id", "item is not a file")
 	}
 	blob, err := s.FileVariant(ctx, id, "content")
@@ -174,28 +174,23 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("id", "item is not a file")
 	}
-	kind, _ := e.Metadata["kind"].(string)
-	mimeType, _ := e.Metadata["mime"].(string)
+	file := fileOf(e.Metadata)
 	out := &FileInspection{
 		ID:       e.ID,
 		Title:    e.Title,
 		FolderID: e.ParentID,
-		Kind:     kind,
-		Mime:     mimeType,
-		Size:     metaInt64(e.Metadata, "size"),
-		Width:    int(metaInt64(e.Metadata, "width")),
-		Height:   int(metaInt64(e.Metadata, "height")),
-		Pages:    int(metaInt64(e.Metadata, "pages")),
-		Duration: metaFloat(e.Metadata, "duration"),
-	}
-	if t, ok := e.Metadata["taken_at"].(string); ok {
-		out.TakenAt = t
-	}
-	if tags, ok := e.Metadata["tags"].(map[string]any); ok && len(tags) > 0 {
-		out.Tags = tags
+		Kind:     file.Kind,
+		Mime:     file.Mime,
+		Size:     file.Size,
+		Width:    file.Width,
+		Height:   file.Height,
+		Pages:    file.Pages,
+		Duration: file.Duration,
+		TakenAt:  file.TakenAt,
+		Tags:     file.Tags,
 	}
 
 	note := func(what string, err error) {
@@ -203,7 +198,7 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 		out.Notes = append(out.Notes, what+": "+why)
 	}
 	ext := strings.ToLower(filepath.Ext(e.Title))
-	if ext == ".zip" || mimeType == "application/zip" {
+	if ext == ".zip" || file.Mime == "application/zip" {
 		if err := s.withFile(ctx, id, files.MaxArchiveBytes, func(p string) (err error) {
 			out.ArchiveEntries, err = files.ListZip(p)
 			return err
@@ -211,7 +206,7 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 			note("couldn't list the archive", err)
 		}
 	}
-	if kind == "pdf" && out.Pages == 0 {
+	if file.Kind == domain.FilePDF && out.Pages == 0 {
 		if err := s.withFile(ctx, id, 250<<20, func(p string) (err error) {
 			out.Pages, err = files.PDFPageCount(ctx, p)
 			return err
@@ -220,7 +215,7 @@ func (s *Service) InspectFile(ctx context.Context, id uuid.UUID, includeImage bo
 		}
 	}
 
-	if includeImage && kind == "image" && ext != ".svg" {
+	if includeImage && file.Kind == domain.FileImage && ext != ".svg" {
 		if preview, err := s.FileVariant(ctx, id, "preview"); err == nil {
 			raw, rerr := io.ReadAll(io.LimitReader(preview.Body, 4<<20))
 			preview.Body.Close()
@@ -265,7 +260,7 @@ func (s *Service) RenderPDFPages(ctx context.Context, id uuid.UUID, pageSpec str
 		return nil, err
 	}
 	defer cleanup()
-	if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "pdf" {
+	if files.KindOf(fileOf(e.Metadata).Mime, e.Title) != domain.FilePDF {
 		return nil, domain.Invalid("id", "file is not a pdf")
 	}
 	total, err := files.PDFPageCount(ctx, p)
@@ -298,7 +293,7 @@ func (s *Service) ExtractPDFPages(ctx context.Context, id uuid.UUID, pageSpec, o
 		return nil, false, err
 	}
 	defer cleanup()
-	if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "pdf" {
+	if files.KindOf(fileOf(e.Metadata).Mime, e.Title) != domain.FilePDF {
 		return nil, false, domain.Invalid("id", "file is not a pdf")
 	}
 	total, err := files.PDFPageCount(ctx, p)
@@ -357,7 +352,7 @@ func (s *Service) MergePDFs(ctx context.Context, ids []uuid.UUID, outName string
 			return nil, false, err
 		}
 		cleanups = append(cleanups, cleanup)
-		if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "pdf" {
+		if files.KindOf(fileOf(e.Metadata).Mime, e.Title) != domain.FilePDF {
 			return nil, false, domain.Invalid("ids", "file %s is not a pdf", id)
 		}
 		if i == 0 && folderID == nil {
@@ -381,7 +376,7 @@ func (s *Service) TransformImageFile(ctx context.Context, id uuid.UUID, spec fil
 		return nil, false, err
 	}
 	defer cleanup()
-	if files.KindOf(metaString(e.Metadata, "mime"), e.Title) != "image" {
+	if files.KindOf(fileOf(e.Metadata).Mime, e.Title) != "image" {
 		return nil, false, domain.Invalid("id", "file is not an image")
 	}
 	raw, err := os.ReadFile(p)
@@ -414,7 +409,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 		return nil, err
 	}
 	defer cleanup()
-	if !strings.EqualFold(filepath.Ext(e.Title), ".zip") && metaString(e.Metadata, "mime") != "application/zip" {
+	if !strings.EqualFold(filepath.Ext(e.Title), ".zip") && fileOf(e.Metadata).Mime != "application/zip" {
 		return nil, domain.Invalid("id", "only .zip archives are supported")
 	}
 	unzipped, err := files.ReadZipBounded(p, onlyPaths)
@@ -435,7 +430,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 			rootName = "extracted"
 		}
 	}
-	root, err := s.CreateEntity(ctx, CreateEntityInput{Type: "file_folder", Title: rootName, ParentID: parentFolderID})
+	root, err := s.CreateEntity(ctx, CreateEntityInput{Type: domain.TypeFileFolder, Title: rootName, ParentID: parentFolderID})
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +455,7 @@ func (s *Service) fillFolder(ctx context.Context, root uuid.UUID, contents map[s
 		if err != nil {
 			return uuid.Nil, err
 		}
-		f, err := s.CreateEntity(ctx, CreateEntityInput{Type: "file_folder", Title: path.Base(dir), ParentID: &parent})
+		f, err := s.CreateEntity(ctx, CreateEntityInput{Type: domain.TypeFileFolder, Title: path.Base(dir), ParentID: &parent})
 		if err != nil {
 			return uuid.Nil, err
 		}
@@ -492,7 +487,7 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 		return nil, false, err
 	}
 	defer cleanupIn()
-	kind := files.KindOf(metaString(e.Metadata, "mime"), e.Title)
+	kind := files.KindOf(fileOf(e.Metadata).Mime, e.Title)
 	if kind != "audio" && kind != "video" {
 		return nil, false, domain.Invalid("id", "file is not audio or video")
 	}
@@ -522,35 +517,4 @@ func (s *Service) TransformMediaFile(ctx context.Context, id uuid.UUID, spec fil
 		name = strings.TrimSuffix(name, filepath.Ext(name)) + outExt
 	}
 	return s.uploadFile(ctx, name, outMime, f, info.Size(), FilePlace{FolderID: folderID}, dedupeInFolder)
-}
-
-func metaInt64(m map[string]any, key string) int64 {
-	switch v := m[key].(type) {
-	case int64:
-		return v
-	case int:
-		return int64(v)
-	case float64:
-		return int64(v)
-	default:
-		return 0
-	}
-}
-
-func metaFloat(m map[string]any, key string) float64 {
-	switch v := m[key].(type) {
-	case float64:
-		return v
-	case int:
-		return float64(v)
-	case int64:
-		return float64(v)
-	default:
-		return 0
-	}
-}
-
-func metaString(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
 }

@@ -361,8 +361,9 @@ func servedRoutes(t *testing.T, server http.Handler) []string {
 		}
 	}
 	registered := regexp.MustCompile(`\.Handle(?:Func)?\(("[^"]*")?`)
+	const describesWhatItRegisters = "/httpapi/describe.go"
 	err := filepath.WalkDir("..", func(path string, _ os.DirEntry, err error) error {
-		if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, describesWhatItRegisters) {
 			return err
 		}
 		src, err := os.ReadFile(path)

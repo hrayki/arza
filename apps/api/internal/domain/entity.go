@@ -2,7 +2,6 @@ package domain
 
 import (
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -10,9 +9,9 @@ import (
 
 type Entity struct {
 	ID                uuid.UUID      `json:"id"`
-	Type              string         `json:"type"`
+	Type              Type           `json:"type"`
 	Title             string         `json:"title"`
-	Body              *string        `json:"body,omitempty"`
+	Body              *string        `json:"body,omitempty" doc:"Markdown. Only in an answer about one item, not in lists."`
 	Properties        map[string]any `json:"properties"`
 	ParentID          *uuid.UUID     `json:"parent_id,omitempty"`
 	Metadata          map[string]any `json:"metadata"`
@@ -58,23 +57,23 @@ func (e *Entity) StoredProperties() map[string]any {
 
 type EntitySummary struct {
 	ID         uuid.UUID      `json:"id"`
-	Type       string         `json:"type"`
+	Type       Type           `json:"type"`
 	Title      string         `json:"title"`
 	ParentID   *uuid.UUID     `json:"parent_id,omitempty"`
 	Properties map[string]any `json:"properties"`
-	Metadata   map[string]any `json:"metadata,omitempty"`
+	Metadata   map[string]any `json:"metadata"`
 	Version    int            `json:"version"`
+	CreatedAt  time.Time      `json:"created_at"`
 	UpdatedAt  time.Time      `json:"updated_at"`
-	Snippet    string         `json:"snippet,omitempty"`
+	Snippet    string         `json:"snippet,omitempty" doc:"The words around a match. Only in search answers."`
 	Locked     bool           `json:"locked,omitempty"`
-	Builtin    string         `json:"builtin,omitempty"`
 }
 
 type ListFilter struct {
-	Types    []string
+	Types    []Type
 	ParentID *uuid.UUID
 	RootOnly bool
-	Kind     string
+	Kind     FileKind
 	Newest   bool
 	Limit    int
 	Offset   int
@@ -98,66 +97,29 @@ type ShowCount struct {
 }
 
 type Relation struct {
-	ID        uuid.UUID `json:"id"`
-	SourceID  uuid.UUID `json:"source_id"`
-	TargetID  uuid.UUID `json:"target_id"`
-	Type      string    `json:"type"`
-	Position  *float64  `json:"position,omitempty"`
-	Label     string    `json:"label,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID    `json:"id"`
+	SourceID  uuid.UUID    `json:"source_id"`
+	TargetID  uuid.UUID    `json:"target_id"`
+	Type      RelationType `json:"type"`
+	Position  *float64     `json:"position,omitempty"`
+	Label     string       `json:"label,omitempty"`
+	CreatedAt time.Time    `json:"created_at"`
 }
 
-type Activity struct {
-	ID         uuid.UUID      `json:"id"`
-	EntityID   *uuid.UUID     `json:"entity_id,omitempty"`
-	ActorKind  ActorKind      `json:"actor_kind"`
-	ActorID    string         `json:"actor_id"`
-	ActorLabel string         `json:"actor_label"`
-	Action     string         `json:"action"`
-	Changes    map[string]any `json:"changes"`
-	UndoneAt   *time.Time     `json:"undone_at,omitempty"`
-	CreatedAt  time.Time      `json:"created_at"`
-	withheld   map[string]any
-}
+type NotificationKind string
+
+const NotifyReminder NotificationKind = "reminder"
+
+func (NotificationKind) Values() []string { return texts(NotifyReminder) }
 
 type Notification struct {
-	ID        uuid.UUID  `json:"id"`
-	Kind      string     `json:"kind"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	EntityID  *uuid.UUID `json:"entity_id,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	ReadAt    *time.Time `json:"read_at,omitempty"`
+	ID        uuid.UUID        `json:"id"`
+	Kind      NotificationKind `json:"kind"`
+	Title     string           `json:"title"`
+	Body      string           `json:"body"`
+	EntityID  *uuid.UUID       `json:"entity_id,omitempty"`
+	CreatedAt time.Time        `json:"created_at"`
+	ReadAt    *time.Time       `json:"read_at,omitempty"`
 }
-
-func (a *Activity) Withhold(property string, value any) {
-	if a.withheld == nil {
-		a.withheld = map[string]any{}
-	}
-	a.withheld[property] = value
-}
-
-func (a *Activity) Withheld() map[string]any { return a.withheld }
-
-const (
-	ActionCreated  = "created"
-	ActionUpdated  = "updated"
-	ActionDeleted  = "deleted"
-	ActionLinked   = "linked"
-	ActionUnlinked = "unlinked"
-	ActionFetched  = "fetched"
-)
-
-const (
-	RelationReferences = "references"
-	RelationAttachedTo = "attached_to"
-	RelationInPlaylist = "in_playlist"
-	RelationInSeries   = "in_series"
-)
 
 func NewID() uuid.UUID { return uuid.Must(uuid.NewV7()) }
-
-var MediaTypes = []string{"movie", "show", "book", "game", "podcast", "article"}
-var SeriesKinds = []string{"book", "movie", "show", "game", "podcast"}
-var MusicTypes = []string{"album", "track", "artist", "playlist"}
-var AllSearchableTypes = slices.Concat([]string{"note", "folder", "event", "task", "file", "file_folder", "episode", "series"}, MediaTypes, MusicTypes)

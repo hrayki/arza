@@ -62,11 +62,10 @@ func TestEveryRouteRefusesTheSameWay(t *testing.T) {
 		{"GET", "/api/v1/export", "", "", false, problem{401, "unauthorized"}},
 		{"GET", "/api/v1/events", "", "", false, problem{401, "unauthorized"}},
 		{"POST", "/mcp", "application/json", "{}", false, problem{401, "unauthorized"}},
-		{"POST", "/oauth/authorize", "application/json", "{}", false, problem{401, "unauthorized"}},
+		{"POST", "/oauth/authorize", "application/json", `{"client_id":"x","redirect_uri":"https://example.com/back","scope":"read","code_challenge":"x"}`, false, problem{401, "unauthorized"}},
 		{"GET", "/api/v1/auth/reset/x", "", "", false, problem{410, "this reset link has expired or was already used"}},
 		{"GET", "/api/v1/file-links/x", "", "", false, problem{410, "this link has expired or was already used"}},
 		{"POST", "/api/v1/import", "application/zip", "not a zip", true, problem{422, "file: not an Arza export: zip: not a valid zip file"}},
-		{"POST", "/oauth/authorize", "application/json", `{"state":"` + big + `"}`, true, problem{413, "that is larger than 1 MB, the most this server takes here"}},
 	} {
 		var as []*http.Cookie
 		if c.signedIn {

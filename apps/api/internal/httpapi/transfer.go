@@ -8,11 +8,17 @@ import (
 	"os"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
 func (s *Server) registerTransfer() {
-	s.mux.HandleFunc("GET /api/v1/export", func(w http.ResponseWriter, r *http.Request) {
+	s.raw("GET /api/v1/export", rawOperation{
+		id: "exportLibrary", summary: "Download everything",
+		query:  []*huma.Param{{Name: "format", In: "query", Description: "readable: notes as Markdown and files in folders, to read without Arza. It can't be imported.", Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{"readable"}}}},
+		answer: "application/zip",
+	}, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("format") == "readable" {
 			s.export(w, r, "arza-readable", s.svc.ExportReadableZip)
 			return
@@ -20,7 +26,10 @@ func (s *Server) registerTransfer() {
 		s.export(w, r, "arza-export", s.svc.ExportZip)
 	})
 
-	s.mux.HandleFunc("POST /api/v1/import", func(w http.ResponseWriter, r *http.Request) {
+	s.raw("POST /api/v1/import", rawOperation{
+		id: "importLibrary", summary: "Add what an export has", description: "What is already here stays as it is.",
+		body: "application/zip", answer: "application/json", schema: schemaOf[service.ImportResult](s),
+	}, func(w http.ResponseWriter, r *http.Request) {
 		res, err := s.svc.ImportZip(r.Context(), upload(w, r, service.MaxUpload))
 		if err != nil {
 			s.fail(w, r, err)

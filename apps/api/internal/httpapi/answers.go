@@ -3,11 +3,23 @@ package httpapi
 import (
 	"context"
 	"strings"
+	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
+
+func op(id, route, summary string, description ...string) huma.Operation {
+	method, path, _ := strings.Cut(route, " ")
+	return huma.Operation{OperationID: id, Method: method, Path: path, Summary: summary, Description: strings.Join(description, " ")}
+}
+
+func longText(op huma.Operation) huma.Operation {
+	op.MaxBodyBytes, op.BodyReadTimeout = maxNote, time.Minute
+	return op
+}
 
 type nothing = struct{}
 
@@ -58,14 +70,4 @@ func withID[T any](ctx context.Context, s *Server, raw string, call func(context
 	}
 	v, err := call(ctx, id)
 	return answer(ctx, s, v, err)
-}
-
-func commaList(raw string) []string {
-	var list []string
-	for part := range strings.SplitSeq(raw, ",") {
-		if part = strings.TrimSpace(part); part != "" {
-			list = append(list, part)
-		}
-	}
-	return list
 }

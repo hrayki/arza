@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -118,21 +119,20 @@ func (t *TVmaze) Fetch(ctx context.Context, kind Kind, id string) (*Title, error
 	if err := t.get(ctx, "/shows/"+id, url.Values{"embed": {"episodes"}}, &s); err != nil {
 		return nil, err
 	}
-	title := &Title{Provider: t.Name(), ID: id, Kind: KindShow, Title: s.Name, Overview: plainText(s.Summary),
-		Poster: s.poster(), Genres: s.Genres, AirStatus: s.Status, Released: s.Premiered,
-		Runtime: s.AverageRuntime, Attribution: tvmazeAttribution}
-	if title.Runtime == 0 {
-		title.Runtime = s.Runtime
+	show := &domain.ShowMetadata{
+		TitleMetadata: domain.TitleMetadata{Overview: plainText(s.Summary), Genres: s.Genres, Released: s.Premiered, Attribution: tvmazeAttribution},
+		AirStatus:     s.Status, Runtime: cmp.Or(s.AverageRuntime, s.Runtime),
 	}
 	if len(s.Premiered) >= 4 {
-		title.Year, _ = strconv.Atoi(s.Premiered[:4])
+		show.Year, _ = strconv.Atoi(s.Premiered[:4])
 	}
 	switch {
 	case s.Network != nil:
-		title.Network = s.Network.Name
+		show.Network = s.Network.Name
 	case s.WebChannel != nil:
-		title.Network = s.WebChannel.Name
+		show.Network = s.WebChannel.Name
 	}
+	title := &Title{ID: id, Title: s.Name, Poster: s.poster(), Details: show}
 	for _, e := range s.Embedded.Episodes {
 		if e.Number == nil {
 			continue

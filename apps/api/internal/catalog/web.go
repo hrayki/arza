@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"html"
@@ -168,14 +169,11 @@ func (w *Web) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &Title{
-		Provider: w.Name(), ID: link, Kind: KindArticle, Title: p.title, Overview: p.description, Poster: p.image,
-		Attribution: "Saved from " + p.site + ".",
-		Extra:       map[string]any{"url": p.url, "site": p.site, "words": p.words, "reading_minutes": readingMinutes(p.words)},
+	article := &domain.ArticleMetadata{
+		TitleMetadata: domain.TitleMetadata{Overview: p.description, Attribution: "Saved from " + p.site + "."},
+		URL:           p.url, Site: p.site, Words: p.words, ReadingMinutes: readingMinutes(p.words),
 	}
-	if t.Title == "" {
-		t.Title = link
-	}
+	t := &Title{ID: link, Title: cmp.Or(p.title, link), Poster: p.image, Details: article}
 	if c, err := readable.Extract(p.doc, p.url); err == nil {
 		t.Copy = c
 		if t.Poster == "" {
@@ -183,13 +181,13 @@ func (w *Web) Fetch(ctx context.Context, kind Kind, id string) (*Title, error) {
 		}
 	}
 	if p.author != "" {
-		t.Authors = []string{p.author}
+		article.Authors = []string{p.author}
 	}
 	if len(p.published) >= 10 {
-		t.Released = p.published[:10]
+		article.Released = p.published[:10]
 	}
 	if len(p.published) >= 4 {
-		fmt.Sscanf(p.published[:4], "%d", &t.Year)
+		fmt.Sscanf(p.published[:4], "%d", &article.Year)
 	}
 	return t, nil
 }

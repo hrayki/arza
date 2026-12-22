@@ -29,6 +29,8 @@ const (
 	Failed   State = "error"
 )
 
+func (State) Values() []string { return []string{string(Updating), string(Updated), string(Failed)} }
+
 type Status struct {
 	Status  State     `json:"status"`
 	Version string    `json:"version,omitempty"`

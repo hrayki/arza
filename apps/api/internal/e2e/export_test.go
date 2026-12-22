@@ -155,12 +155,12 @@ func TestALockedPhotosFolderStaysLockedOnAServerThatHasPhotos(t *testing.T) {
 	}
 	photos := func(svc *service.Service) uuid.UUID {
 		t.Helper()
-		folders, err := svc.ListEntities(ctx, domain.ListFilter{Types: []string{"file_folder"}, RootOnly: true})
+		folders, err := svc.ListEntities(ctx, domain.ListFilter{Types: []domain.Type{"file_folder"}, RootOnly: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, f := range folders {
-			if f.Builtin == "photos" {
+			if f.Metadata["builtin"] == "photos" {
 				return f.ID
 			}
 		}
@@ -360,8 +360,8 @@ func TestAnExportGivesTheSameLibraryBackOnAnEmptyServer(t *testing.T) {
 		}
 	}
 	id := func(name string) uuid.UUID { return uuid.MustParse(lib.names[name]) }
-	must(src.svc.UpdateSetting(owner, "time_zone", "Europe/Lisbon"))
-	must(src.svc.UpdateSetting(owner, "allow_ai_updates", true))
+	must(src.svc.UpdateSettings(owner, service.SettingsChange{TimeZone: new("Europe/Lisbon")}))
+	must(src.svc.UpdateSettings(owner, service.SettingsChange{AllowAIUpdates: new(true)}))
 	_, err := src.svc.EditText(owner, id("map"), service.FileEditInput{Mode: "append", NewText: "and a river"})
 	must(err)
 	_, err = src.svc.ReadFileText(owner, id("map"), 0, 10)

@@ -215,5 +215,5 @@ func (q *Queries) photos(ctx context.Context, query string, args ...any) ([]Phot
 }
 
 func (q *Queries) FileFolders(ctx context.Context) ([]domain.EntitySummary, error) {
-	return q.queryEntities(ctx, entityQuery{types: []string{"file_folder"}, orderBy: `lower(e.title), e.id`})
+	return q.queryEntities(ctx, entityQuery{types: []domain.Type{"file_folder"}, orderBy: `lower(e.title), e.id`})
 }

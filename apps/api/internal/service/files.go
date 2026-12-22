@@ -19,6 +19,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
@@ -113,7 +114,7 @@ func (place FilePlace) check(ctx context.Context, view *store.Queries) error {
 			return domain.Invalid("folder_id", "there is no folder with this id")
 		case err != nil:
 			return err
-		case f.Type != "file_folder":
+		case f.Type != domain.TypeFileFolder:
 			return domain.Invalid("folder_id", "files only go in a file_folder, and %q is of type %s", f.Title, f.Type)
 		}
 	}
@@ -354,7 +355,7 @@ func (s *Service) recordFile(ctx context.Context, in arrived, place FilePlace, d
 			return err
 		}
 		if place.LinkTo != nil {
-			if _, err := linkEntities(ctx, tx, id, *place.LinkTo, domain.RelationAttachedTo, place.Label); err != nil {
+			if _, err := linkEntities(ctx, tx, id, *place.LinkTo, place.Label); err != nil {
 				return err
 			}
 		}
@@ -372,9 +373,9 @@ func (s *Service) recordFile(ctx context.Context, in arrived, place FilePlace, d
 	switch {
 	case !existed:
 		s.nudgeFiles()
-		s.publish("file", e.ID, e.ParentID, domain.ActionCreated)
+		s.publish(domain.TypeFile, e.ID, e.ParentID, live.Created)
 	case place.LinkTo != nil:
-		s.publish("file", e.ID, e.ParentID, domain.ActionUpdated)
+		s.publish(domain.TypeFile, e.ID, e.ParentID, live.Updated)
 	}
 	return e, existed, nil
 }
@@ -382,17 +383,15 @@ func (s *Service) recordFile(ctx context.Context, in arrived, place FilePlace, d
 func insertFile(ctx context.Context, tx *store.Tx, in arrived, folderID *uuid.UUID) error {
 	empty, src := "", "upload"
 	if err := tx.InsertEntity(ctx, &domain.Entity{
-		ID: in.ID, Type: "file", Title: in.Name, Body: &empty, ParentID: folderID,
-		Properties: map[string]any{},
-		Metadata: map[string]any{
-			"kind": files.KindOf(in.Mime, in.Name), "mime": in.Mime, "size": in.Size,
-			"sha256": in.Hash, "key": in.Key, "original_name": in.Name,
-		},
+		ID: in.ID, Type: domain.TypeFile, Title: in.Name, Body: &empty, ParentID: folderID,
+		Metadata: domain.Fields(domain.FileMetadata{
+			Kind: files.KindOf(in.Mime, in.Name), Mime: in.Mime, Size: in.Size, SHA256: in.Hash, Key: in.Key, OriginalName: in.Name,
+		}),
 		MetadataSource: &src,
 	}); err != nil {
 		return err
 	}
-	return tx.Record(ctx, &in.ID, domain.ActionCreated, map[string]any{"type": "file", "title": in.Name})
+	return tx.Record(ctx, &in.ID, domain.ActionCreated, domain.Changes{Type: domain.Subject(domain.TypeFile), Title: in.Name})
 }
 
 func (s *Service) FileVariant(ctx context.Context, id uuid.UUID, variant string) (*FileBlob, error) {
@@ -404,21 +403,19 @@ func (s *Service) FileVariant(ctx context.Context, id uuid.UUID, variant string)
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.ErrNotFound
 	}
-	key, _ := e.Metadata["key"].(string)
-	mimeType, _ := e.Metadata["mime"].(string)
-	hash, _ := e.Metadata["sha256"].(string)
+	file := fileOf(e.Metadata)
+	key, mimeType, hash := file.Key, file.Mime, file.SHA256
 	switch variant {
 	case "thumb":
 		if !strings.EqualFold(filepath.Ext(e.Title), ".svg") {
-			key, _ = e.Metadata["thumb"].(string)
-			mimeType, hash = "image/jpeg", ""
+			key, mimeType, hash = file.Thumb, "image/jpeg", ""
 		}
 	case "preview":
-		if k, ok := e.Metadata["preview"].(string); ok && k != "" {
-			key, mimeType, hash = k, "image/jpeg", ""
+		if file.Preview != "" {
+			key, mimeType, hash = file.Preview, "image/jpeg", ""
 		}
 	}
 	if key == "" {
@@ -452,11 +449,12 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("id", "not a file")
 	}
 	raw, isText := "", false
-	if kind := metaString(e.Metadata, "kind"); kind == "text" || kind == "other" || strings.EqualFold(filepath.Ext(e.Title), ".svg") {
+	file := fileOf(e.Metadata)
+	if file.Kind == domain.FileText || file.Kind == domain.FileOther || strings.EqualFold(filepath.Ext(e.Title), ".svg") {
 		if raw, isText, err = s.fileText(ctx, e); err != nil {
 			return nil, err
 		}
@@ -465,7 +463,7 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	if err != nil {
 		return nil, err
 	}
-	if text == "" && unread(e.Metadata, time.Now()) {
+	if text == "" && unread(file, time.Now()) {
 		if err := s.readFile(ctx, id); err != nil {
 			return nil, err
 		}

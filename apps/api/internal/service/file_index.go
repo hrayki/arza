@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
@@ -68,10 +68,12 @@ func (s *Service) readNewFiles(ctx context.Context) (more bool, err error) {
 	return len(ids) == indexBatch, nil
 }
 
-func unread(md map[string]any, now time.Time) bool {
-	done, _ := md["indexed"].(bool)
-	after, _ := md["index_after"].(string)
-	return !done && after <= domain.Timestamp(now)
+func fileOf(metadata map[string]any) domain.FileMetadata {
+	return domain.Read[domain.FileMetadata](metadata)
+}
+
+func unread(f domain.FileMetadata, now time.Time) bool {
+	return !f.Indexed && string(f.IndexAfter) <= domain.Timestamp(now)
 }
 
 func (s *Service) readFile(ctx context.Context, id uuid.UUID) error {
@@ -88,7 +90,7 @@ func (s *Service) readFileAlone(ctx context.Context, id uuid.UUID) error {
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
 	}
-	if err != nil || e.Type != "file" || !unread(e.Metadata, time.Now()) {
+	if err != nil || e.Type != domain.TypeFile || !unread(fileOf(e.Metadata), time.Now()) {
 		return err
 	}
 	found, readErr := s.analyze(ctx, e)
@@ -105,7 +107,7 @@ func (s *Service) readFileAlone(ctx context.Context, id uuid.UUID) error {
 		s.log.Info("a file can't be read, so it has no text or picture", "id", id, "why", readErr)
 		return nil
 	}
-	tries := intMeta(e.Metadata["index_tries"])
+	tries := fileOf(e.Metadata).IndexTries
 	if tries == len(readAgainAfter) {
 		s.log.Warn("gave up reading a file", "id", id, "tries", tries+1, "err", readErr)
 		if inStore(readErr) {
@@ -114,9 +116,8 @@ func (s *Service) readFileAlone(ctx context.Context, id uuid.UUID) error {
 		return s.saveReading(ctx, e, found, readErr)
 	}
 	s.log.Warn("read a file; trying again later", "id", id, "in", readAgainAfter[tries], "err", readErr)
-	return s.changeReading(ctx, e, func(md map[string]any) {
-		md["index_tries"] = tries + 1
-		md["index_after"] = domain.Timestamp(time.Now().Add(readAgainAfter[tries]))
+	return s.changeReading(ctx, e, func(f *domain.FileMetadata) {
+		f.IndexTries, f.IndexAfter = tries+1, domain.Moment(domain.Timestamp(time.Now().Add(readAgainAfter[tries])))
 	}, nil)
 }
 
@@ -132,13 +133,10 @@ func inStore(err error) bool {
 func passes(err error) bool { return inStore(err) || files.MayPass(err) }
 
 func (s *Service) analyze(ctx context.Context, e *domain.Entity) (files.Result, error) {
-	name := metaString(e.Metadata, "original_name")
-	if name == "" {
-		name = e.Title
-	}
-	mimeType := metaString(e.Metadata, "mime")
-	none := files.Result{Kind: files.KindOf(mimeType, name)}
-	rc, _, err := s.storage.Files().Get(ctx, metaString(e.Metadata, "key"))
+	file := fileOf(e.Metadata)
+	name := cmp.Or(file.OriginalName, e.Title)
+	none := files.Result{Kind: files.KindOf(file.Mime, name)}
+	rc, _, err := s.storage.Files().Get(ctx, file.Key)
 	if errors.Is(err, media.ErrNotFound) {
 		return none, errors.New("its content is missing from the storage")
 	}
@@ -160,39 +158,41 @@ func (s *Service) analyze(ctx context.Context, e *domain.Entity) (files.Result, 
 	if err := errors.Join(err, f.Close()); err != nil {
 		return none, storeTrouble{err}
 	}
-	return files.Analyze(ctx, path, mimeType, name, s.ownersZone(ctx))
+	return files.Analyze(ctx, path, file.Mime, name, s.ownersZone(ctx))
 }
 
 func (s *Service) saveReading(ctx context.Context, e *domain.Entity, found files.Result, failed error) error {
 	made := s.blobs.begin()
 	defer made.settle(ctx)
-	learned := learnedFrom(found)
-	learned["indexed"] = true
-	if failed != nil {
-		learned["index_failed"] = true
-	}
-	for variant, picture := range map[string][]byte{"thumb": found.Thumb, "preview": found.Preview} {
+	was := fileOf(e.Metadata)
+	keep := func(variant, old string, picture []byte) (string, error) {
 		if len(picture) == 0 {
-			continue
+			return "", nil
 		}
 		key := fileKey(e.ID, variant+"-"+versionTag(), ".jpg")
 		if err := made.put(ctx, key, bytes.NewReader(picture), "image/jpeg"); err != nil {
-			return storeTrouble{err}
+			return "", storeTrouble{err}
 		}
-		made.replaces(metaString(e.Metadata, variant))
-		learned[variant] = key
+		made.replaces(old)
+		return key, nil
 	}
-	track, action := uuid.Nil, ""
-	err := s.changeReading(ctx, e, func(md map[string]any) {
-		delete(md, "index_tries")
-		delete(md, "index_after")
-		delete(md, "index_failed")
-		maps.Copy(md, learned)
+	thumb, err := keep("thumb", was.Thumb, found.Thumb)
+	if err != nil {
+		return err
+	}
+	preview, err := keep("preview", was.Preview, found.Preview)
+	if err != nil {
+		return err
+	}
+	track, action := uuid.Nil, live.Action("")
+	err = s.changeReading(ctx, e, func(f *domain.FileMetadata) {
+		learn(f, found)
+		f.Thumb, f.Preview = cmp.Or(thumb, f.Thumb), cmp.Or(preview, f.Preview)
+		f.Indexed, f.IndexFailed, f.IndexTries, f.IndexAfter = true, failed != nil, 0, ""
 	}, func(tx *store.Admin) (err error) {
-		if err := tx.SetFileText(ctx, e.ID, found.Text); err != nil || found.Kind != "audio" || failed != nil {
+		if err := tx.SetFileText(ctx, e.ID, found.Text); err != nil || found.Kind != domain.FileAudio || failed != nil {
 			return err
 		}
-		thumb, _ := learned["thumb"].(string)
 		track, action, err = importAudioTrack(ctx, tx, e, found, thumb)
 		return err
 	})
@@ -200,48 +200,39 @@ func (s *Service) saveReading(ctx context.Context, e *domain.Entity, found files
 		return err
 	}
 	if action != "" {
-		s.publish("track", track, nil, action)
+		s.publish(domain.TypeTrack, track, nil, action)
 	}
 	return nil
 }
 
-func learnedFrom(found files.Result) map[string]any {
-	md := map[string]any{"kind": found.Kind}
+func learn(f *domain.FileMetadata, found files.Result) {
+	f.Kind = found.Kind
 	if found.Width > 0 {
-		md["width"], md["height"] = found.Width, found.Height
+		f.Width, f.Height = found.Width, found.Height
 	}
-	if found.Pages > 0 {
-		md["pages"] = found.Pages
-	}
-	if found.Duration > 0 {
-		md["duration"] = found.Duration
-	}
+	f.Pages, f.Duration, f.DHash = cmp.Or(found.Pages, f.Pages), cmp.Or(found.Duration, f.Duration), cmp.Or(found.DHash, f.DHash)
 	if found.TakenAt != nil {
-		md["taken_at"] = domain.Timestamp(*found.TakenAt)
+		f.TakenAt = domain.Moment(domain.Timestamp(*found.TakenAt))
 	}
 	if len(found.Tags) > 0 {
-		md["tags"] = found.Tags
+		f.Tags = found.Tags
 	}
-	if found.DHash != "" {
-		md["dhash"] = found.DHash
-	}
-	return md
 }
 
 var errContentChanged = errors.New("the file's content changed while it was read")
 
-func (s *Service) changeReading(ctx context.Context, e *domain.Entity, change func(md map[string]any), along func(tx *store.Admin) error) error {
+func (s *Service) changeReading(ctx context.Context, e *domain.Entity, change func(*domain.FileMetadata), along func(tx *store.Admin) error) error {
 	err := s.library.Server(ctx, func(tx *store.Admin) error {
 		if live, err := tx.IsLive(ctx, e.ID); err != nil || !live {
 			return cmp.Or(err, errContentChanged)
 		}
-		if err := tx.ChangeMetadata(ctx, e.ID, func(md map[string]any) error {
-			if md["key"] != e.Metadata["key"] {
+		if err := tx.ChangeMetadata(ctx, e.ID, domain.Edit(func(f *domain.FileMetadata) error {
+			if f.Key != fileOf(e.Metadata).Key {
 				return errContentChanged
 			}
-			change(md)
+			change(f)
 			return nil
-		}); err != nil || along == nil {
+		})); err != nil || along == nil {
 			return err
 		}
 		return along(tx)
@@ -255,8 +246,8 @@ func (s *Service) changeReading(ctx context.Context, e *domain.Entity, change fu
 	return nil
 }
 
-func importAudioTrack(ctx context.Context, tx *store.Admin, file *domain.Entity, found files.Result, thumb string) (uuid.UUID, string, error) {
-	music, err := tx.BuiltinFolder(ctx, "music")
+func importAudioTrack(ctx context.Context, tx *store.Admin, file *domain.Entity, found files.Result, thumb string) (uuid.UUID, live.Action, error) {
+	music, err := tx.BuiltinFolder(ctx, domain.BuiltinMusic)
 	if errors.Is(err, domain.ErrNotFound) {
 		return uuid.Nil, "", nil
 	} else if err != nil {
@@ -273,65 +264,46 @@ func importAudioTrack(ctx context.Context, tx *store.Admin, file *domain.Entity,
 		if live, err := tx.IsLive(ctx, existing[0]); err != nil || !live || thumb == "" {
 			return uuid.Nil, "", err
 		}
-		return existing[0], domain.ActionUpdated, tx.ChangeMetadata(ctx, existing[0], func(md map[string]any) error {
-			md["thumb"] = thumb
+		return existing[0], live.Updated, tx.ChangeMetadata(ctx, existing[0], domain.Edit(func(t *domain.TrackMetadata) error {
+			t.Thumb = thumb
 			return nil
-		})
+		}))
 	}
 	uploader, err := tx.AsMakerOf(ctx, file.ID)
 	if err != nil {
 		return uuid.Nil, "", err
 	}
 	tag := func(name string) string { return strings.TrimSpace(found.Tags[name]) }
-	track := &domain.Entity{
-		ID: domain.NewID(), Type: "track", Title: tag("title"), Metadata: map[string]any{},
-		Properties: map[string]any{"file": file.ID.String(), "duration": found.Duration},
-	}
-	if track.Title == "" {
-		track.Title = strings.TrimSuffix(file.Title, filepath.Ext(file.Title))
-	}
-	if thumb != "" {
-		track.Metadata["thumb"] = thumb
-	}
-	artist := tag("album_artist")
-	if artist == "" {
-		artist = tag("artist")
-	}
-	album := map[string]any{}
-	if artist != "" {
-		id, err := findOrCreateByTitle(ctx, uploader, "artist", artist, map[string]any{})
-		if err != nil {
-			return uuid.Nil, "", err
-		}
-		track.Properties["artist"], album["artist"] = id.String(), id.String()
-	}
-	if name := tag("album"); name != "" {
-		id, err := findOrCreateByTitle(ctx, uploader, "album", name, album)
-		if err != nil {
-			return uuid.Nil, "", err
-		}
-		track.Properties["album"] = id.String()
-	}
-	for property, name := range map[string]string{"track_number": "track", "disc_number": "disc"} {
-		if n := parseLeadingInt(tag(name)); n > 0 {
-			track.Properties[property] = n
-		}
+	track := domain.TrackProperties{
+		File: domain.Ref(file.ID.String()), Duration: found.Duration, Genre: tag("genre"),
+		TrackNumber: max(0, parseLeadingInt(tag("track"))), DiscNumber: max(0, parseLeadingInt(tag("disc"))),
 	}
 	if year := parseLeadingInt(tag("date")); year >= 1900 && year <= 2100 {
-		track.Properties["year"] = year
+		track.Year = year
 	}
-	if genre := tag("genre"); genre != "" {
-		track.Properties["genre"] = genre
+	if artist := cmp.Or(tag("album_artist"), tag("artist")); artist != "" {
+		if track.Artist, err = findOrCreateByTitle(ctx, uploader, domain.TypeArtist, artist, nil); err != nil {
+			return uuid.Nil, "", err
+		}
 	}
-	return track.ID, domain.ActionCreated, tx.InsertEntity(ctx, track)
+	if album := tag("album"); album != "" {
+		if track.Album, err = findOrCreateByTitle(ctx, uploader, domain.TypeAlbum, album, domain.Fields(domain.AlbumProperties{Artist: track.Artist})); err != nil {
+			return uuid.Nil, "", err
+		}
+	}
+	e := &domain.Entity{
+		ID: domain.NewID(), Type: domain.TypeTrack, Title: cmp.Or(tag("title"), strings.TrimSuffix(file.Title, filepath.Ext(file.Title))),
+		Properties: domain.Fields(track), Metadata: domain.Fields(domain.TrackMetadata{Thumb: thumb}),
+	}
+	return e.ID, live.Created, tx.InsertEntity(ctx, e)
 }
 
-func findOrCreateByTitle(ctx context.Context, tx *store.Tx, typ, title string, props map[string]any) (uuid.UUID, error) {
+func findOrCreateByTitle(ctx context.Context, tx *store.Tx, typ domain.Type, title string, props map[string]any) (domain.Ref, error) {
 	if id, ok, err := tx.FindByTitle(ctx, typ, title); err != nil || ok {
-		return id, err
+		return domain.Ref(id.String()), err
 	}
-	e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Properties: props, Metadata: map[string]any{}}
-	return e.ID, tx.InsertEntity(ctx, e)
+	e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Properties: props}
+	return domain.Ref(e.ID.String()), tx.InsertEntity(ctx, e)
 }
 
 func parseLeadingInt(s string) int {

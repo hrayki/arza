@@ -79,18 +79,17 @@ func (s *Service) purgeTrash(ctx context.Context, cutoff time.Time) error {
 }
 
 func rememberRemovedEpisodes(ctx context.Context, tx *store.Admin, gone []domain.Entity) error {
-	removed := map[uuid.UUID][]any{}
+	removed := map[uuid.UUID][]string{}
 	for _, e := range gone {
-		if key := metaString(e.Metadata, "provider_id"); e.Type == "episode" && e.ParentID != nil && key != "" {
+		if key := domain.Read[domain.EpisodeMetadata](e.Metadata).ProviderID; e.Type == domain.TypeEpisode && e.ParentID != nil && key != "" {
 			removed[*e.ParentID] = append(removed[*e.ParentID], key)
 		}
 	}
 	for parent, keys := range removed {
-		err := tx.ChangeMetadata(ctx, parent, func(md map[string]any) error {
-			known, _ := md[store.RemovedEpisodes].([]any)
-			md[store.RemovedEpisodes] = append(known, keys...)
+		err := tx.ChangeMetadata(ctx, parent, domain.Edit(func(known *domain.RemovedEpisodes) error {
+			known.Removed = append(known.Removed, keys...)
 			return nil
-		})
+		}))
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
@@ -99,17 +98,12 @@ func rememberRemovedEpisodes(ctx context.Context, tx *store.Admin, gone []domain
 }
 
 func blobKeys(e domain.Entity) []string {
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil
 	}
-	versions, _ := e.Metadata["versions"].([]any)
-	var keys []string
-	for _, v := range append(slices.Clone(versions), e.Metadata["key"], e.Metadata["thumb"], e.Metadata["preview"]) {
-		if k, ok := v.(string); ok && ownBlob(e.ID, k) {
-			keys = append(keys, k)
-		}
-	}
-	return keys
+	file := fileOf(e.Metadata)
+	keys := append(slices.Clone(file.Versions), file.Key, file.Thumb, file.Preview)
+	return slices.DeleteFunc(keys, func(key string) bool { return !ownBlob(e.ID, key) })
 }
 
 func ownBlob(id uuid.UUID, key string) bool {

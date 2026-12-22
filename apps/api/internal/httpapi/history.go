@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -10,12 +9,12 @@ import (
 )
 
 func (s *Server) registerHistory() {
-	huma.Register(s.api, huma.Operation{OperationID: "listActivity", Method: http.MethodGet, Path: "/api/v1/activity"},
+	huma.Register(s.api, op("listActivity", "GET /api/v1/activity", "List changes", "The latest first."),
 		func(ctx context.Context, in *struct {
-			EntityID string `query:"entity_id"`
-			Action   string `query:"action" enum:"created,updated,deleted" doc:"Only changes of this kind that haven't been undone."`
-			Limit    int    `query:"limit"`
-			Offset   int    `query:"offset"`
+			EntityID string        `query:"entity_id"`
+			Action   domain.Action `query:"action" doc:"Only changes of this kind that haven't been undone."`
+			Limit    int           `query:"limit"`
+			Offset   int           `query:"offset"`
 		}) (*out[[]domain.Activity], error) {
 			eid, err := domain.ParseOptionalID("entity_id", in.EntityID)
 			if err != nil {
@@ -25,17 +24,17 @@ func (s *Server) registerHistory() {
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "undoActivity", Method: http.MethodPost, Path: "/api/v1/activity/{id}/undo"}, changeOne(s, s.svc.UndoActivity))
+	huma.Register(s.api, op("undoActivity", "POST /api/v1/activity/{id}/undo", "Undo a change"), changeOne(s, s.svc.UndoActivity))
 
-	huma.Register(s.api, huma.Operation{OperationID: "listTrash", Method: http.MethodGet, Path: "/api/v1/trash"},
+	huma.Register(s.api, op("listTrash", "GET /api/v1/trash", "List deleted items"),
 		func(ctx context.Context, in *struct {
-			Type   string `query:"type"`
-			Limit  int    `query:"limit"`
-			Offset int    `query:"offset"`
+			Type   []domain.Type `query:"type"`
+			Limit  int           `query:"limit"`
+			Offset int           `query:"offset"`
 		}) (*out[[]domain.EntitySummary], error) {
-			res, err := s.svc.ListTrash(ctx, commaList(in.Type), in.Limit, in.Offset)
+			res, err := s.svc.ListTrash(ctx, in.Type, in.Limit, in.Offset)
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "restoreTrash", Method: http.MethodPost, Path: "/api/v1/trash/{id}/restore"}, readOne(s, s.svc.RestoreEntity))
+	huma.Register(s.api, op("restoreEntity", "POST /api/v1/trash/{id}/restore", "Take an item out of the trash", "What was deleted along with it comes back too."), readOne(s, s.svc.RestoreEntity))
 }

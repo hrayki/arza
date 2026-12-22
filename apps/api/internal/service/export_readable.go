@@ -62,7 +62,7 @@ To restore into another Arza server with full history, relations and IDs, use "E
 }
 
 func (x *readableExport) readFolders(ctx context.Context) error {
-	for _, typ := range []string{"folder", "file_folder"} {
+	for _, typ := range []domain.Type{domain.TypeFolder, domain.TypeFileFolder} {
 		if err := x.lib.EachLiveItemOf(ctx, typ, func(e domain.Entity) error {
 			x.folders[e.ID] = e
 			return nil
@@ -101,10 +101,10 @@ func (x *readableExport) folderOf(e domain.Entity, root string) string {
 }
 
 func (x *readableExport) notes(ctx context.Context) error {
-	return x.lib.EachLiveItemOf(ctx, "note", func(e domain.Entity) error {
+	return x.lib.EachLiveItemOf(ctx, domain.TypeNote, func(e domain.Entity) error {
 		var md strings.Builder
 		fmt.Fprintf(&md, "---\ntitle: %q\ncreated: %s\nupdated: %s\n", e.Title, e.CreatedAt.UTC().Format(time.RFC3339), e.UpdatedAt.UTC().Format(time.RFC3339))
-		if pinned, _ := e.Properties["pinned"].(bool); pinned {
+		if domain.Read[domain.NoteProperties](e.Properties).Pinned {
 			md.WriteString("pinned: true\n")
 		}
 		md.WriteString("---\n\n")
@@ -118,9 +118,9 @@ func (x *readableExport) notes(ctx context.Context) error {
 
 func (x *readableExport) files(ctx context.Context) error {
 	var missing []string
-	if err := x.lib.EachLiveItemOf(ctx, "file", func(e domain.Entity) error {
+	if err := x.lib.EachLiveItemOf(ctx, domain.TypeFile, func(e domain.Entity) error {
 		name := x.unique(path.Join(x.folderOf(e, "files"), safeExportName(e.Title, e.ID.String())))
-		found, err := x.s.exportBlob(ctx, x.zw, metaString(e.Metadata, "key"), name, methodFor(name), e.UpdatedAt)
+		found, err := x.s.exportBlob(ctx, x.zw, domain.Read[domain.FileMetadata](e.Metadata).Key, name, methodFor(name), e.UpdatedAt)
 		if !found {
 			missing = append(missing, e.Title)
 		}
@@ -133,7 +133,7 @@ func (x *readableExport) files(ctx context.Context) error {
 
 func (x *readableExport) articles(ctx context.Context) error {
 	titles := map[uuid.UUID]domain.Entity{}
-	if err := x.lib.EachLiveItemOf(ctx, "article", func(e domain.Entity) error {
+	if err := x.lib.EachLiveItemOf(ctx, domain.TypeArticle, func(e domain.Entity) error {
 		titles[e.ID] = domain.Entity{ID: e.ID, Title: e.Title, UpdatedAt: e.UpdatedAt}
 		return nil
 	}); err != nil {
@@ -150,20 +150,23 @@ func (x *readableExport) articles(ctx context.Context) error {
 
 func (x *readableExport) calendar(ctx context.Context, zone *time.Location) error {
 	zones, first, count := map[string]*time.Location{zone.String(): zone}, time.Now(), 0
-	look := func(e domain.Entity) error {
+	if err := errors.Join(x.lib.EachLiveItemOf(ctx, domain.TypeEvent, func(e domain.Entity) error {
 		count++
-		if own := taskZone(e.Properties, zone); own != zone {
-			zones[own.String()] = own
-		}
-		if at, err := time.Parse(time.RFC3339, metaString(e.Properties, "start")); err == nil && at.Before(first) {
-			first = at
-		}
-		if at, ok := dueAt(e.Properties, zone); ok && at.Before(first) {
+		if at, err := domain.Read[domain.EventProperties](e.Properties).Start.Time(); err == nil && at.Before(first) {
 			first = at
 		}
 		return nil
-	}
-	if err := errors.Join(x.lib.EachLiveItemOf(ctx, "event", look), x.lib.EachLiveItemOf(ctx, "task", look)); err != nil || count == 0 {
+	}), x.lib.EachLiveItemOf(ctx, domain.TypeTask, func(e domain.Entity) error {
+		count++
+		task := domain.Read[domain.TaskProperties](e.Properties)
+		if own := taskZone(task, zone); own != zone {
+			zones[own.String()] = own
+		}
+		if at, ok := dueAt(task, zone); ok && at.Before(first) {
+			first = at
+		}
+		return nil
+	})); err != nil || count == 0 {
 		return err
 	}
 	f, err := newZipEntry(x.zw, x.unique("calendar.ics"), zip.Deflate, time.Now())
@@ -175,10 +178,10 @@ func (x *readableExport) calendar(ctx context.Context, zone *time.Location) erro
 	for _, name := range slices.Sorted(maps.Keys(zones)) {
 		cal.zone(zones[name], first, time.Now().AddDate(zoneYearsAhead, 0, 0))
 	}
-	if err := x.lib.EachLiveItemOf(ctx, "event", func(e domain.Entity) error { return cal.event(e, zone) }); err != nil {
+	if err := x.lib.EachLiveItemOf(ctx, domain.TypeEvent, func(e domain.Entity) error { return cal.event(e, zone) }); err != nil {
 		return err
 	}
-	if err := x.lib.EachLiveItemOf(ctx, "task", func(e domain.Entity) error { return cal.task(e, zone) }); err != nil {
+	if err := x.lib.EachLiveItemOf(ctx, domain.TypeTask, func(e domain.Entity) error { return cal.task(e, zone) }); err != nil {
 		return err
 	}
 	cal.end("VCALENDAR")
@@ -190,12 +193,12 @@ func (x *readableExport) library(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	plural := map[string]string{"article": "articles", "event": "events", "task": "tasks"}
+	plural := map[domain.Type]string{domain.TypeArticle: "articles", domain.TypeEvent: "events", domain.TypeTask: "tasks"}
 	for _, typ := range types {
-		if slices.Contains([]string{"note", "file", "folder", "file_folder"}, typ) {
+		if slices.Contains([]domain.Type{domain.TypeNote, domain.TypeFile, domain.TypeFolder, domain.TypeFileFolder}, typ) {
 			continue
 		}
-		f, err := newZipEntry(x.zw, x.unique(path.Join("library", cmp.Or(plural[typ], typ)+".json")), zip.Deflate, time.Now())
+		f, err := newZipEntry(x.zw, x.unique(path.Join("library", cmp.Or(plural[typ], string(typ))+".json")), zip.Deflate, time.Now())
 		if err != nil {
 			return err
 		}

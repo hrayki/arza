@@ -37,11 +37,7 @@ func New(svc *service.Service) *Server {
 		mux:      http.NewServeMux(),
 		limiters: map[string]*rate.Limiter{},
 	}
-	cfg := huma.DefaultConfig("Arza API", Version)
-	cfg.DocsPath = "/api/docs"
-	cfg.OpenAPIPath = "/api/openapi"
-	cfg.SchemasPath = "/api/schemas"
-	s.api = humago.New(s.mux, cfg)
+	s.api = humago.New(s.mux, described())
 
 	s.registerAccount()
 	s.registerSystem()
@@ -56,6 +52,8 @@ func New(svc *service.Service) *Server {
 	s.registerLive()
 	s.registerTransfer()
 	s.registerOAuth()
+	s.describeWrites()
+	s.describeAnswers()
 	s.registerMCP()
 	s.mux.Handle("/", newStaticSite(webui.FS()))
 	return s

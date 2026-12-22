@@ -65,7 +65,7 @@ func TestFolderCycleFromOldDataDoesNotHang(t *testing.T) {
 			done <- errors.New("an item inside a locked cycle is visible to AI clients")
 			return
 		}
-		_, err := svc.ListEntities(ai, domain.ListFilter{Types: []string{"file_folder"}})
+		_, err := svc.ListEntities(ai, domain.ListFilter{Types: []domain.Type{"file_folder"}})
 		if err == nil {
 			_, err = svc.Search(ai, "inside", nil, 10)
 		}

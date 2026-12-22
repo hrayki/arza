@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -13,20 +14,16 @@ func TestSettingsRefuseValuesThatBreakPages(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx := userCtx("owner")
 	var ve *domain.ValidationError
-	for key, value := range map[string]any{
-		"time_zone":        "Mars/Base",
-		"theme":            "neon",
-		"allow_ai_updates": "yes",
-	} {
-		if err := svc.UpdateSetting(ctx, key, value); !errors.As(err, &ve) {
-			t.Errorf("%s = %v was accepted: %v", key, value, err)
+	for _, wrong := range []service.SettingsChange{{TimeZone: new("Mars/Base")}, {Theme: new(service.Theme("neon"))}} {
+		if err := svc.UpdateSettings(ctx, wrong); !errors.As(err, &ve) {
+			t.Errorf("%+v was accepted: %v", domain.Fields(wrong), err)
 		}
 	}
-	if err := svc.UpdateSetting(ctx, "time_zone", " Europe/Lisbon "); err != nil {
+	if err := svc.UpdateSettings(ctx, service.SettingsChange{TimeZone: new(" Europe/Lisbon ")}); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.GetSettingString(ctx, "time_zone", ""); got != "Europe/Lisbon" {
-		t.Fatalf("time zone stored as %q", got)
+	if got, err := svc.GetSettings(ctx); err != nil || got.TimeZone != "Europe/Lisbon" {
+		t.Fatalf("settings: %+v %v", got, err)
 	}
 
 	asServer(t, svc, func(tx *store.Admin) error { return tx.SetSetting(context.Background(), "time_zone", "Mars/Base") })
@@ -41,7 +38,7 @@ func TestUndoRefusesASettingThatNoLongerExists(t *testing.T) {
 	q := everything(svc)
 	asServer(t, svc, func(tx *store.Admin) error {
 		return tx.Record(ctx, nil, domain.ActionUpdated,
-			map[string]any{"type": "settings", "title": "Retired", "setting": "retired_setting", "before": true, "after": false})
+			domain.Changes{Type: domain.SubjectSettings, Title: "Retired", Setting: "retired_setting", Before: true, After: false})
 	})
 	acts, err := svc.ListActivity(ctx, nil, "", 1, 0)
 	if err != nil || len(acts) != 1 {

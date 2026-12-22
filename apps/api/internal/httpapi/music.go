@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -11,7 +10,7 @@ import (
 )
 
 func (s *Server) registerMusic() {
-	huma.Register(s.api, huma.Operation{OperationID: "setPlaylistTracks", Method: http.MethodPut, Path: "/api/v1/playlists/{id}/tracks"},
+	huma.Register(s.api, op("setPlaylistTracks", "PUT /api/v1/playlists/{id}/tracks", "Set a playlist's tracks and their order"),
 		func(ctx context.Context, in *struct {
 			ID   string `path:"id"`
 			Body struct {
@@ -29,7 +28,7 @@ func (s *Server) registerMusic() {
 			return done(ctx, s, s.svc.SetPlaylistTracks(ctx, id, tracks))
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "recordMusicListen", Method: http.MethodPost, Path: "/api/v1/music/listens"},
+	huma.Register(s.api, op("recordListen", "POST /api/v1/music/listens", "Record that a track was played"),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				TrackID   string  `json:"track_id"`
@@ -43,7 +42,7 @@ func (s *Server) registerMusic() {
 			return done(ctx, s, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "musicStats", Method: http.MethodGet, Path: "/api/v1/music/stats"},
+	huma.Register(s.api, op("getMusicStats", "GET /api/v1/music/stats", "Read what was played lately"),
 		func(ctx context.Context, in *struct {
 			Days int `query:"days"`
 		}) (*out[*service.MusicStatsSummary], error) {

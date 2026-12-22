@@ -234,10 +234,10 @@ func TestReadingAFileIsTriedAgainAfterAPassingProblem(t *testing.T) {
 	waitOver := func() {
 		l.sql(`UPDATE entities SET metadata = json_set(metadata, '$.index_after', ?) WHERE id = ?`, domain.Timestamp(time.Now()), photo.ID.String())
 	}
-	if md := pass(); md["indexed"] != nil || intMeta(md["index_tries"]) != 1 {
+	if md := pass(); md["indexed"] != nil || md["index_tries"] != 1.0 {
 		t.Fatalf("after one failure: %v", md)
 	}
-	if md := pass(); intMeta(md["index_tries"]) != 1 {
+	if md := pass(); md["index_tries"] != 1.0 {
 		t.Fatalf("tried again at once: %v", md)
 	}
 	waitOver()
@@ -313,7 +313,8 @@ func TestARotationThatFailsChangesNothing(t *testing.T) {
 }
 
 func picturesOf(e *domain.Entity) string {
-	return metaString(e.Metadata, "key") + " " + metaString(e.Metadata, "thumb")
+	f := fileOf(e.Metadata)
+	return f.Key + " " + f.Thumb
 }
 
 func TestARotationChangesTheVersionAndCanBeUndone(t *testing.T) {
@@ -432,7 +433,7 @@ func TestTurningAPhotoBackGivesTheUploadedOne(t *testing.T) {
 		t.Fatalf("turned by 270: %v", turned.Metadata)
 	}
 	back := turn(90)
-	content, _, err := l.blobs.Get(owner, metaString(back.Metadata, "key"))
+	content, _, err := l.blobs.Get(owner, fileOf(back.Metadata).Key)
 	l.ok(err)
 	defer content.Close()
 	data, err := io.ReadAll(content)

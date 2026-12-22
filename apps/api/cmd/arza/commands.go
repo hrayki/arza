@@ -13,6 +13,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/datadir"
 	"github.com/hrayki/arza/apps/api/internal/db"
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/httpapi"
 	"github.com/hrayki/arza/apps/api/internal/service"
 	"github.com/hrayki/arza/apps/api/internal/storage"
@@ -118,9 +119,9 @@ func createToken(ctx context.Context, args []string) error {
 	if len(args) < 2 || args[0] != "create" {
 		return fmt.Errorf("%w: arza token create <name> [read|write]", errUsage)
 	}
-	scope := "write"
+	scope := domain.ScopeWrite
 	if len(args) >= 3 {
-		scope = args[2]
+		scope = domain.Scope(args[2])
 	}
 	return printing(ctx, func(_ config.Config, svc *service.Service) (string, error) {
 		return svc.CreateAPITokenCLI(ctx, args[1], scope)

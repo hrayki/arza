@@ -26,7 +26,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		}
 		out := make([]*domain.EntityType, 0, len(in.Types))
 		for _, name := range in.Types {
-			t, err := domain.LookupType(name)
+			t, err := domain.LookupType(domain.Type(name))
 			if err != nil {
 				return nil, err
 			}
@@ -36,10 +36,10 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type searchIn struct {
-		Query  string   `json:"query"`
-		Types  []string `json:"types,omitempty" jsonschema:"Only these types, e.g. note, file, movie, task"`
-		Limit  int      `json:"limit,omitempty" jsonschema:"Default 30, at most 100"`
-		Detail bool     `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
+		Query  string        `json:"query"`
+		Types  []domain.Type `json:"types,omitempty"`
+		Limit  int           `json:"limit,omitempty" jsonschema:"Default 30, at most 100"`
+		Detail bool          `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "search",
@@ -62,11 +62,11 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type listIn struct {
-		Types    []string `json:"types,omitempty" jsonschema:"note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, series, episode, album, track, artist, playlist"`
-		ParentID string   `json:"parent_id,omitempty" jsonschema:"Folder or show UUID"`
-		Limit    int      `json:"limit,omitempty" jsonschema:"Default 100, at most 200"`
-		Offset   int      `json:"offset,omitempty" jsonschema:"Items to skip"`
-		Detail   bool     `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
+		Types    []domain.Type `json:"types,omitempty"`
+		ParentID string        `json:"parent_id,omitempty" jsonschema:"Folder or show UUID"`
+		Limit    int           `json:"limit,omitempty" jsonschema:"Default 100, at most 200"`
+		Offset   int           `json:"offset,omitempty" jsonschema:"Items to skip"`
+		Detail   bool          `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "list_items",
@@ -114,11 +114,11 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type createIn struct {
-		Type       string         `json:"type" jsonschema:"See describe_types"`
+		Type       domain.Type    `json:"type"`
 		Title      string         `json:"title"`
 		Body       *string        `json:"body,omitempty" jsonschema:"Markdown"`
 		Properties map[string]any `json:"properties,omitempty" jsonschema:"See describe_types"`
-		ParentID   string         `json:"parent_id,omitempty" jsonschema:"Folder, parent task or show UUID"`
+		ParentID   string         `json:"parent_id,omitempty" jsonschema:"UUID of its folder, or of an episode's show"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "create_item",
@@ -262,7 +262,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		if err := svc.LinkEntities(ctx, src, dst, domain.RelationAttachedTo, in.Label); err != nil {
+		if err := svc.LinkEntities(ctx, src, dst, in.Label); err != nil {
 			return nil, err
 		}
 		return map[string]any{"linked": true}, nil
@@ -271,7 +271,6 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	type unlinkIn struct {
 		SourceID string `json:"source_id" jsonschema:"The other item when get_item says direction in"`
 		TargetID string `json:"target_id" jsonschema:"The other item when get_item says direction out"`
-		Type     string `json:"type,omitempty" jsonschema:"The link's relation (default attached_to)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "unlink_items",
@@ -286,12 +285,12 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		removed, err := svc.UnlinkEntities(ctx, src, dst, in.Type)
+		removed, err := svc.UnlinkEntities(ctx, src, dst)
 		if err != nil {
 			return nil, err
 		}
 		if !removed {
-			return nil, domain.Invalid("", "there is no such link from source_id to target_id")
+			return nil, domain.Invalid("", "there is no link from source_id to target_id; series and playlists change with set_series and set_playlist")
 		}
 		return map[string]any{"unlinked": true}, nil
 	})

@@ -17,10 +17,19 @@ type Account struct {
 	UpdatedAt     time.Time  `json:"updated_at"`
 }
 
+type Scope string
+
+const (
+	ScopeRead  Scope = "read"
+	ScopeWrite Scope = "write"
+)
+
+func (Scope) Values() []string { return texts(ScopeRead, ScopeWrite) }
+
 type APIToken struct {
 	ID         uuid.UUID  `json:"id"`
 	Name       string     `json:"name"`
-	Scope      string     `json:"scope"`
+	Scope      Scope      `json:"scope"`
 	GrantID    *uuid.UUID `json:"grant_id,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
@@ -38,7 +47,7 @@ type OAuthGrant struct {
 	ID            uuid.UUID  `json:"id"`
 	ClientID      string     `json:"client_id"`
 	ClientName    string     `json:"client_name"`
-	Scope         string     `json:"scope"`
+	Scope         Scope      `json:"scope"`
 	RedirectURI   string     `json:"redirect_uri"`
 	CodeChallenge string     `json:"-"`
 	CodeExpires   *time.Time `json:"-"`

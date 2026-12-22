@@ -140,15 +140,14 @@ func pickerMeta(ctx context.Context, svc *service.Service, results []catalog.Res
 }
 
 func coverOf(ctx context.Context, svc *service.Service, md map[string]any) string {
-	if poster, ok := md["poster"].(map[string]any); ok {
-		if key, _ := poster["s"].(string); media.KeyPattern.MatchString(key) {
-			if thumb, err := coverThumb(ctx, svc, key); err == nil {
-				return thumb
-			}
+	title := domain.Read[domain.TitleMetadata](md)
+	if title.Poster != nil && media.KeyPattern.MatchString(title.Poster.Small) {
+		if thumb, err := coverThumb(ctx, svc, title.Poster.Small); err == nil {
+			return thumb
 		}
 	}
-	if u, _ := md["poster_url"].(string); strings.HasPrefix(u, "https://") {
-		return u
+	if strings.HasPrefix(title.PosterURL, "https://") {
+		return title.PosterURL
 	}
 	return ""
 }

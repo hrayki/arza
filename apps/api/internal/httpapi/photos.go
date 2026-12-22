@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -12,13 +11,13 @@ import (
 )
 
 func (s *Server) registerPhotos() {
-	huma.Register(s.api, huma.Operation{OperationID: "listPhotos", Method: http.MethodGet, Path: "/api/v1/photos"},
+	huma.Register(s.api, op("listPhotos", "GET /api/v1/photos", "List photos by the day they were taken"),
 		func(ctx context.Context, in *struct {
-			AlbumID   string `query:"album_id"`
-			Loose     bool   `query:"loose"`
-			Favourite bool   `query:"favourite"`
-			Year      int    `query:"year"`
-			Cursor    string `query:"cursor"`
+			AlbumID   string `query:"album_id" doc:"Only photos in this folder."`
+			Loose     bool   `query:"loose" doc:"Only photos that aren't in an album."`
+			Favourite bool   `query:"favourite" doc:"Only starred photos."`
+			Year      int    `query:"year" doc:"Only photos taken in this year."`
+			Cursor    string `query:"cursor" doc:"The next_cursor of the page before."`
 			Limit     int    `query:"limit"`
 		}) (*out[*service.PhotosPage], error) {
 			aid, err := domain.ParseOptionalID("album_id", in.AlbumID)
@@ -31,7 +30,7 @@ func (s *Server) registerPhotos() {
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "photosOnThisDay", Method: http.MethodGet, Path: "/api/v1/photos/on-this-day"},
+	huma.Register(s.api, op("listPhotosOnThisDay", "GET /api/v1/photos/on-this-day", "List photos taken on this day in other years"),
 		func(ctx context.Context, in *struct {
 			TZ string `query:"tz"`
 		}) (*out[[]service.PhotoItem], error) {
@@ -39,13 +38,13 @@ func (s *Server) registerPhotos() {
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "listPhotoDuplicates", Method: http.MethodGet, Path: "/api/v1/photos/duplicates"}, read(s, s.svc.ListPhotoDuplicates))
+	huma.Register(s.api, op("listPhotoDuplicates", "GET /api/v1/photos/duplicates", "List groups of photos that look the same"), read(s, s.svc.ListPhotoDuplicates))
 
-	huma.Register(s.api, huma.Operation{OperationID: "rotatePhoto", Method: http.MethodPost, Path: "/api/v1/photos/{id}/rotate"},
+	huma.Register(s.api, op("rotatePhoto", "POST /api/v1/photos/{id}/rotate", "Turn a photo"),
 		func(ctx context.Context, in *struct {
 			ID   string `path:"id"`
 			Body struct {
-				Degrees int `json:"degrees"`
+				Degrees int `json:"degrees" doc:"Clockwise: 90, 180 or 270."`
 			}
 		}) (*out[*service.PhotoItem], error) {
 			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*service.PhotoItem, error) {

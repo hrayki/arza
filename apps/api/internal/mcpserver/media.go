@@ -14,8 +14,8 @@ import (
 
 func registerMedia(s *mcp.Server, svc *service.Service) {
 	type catalogSearchIn struct {
-		Kind  string `json:"kind" jsonschema:"movie, show, book, game or podcast"`
-		Query string `json:"query"`
+		Kind  catalog.Kind `json:"kind"`
+		Query string       `json:"query"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "search_catalog",
@@ -26,7 +26,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if strings.TrimSpace(in.Query) == "" {
 			return nil, domain.Invalid("query", "say what to search for")
 		}
-		res, err := svc.SearchCatalog(ctx, catalog.Kind(in.Kind), in.Query)
+		res, err := svc.SearchCatalog(ctx, in.Kind, in.Query)
 		if err != nil {
 			return nil, err
 		}
@@ -41,19 +41,19 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	})
 
 	type addEachIn struct {
-		Kind       string   `json:"kind"`
-		ProviderID string   `json:"provider_id"`
-		Status     string   `json:"status,omitempty"`
-		Title      string   `json:"title,omitempty" jsonschema:"Instead of the catalog's title"`
-		SeriesID   string   `json:"series_id,omitempty" jsonschema:"Series to add it to, at the end unless position is given"`
-		Position   *float64 `json:"position,omitempty"`
-		Label      string   `json:"label,omitempty"`
+		Kind       catalog.Kind  `json:"kind"`
+		ProviderID string        `json:"provider_id"`
+		Status     domain.Status `json:"status,omitempty"`
+		Title      string        `json:"title,omitempty" jsonschema:"Instead of the catalog's title"`
+		SeriesID   string        `json:"series_id,omitempty" jsonschema:"Series to add it to, at the end unless position is given"`
+		Position   *float64      `json:"position,omitempty"`
+		Label      string        `json:"label,omitempty"`
 	}
 	type addTitleIn struct {
-		Kind       string      `json:"kind,omitempty" jsonschema:"movie, show, book, game, podcast or article"`
-		ProviderID string      `json:"provider_id,omitempty" jsonschema:"id from search_catalog, or an article's URL"`
-		Status     string      `json:"status,omitempty" jsonschema:"want (default), in_progress, done or dropped"`
-		Items      []addEachIn `json:"items,omitempty" jsonschema:"Instead of kind and provider_id: several titles; each succeeds or fails on its own"`
+		Kind       catalog.Kind  `json:"kind,omitempty"`
+		ProviderID string        `json:"provider_id,omitempty" jsonschema:"id from search_catalog, or an article's URL"`
+		Status     domain.Status `json:"status,omitempty" jsonschema:"Default want"`
+		Items      []addEachIn   `json:"items,omitempty" jsonschema:"Instead of kind and provider_id: several titles; each succeeds or fails on its own"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "add_title",
@@ -61,7 +61,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		Annotations: fetchesOnce,
 	}, func(ctx context.Context, in addTitleIn) (any, error) {
 		if len(in.Items) == 0 {
-			return svc.AddTitleWith(ctx, service.TitleRequest{Kind: catalog.Kind(in.Kind), ProviderID: in.ProviderID, Status: in.Status})
+			return svc.AddTitleWith(ctx, service.TitleRequest{Kind: in.Kind, ProviderID: in.ProviderID, Status: in.Status})
 		}
 		if in.Kind != "" || in.ProviderID != "" || in.Status != "" {
 			return nil, domain.Invalid("items", "give each title its own kind, provider_id and status; nothing goes beside items")
@@ -71,7 +71,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 			if err == nil {
 				var res *service.TitleResult
 				if res, err = svc.AddTitleWith(ctx, service.TitleRequest{
-					Kind: catalog.Kind(it.Kind), ProviderID: it.ProviderID, Status: it.Status, Title: it.Title,
+					Kind: it.Kind, ProviderID: it.ProviderID, Status: it.Status, Title: it.Title,
 					SeriesID: sid, Position: it.Position, Label: it.Label,
 				}); err == nil {
 					return res, false
@@ -99,17 +99,17 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		return changed(e, nil, map[string]any{"done": nil}), nil
+		return confirmed(e, domain.Read[domain.EpisodeProperties](e.Properties)), nil
 	})
 
 	type upNextRow struct {
 		ID      uuid.UUID             `json:"id"`
-		Type    string                `json:"type"`
+		Type    domain.Type           `json:"type"`
 		Title   string                `json:"title"`
-		Status  string                `json:"status,omitempty"`
+		Status  domain.Status         `json:"status,omitempty"`
 		By      string                `json:"by,omitempty"`
 		Year    int                   `json:"year,omitempty"`
-		Next    map[string]any        `json:"next,omitempty"`
+		Next    *episodeRow           `json:"next,omitempty"`
 		Watched *int                  `json:"watched,omitempty"`
 		Total   *int                  `json:"total,omitempty"`
 		Series  *service.UpNextSeries `json:"series,omitempty"`
@@ -152,6 +152,16 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		return listed(out, offset, false, "")
 	})
 
+	type progressAnswer struct {
+		ID      uuid.UUID                `json:"id"`
+		Type    domain.Type              `json:"type"`
+		Title   string                   `json:"title"`
+		Status  domain.Status            `json:"status,omitempty"`
+		Watched int                      `json:"watched"`
+		Total   int                      `json:"total"`
+		Seasons []service.SeasonProgress `json:"seasons"`
+		Next    *episodeRow              `json:"next,omitempty"`
+	}
 	addByID(s, svc, &mcp.Tool{
 		Name:        "show_progress",
 		Description: "Count watched and total episodes per season of a show or podcast, and get the next one.",
@@ -161,10 +171,13 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		out := summaryBrief(res.Item)
-		out["watched"], out["total"], out["seasons"] = res.Watched, res.Total, res.Seasons
+		out := progressAnswer{
+			ID: res.Item.ID, Type: res.Item.Type, Title: res.Item.Title,
+			Status:  domain.Read[domain.TitleProperties](res.Item.Properties).Status,
+			Watched: res.Watched, Total: res.Total, Seasons: res.Seasons,
+		}
 		if res.NextEpisode != nil {
-			out["next"] = episodeBrief(*res.NextEpisode)
+			out.Next = episodeBrief(*res.NextEpisode)
 		}
 		return out, nil
 	})
@@ -222,8 +235,9 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		out := changed(res, &res.Title, map[string]any{"edition_id": nil})
-		out.Year, out.Pages = res.Metadata["year"], res.Metadata["pages"]
+		book := domain.Read[domain.BookMetadata](res.Metadata)
+		out := confirmed(res, domain.BookProperties{EditionID: domain.Read[domain.BookProperties](res.Properties).EditionID})
+		out.Changed["title"], out.Year, out.Pages = res.Title, book.Year, book.Pages
 		return out, nil
 	})
 }

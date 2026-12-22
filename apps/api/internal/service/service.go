@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -103,9 +102,12 @@ func (s *Service) StartBackground(ctx context.Context) {
 	}
 }
 
-type builtinFolder struct{ key, title string }
+type builtinFolder struct {
+	key   domain.BuiltinFolder
+	title string
+}
 
-var builtinFolders = []builtinFolder{{"music", "Music"}, {"photos", "Photos"}}
+var builtinFolders = []builtinFolder{{domain.BuiltinMusic, "Music"}, {domain.BuiltinPhotos, "Photos"}}
 
 func (s *Service) EnsureBuiltins(ctx context.Context) error {
 	return s.library.Server(ctx, func(tx *store.Admin) error {
@@ -116,8 +118,8 @@ func (s *Service) EnsureBuiltins(ctx context.Context) error {
 				return err
 			}
 			if err := tx.InsertEntity(ctx, &domain.Entity{
-				ID: domain.NewID(), Type: "file_folder", Title: b.title,
-				Properties: map[string]any{}, Metadata: map[string]any{"builtin": b.key},
+				ID: domain.NewID(), Type: domain.TypeFileFolder, Title: b.title,
+				Metadata: domain.Fields(domain.FileFolderMetadata{Builtin: b.key}),
 			}); err != nil {
 				return err
 			}
@@ -126,11 +128,15 @@ func (s *Service) EnsureBuiltins(ctx context.Context) error {
 	})
 }
 
-func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action string) {
+func (s *Service) publish(item domain.Type, id uuid.UUID, parentID *uuid.UUID, action live.Action) {
+	s.announce(live.Topic(item), id, parentID, action)
+}
+
+func (s *Service) announce(topic live.Topic, id uuid.UUID, parentID *uuid.UUID, action live.Action) {
 	if s.hub == nil {
 		return
 	}
-	ev := live.Event{Type: typ, Action: action}
+	ev := live.Event{Type: topic, Action: action}
 	if id != uuid.Nil {
 		ev.ID = id.String()
 	}
@@ -140,145 +146,7 @@ func (s *Service) publish(typ string, id uuid.UUID, parentID *uuid.UUID, action 
 	s.hub.Publish(ev)
 }
 
-var allowedSettings = map[string]bool{
-	"time_zone":        true,
-	"allow_ai_updates": true,
-	"theme":            true,
-}
-
-var ownerOnlySettings = map[string]bool{"allow_ai_updates": true}
-
-func (s *Service) GetSettings(ctx context.Context) (map[string]any, error) {
-	view, err := s.library.View(ctx)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := view.GetSettings(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{
-		"allow_ai_updates": false,
-		"storage_mode":     "local",
-	}
-	if s.storage.Remote() {
-		out["storage_mode"] = "s3"
-	}
-	for k, v := range raw {
-		if allowedSettings[k] {
-			out[k] = v
-		}
-	}
-	return out, nil
-}
-
-func (s *Service) setting(ctx context.Context, key string) any {
-	settings, err := s.GetSettings(access.AsServer(ctx))
-	if err != nil {
-		s.log.Warn("read a setting", "key", key, "err", err)
-	}
-	return settings[key]
-}
-
-func (s *Service) GetSettingBool(ctx context.Context, key string) bool {
-	on, _ := s.setting(ctx, key).(bool)
-	return on
-}
-
-func (s *Service) GetSettingString(ctx context.Context, key, fallback string) string {
-	if v, ok := s.setting(ctx, key).(string); ok && v != "" {
-		return v
-	}
-	return fallback
-}
-
-func (s *Service) ownersZone(ctx context.Context) *time.Location {
-	zone, err := time.LoadLocation(s.GetSettingString(ctx, "time_zone", "UTC"))
-	if err != nil {
-		return time.UTC
-	}
-	return zone
-}
-
-func (s *Service) zoneFor(ctx context.Context, asked string) (*time.Location, error) {
-	if s.GetSettingString(ctx, "time_zone", "") != "" || asked == "" {
-		return s.ownersZone(ctx), nil
-	}
-	zone, err := time.LoadLocation(asked)
-	if err != nil {
-		return nil, domain.Invalid("tz", "unknown time zone %q", asked)
-	}
-	return zone, nil
-}
-
-func (s *Service) UpdateSetting(ctx context.Context, key string, value any) error {
-	if err := s.library.Change(ctx, func(tx *store.Tx) error { return changeSetting(ctx, tx, key, value) }); err != nil {
-		return err
-	}
-	s.publish("settings", uuid.Nil, nil, "updated")
-	return nil
-}
-
-func changeSetting(ctx context.Context, tx *store.Tx, key string, value any) error {
-	if !allowedSettings[key] {
-		return domain.Invalid("key", "unknown setting %q", key)
-	}
-	if ownerOnlySettings[key] && !tx.Who().IsOwner() {
-		return domain.ErrForbidden
-	}
-	value, err := validSetting(key, value)
-	if err != nil {
-		return err
-	}
-	current, err := tx.GetSettings(ctx)
-	if err != nil {
-		return err
-	}
-	if err := tx.SetSetting(ctx, key, value); err != nil {
-		return err
-	}
-	return tx.Record(ctx, nil, domain.ActionUpdated,
-		map[string]any{"type": "settings", "title": settingLabels[key], "setting": key, "before": current[key], "after": value})
-}
-
-var settingLabels = map[string]string{
-	"time_zone":        "Time zone",
-	"allow_ai_updates": "AI clients can install updates",
-	"theme":            "Theme",
-}
-
-func validSetting(key string, value any) (any, error) {
-	if value == nil {
-		return nil, nil
-	}
-	if ownerOnlySettings[key] {
-		if _, ok := value.(bool); !ok {
-			return nil, domain.Invalid("value", "%s is true or false", key)
-		}
-		return value, nil
-	}
-	str, ok := value.(string)
-	if !ok {
-		return nil, domain.Invalid("value", "%s takes text", key)
-	}
-	str = strings.TrimSpace(str)
-	switch key {
-	case "time_zone":
-		if str == "" || str == "Local" {
-			return nil, domain.Invalid("value", "expected an IANA time zone like Europe/Lisbon")
-		}
-		if _, err := time.LoadLocation(str); err != nil {
-			return nil, domain.Invalid("value", "unknown time zone %q; expected an IANA name like Europe/Lisbon", str)
-		}
-	case "theme":
-		if str != "light" && str != "dark" && str != "system" {
-			return nil, domain.Invalid("value", "theme is light, dark or system")
-		}
-	}
-	return str, nil
-}
-
-func (s *Service) CountItems(ctx context.Context) (counts map[string]int, err error) {
+func (s *Service) CountItems(ctx context.Context) (counts map[domain.Type]int, err error) {
 	err = s.library.Console(ctx, func(tx *store.Admin) error {
 		counts, err = tx.EntityCounts(ctx)
 		return err

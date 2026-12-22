@@ -41,7 +41,7 @@ func TestPodcastRefreshAddsOnlyNewEpisodes(t *testing.T) {
 	insert(t, svc, podcast)
 	episodes := func() []domain.EntitySummary {
 		t.Helper()
-		list, err := everything(svc).ListEntities(ctx, domain.ListFilter{Types: []string{"episode"}, ParentID: &podcast.ID, Limit: 100})
+		list, err := everything(svc).ListEntities(ctx, domain.ListFilter{Types: []domain.Type{"episode"}, ParentID: &podcast.ID, Limit: 100})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -9,11 +9,12 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
+func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action domain.Action, limit, offset int) ([]domain.Activity, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
@@ -44,21 +45,22 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 	if act.UndoneAt != nil {
 		return errAlreadyUndone
 	}
-	if degrees := intMeta(act.Changes["rotated"]); degrees != 0 && act.EntityID != nil {
-		_, err := s.rotate(ctx, *act.EntityID, -degrees, func(tx *store.Tx) error {
+	changes := domain.Read[domain.Changes](act.Changes)
+	if changes.Rotated != 0 && act.EntityID != nil {
+		_, err := s.rotate(ctx, *act.EntityID, -changes.Rotated, func(tx *store.Tx) error {
 			_, err := claimUndo(ctx, tx, activityID)
 			return err
 		})
 		return err
 	}
-	if before, ok := act.Changes["content_before"].(map[string]any); ok {
-		if kept, err := s.storage.Files().Has(ctx, metaString(before, "key")); err != nil {
+	if changes.ContentBefore != nil {
+		if kept, err := s.storage.Files().Has(ctx, changes.ContentBefore.Key); err != nil {
 			return err
 		} else if !kept {
 			return errVersionGone
 		}
 	}
-	typ, id := "settings", uuid.Nil
+	topic, id := live.Settings, uuid.Nil
 	err = s.library.Change(ctx, func(tx *store.Tx) error {
 		act, err := claimUndo(ctx, tx, activityID)
 		if err != nil {
@@ -68,16 +70,17 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return undoSetting(ctx, tx, act)
 		}
 		id = *act.EntityID
-		typ, err = undoEntity(ctx, tx, id, act)
+		typ, err := undoEntity(ctx, tx, id, act)
+		topic = live.Topic(typ)
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	if typ == "file" {
+	if topic == live.Topic(domain.TypeFile) {
 		s.nudgeFiles()
 	}
-	s.publish(typ, id, nil, "undone")
+	s.announce(topic, id, nil, live.Undone)
 	return nil
 }
 
@@ -95,14 +98,14 @@ func claimUndo(ctx context.Context, tx *store.Tx, id uuid.UUID) (*domain.Activit
 }
 
 func undoSetting(ctx context.Context, tx *store.Tx, act *domain.Activity) error {
-	key, _ := act.Changes["setting"].(string)
-	if !allowedSettings[key] {
+	changes := domain.Read[domain.Changes](act.Changes)
+	if _, known := knownSettings[changes.Setting]; !known {
 		return errCannotUndo
 	}
-	return changeSetting(ctx, tx, key, act.Changes["before"])
+	return changeSetting(ctx, tx, changes.Setting, changes.Before)
 }
 
-func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Activity) (string, error) {
+func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Activity) (domain.Type, error) {
 	cur, err := tx.GetEntity(ctx, id, true)
 	if err != nil {
 		return "", err
@@ -119,41 +122,29 @@ func undoEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, act *domain.Act
 		_, err := restore(ctx, tx, id, &act.ID)
 		return cur.Type, err
 	case domain.ActionUpdated:
-		if restored, _ := act.Changes["restored"].(bool); restored {
+		changes := domain.Read[domain.Changes](act.Changes)
+		switch {
+		case changes.Restored:
 			return cur.Type, trash(ctx, tx, cur)
-		}
-		if raw, ok := act.Changes["tracks_before"].([]any); ok {
-			return cur.Type, undoMembers(ctx, tx, cur, tracksOf, slotsBefore(raw))
-		}
-		if raw, ok := act.Changes["series_before"].([]any); ok {
-			return cur.Type, undoMembers(ctx, tx, cur, titlesOf, slotsBefore(raw))
-		}
-		if before, ok := act.Changes["content_before"].(map[string]any); ok {
-			return cur.Type, undoFileContent(ctx, tx, cur, before)
+		case changes.TracksBefore != nil:
+			return cur.Type, undoMembers(ctx, tx, cur, tracksOf, slotsBefore(changes.TracksBefore))
+		case changes.SeriesBefore != nil:
+			return cur.Type, undoMembers(ctx, tx, cur, titlesOf, slotsBefore(changes.SeriesBefore))
+		case changes.ContentBefore != nil:
+			return cur.Type, undoFileContent(ctx, tx, cur, *changes.ContentBefore)
 		}
 		return cur.Type, undoEdit(ctx, tx, cur, act)
 	}
 	return cur.Type, errCannotUndo
 }
 
-func slotsBefore(raw []any) []slot {
-	out := make([]slot, 0, len(raw))
-	for i, v := range raw {
-		sl := slot{pos: float64(i + 1)}
-		idStr, _ := v.(string)
-		if m, ok := v.(map[string]any); ok {
-			idStr, _ = m["id"].(string)
-			sl.label, _ = m["label"].(string)
-			if p, ok := m["position"].(float64); ok {
-				sl.pos = p
-			}
+func slotsBefore(before []domain.MemberBefore) []slot {
+	out := make([]slot, len(before))
+	for i, m := range before {
+		out[i] = slot{id: m.ID, label: m.Label, pos: float64(i + 1)}
+		if m.Position != nil {
+			out[i].pos = *m.Position
 		}
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			continue
-		}
-		sl.id = id
-		out = append(out, sl)
 	}
 	return out
 }
@@ -201,9 +192,10 @@ func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain
 	if err := tx.UpdateEntity(ctx, cur, nil); err != nil {
 		return err
 	}
-	changes := map[string]any{"type": cur.Type, "title": cur.Title, "before": was}
-	if fields, ok := act.Changes[metadataBefore].(map[string]any); ok {
-		if changes[metadataBefore], err = patchMetadata(ctx, tx, cur.ID, fields); err != nil {
+	changes := subject(cur)
+	changes.Before = was
+	if fields := domain.Read[domain.Changes](act.Changes).MetadataBefore; fields != nil {
+		if changes.MetadataBefore, err = patchMetadata(ctx, tx, cur.ID, fields); err != nil {
 			return err
 		}
 	}
@@ -254,13 +246,12 @@ func withoutEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *dom
 }
 
 func snapshotIn(act *domain.Activity) (snap entitySnapshot, ok bool) {
-	b, err := json.Marshal(act.Changes["before"])
-	return snap, err == nil && act.Changes["before"] != nil && json.Unmarshal(b, &snap) == nil
+	before := domain.Read[domain.Changes](act.Changes).Before
+	b, err := json.Marshal(before)
+	return snap, err == nil && before != nil && json.Unmarshal(b, &snap) == nil
 }
 
 func same[T comparable](a, b *T) bool { return a == b || (a != nil && b != nil && *a == *b) }
-
-const metadataBefore = "metadata_before"
 
 func patchMetadata(ctx context.Context, tx *store.Tx, id uuid.UUID, fields map[string]any) (was map[string]any, err error) {
 	was = map[string]any{}

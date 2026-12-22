@@ -111,7 +111,7 @@ func TestAITokenCannotManageTheAccount(t *testing.T) {
 		{http.MethodGet, "/api/v1/account/sessions", nil},
 		{http.MethodGet, "/api/v1/export", nil},
 		{http.MethodPost, "/api/v1/system/update", nil},
-		{http.MethodPost, "/oauth/authorize", map[string]string{"name": "x"}},
+		{http.MethodPost, "/oauth/authorize", map[string]string{"client_id": "x", "redirect_uri": "https://example.com/back", "scope": "read", "code_challenge": "x"}},
 	} {
 		if got := o.status(c.method, c.path, c.body, nil, created.Token); got != http.StatusForbidden {
 			t.Errorf("AI token %s %s: status %d, want 403", c.method, c.path, got)
@@ -241,7 +241,7 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 			t.Fatalf("create public: %v", err)
 		}
 	}
-	page, err := svc.ListEntities(actx, domain.ListFilter{Types: []string{"note"}, Limit: 2})
+	page, err := svc.ListEntities(actx, domain.ListFilter{Types: []domain.Type{"note"}, Limit: 2})
 	if err != nil {
 		t.Fatalf("AI list: %v", err)
 	}
@@ -258,10 +258,10 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 func TestAICannotUndoTheOwnersChangeToAnOwnerOnlySetting(t *testing.T) {
 	svc, _ := newTestService(t)
 	uctx, actx := userCtx("owner"), aiCtx("Claude")
-	if err := svc.UpdateSetting(uctx, "allow_ai_updates", true); err != nil {
+	if err := svc.UpdateSettings(uctx, service.SettingsChange{AllowAIUpdates: new(true)}); err != nil {
 		t.Fatalf("turn on: %v", err)
 	}
-	if err := svc.UpdateSetting(uctx, "allow_ai_updates", false); err != nil {
+	if err := svc.UpdateSettings(uctx, service.SettingsChange{AllowAIUpdates: new(false)}); err != nil {
 		t.Fatalf("turn off: %v", err)
 	}
 	acts, err := svc.ListActivity(uctx, nil, domain.ActionUpdated, 1, 0)
@@ -271,7 +271,7 @@ func TestAICannotUndoTheOwnersChangeToAnOwnerOnlySetting(t *testing.T) {
 	if err := svc.UndoActivity(actx, acts[0].ID); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("AI undid the owner turning off updates by AI: %v", err)
 	}
-	if svc.GetSettingBool(uctx, "allow_ai_updates") {
+	if set, err := svc.GetSettings(uctx); err != nil || set.AllowAIUpdates {
 		t.Fatal("updates by AI are back on")
 	}
 }
@@ -343,7 +343,7 @@ func TestAIRelationsLeaveOutLockedAndTrashedItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, other := range []uuid.UUID{locked.ID, trashed.ID, visible.ID} {
-		if err := svc.LinkEntities(uctx, note.ID, other, "", ""); err != nil {
+		if err := svc.LinkEntities(uctx, note.ID, other, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

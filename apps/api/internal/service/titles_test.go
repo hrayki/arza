@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -21,7 +22,8 @@ func (l *testLibrary) episodes() string {
 
 func TestARefreshNeverBringsBackEpisodesThatWereDeleted(t *testing.T) {
 	l := newLibrary(t)
-	show := &catalog.Title{Provider: "shelf", ID: "1", Title: "Severance", AirStatus: "Running", Episodes: []catalog.Episode{
+	details := &domain.ShowMetadata{AirStatus: "Running"}
+	show := &catalog.Title{ID: "1", Title: "Severance", Details: details, Episodes: []catalog.Episode{
 		{ID: "11", Season: 1, Number: 1, Title: "One"}, {ID: "12", Season: 1, Number: 2, Title: "Two"},
 	}}
 	l.catalogs = []catalog.Provider{&shelf{kind: catalog.KindShow, title: func() *catalog.Title { return show }}}
@@ -43,7 +45,7 @@ func TestARefreshNeverBringsBackEpisodesThatWereDeleted(t *testing.T) {
 		t.Fatal("the trash wasn't emptied")
 	}
 	show.Episodes = append(show.Episodes, catalog.Episode{ID: "13", Season: 1, Number: 3, Title: "Three"})
-	show.AirStatus = "Ended"
+	details.AirStatus = "Ended"
 	if added := refresh(); added != 1 || l.episodes() != "One Three" {
 		t.Fatalf("once episode two left the trash a refresh added %d: %s", added, l.episodes())
 	}
@@ -54,7 +56,7 @@ func TestARefreshNeverBringsBackEpisodesThatWereDeleted(t *testing.T) {
 
 func TestARefreshThatFindsNothingNewIsNotAChange(t *testing.T) {
 	l := newLibrary(t)
-	show := &catalog.Title{Provider: "shelf", ID: "1", Title: "Severance", Episodes: []catalog.Episode{{ID: "11", Season: 1, Number: 1, Title: "One"}}}
+	show := &catalog.Title{ID: "1", Title: "Severance", Details: &domain.ShowMetadata{}, Episodes: []catalog.Episode{{ID: "11", Season: 1, Number: 1, Title: "One"}}}
 	l.catalogs = []catalog.Provider{&shelf{kind: catalog.KindShow, title: func() *catalog.Title { return show }}}
 	e, _, err := l.AddCatalogTitle(owner, catalog.KindShow, "1", "")
 	l.ok(err)
@@ -73,7 +75,7 @@ func TestATitleAddedTwiceAtOnceIsAddedOnce(t *testing.T) {
 	l.catalogs = []catalog.Provider{&shelf{kind: catalog.KindMovie, title: func() *catalog.Title {
 		fetching.Done()
 		fetching.Wait()
-		return &catalog.Title{Provider: "shelf", ID: "603", Title: "The Matrix"}
+		return &catalog.Title{ID: "603", Title: "The Matrix", Details: &domain.MovieMetadata{}}
 	}}}
 	var adding sync.WaitGroup
 	outcomes := make([]string, 2)
@@ -96,7 +98,7 @@ func TestUndoingANewEditionBringsBackTheOldOnesDetails(t *testing.T) {
 	l := newLibrary(t)
 	l.catalogs = []catalog.Provider{&shelf{kind: catalog.KindBook,
 		title: func() *catalog.Title {
-			return &catalog.Title{Provider: "shelf", ID: "OL1W", Title: "Mort", Pages: 272, ISBN: "0575041714"}
+			return &catalog.Title{ID: "OL1W", Title: "Mort", Details: &domain.BookMetadata{Pages: 272, ISBN: "0575041714"}}
 		},
 		edition: &catalog.Edition{ID: "OL2M", Title: "Gevatter Tod", Pages: 320, Publisher: "Heyne", Published: "June 1990"},
 	}}
@@ -151,7 +153,7 @@ func TestUndoIsRecordedAndCanBeUndone(t *testing.T) {
 		t.Fatalf("the folder came back without what was in it: %+v", back)
 	}
 
-	l.ok(l.UpdateSetting(owner, "theme", "dark"))
+	l.ok(l.UpdateSettings(owner, SettingsChange{Theme: new(ThemeDark)}))
 	setting := l.one(`SELECT id FROM activity WHERE entity_id IS NULL ORDER BY created_at DESC LIMIT 1`)
 	l.ok(l.UndoActivity(owner, mustID(t, setting)))
 	if n := l.one(`SELECT count(*) FROM activity WHERE entity_id IS NULL`); n != "2" {
@@ -164,7 +166,7 @@ func TestUpNextFollowsTheOwnersDay(t *testing.T) {
 		l := newLibrary(t)
 		defer l.db.Close()
 		l.catalogs = []catalog.Provider{&shelf{kind: catalog.KindShow, title: func() *catalog.Title {
-			return &catalog.Title{Provider: "shelf", ID: "1", Title: "Severance", Episodes: []catalog.Episode{
+			return &catalog.Title{ID: "1", Title: "Severance", Details: &domain.ShowMetadata{}, Episodes: []catalog.Episode{
 				{ID: "11", Season: 1, Number: 1, Title: "Tomorrow", Aired: "2000-01-01"}, {ID: "12", Season: 1, Number: 2, Title: "Out", Aired: "1999-12-20"},
 			}}
 		}}}
@@ -172,7 +174,7 @@ func TestUpNextFollowsTheOwnersDay(t *testing.T) {
 		l.ok(err)
 		aired := map[string]int{"America/New_York": 1, "Europe/Lisbon": 2}
 		for zone, want := range map[string]string{"America/New_York": "Out", "Europe/Lisbon": "Tomorrow"} {
-			l.ok(l.UpdateSetting(owner, "time_zone", zone))
+			l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new(zone)}))
 			counts, err := l.CountShows(owner)
 			l.ok(err)
 			if len(counts) != 1 || counts[0].Aired != aired[zone] {
@@ -201,7 +203,7 @@ func TestReminders(t *testing.T) {
 		"written down minutes after it was due": {due.Add(5 * time.Minute), due.Add(6 * time.Minute), 1},
 	} {
 		l := newLibrary(t)
-		l.ok(l.UpdateSetting(owner, "time_zone", "Asia/Tokyo"))
+		l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("Asia/Tokyo")}))
 		task := l.item("task", "Call", map[string]any{"due_date": "2026-03-02", "due_time": "18:00"})
 		l.sql(`UPDATE entities SET updated_at = ? WHERE id = ?`, domain.Timestamp(c.changed), task.ID.String())
 		for range 3 {
@@ -233,14 +235,14 @@ func TestAReminderThatWasNotStoredIsTriedAgain(t *testing.T) {
 
 func TestTheScheduleFollowsTheOwnersZone(t *testing.T) {
 	l := newLibrary(t)
-	l.ok(l.UpdateSetting(owner, "time_zone", "Europe/Berlin"))
+	l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("Europe/Berlin")}))
 	l.item("event", "Class", map[string]any{"start": "2026-10-19T07:00:00Z", "end": "2026-10-19T08:00:00Z", "repeat": "weekly"})
 	l.item("event", "Late show", map[string]any{"start": "2026-10-31T23:30:00Z", "end": "2026-11-01T00:30:00Z"})
 	list, err := l.ListSchedule(owner, "2026-10-26", "2026-11-01", "America/New_York")
 	l.ok(err)
 	var got []string
 	for _, item := range list {
-		got = append(got, item.Date+" "+item.Start+" "+item.Title)
+		got = append(got, fmt.Sprint(item.Date, " ", item.Start, " ", item.Item.Title))
 	}
 	want := "2026-10-26 2026-10-26T08:00:00Z Class, 2026-11-01 2026-10-31T23:30:00Z Late show"
 	if s := strings.Join(got, ", "); s != want {
@@ -250,7 +252,7 @@ func TestTheScheduleFollowsTheOwnersZone(t *testing.T) {
 
 func TestPhotosBelongToTheYearTheOwnerTookThem(t *testing.T) {
 	l := newLibrary(t)
-	l.ok(l.UpdateSetting(owner, "time_zone", "America/New_York"))
+	l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("America/New_York")}))
 	photo := l.read(l.upload("eve.png", picture(t, 40, 30)).ID)
 	l.sql(`UPDATE entities SET metadata = json_set(metadata, '$.taken_at', '2020-01-01T03:00:00.000000000Z') WHERE id = ?`, photo.ID.String())
 	page, err := l.ListPhotos(owner, PhotosQuery{Year: 2019})
@@ -284,7 +286,7 @@ func TestMaintenanceRepairsTheSearchIndex(t *testing.T) {
 func TestARepeatingTaskKeepsItsDay(t *testing.T) {
 	l := newLibrary(t)
 	rent := l.item("task", "Pay rent", map[string]any{"due_date": "2027-01-31", "repeat": "monthly"})
-	complete := func(due, want string) {
+	complete := func(due domain.Date, want string) {
 		t.Helper()
 		e, err := l.CompleteTask(owner, rent.ID, true, due)
 		l.ok(err)

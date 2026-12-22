@@ -343,23 +343,23 @@ func (o *OpenLibrary) Fetch(ctx context.Context, kind Kind, id string) (*Title, 
 	_ = o.get(ctx, "/works/"+id+".json", nil, &work)
 	wg.Wait()
 
-	t := &Title{
-		Provider: o.Name(), ID: id, Kind: KindBook, Title: d.Title, Year: d.year(births),
-		Overview: cleanOverview(olText(work.Description)), Poster: d.cover(), Authors: d.AuthorName, Pages: d.Pages,
-		Genres: cleanSubjects(d.Subject), Attribution: olAttribution, Series: d.series(), Extra: map[string]any{},
+	book := &domain.BookMetadata{
+		TitleMetadata: domain.TitleMetadata{
+			Year: d.year(births), Overview: cleanOverview(olText(work.Description)), Authors: d.AuthorName,
+			Genres: cleanSubjects(d.Subject), Attribution: olAttribution,
+		},
+		Pages: d.Pages,
 	}
 	if len(d.ISBN) > 0 {
-		t.ISBN = preferISBN13(d.ISBN)
+		book.ISBN = preferISBN13(d.ISBN)
 	}
+	d.series().addTo(book.Common())
 	p, ok := o.picks.get(id)
 	if !ok {
 		p = d.pick(nil, func(string, []string) bool { return false })
 	}
-	t.Title = p.Title
-	t.Poster = firstNonEmpty(p.Cover, t.Poster)
-	t.ISBN = firstNonEmpty(p.ISBN, t.ISBN)
-	t.Series.addTo(t.Extra)
-	return t, nil
+	book.ISBN = firstNonEmpty(p.ISBN, book.ISBN)
+	return &Title{ID: id, Title: p.Title, Poster: firstNonEmpty(p.Cover, d.cover()), Details: book}, nil
 }
 
 func olText(raw json.RawMessage) string {

@@ -11,14 +11,14 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Tx) UpsertRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string, pos *float64) error {
+func (q *Tx) UpsertRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType domain.RelationType, label string, pos *float64) error {
 	if err := q.reach(ctx, sourceID, targetID); err != nil {
 		return err
 	}
 	return q.putRelation(ctx, sourceID, targetID, relType, label, pos)
 }
 
-func (q *Tx) putRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string, pos *float64) error {
+func (q *Tx) putRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType domain.RelationType, label string, pos *float64) error {
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO relations (id, source_id, target_id, type, position, label, created_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -30,7 +30,7 @@ func (q *Tx) putRelation(ctx context.Context, sourceID, targetID uuid.UUID, relT
 	return q.syncSearch(ctx, targetID)
 }
 
-func (q *Tx) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
+func (q *Tx) DeleteRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType domain.RelationType) error {
 	if err := q.reach(ctx, sourceID, targetID); err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (q *Queries) relations(ctx context.Context, where string, args ...any) ([]d
 	return out, rows.Err()
 }
 
-func (q *Queries) GetRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (*domain.Relation, error) {
+func (q *Queries) GetRelation(ctx context.Context, sourceID, targetID uuid.UUID, relType domain.RelationType) (*domain.Relation, error) {
 	found, err := q.relations(ctx, `r.source_id = ? AND r.target_id = ? AND r.type = ?`, sourceID.String(), targetID.String(), relType)
 	if err != nil {
 		return nil, err
@@ -88,7 +88,7 @@ func (q *Queries) GetRelation(ctx context.Context, sourceID, targetID uuid.UUID,
 	return &found[0], nil
 }
 
-func (q *Queries) ListRelationsByType(ctx context.Context, relType string) ([]domain.Relation, error) {
+func (q *Queries) ListRelationsByType(ctx context.Context, relType domain.RelationType) ([]domain.Relation, error) {
 	return q.relations(ctx, `r.type = ? AND s.deleted_at IS NULL AND t.deleted_at IS NULL`, relType)
 }
 
@@ -108,7 +108,7 @@ type Member struct {
 	Hidden   bool
 }
 
-func (q *Tx) Members(ctx context.Context, listID uuid.UUID, relType string) ([]Member, error) {
+func (q *Tx) Members(ctx context.Context, listID uuid.UUID, relType domain.RelationType) ([]Member, error) {
 	if err := q.reach(ctx, listID); err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (q *Tx) Members(ctx context.Context, listID uuid.UUID, relType string) ([]M
 
 var errHiddenMember = errors.New("a change to a list has to keep the members its author can't see")
 
-func (q *Tx) ReplaceMembers(ctx context.Context, listID uuid.UUID, relType string, members []Member) error {
+func (q *Tx) ReplaceMembers(ctx context.Context, listID uuid.UUID, relType domain.RelationType, members []Member) error {
 	old, err := q.Members(ctx, listID, relType)
 	if err != nil {
 		return err

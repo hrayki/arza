@@ -22,15 +22,15 @@ func listedItems(ctx context.Context, svc *service.Service, items []domain.Entit
 
 type confirmation struct {
 	ID        uuid.UUID      `json:"id"`
-	Type      string         `json:"type"`
+	Type      domain.Type    `json:"type"`
 	Title     string         `json:"title"`
 	Changed   map[string]any `json:"changed,omitempty"`
 	BodyChars *int           `json:"body_chars,omitempty"`
 	ParentID  *uuid.UUID     `json:"parent_id,omitempty"`
-	Mime      any            `json:"mime,omitempty"`
-	Size      any            `json:"size,omitempty"`
-	Year      any            `json:"year,omitempty"`
-	Pages     any            `json:"pages,omitempty"`
+	Mime      string         `json:"mime,omitempty"`
+	Size      int64          `json:"size,omitempty"`
+	Year      int            `json:"year,omitempty"`
+	Pages     int            `json:"pages,omitempty"`
 	Version   int            `json:"version,omitempty"`
 	Duplicate bool           `json:"duplicate,omitempty"`
 }
@@ -40,8 +40,8 @@ func brief(e *domain.Entity) *confirmation {
 }
 
 func fileBrief(e *domain.Entity) *confirmation {
-	out := brief(e)
-	out.ParentID, out.Mime, out.Size = e.ParentID, e.Metadata["mime"], e.Metadata["size"]
+	out, file := brief(e), domain.Read[domain.FileMetadata](e.Metadata)
+	out.ParentID, out.Mime, out.Size = e.ParentID, file.Mime, file.Size
 	return out
 }
 
@@ -60,18 +60,21 @@ func changed(e *domain.Entity, title *string, props map[string]any) *confirmatio
 	return out
 }
 
-func summaryBrief(it domain.EntitySummary) map[string]any {
-	out := map[string]any{"id": it.ID, "type": it.Type, "title": it.Title}
-	if st, _ := it.Properties["status"].(string); st != "" {
-		out["status"] = st
-	}
+func confirmed(e *domain.Entity, properties any) *confirmation {
+	out := brief(e)
+	out.Changed = domain.Fields(properties)
 	return out
 }
 
-func episodeBrief(ep domain.EntitySummary) map[string]any {
-	out := map[string]any{"id": ep.ID, "title": ep.Title, "season": ep.Properties["season"], "number": ep.Properties["number"]}
-	if aired, _ := ep.Metadata["aired"].(string); aired != "" {
-		out["aired"] = aired
-	}
-	return out
+type episodeRow struct {
+	ID     uuid.UUID   `json:"id"`
+	Title  string      `json:"title"`
+	Season int         `json:"season"`
+	Number int         `json:"number"`
+	Aired  domain.Date `json:"aired,omitempty"`
+}
+
+func episodeBrief(ep domain.EntitySummary) *episodeRow {
+	about := domain.Read[domain.EpisodeProperties](ep.Properties)
+	return &episodeRow{ID: ep.ID, Title: ep.Title, Season: about.Season, Number: about.Number, Aired: domain.Read[domain.EpisodeMetadata](ep.Metadata).Aired}
 }

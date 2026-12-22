@@ -4,10 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"reflect"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/hrayki/arza/apps/api/internal/catalog"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
@@ -19,7 +23,28 @@ type reply struct {
 	viewData func() (mcp.Meta, error)
 }
 
+var closedSets = map[reflect.Type]*jsonschema.Schema{
+	reflect.TypeFor[domain.Type]():   oneOf[domain.Type](),
+	reflect.TypeFor[domain.Status](): oneOf[domain.Status](),
+	reflect.TypeFor[catalog.Kind]():  oneOf[catalog.Kind](),
+	reflect.TypeFor[service.Theme](): oneOf[service.Theme](),
+}
+
+func oneOf[T domain.Enum]() *jsonschema.Schema {
+	var zero T
+	s := &jsonschema.Schema{Type: "string"}
+	for _, v := range zero.Values() {
+		s.Enum = append(s.Enum, v)
+	}
+	return s
+}
+
 func add[In any](s *mcp.Server, svc *service.Service, tool *mcp.Tool, do func(ctx context.Context, in In) (any, error)) {
+	schema, err := jsonschema.For[In](&jsonschema.ForOptions{TypeSchemas: closedSets})
+	if err != nil {
+		panic(fmt.Sprintf("describe %s: %v", tool.Name, err))
+	}
+	tool.InputSchema = schema
 	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		out, err := do(ctx, in)
 		if err != nil {

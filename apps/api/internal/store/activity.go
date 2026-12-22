@@ -12,12 +12,12 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Tx) Record(ctx context.Context, entityID *uuid.UUID, action string, changes map[string]any) error {
+func (q *Tx) Record(ctx context.Context, entityID *uuid.UUID, action domain.Action, changes domain.Changes) error {
 	var eid any
 	if entityID != nil {
 		eid = entityID.String()
 	}
-	raw, err := objectJSON(changes)
+	raw, err := objectJSON(domain.Fields(changes))
 	if err != nil {
 		return err
 	}
@@ -33,7 +33,7 @@ func (q *Queries) seesActivity() string {
 	if q.who.SeesLocked() {
 		return "1"
 	}
-	cond := `a.action != '` + domain.ActionFetched + `' AND (a.entity_id IS NULL OR ` + q.seesID("a.entity_id") + `)`
+	cond := `a.action != '` + string(domain.ActionFetched) + `' AND (a.entity_id IS NULL OR ` + q.seesID("a.entity_id") + `)`
 	for _, path := range []string{"$.target", "$.before.parent_id", "$.after.parent_id"} {
 		id := `json_extract(a.changes_json, '` + path + `')`
 		cond += ` AND (` + id + ` IS NULL OR ` + q.seesID(id) + `)`
@@ -123,7 +123,7 @@ func mentions(a *domain.Activity, keep func(id uuid.UUID) bool) {
 	}
 }
 
-func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, action string, limit, offset int) ([]domain.Activity, error) {
+func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, action domain.Action, limit, offset int) ([]domain.Activity, error) {
 	if limit <= 0 {
 		limit = 50
 	}

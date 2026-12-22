@@ -73,16 +73,16 @@ func (w *Whole) EachItem(ctx context.Context, use func(domain.Entity) error) err
 	return each(ctx, w, use, scanItem, `SELECT `+entityColumns+` FROM entities e ORDER BY e.id`)
 }
 
-func (w *Whole) LiveTypes(ctx context.Context) ([]string, error) {
-	var types []string
-	err := each(ctx, w, func(typ string) error {
+func (w *Whole) LiveTypes(ctx context.Context) ([]domain.Type, error) {
+	var types []domain.Type
+	err := each(ctx, w, func(typ domain.Type) error {
 		types = append(types, typ)
 		return nil
-	}, func(rows *sql.Rows, typ *string) error { return rows.Scan(typ) }, `SELECT DISTINCT type FROM entities WHERE deleted_at IS NULL ORDER BY type`)
+	}, func(rows *sql.Rows, typ *domain.Type) error { return rows.Scan(typ) }, `SELECT DISTINCT type FROM entities WHERE deleted_at IS NULL ORDER BY type`)
 	return types, err
 }
 
-func (w *Whole) EachLiveItemOf(ctx context.Context, typ string, use func(domain.Entity) error) error {
+func (w *Whole) EachLiveItemOf(ctx context.Context, typ domain.Type, use func(domain.Entity) error) error {
 	return each(ctx, w, use, scanItem, `SELECT `+entityColumns+` FROM entities e WHERE e.type = ? AND e.deleted_at IS NULL ORDER BY e.id`, typ)
 }
 
@@ -143,7 +143,7 @@ func (q *Admin) InAnyOrder(ctx context.Context) error {
 }
 
 type KnownItem struct {
-	Type    string
+	Type    domain.Type
 	Trashed bool
 }
 

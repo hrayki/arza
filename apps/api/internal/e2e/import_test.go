@@ -146,8 +146,8 @@ func TestExportWithRemovedTypesAndFieldsImportsTheRest(t *testing.T) {
 	if err != nil || res.Imported != 3 || leftOut(res) != want {
 		t.Fatalf("imported %+v, want the file, the note and the event: %v", res, err)
 	}
-	if theme, err := svc.GetSettings(ctx); err != nil || theme["theme"] != "dark" {
-		t.Fatalf("the settings: %v %v, want the dark theme", theme, err)
+	if set, err := svc.GetSettings(ctx); err != nil || set.Theme != service.ThemeDark {
+		t.Fatalf("the settings: %+v %v, want the dark theme", set, err)
 	}
 	if got := readVariant(t, svc, ctx, receipt, "content"); string(got) != "oat milk" {
 		t.Fatalf("the file attached to a transaction holds %q", got)

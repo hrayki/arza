@@ -73,7 +73,7 @@ func connect(t *testing.T, svc *service.Service, canWrite, apps bool) *mcp.Clien
 	return s
 }
 
-func create(t *testing.T, svc *service.Service, typ, title string, props map[string]any) *domain.Entity {
+func create(t *testing.T, svc *service.Service, typ domain.Type, title string, props map[string]any) *domain.Entity {
 	t.Helper()
 	e, err := svc.CreateEntity(owner, service.CreateEntityInput{Type: typ, Title: title, Properties: props})
 	if err != nil {
@@ -204,7 +204,7 @@ func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	ser := create(t, svc, "series", "Trilogy", map[string]any{"kind": "book"})
-	entries := []service.SeriesEntryInput{{ID: books[0].ID, Label: "Book 1"}, {ID: books[1].ID}, {ID: books[2].ID}}
+	entries := []service.SeriesEntry{{ID: books[0].ID, Label: "Book 1"}, {ID: books[1].ID}, {ID: books[2].ID}}
 	if _, err := svc.SetSeriesItems(owner, ser.ID, entries); err != nil {
 		t.Fatal(err)
 	}

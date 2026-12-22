@@ -15,7 +15,7 @@ func day(s string) time.Time {
 func dates(items []ScheduleItem) []string {
 	out := []string{}
 	for _, it := range items {
-		out = append(out, it.Date)
+		out = append(out, string(it.Date))
 	}
 	return out
 }

@@ -60,7 +60,7 @@ func (c *caller) sample(typ reflect.Type, turn int) reflect.Value {
 	case reflect.Float64:
 		v.SetFloat(1)
 	case reflect.String:
-		words := []string{"note", "music", domain.RelationInSeries, "harbor", "habror", "series", "created", domain.RelationInPlaylist, "read_only"}
+		words := []string{"note", "music", string(domain.RelationInSeries), "harbor", "habror", "series", "created", string(domain.RelationInPlaylist), "read_only"}
 		v.SetString(words[turn%len(words)])
 	case reflect.Pointer:
 		v.Set(reflect.New(typ.Elem()))

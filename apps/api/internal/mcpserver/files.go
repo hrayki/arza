@@ -175,7 +175,9 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 			return nil, err
 		}
 		entries := info.ArchiveEntries
-		info.Tags, _ = clipped(info.Tags, 500, 20).(map[string]any)
+		for name, value := range info.Tags {
+			info.Tags[name] = clip(value, 500)
+		}
 		page := inspected{FileInspection: info, ArchiveTotal: len(entries)}
 		if page.ArchiveEntries, err = fitting(after(entries, offset), maxAnswer/2); err != nil {
 			return nil, err

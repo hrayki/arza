@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,10 +13,10 @@ import (
 
 func registerHistory(s *mcp.Server, svc *service.Service) {
 	type listTrashIn struct {
-		Types  []string `json:"types,omitempty"`
-		Limit  int      `json:"limit,omitempty" jsonschema:"Default 50, at most 100"`
-		Offset int      `json:"offset,omitempty" jsonschema:"Items to skip"`
-		Detail bool     `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
+		Types  []domain.Type `json:"types,omitempty"`
+		Limit  int           `json:"limit,omitempty" jsonschema:"Default 50, at most 100"`
+		Offset int           `json:"offset,omitempty" jsonschema:"Items to skip"`
+		Detail bool          `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "list_trash",
@@ -93,29 +92,31 @@ func registerHistory(s *mcp.Server, svc *service.Service) {
 }
 
 type activityRow struct {
-	ID      uuid.UUID  `json:"id"`
-	At      time.Time  `json:"at"`
-	By      string     `json:"by"`
-	Action  string     `json:"action"`
-	Type    any        `json:"type,omitempty"`
-	Title   any        `json:"title,omitempty"`
-	ItemID  *uuid.UUID `json:"item_id,omitempty"`
-	Undone  bool       `json:"undone,omitempty"`
-	Changes any        `json:"changes,omitempty"`
+	ID      uuid.UUID      `json:"id"`
+	At      time.Time      `json:"at"`
+	By      string         `json:"by"`
+	Action  domain.Action  `json:"action"`
+	Type    domain.Subject `json:"type,omitempty"`
+	Title   any            `json:"title,omitempty"`
+	ItemID  *uuid.UUID     `json:"item_id,omitempty"`
+	Undone  bool           `json:"undone,omitempty"`
+	Changes any            `json:"changes,omitempty"`
 }
 
 func activityRowOf(a domain.Activity) activityRow {
+	changes := domain.Read[domain.Changes](a.Changes)
 	row := activityRow{
 		ID: a.ID, At: a.CreatedAt, By: a.ActorLabel, Action: a.Action, ItemID: a.EntityID, Undone: a.UndoneAt != nil,
-		Type: a.Changes["type"], Title: clipped(a.Changes["title"], 100, 1),
+		Type: changes.Type,
 	}
 	if a.ActorKind != domain.ActorClient {
 		row.By = string(a.ActorKind)
 	}
-	rest := maps.Clone(a.Changes)
-	delete(rest, "type")
-	delete(rest, "title")
-	if len(rest) > 0 {
+	if changes.Title != "" {
+		row.Title = clipped(changes.Title, 100, 1)
+	}
+	changes.Type, changes.Title = "", ""
+	if rest := domain.Fields(changes); len(rest) > 0 {
 		row.Changes = clipped(rest, 100, 3)
 	}
 	return row

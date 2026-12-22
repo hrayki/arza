@@ -218,7 +218,7 @@ func (q *Admin) PurgeExpiredAccess(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-func (q *Queries) FindByTitle(ctx context.Context, typ, title string) (uuid.UUID, bool, error) {
+func (q *Queries) FindByTitle(ctx context.Context, typ domain.Type, title string) (uuid.UUID, bool, error) {
 	rows, err := q.db.QueryContext(ctx,
 		`SELECT e.id, e.title FROM entities e WHERE e.type = ? AND e.deleted_at IS NULL AND `+q.sees("e")+` ORDER BY e.created_at, e.id`, typ)
 	if err != nil {

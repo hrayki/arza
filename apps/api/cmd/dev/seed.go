@@ -64,17 +64,17 @@ func writeContents(ctx context.Context, st *store.Store, dir string) error {
 	at := 0
 	return st.Frozen(ctx, func(lib *store.Whole) error {
 		return lib.EachItem(ctx, func(e domain.Entity) error {
-			if e.Type != "file" {
+			if e.Type != domain.TypeFile {
 				return nil
 			}
 			at++
 			from := text
-			if e.Metadata["kind"] == "image" {
+			file := domain.Read[domain.FileMetadata](e.Metadata)
+			if file.Kind == domain.FileImage {
 				from = pictures[at%len(pictures)]
 			}
-			for _, field := range []string{"key", "thumb"} {
-				key, ok := e.Metadata[field].(string)
-				if !ok {
+			for _, key := range []string{file.Key, file.Thumb} {
+				if key == "" {
 					continue
 				}
 				to := filepath.Join(dir, filepath.FromSlash(key))
