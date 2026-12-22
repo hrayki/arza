@@ -276,10 +276,17 @@ func (q *Queries) listed(f domain.ListFilter) (string, []any) {
 	return from + ` AND ` + visible, args
 }
 
-func (q *Queries) NewestIDs(ctx context.Context, f domain.ListFilter) ([]uuid.UUID, error) {
-	f.Newest = true
+func (q *Queries) FileIDs(ctx context.Context, f domain.ListFilter, sort domain.FileSort) ([]uuid.UUID, error) {
+	f.Types, f.Newest = []domain.Type{domain.TypeFile}, true
 	from, args := q.listed(f)
-	return scanIDs(q.db.QueryContext(ctx, `SELECT e.id`+from+` ORDER BY e.id DESC`, args...))
+	order := `e.id DESC`
+	switch sort {
+	case domain.SortName:
+		order = `e.title COLLATE NOCASE, e.id`
+	case domain.SortLargest:
+		order = `json_extract(e.metadata, '$.size') DESC, e.id DESC`
+	}
+	return scanIDs(q.db.QueryContext(ctx, `SELECT e.id`+from+` ORDER BY `+order, args...))
 }
 
 func (q *Queries) ListEntities(ctx context.Context, f domain.ListFilter) ([]domain.EntitySummary, error) {

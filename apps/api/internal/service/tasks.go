@@ -17,17 +17,30 @@ type TasksPage struct {
 	Total int                    `json:"total" doc:"How many tasks match, not only the ones listed here."`
 }
 
-func (s *Service) ListTasks(ctx context.Context, done bool, limit, offset int) (*TasksPage, error) {
+type TasksQuery struct {
+	Done     bool
+	When     domain.TaskWhen
+	TimeZone string
+	Limit    int
+	Offset   int
+}
+
+func (s *Service) ListTasks(ctx context.Context, q TasksQuery) (*TasksPage, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	limit, offset = pageOf(limit, offset)
-	page := &TasksPage{}
-	if page.Tasks, err = view.Tasks(ctx, done, limit, offset); err != nil {
+	zone, err := s.zoneFor(ctx, q.TimeZone)
+	if err != nil {
 		return nil, err
 	}
-	page.Total, err = view.CountTasks(ctx, done)
+	of := store.TaskFilter{Done: q.Done, When: q.When, Today: time.Now().In(zone).Format(time.DateOnly)}
+	limit, offset := pageOf(q.Limit, q.Offset)
+	page := &TasksPage{}
+	if page.Tasks, err = view.Tasks(ctx, of, limit, offset); err != nil {
+		return nil, err
+	}
+	page.Total, err = view.CountTasks(ctx, of)
 	return page, err
 }
 

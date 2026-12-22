@@ -31,8 +31,8 @@ var serviceMethods = map[caller]string{
 	theOwner: `AuthorizeOAuth ChangePassword CheckUpdate CreateAPIToken DisableTOTP EnableTOTP Events ExportReadableZip ExportZip ImportZip ListAPITokens ListOAuthGrants
 		ListSessions OAuthClientName RegisterPushDevice RevokeAPIToken RevokeOAuthGrant RevokeOtherSessions RevokeSession SetupTOTP TriggerUpdate UnregisterPushDevice`,
 	theConsole: `CountItems CreateAPITokenCLI CreatePasswordResetLink CreateSetupInvite EnsureDevAccount RunMaintenance Snapshot`,
-	readers: `CheckUpdateForAI Connections CountShows EntityLinks EntitySeries FileDownloadLink FileVariant FoldersIn GetArticleCopy GetEntity GetMusic GetSeries GetSettings Home InspectFile ListActivity ListBookEditions ListEntities ListFiles
-		ListNotifications ListPhotoDuplicates ListPhotos ListRelations ListSchedule ListSeries ListSongs ListTasks ListTrash MusicStats PhotosOnThisDay PinnedNotes ReadFileTable ReadFileText RenderPDFPages Rows
+	readers: `CheckUpdateForAI Connections CountShows EntityLinks EntitySeries FileDownloadLink FileVariant FoldersIn GetArticleCopy GetDay GetEntity GetMusic GetSeries GetSettings Home InspectFile ListActivity ListBookEditions ListEntities ListFiles ListHighlights
+		ListNotes ListNotifications ListPhotoDuplicates ListPhotos ListRelations ListSchedule ListSeries ListSongs ListTasks ListTrash MusicStats PhotoMonths PhotosOfMonth PhotosOnThisDay PinnedNotes ReadFileTable ReadFileText RenderPDFPages Rows
 		Search SearchCatalog ShowProgress SignOut TitlesInLibrary UpNext`,
 	writers: `AbortUpload AddCatalogTitle AddTitle AddTitleWith ApplyUpdate ChangeSeries CompleteTask CreateEntity CreateFileFromContent DeleteEntity
 		EditText ExtractArchiveFile ExtractPDFPages FetchFile FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast

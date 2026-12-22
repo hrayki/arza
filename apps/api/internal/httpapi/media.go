@@ -72,6 +72,9 @@ func (s *Server) registerMedia() {
 			return found, err
 		}))
 
+	huma.Register(s.api, op("listHighlights", "GET /api/v1/articles/highlights", "List what was highlighted in articles",
+		"The passages quoted in each article's words, by article, the last saved first."), read(s, s.svc.ListHighlights))
+
 	huma.Register(s.api, op("listBookEditions", "GET /api/v1/books/{id}/editions", "List a book's editions"), readOne(s, s.svc.ListBookEditions))
 
 	huma.Register(s.api, op("setBookEdition", "POST /api/v1/books/{id}/edition", "Choose a book's edition"),

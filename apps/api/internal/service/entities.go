@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -207,6 +208,9 @@ func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateE
 		if cur.Properties, err = t.ApplyProperties(cur.Properties, in.Properties); err != nil {
 			return nil, err
 		}
+		if err := keepFinishedDay(ctx, tx, t, statusOf(before.Properties), cur.Properties); err != nil {
+			return nil, err
+		}
 	}
 	if in.ClearParent {
 		cur.ParentID = nil
@@ -248,6 +252,26 @@ func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateE
 		return nil, err
 	}
 	return tx.GetEntity(ctx, id, false)
+}
+
+func keepFinishedDay(ctx context.Context, tx *store.Tx, t *domain.EntityType, was domain.Status, props map[string]any) error {
+	const finishedOn = "finished_on"
+	if _, has := t.Properties.Field(finishedOn); !has {
+		return nil
+	}
+	if statusOf(props) != domain.StatusDone {
+		delete(props, finishedOn)
+		return nil
+	}
+	if was == domain.StatusDone || props[finishedOn] != nil {
+		return nil
+	}
+	raw, err := tx.GetSettings(ctx)
+	if err != nil {
+		return err
+	}
+	props[finishedOn] = time.Now().In(zoneIn(domain.Read[Settings](raw))).Format(time.DateOnly)
+	return nil
 }
 
 type Deleted struct {

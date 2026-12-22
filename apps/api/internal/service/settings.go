@@ -86,7 +86,11 @@ func (s *Service) settings(ctx context.Context) Settings {
 }
 
 func (s *Service) ownersZone(ctx context.Context) *time.Location {
-	zone, err := time.LoadLocation(s.settings(ctx).TimeZone)
+	return zoneIn(s.settings(ctx))
+}
+
+func zoneIn(set Settings) *time.Location {
+	zone, err := time.LoadLocation(set.TimeZone)
 	if err != nil {
 		return time.UTC
 	}

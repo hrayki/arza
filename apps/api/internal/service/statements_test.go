@@ -56,7 +56,12 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 	}
 	note, book, series, show := one("note"), one("book"), one("series"), one("show")
 	reads := map[string]func(ctx context.Context) error{
-		"photos": func(ctx context.Context) error { _, err := s.ListPhotos(ctx, PhotosQuery{}); return err },
+		"photos":       func(ctx context.Context) error { _, err := s.ListPhotos(ctx, PhotosQuery{}); return err },
+		"photo months": func(ctx context.Context) error { _, err := s.PhotoMonths(ctx, PhotosQuery{}, ""); return err },
+		"a month's photos": func(ctx context.Context) error {
+			_, err := s.PhotosOfMonth(ctx, "2025-06", PhotosQuery{}, "")
+			return err
+		},
 		"favourite photos": func(ctx context.Context) error {
 			_, err := s.ListPhotos(ctx, PhotosQuery{Favourite: true, Year: 2025})
 			return err
@@ -77,22 +82,28 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 		"search":      func(ctx context.Context) error { _, err := s.Search(ctx, "harbor", nil, "", 200); return err },
 		"file search": func(ctx context.Context) error { _, err := s.Search(ctx, "harbor", nil, "text", 200); return err },
 		"files":       func(ctx context.Context) error { _, err := s.ListFiles(ctx, FilesQuery{Limit: 500}); return err },
-		"tasks":       func(ctx context.Context) error { _, err := s.ListTasks(ctx, false, 500, 0); return err },
-		"done tasks":  func(ctx context.Context) error { _, err := s.ListTasks(ctx, true, 500, 0); return err },
-		"music":       func(ctx context.Context) error { _, err := s.GetMusic(ctx); return err },
-		"songs":       func(ctx context.Context) error { _, err := s.ListSongs(ctx, SongsQuery{Limit: 500}); return err },
+		"tasks":       func(ctx context.Context) error { _, err := s.ListTasks(ctx, TasksQuery{Limit: 500}); return err },
+		"done tasks": func(ctx context.Context) error {
+			_, err := s.ListTasks(ctx, TasksQuery{Done: true, Limit: 500})
+			return err
+		},
+		"music": func(ctx context.Context) error { _, err := s.GetMusic(ctx); return err },
+		"songs": func(ctx context.Context) error { _, err := s.ListSongs(ctx, SongsQuery{Limit: 500}); return err },
 		"playlist songs": func(ctx context.Context) error {
 			_, err := s.ListSongs(ctx, SongsQuery{PlaylistID: new(domain.NewID())})
 			return err
 		},
 		"trash":        func(ctx context.Context) error { _, err := s.ListTrash(ctx, nil, 200, 0); return err },
 		"pinned notes": func(ctx context.Context) error { _, err := s.PinnedNotes(ctx); return err },
+		"notes":        func(ctx context.Context) error { _, err := s.ListNotes(ctx, nil, 200, 0); return err },
+		"highlights":   func(ctx context.Context) error { _, err := s.ListHighlights(ctx); return err },
 		"links":        func(ctx context.Context) error { _, err := s.EntityLinks(ctx, note); return err },
 		"connections":  func(ctx context.Context) error { _, err := s.Connections(ctx, note); return err },
 		"schedule": func(ctx context.Context) error {
 			_, err := s.ListSchedule(ctx, "2025-01-01", "2026-12-31", "")
 			return err
 		},
+		"a day":         func(ctx context.Context) error { _, err := s.GetDay(ctx, "2026-01-01", ""); return err },
 		"home":          func(ctx context.Context) error { _, err := s.Home(ctx, ""); return err },
 		"folders":       func(ctx context.Context) error { _, err := s.FoldersIn(ctx, nil); return err },
 		"count shows":   func(ctx context.Context) error { _, err := s.CountShows(ctx); return err },
@@ -102,7 +113,10 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 		"show progress": func(ctx context.Context) error { _, err := s.ShowProgress(ctx, show); return err },
 		"a book":        func(ctx context.Context) error { _, err := s.GetEntity(ctx, book); return err },
 		"music stats":   func(ctx context.Context) error { _, err := s.MusicStats(ctx, 0); return err },
-		"activity":      func(ctx context.Context) error { _, err := s.ListActivity(ctx, nil, "", 200, 0); return err },
+		"activity": func(ctx context.Context) error {
+			_, err := s.ListActivity(ctx, domain.ActivityFilter{}, 200, 0)
+			return err
+		},
 		"notifications": func(ctx context.Context) error { _, err := s.ListNotifications(ctx); return err },
 		"settings":      func(ctx context.Context) error { _, err := s.GetSettings(ctx); return err },
 		"export": func(ctx context.Context) error {

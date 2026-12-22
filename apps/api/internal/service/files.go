@@ -572,6 +572,7 @@ type FilesQuery struct {
 	FolderID *uuid.UUID
 	Top      bool
 	Kind     domain.FileKind
+	Sort     domain.FileSort
 	Limit    int
 	Offset   int
 }
@@ -586,7 +587,7 @@ func (s *Service) ListFiles(ctx context.Context, in FilesQuery) (*FilesPage, err
 	if err != nil {
 		return nil, err
 	}
-	ids, err := view.NewestIDs(ctx, domain.ListFilter{Types: []domain.Type{domain.TypeFile}, ParentID: in.FolderID, RootOnly: in.Top, Kind: in.Kind})
+	ids, err := view.FileIDs(ctx, domain.ListFilter{ParentID: in.FolderID, RootOnly: in.Top, Kind: in.Kind}, in.Sort)
 	if err != nil {
 		return nil, err
 	}

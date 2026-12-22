@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -125,26 +126,65 @@ const openTaskOrder = `COALESCE(json_extract(e.properties, '$.due_date'), '') = 
 	CASE json_extract(e.properties, '$.priority') WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
 	e.updated_at DESC, e.id`
 
-func tasksThatAre(done bool) entityQuery {
+type TaskFilter struct {
+	Done  bool
+	When  domain.TaskWhen
+	Today string
+}
+
+func (f TaskFilter) query() entityQuery {
 	eq := entityQuery{
 		types:   []domain.Type{domain.TypeTask},
 		cond:    `COALESCE(json_extract(e.properties, '$.done'), 0) != 1`,
 		orderBy: openTaskOrder,
 	}
-	if done {
+	if f.Done {
 		eq.cond, eq.orderBy = `json_extract(e.properties, '$.done') = 1`, `COALESCE(json_extract(e.properties, '$.completed_at'), '') DESC, e.id`
+	}
+	const due = `COALESCE(json_extract(e.properties, '$.due_date'), '')`
+	switch f.When {
+	case domain.TaskOverdue:
+		eq.cond += ` AND ` + due + ` != '' AND ` + due + ` < ?`
+		eq.args = []any{f.Today}
+		if !f.Done {
+			eq.orderBy = due + ` DESC, COALESCE(json_extract(e.properties, '$.due_time'), '') DESC, e.id`
+		}
+	case domain.TaskPlanned:
+		eq.cond += ` AND ` + due + ` >= ?`
+		eq.args = []any{f.Today}
+	case domain.TaskSomeday:
+		eq.cond += ` AND ` + due + ` = ''`
 	}
 	return eq
 }
 
-func (q *Queries) Tasks(ctx context.Context, done bool, limit, offset int) ([]domain.EntitySummary, error) {
-	eq := tasksThatAre(done)
+func (q *Queries) Tasks(ctx context.Context, f TaskFilter, limit, offset int) ([]domain.EntitySummary, error) {
+	eq := f.query()
 	eq.limit, eq.offset = limit, offset
 	return q.queryEntities(ctx, eq)
 }
 
-func (q *Queries) CountTasks(ctx context.Context, done bool) (int, error) {
-	return q.countEntities(ctx, tasksThatAre(done))
+func (q *Queries) CountTasks(ctx context.Context, f TaskFilter) (int, error) {
+	return q.countEntities(ctx, f.query())
+}
+
+func (q *Queries) TasksCompletedIn(ctx context.Context, span Span, atMost int) ([]domain.EntitySummary, error) {
+	const completed = `json_extract(e.properties, '$.completed_at')`
+	return q.queryEntities(ctx, entityQuery{
+		types:   []domain.Type{domain.TypeTask},
+		cond:    `json_extract(e.properties, '$.done') = 1 AND ` + completed + ` >= ? AND ` + completed + ` < ?`,
+		args:    []any{span.From.UTC().Format(time.RFC3339), span.To.UTC().Format(time.RFC3339)},
+		orderBy: completed + `, e.id`, limit: atMost,
+	})
+}
+
+func (q *Queries) TitlesFinishedOn(ctx context.Context, day domain.Date) ([]domain.EntitySummary, error) {
+	return q.queryEntities(ctx, entityQuery{
+		types:   domain.TitleTypes,
+		cond:    `json_extract(e.properties, '$.finished_on') = ?`,
+		args:    []any{string(day)},
+		orderBy: `e.updated_at, e.id`,
+	})
 }
 
 func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {
@@ -171,6 +211,22 @@ func (q *Queries) ListTrash(ctx context.Context, types []domain.Type, limit, off
 func (q *Queries) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
 	return q.entities(ctx, `SELECT `+entityColumns+` FROM entities e INDEXED BY idx_entities_type WHERE e.type = 'note' AND e.deleted_at IS NULL
 		AND json_extract(e.properties, '$.pinned') = 1 AND `+q.sees("e")+` ORDER BY e.updated_at DESC, e.id DESC LIMIT 100`)
+}
+
+func (q *Queries) EntitiesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.Entity, error) {
+	in, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	list, err := q.entities(ctx, `SELECT `+entityColumns+` FROM entities e WHERE e.id IN (SELECT value FROM json_each(?)) AND `+q.sees("e"), in)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]domain.Entity, len(list))
+	for _, e := range list {
+		out[e.ID] = e
+	}
+	return out, nil
 }
 
 func (q *Queries) entities(ctx context.Context, query string, args ...any) ([]domain.Entity, error) {

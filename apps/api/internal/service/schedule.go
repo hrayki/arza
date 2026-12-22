@@ -19,6 +19,15 @@ type ScheduleItem struct {
 	Occurrence bool                 `json:"occurrence,omitempty" doc:"True for a repeat after the first."`
 }
 
+func (i ScheduleItem) overBy(at time.Time) bool {
+	start, err := i.Start.Time()
+	if err != nil || !start.Before(at) {
+		return false
+	}
+	end, err := i.End.Time()
+	return err == nil && !end.After(at)
+}
+
 func (i ScheduleItem) clock() string {
 	if i.Item.Type == domain.TypeTask {
 		return string(domain.Read[domain.TaskProperties](i.Item.Properties).DueTime)

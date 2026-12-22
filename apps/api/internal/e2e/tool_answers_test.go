@@ -33,7 +33,7 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		}
 		ids[name[strings.Index(name, ".")+1:]] = f.ID.String()
 	}
-	before, err := o.svc.ListActivity(owner, nil, "", 200, 0)
+	before, err := o.svc.ListActivity(owner, domain.ActivityFilter{}, 200, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 			t.Errorf("%s %s\nfailed %v, and should fail saying %q: %s", c.tool, c.args, failed, c.says, answer)
 		}
 	}
-	after, err := o.svc.ListActivity(owner, nil, "", 200, 0)
+	after, err := o.svc.ListActivity(owner, domain.ActivityFilter{}, 200, 0)
 	if err != nil || len(after) != len(before) {
 		t.Errorf("tools that failed left %d changes: %v", len(after)-len(before), err)
 	}

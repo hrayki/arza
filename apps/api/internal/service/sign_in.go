@@ -38,13 +38,23 @@ type SignInResult struct {
 	Username       string `json:"username,omitempty"`
 }
 
+var (
+	errNotSetUp      = domain.Refuse(domain.SignedOut, "Arza isn't set up yet. Run arza invite on the server for a link to set it up")
+	errWrongPassword = domain.Refuse(domain.SignedOut, "that username and password don't match")
+	errWrongCode     = domain.Refuse(domain.SignedOut, "that code is wrong, or was already used")
+	errStartAgain    = domain.Refuse(domain.SignedOut, "that took too long, or too many tries. Go back and sign in again")
+)
+
 func (s *Service) SignIn(ctx context.Context, username, password, userAgent string) (*SignInResult, error) {
 	acc, err := s.account(ctx)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, errNotSetUp
+	}
 	if err != nil {
-		return nil, unauthorized(err)
+		return nil, err
 	}
 	if strings.ToLower(strings.TrimSpace(username)) != acc.Username || !auth.VerifyPassword(password, acc.PasswordHash) {
-		return nil, domain.ErrUnauthorized
+		return nil, errWrongPassword
 	}
 	res := &SignInResult{}
 	err = s.library.Server(ctx, func(tx *store.Admin) error {
@@ -53,7 +63,7 @@ func (s *Service) SignIn(ctx context.Context, username, password, userAgent stri
 			return unauthorized(err)
 		}
 		if now.PasswordHash != acc.PasswordHash {
-			return domain.ErrUnauthorized
+			return errWrongPassword
 		}
 		if now.TOTPEnabledAt == nil || now.TOTPSecret == "" {
 			res.Username = now.Username
@@ -92,7 +102,7 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgen
 		if ok, err := tx.LoginChallengeValid(ctx, hash); err != nil {
 			return err
 		} else if !ok {
-			return domain.ErrUnauthorized
+			return errStartAgain
 		}
 		var err error
 		if acc, err = tx.GetAccount(ctx); err != nil {
@@ -112,7 +122,7 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgen
 		return err
 	})
 	over := err == nil && (verified || tries >= maxCodeTries)
-	if over || errors.Is(err, domain.ErrUnauthorized) {
+	if over || errors.Is(err, errStartAgain) {
 		delete(s.codeTries, key)
 	} else {
 		s.codeTries[key] = tries
@@ -120,8 +130,11 @@ func (s *Service) VerifyLoginTOTP(ctx context.Context, challenge, code, userAgen
 	if err != nil {
 		return "", nil, err
 	}
+	if !verified && over {
+		return "", nil, errStartAgain
+	}
 	if !verified {
-		return "", nil, domain.ErrUnauthorized
+		return "", nil, errWrongCode
 	}
 	return session, acc, nil
 }

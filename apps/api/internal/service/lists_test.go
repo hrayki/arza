@@ -61,7 +61,7 @@ func TestTasksComeInTheOrderToDoThem(t *testing.T) {
 
 	read := func(done bool, limit, offset int) (titles []string, total int) {
 		t.Helper()
-		page, err := l.ListTasks(owner, done, limit, offset)
+		page, err := l.ListTasks(owner, TasksQuery{Done: done, Limit: limit, Offset: offset})
 		l.ok(err)
 		for _, task := range page.Tasks {
 			titles = append(titles, task.Title)
@@ -199,6 +199,18 @@ func TestSongsAreSortedAsAPersonExpects(t *testing.T) {
 	album := named["apples"]
 	if got, _ := read(SongsQuery{AlbumID: &album}); !slices.Equal(got, []string{"Second", "Tenth", "On the second disc"}) {
 		t.Errorf("an album: %q", got)
+	}
+	if got, _ := read(SongsQuery{Sort: domain.SongsNewest, Limit: 2}); !slices.Equal(got, []string{"In another folder", "Of no one"}) {
+		t.Errorf("the newest: %q", got)
+	}
+	if got, _ := read(SongsQuery{Sort: domain.SongsByTitle, Limit: 4}); !slices.Equal(got, []string{"Alpha", "béta", "bEtz", "Eagle"}) {
+		t.Errorf("by title: %q", got)
+	}
+	for _, title := range []string{"Top", "Rose", "Top"} {
+		l.ok(l.RecordListen(owner, uuid.MustParse(l.one(`SELECT id FROM entities WHERE type = 'track' AND title = '`+title+`'`)), 10))
+	}
+	if got, _ := read(SongsQuery{Sort: domain.SongsByPlays, Limit: 3}); !slices.Equal(got, []string{"Top", "Rose", "In another folder"}) {
+		t.Errorf("by plays: %q", got)
 	}
 
 	library, err := l.GetMusic(owner)

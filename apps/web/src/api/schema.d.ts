@@ -219,6 +219,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/articles/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what was highlighted in articles
+         * @description The passages quoted in each article's words, by article, the last saved first.
+         */
+        get: operations["listHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/articles/{id}/copy": {
         parameters: {
             query?: never;
@@ -443,6 +463,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/days/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one day
+         * @description What was planned, done, finished, written and photographed on it.
+         */
+        get: operations["getDay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entities": {
         parameters: {
             query?: never;
@@ -615,7 +655,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List files, the newest first */
+        /** List files */
         get: operations["listFiles"];
         put?: never;
         post?: never;
@@ -685,6 +725,43 @@ export interface paths {
         };
         /** Read a photo as large as a screen */
         get: operations["getFilePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/table": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read rows of a CSV or TSV file */
+        get: operations["getFileTable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the words in a file
+         * @description A document's or PDF's words as Arza read them, or a text file as it is.
+         */
+        get: operations["getFileText"];
         put?: never;
         post?: never;
         delete?: never;
@@ -867,7 +944,7 @@ export interface paths {
         };
         /**
          * List songs
-         * @description A playlist's songs come in its order, an album's by disc and track, all others by artist and album.
+         * @description A playlist's songs come in its order, an album's by disc and track, all others by artist and album unless you say.
          */
         get: operations["listSongs"];
         put?: never;
@@ -887,6 +964,26 @@ export interface paths {
         };
         /** Read what was played lately */
         get: operations["getMusicStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notes with what they say first
+         * @description The pinned ones, then the last changed first.
+         */
+        get: operations["listNotes"];
         put?: never;
         post?: never;
         delete?: never;
@@ -975,6 +1072,43 @@ export interface paths {
         };
         /** List groups of photos that look the same */
         get: operations["listPhotoDuplicates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the photos of each month
+         * @description The newest month first. Read a month's photos with listPhotosOfMonth.
+         */
+        get: operations["listPhotoMonths"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/photos/months/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List every photo of a month, the newest first */
+        get: operations["listPhotosOfMonth"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1480,6 +1614,8 @@ export interface components {
             actor_id: string;
             actor_kind: components["schemas"]["ActorKind"];
             actor_label: string;
+            /** @description What an edit changed, in the order to say it. */
+            changed?: components["schemas"]["ChangedPart"][];
             changes: components["schemas"]["Changes"];
             /** Format: date-time */
             created_at: string;
@@ -1546,10 +1682,17 @@ export interface components {
         AllowOAuthClientResponse: {
             redirect: string;
         };
+        ArticleChange: components["schemas"]["TitleChange"] & {
+            /**
+             * Format: int32
+             * @description How far it was read, in percent.
+             */
+            read_to?: number | null;
+        };
         /** @description A saved web article or essay. */
         ArticleEntity: components["schemas"]["EntityFields"] & {
             metadata: components["schemas"]["ArticleMetadata"];
-            properties: components["schemas"]["TitleProperties"];
+            properties: components["schemas"]["ArticleProperties"];
             /** @enum {string} */
             type: "article";
         } & {
@@ -1558,6 +1701,11 @@ export interface components {
              * @enum {string}
              */
             type: "article";
+        };
+        ArticleHighlights: {
+            article: components["schemas"]["ArticleEntity"];
+            /** @description In the order they were highlighted. */
+            quotes: string[];
         };
         ArticleMetadata: components["schemas"]["TitleMetadata"] & {
             /**
@@ -1574,6 +1722,13 @@ export interface components {
              * @description Words in it.
              */
             words?: number;
+        };
+        ArticleProperties: components["schemas"]["TitleProperties"] & {
+            /**
+             * Format: int32
+             * @description How far it was read, in percent.
+             */
+            read_to?: number;
         };
         /** @description A musician or band in your music library. */
         ArtistEntity: components["schemas"]["EntityFields"] & {
@@ -1685,6 +1840,14 @@ export interface components {
             current_password: string;
             new_password: string;
         };
+        ChangedPart: {
+            /** @description What it was. For words, how many there were; for a folder or another item, its title. */
+            from?: string;
+            /** @description What it became. */
+            to?: string;
+            /** @description title, words, folder, locked, turned, content, tracks, titles, details, restored, or the property or setting that changed. */
+            what: string;
+        };
         Changes: {
             /** @description A setting's new value. */
             after?: unknown;
@@ -1775,6 +1938,22 @@ export interface components {
             item: components["schemas"]["APIToken"];
             token: string;
         };
+        Day: {
+            /** Format: date */
+            date: string;
+            /** @description Tasks completed on it that were due on another day or had none. */
+            done: components["schemas"]["TaskEntity"][];
+            /** @description The titles and articles finished on it. */
+            finished: components["schemas"]["Entity"][];
+            /** @description The notes begun on it. */
+            notes: components["schemas"]["NoteCard"][];
+            /** @description The photos and videos taken on it, the first ones first. */
+            photos: components["schemas"]["PhotoItem"][];
+            /** @description Its events, and the tasks due on it. */
+            schedule: components["schemas"]["ScheduleItem"][];
+            /** @description The IANA time zone the day is in. */
+            time_zone: string;
+        };
         Deleted: {
             /**
              * Format: int32
@@ -1807,7 +1986,7 @@ export interface components {
             locked?: boolean;
             move_to?: string;
             /** @description The properties to change, of the item's type. null clears one. */
-            properties?: components["schemas"]["NoteChange"] | components["schemas"]["EventChange"] | components["schemas"]["TaskChange"] | components["schemas"]["FileChange"] | components["schemas"]["TitleChange"] | components["schemas"]["BookChange"] | components["schemas"]["GameChange"] | components["schemas"]["EpisodeChange"] | components["schemas"]["SeriesChange"] | components["schemas"]["AlbumChange"] | components["schemas"]["TrackChange"];
+            properties?: components["schemas"]["NoteChange"] | components["schemas"]["EventChange"] | components["schemas"]["TaskChange"] | components["schemas"]["FileChange"] | components["schemas"]["TitleChange"] | components["schemas"]["BookChange"] | components["schemas"]["GameChange"] | components["schemas"]["ArticleChange"] | components["schemas"]["EpisodeChange"] | components["schemas"]["SeriesChange"] | components["schemas"]["AlbumChange"] | components["schemas"]["TrackChange"];
             title?: string;
         };
         EntityFields: {
@@ -2129,6 +2308,31 @@ export interface components {
             /** @description Starred photo or file. */
             favourite?: boolean;
         };
+        /** @enum {string} */
+        FileSort: "newest" | "name" | "largest";
+        FileTable: {
+            columns?: string[];
+            /** Format: int32 */
+            from: number;
+            /** Format: int32 */
+            next_row?: number;
+            rows: string[][];
+            /** Format: int32 */
+            total_rows: number;
+            /** Format: int32 */
+            version: number;
+        };
+        FileTextPage: {
+            /** Format: int32 */
+            next_offset?: number;
+            /** Format: int32 */
+            offset: number;
+            text: string;
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            version: number;
+        };
         FilesPage: {
             files: components["schemas"]["FileEntity"][];
             /**
@@ -2354,6 +2558,14 @@ export interface components {
             /** Format: int32 */
             songs: number;
         };
+        MusicCover: {
+            /** @description A song's file to take the thumbnail of, when no album cover is there. */
+            picture?: components["schemas"]["FilePicture"];
+            /** @description An album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description An album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+        };
         MusicLibrary: {
             /** @description By artist, year and title. */
             albums: components["schemas"]["MusicAlbum"][];
@@ -2375,6 +2587,8 @@ export interface components {
             songs: number;
         };
         MusicPlaylist: {
+            /** @description Those of its first songs, at most four, each once. */
+            covers: components["schemas"]["MusicCover"][];
             id: string;
             /** Format: int32 */
             songs: number;
@@ -2394,7 +2608,7 @@ export interface components {
             unique_tracks: number;
         };
         NewArticle: components["schemas"]["NewEntityFields"] & {
-            properties?: components["schemas"]["TitleProperties"];
+            properties?: components["schemas"]["ArticleProperties"];
             /** @enum {string} */
             type: "article";
         } & {
@@ -2563,6 +2777,13 @@ export interface components {
              */
             type: "task";
         };
+        NoteCard: {
+            note: components["schemas"]["NoteEntity"];
+            /** @description Its first picture, when it is a stored one. One on another site is only fetched when somebody asks for it. */
+            picture?: components["schemas"]["Picture"];
+            /** @description What it says first, without the Markdown. */
+            words?: string;
+        };
         NoteChange: {
             /** @description Pin this note to the top (e.g. a context note). */
             pinned?: boolean | null;
@@ -2582,6 +2803,17 @@ export interface components {
         NoteProperties: {
             /** @description Pin this note to the top (e.g. a context note). */
             pinned?: boolean;
+        };
+        NotesPage: {
+            /** @description The pinned ones, then the last changed first. */
+            notes: components["schemas"]["NoteCard"][];
+            /**
+             * Format: int32
+             * @description How many of all of them are pinned.
+             */
+            pinned: number;
+            /** Format: int32 */
+            total: number;
         };
         Notification: {
             body: string;
@@ -2637,6 +2869,12 @@ export interface components {
             version?: string;
             /** Format: int32 */
             width?: number;
+        };
+        PhotoMonth: {
+            /** Format: int32 */
+            count: number;
+            /** @description Like 2026-05. */
+            month: string;
         };
         PhotosPage: {
             albums: components["schemas"]["PhotoAlbum"][];
@@ -2957,6 +3195,8 @@ export interface components {
              */
             version: number;
         };
+        /** @enum {string} */
+        SongSort: "artist" | "title" | "newest" | "plays";
         SongsPage: {
             /**
              * Format: double
@@ -3069,6 +3309,8 @@ export interface components {
             /** @description IANA time zone for due_date and due_time. */
             time_zone?: string;
         };
+        /** @enum {string} */
+        TaskWhen: "overdue" | "planned" | "someday";
         TasksPage: {
             tasks: components["schemas"]["TaskEntity"][];
             /**
@@ -3080,6 +3322,11 @@ export interface components {
         /** @enum {string} */
         Theme: "light" | "dark" | "system";
         TitleChange: {
+            /**
+             * Format: date
+             * @description The day it was finished. Set to today when status becomes done, and gone when it no longer is.
+             */
+            finished_on?: string | null;
             /** @description Where you are with it. */
             status?: components["schemas"]["TitleStatus"] | null;
         };
@@ -3118,6 +3365,11 @@ export interface components {
             year?: number;
         };
         TitleProperties: {
+            /**
+             * Format: date
+             * @description The day it was finished. Set to today when status becomes done, and gone when it no longer is.
+             */
+            finished_on?: string;
             /** @description Where you are with it. */
             status?: components["schemas"]["TitleStatus"];
         };
@@ -3293,8 +3545,11 @@ export type AlbumProperties = components['schemas']['AlbumProperties'];
 export type AlbumTrack = components['schemas']['AlbumTrack'];
 export type AllowOAuthClientRequest = components['schemas']['AllowOAuthClientRequest'];
 export type AllowOAuthClientResponse = components['schemas']['AllowOAuthClientResponse'];
+export type ArticleChange = components['schemas']['ArticleChange'];
 export type ArticleEntity = components['schemas']['ArticleEntity'];
+export type ArticleHighlights = components['schemas']['ArticleHighlights'];
 export type ArticleMetadata = components['schemas']['ArticleMetadata'];
+export type ArticleProperties = components['schemas']['ArticleProperties'];
 export type ArtistEntity = components['schemas']['ArtistEntity'];
 export type ArtistListenStat = components['schemas']['ArtistListenStat'];
 export type AuthStatus = components['schemas']['AuthStatus'];
@@ -3307,6 +3562,7 @@ export type BuiltinFolder = components['schemas']['BuiltinFolder'];
 export type CatalogSeries = components['schemas']['CatalogSeries'];
 export type CatalogTitle = components['schemas']['CatalogTitle'];
 export type ChangePasswordRequest = components['schemas']['ChangePasswordRequest'];
+export type ChangedPart = components['schemas']['ChangedPart'];
 export type Changes = components['schemas']['Changes'];
 export type CheckInviteResponse = components['schemas']['CheckInviteResponse'];
 export type CheckPasswordResetResponse = components['schemas']['CheckPasswordResetResponse'];
@@ -3314,6 +3570,7 @@ export type CompleteTaskRequest = components['schemas']['CompleteTaskRequest'];
 export type Cover = components['schemas']['Cover'];
 export type CreateTokenRequest = components['schemas']['CreateTokenRequest'];
 export type CreateTokenResponse = components['schemas']['CreateTokenResponse'];
+export type Day = components['schemas']['Day'];
 export type Deleted = components['schemas']['Deleted'];
 export type Direction = components['schemas']['Direction'];
 export type DisableTotpRequest = components['schemas']['DisableTOTPRequest'];
@@ -3343,6 +3600,9 @@ export type FileKind = components['schemas']['FileKind'];
 export type FileMetadata = components['schemas']['FileMetadata'];
 export type FilePicture = components['schemas']['FilePicture'];
 export type FileProperties = components['schemas']['FileProperties'];
+export type FileSort = components['schemas']['FileSort'];
+export type FileTable = components['schemas']['FileTable'];
+export type FileTextPage = components['schemas']['FileTextPage'];
 export type FilesPage = components['schemas']['FilesPage'];
 export type FolderContents = components['schemas']['FolderContents'];
 export type FolderEntity = components['schemas']['FolderEntity'];
@@ -3371,6 +3631,7 @@ export type MovieEntity = components['schemas']['MovieEntity'];
 export type MovieMetadata = components['schemas']['MovieMetadata'];
 export type MusicAlbum = components['schemas']['MusicAlbum'];
 export type MusicArtist = components['schemas']['MusicArtist'];
+export type MusicCover = components['schemas']['MusicCover'];
 export type MusicLibrary = components['schemas']['MusicLibrary'];
 export type MusicPlaylist = components['schemas']['MusicPlaylist'];
 export type MusicStatsSummary = components['schemas']['MusicStatsSummary'];
@@ -3391,15 +3652,18 @@ export type NewPodcast = components['schemas']['NewPodcast'];
 export type NewSeries = components['schemas']['NewSeries'];
 export type NewShow = components['schemas']['NewShow'];
 export type NewTask = components['schemas']['NewTask'];
+export type NoteCard = components['schemas']['NoteCard'];
 export type NoteChange = components['schemas']['NoteChange'];
 export type NoteEntity = components['schemas']['NoteEntity'];
 export type NoteProperties = components['schemas']['NoteProperties'];
+export type NotesPage = components['schemas']['NotesPage'];
 export type Notification = components['schemas']['Notification'];
 export type NotificationKind = components['schemas']['NotificationKind'];
 export type OAuthGrant = components['schemas']['OAuthGrant'];
 export type PhotoAlbum = components['schemas']['PhotoAlbum'];
 export type PhotoDuplicateGroup = components['schemas']['PhotoDuplicateGroup'];
 export type PhotoItem = components['schemas']['PhotoItem'];
+export type PhotoMonth = components['schemas']['PhotoMonth'];
 export type PhotosPage = components['schemas']['PhotosPage'];
 export type Picture = components['schemas']['Picture'];
 export type PlaylistEntity = components['schemas']['PlaylistEntity'];
@@ -3442,6 +3706,7 @@ export type ShowProgressSummary = components['schemas']['ShowProgressSummary'];
 export type SignInRequest = components['schemas']['SignInRequest'];
 export type SignInResponse = components['schemas']['SignInResponse'];
 export type Song = components['schemas']['Song'];
+export type SongSort = components['schemas']['SongSort'];
 export type SongsPage = components['schemas']['SongsPage'];
 export type StartUpdateResponse = components['schemas']['StartUpdateResponse'];
 export type StartUploadRequest = components['schemas']['StartUploadRequest'];
@@ -3452,6 +3717,7 @@ export type TotpSetup = components['schemas']['TOTPSetup'];
 export type TaskChange = components['schemas']['TaskChange'];
 export type TaskEntity = components['schemas']['TaskEntity'];
 export type TaskProperties = components['schemas']['TaskProperties'];
+export type TaskWhen = components['schemas']['TaskWhen'];
 export type TasksPage = components['schemas']['TasksPage'];
 export type Theme = components['schemas']['Theme'];
 export type TitleChange = components['schemas']['TitleChange'];
@@ -3840,6 +4106,8 @@ export interface operations {
                 entity_id?: string;
                 /** @description Only changes of this kind that haven't been undone. */
                 action?: components["schemas"]["Action"];
+                /** @description Only what the owner, an AI client or the server did. */
+                by?: components["schemas"]["ActorKind"];
                 limit?: number;
                 offset?: number;
             };
@@ -3886,6 +4154,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listHighlights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticleHighlights"][];
+                };
             };
             /** @description Error */
             default: {
@@ -4306,6 +4603,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogTitle"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getDay: {
+        parameters: {
+            query?: {
+                /** @description IANA time zone the day is in. Defaults to the time_zone setting. */
+                tz?: string;
+            };
+            header?: never;
+            path: {
+                /** @description YYYY-MM-DD */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Day"];
                 };
             };
             /** @description Error */
@@ -4760,6 +5092,8 @@ export interface operations {
                 top?: boolean;
                 /** @description Only files of this kind. */
                 kind?: components["schemas"]["FileKind"];
+                /** @description Defaults to newest. */
+                sort?: components["schemas"]["FileSort"];
                 /** @description Defaults to 100, at most 500. */
                 limit?: number;
                 offset?: number;
@@ -4917,6 +5251,74 @@ export interface operations {
                 };
                 content: {
                     "image/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFileTable: {
+        parameters: {
+            query?: {
+                /** @description Which rows, like 1-200. next_row in the answer says where to go on. */
+                rows?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileTable"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFileText: {
+        parameters: {
+            query?: {
+                /** @description Where to go on, from next_offset. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileTextPage"];
                 };
             };
             /** @description Error */
@@ -5221,6 +5623,8 @@ export interface operations {
                 singles?: boolean;
                 /** @description Only these, in this order; those that don't exist are left out. */
                 ids?: string[];
+                /** @description For what isn't a playlist or an album. Defaults to artist. */
+                sort?: components["schemas"]["SongSort"];
                 /** @description Defaults to 100, at most 500. */
                 limit?: number;
                 offset?: number;
@@ -5269,6 +5673,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MusicStatsSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listNotes: {
+        parameters: {
+            query?: {
+                /** @description Only the notes in this folder, without those in folders inside it. */
+                folder_id?: string;
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotesPage"];
                 };
             };
             /** @description Error */
@@ -5430,6 +5869,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PhotoDuplicateGroup"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPhotoMonths: {
+        parameters: {
+            query?: {
+                /** @description Only photos in this folder. */
+                album_id?: string;
+                /** @description Only photos that aren't in an album. */
+                loose?: boolean;
+                /** @description Only starred photos. */
+                favourite?: boolean;
+                /** @description IANA time zone the months are in. Defaults to the time_zone setting. */
+                tz?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoMonth"][];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPhotosOfMonth: {
+        parameters: {
+            query?: {
+                /** @description Only photos in this folder. */
+                album_id?: string;
+                /** @description Only photos that aren't in an album. */
+                loose?: boolean;
+                /** @description Only starred photos. */
+                favourite?: boolean;
+                /** @description IANA time zone the months are in. Defaults to the time_zone setting. */
+                tz?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Like 2026-05. */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoItem"][];
                 };
             };
             /** @description Error */
@@ -5990,6 +6508,10 @@ export interface operations {
             query?: {
                 /** @description List the completed tasks, not the open ones. */
                 done?: boolean;
+                /** @description Only the overdue ones, with the last due first; the ones due today or later; or the ones without a date. Defaults to all. */
+                when?: components["schemas"]["TaskWhen"];
+                /** @description IANA time zone today is in. Defaults to the time_zone setting. */
+                tz?: string;
                 /** @description Defaults to 100, at most 500. */
                 limit?: number;
                 offset?: number;

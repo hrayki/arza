@@ -33,11 +33,12 @@ type linkUpload struct {
 }
 
 func (s *Server) registerFiles() {
-	huma.Register(s.api, op("listFiles", "GET /api/v1/files", "List files, the newest first"),
+	huma.Register(s.api, op("listFiles", "GET /api/v1/files", "List files"),
 		func(ctx context.Context, in *struct {
 			FolderID string          `query:"folder_id" doc:"Only files right in this folder."`
 			Top      bool            `query:"top" doc:"Only files that aren't in a folder."`
 			Kind     domain.FileKind `query:"kind" doc:"Only files of this kind."`
+			Sort     domain.FileSort `query:"sort" doc:"Defaults to newest."`
 			Limit    int             `query:"limit" doc:"Defaults to 100, at most 500."`
 			Offset   int             `query:"offset"`
 		}) (*out[*service.FilesPage], error) {
@@ -45,7 +46,7 @@ func (s *Server) registerFiles() {
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			res, err := s.svc.ListFiles(ctx, service.FilesQuery{FolderID: folder, Top: in.Top, Kind: in.Kind, Limit: in.Limit, Offset: in.Offset})
+			res, err := s.svc.ListFiles(ctx, service.FilesQuery{FolderID: folder, Top: in.Top, Kind: in.Kind, Sort: in.Sort, Limit: in.Limit, Offset: in.Offset})
 			return answer(ctx, s, res, err)
 		})
 
@@ -59,6 +60,26 @@ func (s *Server) registerFiles() {
 			}
 			res, err := s.svc.FoldersIn(ctx, parent)
 			return answer(ctx, s, res, err)
+		})
+
+	huma.Register(s.api, op("getFileTable", "GET /api/v1/files/{id}/table", "Read rows of a CSV or TSV file"),
+		func(ctx context.Context, in *struct {
+			ID   string `path:"id"`
+			Rows string `query:"rows" default:"1-200" doc:"Which rows, like 1-200. next_row in the answer says where to go on."`
+		}) (*out[*service.FileTable], error) {
+			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*service.FileTable, error) {
+				return s.svc.ReadFileTable(ctx, id, in.Rows)
+			})
+		})
+
+	huma.Register(s.api, op("getFileText", "GET /api/v1/files/{id}/text", "Read the words in a file", "A document's or PDF's words as Arza read them, or a text file as it is."),
+		func(ctx context.Context, in *struct {
+			ID     string `path:"id"`
+			Offset int    `query:"offset" doc:"Where to go on, from next_offset."`
+		}) (*out[*service.FileTextPage], error) {
+			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*service.FileTextPage, error) {
+				return s.svc.ReadFileText(ctx, id, in.Offset, 0)
+			})
 		})
 
 	huma.Register(s.api, op("startUpload", "POST /api/v1/uploads", "Start an upload in parts", "Send the parts with putUploadPart, then call finishUpload."),

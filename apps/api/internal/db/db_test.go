@@ -270,6 +270,50 @@ func TestUpgradeMakesSearchMatchTheLibrary(t *testing.T) {
 	}
 }
 
+func TestUpgradeTellsWhenTitlesWereFinished(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arza.db")
+	old := openRelease050(t, path)
+	run(t, old,
+		`INSERT INTO settings (key, value_json, updated_at) VALUES ('time_zone', '"America/New_York"', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO entities (id, type, title, body, properties, metadata, created_at, updated_at) VALUES
+			('read', 'book', 'Mort', '', '{"status":"done"}', '{}', '2026-01-01T00:00:00Z', '2026-05-01T00:00:00Z'),
+			('added-as-read', 'book', 'Emma', '', '{"status":"done"}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+			('reading', 'book', 'Dune', '', '{"status":"in_progress"}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+		`INSERT INTO activity (id, entity_id, actor_kind, actor_id, action, changes_json, created_at) VALUES
+			('a1', 'read', 'user', 'owner', 'updated', '{"type":"book","before":{"title":"Mort","properties":{"status":"want"}}}', '2026-02-01T12:00:00Z'),
+			('a2', 'read', 'user', 'owner', 'updated', '{"type":"book","before":{"title":"Mort","properties":{"status":"in_progress"}}}', '2026-03-02T02:00:00Z'),
+			('a3', 'read', 'user', 'owner', 'updated', '{"type":"book","before":{"title":"Mor","properties":{"status":"done"}}}', '2026-05-01T12:00:00Z'),
+			('a4', 'reading', 'user', 'owner', 'updated', '{"type":"book","before":{"title":"Dune","properties":{"status":"want"}}}', '2026-03-02T02:00:00Z')`,
+	)
+	d := upgrade(t, old, path)
+	for id, want := range map[string]string{"read": "2026-03-01", "added-as-read": "", "reading": ""} {
+		var got string
+		if err := d.QueryRow(`SELECT COALESCE(json_extract(properties, '$.finished_on'), '') FROM entities WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("%s was finished on %q (%v), want %q", id, got, err, want)
+		}
+	}
+}
+
+func TestUpgradeTakesTheSiteOutOfArticleTitles(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "arza.db")
+	old := openRelease050(t, path)
+	run(t, old, `INSERT INTO entities (id, type, title, body, properties, metadata, created_at, updated_at) VALUES
+		('repeats', 'article', 'Garamond - Wikipedia', '', '{}', '{"site":"en.wikipedia.org","words":900}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+		('other', 'article', 'Type - a history', '', '{}', '{"site":"example.org"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z'),
+		('siteless', 'article', 'Bees - Honey', '', '{}', '{}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)
+	d := upgrade(t, old, path)
+	for id, want := range map[string]string{"repeats": "Garamond of Wikipedia, 900", "other": "Type - a history of example.org, 0", "siteless": "Bees - Honey of , 0"} {
+		var got string
+		if err := d.QueryRow(`SELECT title || ' of ' || COALESCE(json_extract(metadata, '$.site'), '') || ', ' || COALESCE(json_extract(metadata, '$.words'), 0) FROM entities WHERE id = ?`, id).Scan(&got); err != nil || got != want {
+			t.Errorf("%s is %q (%v), want %q", id, got, err, want)
+		}
+	}
+	var found int
+	if err := d.QueryRow(`SELECT COUNT(*) FROM entities_fts WHERE entities_fts MATCH 'title:wikipedia'`).Scan(&found); err != nil || found != 0 {
+		t.Errorf("a search still finds %d titles by the site's name (%v)", found, err)
+	}
+}
+
 func TestUpgradeDropsRemovedFeaturesAndKeepsTheRest(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "arza.db")
 	old := openRelease050(t, path)

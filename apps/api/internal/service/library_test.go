@@ -127,7 +127,7 @@ func (l *testLibrary) get(id uuid.UUID) *domain.Entity {
 
 func (l *testLibrary) last(id uuid.UUID) domain.Activity {
 	l.t.Helper()
-	list, err := l.ListActivity(owner, &id, "", 1, 0)
+	list, err := l.ListActivity(owner, domain.ActivityFilter{EntityID: &id}, 1, 0)
 	l.ok(err)
 	return list[0]
 }

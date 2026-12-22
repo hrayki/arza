@@ -15,15 +15,19 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-func (s *Service) ListActivity(ctx context.Context, entityID *uuid.UUID, action domain.Action, limit, offset int) ([]domain.Activity, error) {
+func (s *Service) ListActivity(ctx context.Context, of domain.ActivityFilter, limit, offset int) ([]domain.Activity, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if action != "" && action != domain.ActionCreated && action != domain.ActionUpdated && action != domain.ActionDeleted {
-		return nil, domain.Invalid("action", "unknown action %q", action)
+	if of.Action != "" && of.Action != domain.ActionCreated && of.Action != domain.ActionUpdated && of.Action != domain.ActionDeleted {
+		return nil, domain.Invalid("action", "unknown action %q", of.Action)
 	}
-	return view.ListActivity(ctx, entityID, action, limit, offset)
+	list, err := view.ListActivity(ctx, of, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	return list, tellChanges(ctx, view, list)
 }
 
 var (
@@ -70,7 +74,13 @@ func stillTyping(ctx context.Context, tx *store.Tx, id uuid.UUID, before entityS
 }
 
 func onlyWordsDiffer(a, b entitySnapshot) bool {
-	return maps.EqualFunc(a.Properties, b.Properties, reflect.DeepEqual) && same(a.ParentID, b.ParentID) && a.Locked == b.Locked
+	return maps.EqualFunc(withoutPlace(a), withoutPlace(b), reflect.DeepEqual) && same(a.ParentID, b.ParentID) && a.Locked == b.Locked
+}
+
+func withoutPlace(e entitySnapshot) map[string]any {
+	props := maps.Clone(e.Properties)
+	delete(props, "read_to")
+	return props
 }
 
 func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error {
@@ -255,12 +265,12 @@ func withoutEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *dom
 		return now, domain.Invalid("id", "no prior snapshot to restore")
 	}
 	after := now
-	next, err := tx.NextEdit(ctx, act)
+	next, err := tx.NextEdits(ctx, []uuid.UUID{act.ID})
 	if err != nil {
 		return now, err
 	}
-	if next != nil {
-		if after, ok = snapshotIn(next); !ok {
+	if edit, edited := next[act.ID]; edited {
+		if after, ok = snapshotIn(&edit); !ok {
 			after = now
 		}
 	}

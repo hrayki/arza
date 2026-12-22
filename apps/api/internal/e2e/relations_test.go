@@ -14,7 +14,7 @@ import (
 
 func lastActivity(t *testing.T, svc *service.Service, ctx context.Context, id *uuid.UUID) domain.Activity {
 	t.Helper()
-	acts, err := svc.ListActivity(ctx, id, "", 1, 0)
+	acts, err := svc.ListActivity(ctx, domain.ActivityFilter{EntityID: id}, 1, 0)
 	if err != nil || len(acts) == 0 {
 		t.Fatalf("no activity: %v", err)
 	}

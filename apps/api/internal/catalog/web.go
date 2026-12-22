@@ -120,6 +120,7 @@ func (w *Web) read(ctx context.Context, link string) (*page, error) {
 	if p.site == "" {
 		p.site = strings.TrimPrefix(res.Request.URL.Hostname(), "www.")
 	}
+	p.title, p.site = domain.TitleWithoutSite(p.title, p.site)
 	p.author = first("author", "article:author", "twitter:creator", "parsely-author", "sailthru.author")
 	if strings.HasPrefix(p.author, "http") {
 		p.author = ""

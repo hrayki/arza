@@ -123,17 +123,21 @@ func mentions(a *domain.Activity, keep func(id uuid.UUID) bool) {
 	}
 }
 
-func (q *Queries) ListActivity(ctx context.Context, entityID *uuid.UUID, action domain.Action, limit, offset int) ([]domain.Activity, error) {
+func (q *Queries) ListActivity(ctx context.Context, of domain.ActivityFilter, limit, offset int) ([]domain.Activity, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	index, where, args := `INDEXED BY idx_activity_time`, `1`, []any{}
-	if entityID != nil {
-		index, where, args = `INDEXED BY idx_activity_entity`, `a.entity_id = ?`, []any{entityID.String()}
+	if of.EntityID != nil {
+		index, where, args = `INDEXED BY idx_activity_entity`, `a.entity_id = ?`, []any{of.EntityID.String()}
 	}
-	if action != "" {
+	if of.Action != "" {
 		where += ` AND a.action = ? AND a.undone_at IS NULL`
-		args = append(args, action)
+		args = append(args, of.Action)
+	}
+	if of.By != "" {
+		where += ` AND a.actor_kind = ?`
+		args = append(args, of.By)
 	}
 	args = append(args, min(limit, 200), max(0, offset))
 	return q.activity(ctx, index, where, `ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?`, args...)
@@ -150,14 +154,52 @@ func (q *Queries) GetActivity(ctx context.Context, id uuid.UUID) (*domain.Activi
 	return &found[0], nil
 }
 
-func (q *Queries) NextEdit(ctx context.Context, of *domain.Activity) (*domain.Activity, error) {
-	found, err := q.activity(ctx, `INDEXED BY idx_activity_entity`,
-		`a.entity_id = ? AND a.action = ? AND json_type(a.changes_json, '$.before') = 'object' AND (a.created_at, a.id) > (?, ?)`,
-		`ORDER BY a.created_at, a.id LIMIT 1`, optID(of.EntityID), domain.ActionUpdated, domain.Timestamp(of.CreatedAt), of.ID.String())
-	if err != nil || len(found) == 0 {
+func (q *Queries) NextEdits(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domain.Activity, error) {
+	in, err := jsonList(ids)
+	if err != nil {
 		return nil, err
 	}
-	return &found[0], nil
+	rows, err := q.db.QueryContext(ctx, `SELECT o.id, (SELECT a.id FROM activity a INDEXED BY idx_activity_entity
+			WHERE a.entity_id = o.entity_id AND a.action = ? AND json_type(a.changes_json, '$.before') = 'object' AND (a.created_at, a.id) > (o.created_at, o.id)
+				AND `+q.seesActivity()+` ORDER BY a.created_at, a.id LIMIT 1)
+		FROM activity o WHERE o.id IN (SELECT value FROM json_each(?))`, domain.ActionUpdated, in)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	of := map[uuid.UUID]uuid.UUID{}
+	var next []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		var after sql.NullString
+		if err := rows.Scan(&id, &after); err != nil {
+			return nil, err
+		}
+		if found := parseOptID(after); found != nil {
+			of[id], next = *found, append(next, *found)
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	if in, err = jsonList(next); err != nil {
+		return nil, err
+	}
+	found, err := q.activity(ctx, ``, `a.id IN (SELECT value FROM json_each(?))`, ``, in)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[uuid.UUID]domain.Activity{}
+	for _, a := range found {
+		byID[a.ID] = a
+	}
+	out := map[uuid.UUID]domain.Activity{}
+	for id, after := range of {
+		if a, seen := byID[after]; seen {
+			out[id] = a
+		}
+	}
+	return out, nil
 }
 
 func (q *Queries) LatestActivity(ctx context.Context, entityID uuid.UUID) (*domain.Activity, error) {

@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 type (
 	Date      string
 	Instant   string
@@ -51,13 +53,9 @@ func (Type) Values() []string {
 	return out
 }
 
-func IsTitle(t Type) bool {
-	switch t {
-	case TypeMovie, TypeShow, TypeBook, TypeGame, TypePodcast, TypeArticle:
-		return true
-	}
-	return false
-}
+var TitleTypes = []Type{TypeMovie, TypeShow, TypeBook, TypeGame, TypePodcast, TypeArticle}
+
+func IsTitle(t Type) bool { return slices.Contains(TitleTypes, t) }
 
 type Status string
 
@@ -87,6 +85,16 @@ func (s Status) canonical() Status {
 }
 
 func (s Status) Finished() bool { return s == StatusDone || s == StatusDropped }
+
+type TaskWhen string
+
+const (
+	TaskOverdue TaskWhen = "overdue"
+	TaskPlanned TaskWhen = "planned"
+	TaskSomeday TaskWhen = "someday"
+)
+
+func (TaskWhen) Values() []string { return texts(TaskOverdue, TaskPlanned, TaskSomeday) }
 
 type Priority string
 
@@ -137,6 +145,29 @@ const (
 
 func (FileKind) Values() []string {
 	return texts(FileImage, FilePDF, FileDocument, FileText, FileVideo, FileAudio, FileOther)
+}
+
+type FileSort string
+
+const (
+	SortNewest  FileSort = "newest"
+	SortName    FileSort = "name"
+	SortLargest FileSort = "largest"
+)
+
+func (FileSort) Values() []string { return texts(SortNewest, SortName, SortLargest) }
+
+type SongSort string
+
+const (
+	SongsByArtist SongSort = "artist"
+	SongsByTitle  SongSort = "title"
+	SongsNewest   SongSort = "newest"
+	SongsByPlays  SongSort = "plays"
+)
+
+func (SongSort) Values() []string {
+	return texts(SongsByArtist, SongsByTitle, SongsNewest, SongsByPlays)
 }
 
 type BuiltinFolder string

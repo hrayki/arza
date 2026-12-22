@@ -241,6 +241,29 @@ func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, err
 	return view.GetArticleCopy(ctx, id)
 }
 
+type ArticleHighlights struct {
+	Article domain.EntitySummary `json:"article" of:"article"`
+	Quotes  []string             `json:"quotes" doc:"In the order they were highlighted."`
+}
+
+func (s *Service) ListHighlights(ctx context.Context) ([]ArticleHighlights, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	articles, err := view.ArticlesWithQuotes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []ArticleHighlights{}
+	for _, a := range articles {
+		if quotes := domain.QuotesIn(a.Body); len(quotes) > 0 {
+			out = append(out, ArticleHighlights{Article: a.Article, Quotes: quotes})
+		}
+	}
+	return out, nil
+}
+
 type TitleRequest struct {
 	Kind       catalog.Kind
 	ProviderID string

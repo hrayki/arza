@@ -31,6 +31,20 @@ func (s *Server) registerItems() {
 			return answer(ctx, s, res, err)
 		})
 
+	huma.Register(s.api, op("listNotes", "GET /api/v1/notes", "List notes with what they say first", "The pinned ones, then the last changed first."),
+		func(ctx context.Context, in *struct {
+			FolderID string `query:"folder_id" doc:"Only the notes in this folder, without those in folders inside it."`
+			Limit    int    `query:"limit" doc:"Defaults to 100, at most 500."`
+			Offset   int    `query:"offset"`
+		}) (*out[*service.NotesPage], error) {
+			folder, err := domain.ParseOptionalID("folder_id", in.FolderID)
+			if err != nil {
+				return nil, s.refuse(ctx, err)
+			}
+			res, err := s.svc.ListNotes(ctx, folder, in.Limit, in.Offset)
+			return answer(ctx, s, res, err)
+		})
+
 	huma.Register(s.api, longText(op("createEntity", "POST /api/v1/entities", "Create an item", "Files, albums and tracks come from uploads instead.")),
 		func(ctx context.Context, in *struct{ Body service.CreateEntityInput }) (*out[*domain.Entity], error) {
 			e, err := s.svc.CreateEntity(ctx, in.Body)

@@ -57,6 +57,8 @@ data class Activity(
     @SerialName("actor_id") val actorId: String = "",
     @SerialName("actor_kind") val actorKind: ActorKind? = null,
     @SerialName("actor_label") val actorLabel: String = "",
+    /** What an edit changed, in the order to say it. */
+    val changed: List<ChangedPart> = emptyList(),
     val changes: Changes = Changes(),
     @SerialName("created_at") val createdAt: String = "",
     @SerialName("entity_id") val entityId: String? = null,
@@ -180,6 +182,18 @@ data class AllowOAuthClientResponse(
     val redirect: String = "",
 )
 
+class ArticleChange : Change() {
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    var finishedOn: String? by field("finished_on", String.serializer())
+    /** Where you are with it. */
+    var status: TitleStatus? by field("status", TitleStatus.serializer())
+    /** How far it was read, in percent. */
+    var readTo: Int? by field("read_to", Int.serializer())
+}
+
+/** The properties set here change; null clears one. */
+fun articleChange(edit: ArticleChange.() -> Unit): JsonObject = ArticleChange().apply(edit).toJson()
+
 /** A saved web article or essay. */
 @Serializable
 data class ArticleEntity(
@@ -198,10 +212,17 @@ data class ArticleEntity(
     @SerialName("updated_at") override val updatedAt: String = "",
     override val version: Int = 0,
     override val metadata: ArticleMetadata = ArticleMetadata(),
-    override val properties: TitleProperties = TitleProperties(),
+    override val properties: ArticleProperties = ArticleProperties(),
 ) : TitleEntity {
     @EncodeDefault override val type: EntityType = EntityType.Article
 }
+
+@Serializable
+data class ArticleHighlights(
+    val article: ArticleEntity = ArticleEntity(),
+    /** In the order they were highlighted. */
+    val quotes: List<String> = emptyList(),
+)
 
 @Serializable
 data class ArticleMetadata(
@@ -241,6 +262,16 @@ data class ArticleMetadata(
     val words: Int? = null,
 ) : AnyTitleMetadata
 
+@Serializable
+data class ArticleProperties(
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    @SerialName("finished_on") override val finishedOn: String? = null,
+    /** Where you are with it. */
+    override val status: TitleStatus? = null,
+    /** How far it was read, in percent. */
+    @SerialName("read_to") val readTo: Int? = null,
+) : AnyTitleProperties
+
 /** A musician or band in your music library. */
 @Serializable
 data class ArtistEntity(
@@ -278,6 +309,8 @@ data class AuthStatus(
 )
 
 class BookChange : Change() {
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    var finishedOn: String? by field("finished_on", String.serializer())
     /** Where you are with it. */
     var status: TitleStatus? by field("status", TitleStatus.serializer())
     /** Current reading page. */
@@ -371,6 +404,8 @@ data class BookMetadata(
 
 @Serializable
 data class BookProperties(
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    @SerialName("finished_on") override val finishedOn: String? = null,
     /** Where you are with it. */
     override val status: TitleStatus? = null,
     /** Current reading page. */
@@ -411,6 +446,16 @@ data class CatalogTitle(
 data class ChangePasswordRequest(
     @SerialName("current_password") val currentPassword: String,
     @SerialName("new_password") val newPassword: String,
+)
+
+@Serializable
+data class ChangedPart(
+    /** What it was. For words, how many there were; for a folder or another item, its title. */
+    val from: String? = null,
+    /** What it became. */
+    val to: String? = null,
+    /** title, words, folder, locked, turned, content, tracks, titles, details, restored, or the property or setting that changed. */
+    val what: String = "",
 )
 
 @Serializable
@@ -501,6 +546,23 @@ data class CreateTokenRequest(
 data class CreateTokenResponse(
     val item: APIToken = APIToken(),
     val token: String = "",
+)
+
+@Serializable
+data class Day(
+    val date: String = "",
+    /** Tasks completed on it that were due on another day or had none. */
+    val done: List<TaskEntity> = emptyList(),
+    /** The titles and articles finished on it. */
+    val finished: List<Entity> = emptyList(),
+    /** The notes begun on it. */
+    val notes: List<NoteCard> = emptyList(),
+    /** The photos and videos taken on it, the first ones first. */
+    val photos: List<PhotoItem> = emptyList(),
+    /** Its events, and the tasks due on it. */
+    val schedule: List<ScheduleItem> = emptyList(),
+    /** The IANA time zone the day is in. */
+    @SerialName("time_zone") val timeZone: String = "",
 )
 
 @Serializable
@@ -915,6 +977,32 @@ data class FileProperties(
 )
 
 @Serializable
+enum class FileSort(override val value: String) : Coded {
+    @SerialName("newest") Newest("newest"),
+    @SerialName("name") Name("name"),
+    @SerialName("largest") Largest("largest"),
+}
+
+@Serializable
+data class FileTable(
+    val columns: List<String> = emptyList(),
+    val from: Int = 0,
+    @SerialName("next_row") val nextRow: Int? = null,
+    val rows: List<List<String>> = emptyList(),
+    @SerialName("total_rows") val totalRows: Int = 0,
+    val version: Int = 0,
+)
+
+@Serializable
+data class FileTextPage(
+    @SerialName("next_offset") val nextOffset: Int? = null,
+    val offset: Int = 0,
+    val text: String = "",
+    val total: Int = 0,
+    val version: Int = 0,
+)
+
+@Serializable
 data class FilesPage(
     val files: List<FileEntity> = emptyList(),
     /** How many files match, not only the ones listed here. */
@@ -950,6 +1038,8 @@ data class FolderEntity(
 }
 
 class GameChange : Change() {
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    var finishedOn: String? by field("finished_on", String.serializer())
     /** Where you are with it. */
     var status: TitleStatus? by field("status", TitleStatus.serializer())
     /** Platform you play it on (e.g. PC, Switch). */
@@ -1024,6 +1114,8 @@ data class GameMetadata(
 
 @Serializable
 data class GameProperties(
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    @SerialName("finished_on") override val finishedOn: String? = null,
     /** Where you are with it. */
     override val status: TitleStatus? = null,
     /** Platform you play it on (e.g. PC, Switch). */
@@ -1286,6 +1378,16 @@ data class MusicArtist(
 )
 
 @Serializable
+data class MusicCover(
+    /** A song's file to take the thumbnail of, when no album cover is there. */
+    val picture: FilePicture? = null,
+    /** An album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** An album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+)
+
+@Serializable
 data class MusicLibrary(
     /** By artist, year and title. */
     val albums: List<MusicAlbum> = emptyList(),
@@ -1303,6 +1405,8 @@ data class MusicLibrary(
 
 @Serializable
 data class MusicPlaylist(
+    /** Those of its first songs, at most four, each once. */
+    val covers: List<MusicCover> = emptyList(),
     val id: String = "",
     val songs: Int = 0,
     val title: String = "",
@@ -1327,7 +1431,7 @@ data class NewArticle(
     override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
-    val properties: TitleProperties? = null,
+    val properties: ArticleProperties? = null,
 ) : NewEntity {
     @EncodeDefault override val type: EntityType = EntityType.Article
 }
@@ -1542,6 +1646,15 @@ data class NewTask(
     @EncodeDefault override val type: EntityType = EntityType.Task
 }
 
+@Serializable
+data class NoteCard(
+    val note: NoteEntity = NoteEntity(),
+    /** Its first picture, when it is a stored one. One on another site is only fetched when somebody asks for it. */
+    val picture: Picture? = null,
+    /** What it says first, without the Markdown. */
+    val words: String? = null,
+)
+
 class NoteChange : Change() {
     /** Pin this note to the top (e.g. a context note). */
     var pinned: Boolean? by field("pinned", Boolean.serializer())
@@ -1576,6 +1689,15 @@ data class NoteEntity(
 data class NoteProperties(
     /** Pin this note to the top (e.g. a context note). */
     val pinned: Boolean = false,
+)
+
+@Serializable
+data class NotesPage(
+    /** The pinned ones, then the last changed first. */
+    val notes: List<NoteCard> = emptyList(),
+    /** How many of all of them are pinned. */
+    val pinned: Int = 0,
+    val total: Int = 0,
 )
 
 @Serializable
@@ -1635,6 +1757,13 @@ data class PhotoItem(
     val title: String = "",
     val version: String? = null,
     val width: Int? = null,
+)
+
+@Serializable
+data class PhotoMonth(
+    val count: Int = 0,
+    /** Like 2026-05. */
+    val month: String = "",
 )
 
 @Serializable
@@ -2090,6 +2219,14 @@ data class Song(
 )
 
 @Serializable
+enum class SongSort(override val value: String) : Coded {
+    @SerialName("artist") Artist("artist"),
+    @SerialName("title") Title("title"),
+    @SerialName("newest") Newest("newest"),
+    @SerialName("plays") Plays("plays"),
+}
+
+@Serializable
 data class SongsPage(
     /** How long all that match play. */
     val seconds: Double = 0.0,
@@ -2223,6 +2360,13 @@ data class TaskProperties(
 )
 
 @Serializable
+enum class TaskWhen(override val value: String) : Coded {
+    @SerialName("overdue") Overdue("overdue"),
+    @SerialName("planned") Planned("planned"),
+    @SerialName("someday") Someday("someday"),
+}
+
+@Serializable
 data class TasksPage(
     val tasks: List<TaskEntity> = emptyList(),
     /** How many tasks match, not only the ones listed here. */
@@ -2237,6 +2381,8 @@ enum class Theme(override val value: String) : Coded {
 }
 
 class TitleChange : Change() {
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    var finishedOn: String? by field("finished_on", String.serializer())
     /** Where you are with it. */
     var status: TitleStatus? by field("status", TitleStatus.serializer())
 }
@@ -2372,12 +2518,16 @@ data class TitleMetadata(
 ) : AnyTitleMetadata
 
 interface AnyTitleProperties {
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    val finishedOn: String?
     /** Where you are with it. */
     val status: TitleStatus?
 }
 
 @Serializable
 data class TitleProperties(
+    /** The day it was finished. Set to today when status becomes done, and gone when it no longer is. */
+    @SerialName("finished_on") override val finishedOn: String? = null,
     /** Where you are with it. */
     override val status: TitleStatus? = null,
 ) : AnyTitleProperties
@@ -2621,12 +2771,15 @@ abstract class Endpoints {
     suspend fun setupTOTP(): TOTPSetup = wire.decodeFromString(send("POST", address("/api/v1/account/totp/setup")))
 
     /** List changes. The latest first. */
-    suspend fun listActivity(entityId: String? = null, action: Action? = null, limit: Int? = null, offset: Int? = null): List<Activity> = wire.decodeFromString(send("GET", address("/api/v1/activity", "entity_id" to entityId, "action" to action, "limit" to limit, "offset" to offset)))
+    suspend fun listActivity(entityId: String? = null, action: Action? = null, by: ActorKind? = null, limit: Int? = null, offset: Int? = null): List<Activity> = wire.decodeFromString(send("GET", address("/api/v1/activity", "entity_id" to entityId, "action" to action, "by" to by, "limit" to limit, "offset" to offset)))
 
     /** Undo a change */
     suspend fun undoActivity(id: String) {
         send("POST", address("/api/v1/activity/${segment(id)}/undo"))
     }
+
+    /** List what was highlighted in articles. The passages quoted in each article's words, by article, the last saved first. */
+    suspend fun listHighlights(): List<ArticleHighlights> = wire.decodeFromString(send("GET", address("/api/v1/articles/highlights")))
 
     /** Read the kept copy of an article */
     suspend fun getArticleCopy(id: String): GetArticleCopyResponse = wire.decodeFromString(send("GET", address("/api/v1/articles/${segment(id)}/copy")))
@@ -2671,6 +2824,9 @@ abstract class Endpoints {
     /** Search the public catalogs for a title */
     suspend fun searchCatalog(kind: TitleKind, q: String): List<CatalogTitle> = wire.decodeFromString(send("GET", address("/api/v1/catalog/search", "kind" to kind, "q" to q)))
 
+    /** Read one day. What was planned, done, finished, written and photographed on it. */
+    suspend fun getDay(date: String, tz: String? = null): Day = wire.decodeFromString(send("GET", address("/api/v1/days/${segment(date)}", "tz" to tz)))
+
     /** List items. The last changed first. */
     suspend fun listEntities(type: List<EntityType>? = null, parentId: String? = null, rootOnly: Boolean? = null, kind: FileKind? = null, newest: Boolean? = null, limit: Int? = null, offset: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/entities", "type" to type, "parent_id" to parentId, "root_only" to rootOnly, "kind" to kind, "newest" to newest, "limit" to limit, "offset" to offset)))
 
@@ -2695,11 +2851,17 @@ abstract class Endpoints {
     /** Mark an episode watched or listened, or not */
     suspend fun setEpisodeDone(id: String, body: SetEpisodeDoneRequest): EpisodeEntity = wire.decodeFromString(send("POST", address("/api/v1/episodes/${segment(id)}/done"), wire.encodeToString(body)))
 
-    /** List files, the newest first */
-    suspend fun listFiles(folderId: String? = null, top: Boolean? = null, kind: FileKind? = null, limit: Int? = null, offset: Int? = null): FilesPage = wire.decodeFromString(send("GET", address("/api/v1/files", "folder_id" to folderId, "top" to top, "kind" to kind, "limit" to limit, "offset" to offset)))
+    /** List files */
+    suspend fun listFiles(folderId: String? = null, top: Boolean? = null, kind: FileKind? = null, sort: FileSort? = null, limit: Int? = null, offset: Int? = null): FilesPage = wire.decodeFromString(send("GET", address("/api/v1/files", "folder_id" to folderId, "top" to top, "kind" to kind, "sort" to sort, "limit" to limit, "offset" to offset)))
 
     /** List folders with what is inside each */
     suspend fun listFileFolders(parentId: String? = null): List<FolderContents> = wire.decodeFromString(send("GET", address("/api/v1/files/folders", "parent_id" to parentId)))
+
+    /** Read rows of a CSV or TSV file */
+    suspend fun getFileTable(id: String, rows: String? = null): FileTable = wire.decodeFromString(send("GET", address("/api/v1/files/${segment(id)}/table", "rows" to rows)))
+
+    /** Read the words in a file. A document's or PDF's words as Arza read them, or a text file as it is. */
+    suspend fun getFileText(id: String, offset: Int? = null): FileTextPage = wire.decodeFromString(send("GET", address("/api/v1/files/${segment(id)}/text", "offset" to offset)))
 
     /** Read what matters now. Today and the week ahead, what to go on with, and what was added and changed last. */
     suspend fun getHome(tz: String? = null): Home = wire.decodeFromString(send("GET", address("/api/v1/home", "tz" to tz)))
@@ -2724,11 +2886,14 @@ abstract class Endpoints {
         send("POST", address("/api/v1/music/listens"), wire.encodeToString(body))
     }
 
-    /** List songs. A playlist's songs come in its order, an album's by disc and track, all others by artist and album. */
-    suspend fun listSongs(albumId: String? = null, artistId: String? = null, playlistId: String? = null, singles: Boolean? = null, ids: List<String>? = null, limit: Int? = null, offset: Int? = null): SongsPage = wire.decodeFromString(send("GET", address("/api/v1/music/songs", "album_id" to albumId, "artist_id" to artistId, "playlist_id" to playlistId, "singles" to singles, "ids" to ids, "limit" to limit, "offset" to offset)))
+    /** List songs. A playlist's songs come in its order, an album's by disc and track, all others by artist and album unless you say. */
+    suspend fun listSongs(albumId: String? = null, artistId: String? = null, playlistId: String? = null, singles: Boolean? = null, ids: List<String>? = null, sort: SongSort? = null, limit: Int? = null, offset: Int? = null): SongsPage = wire.decodeFromString(send("GET", address("/api/v1/music/songs", "album_id" to albumId, "artist_id" to artistId, "playlist_id" to playlistId, "singles" to singles, "ids" to ids, "sort" to sort, "limit" to limit, "offset" to offset)))
 
     /** Read what was played lately */
     suspend fun getMusicStats(days: Int? = null): MusicStatsSummary = wire.decodeFromString(send("GET", address("/api/v1/music/stats", "days" to days)))
+
+    /** List notes with what they say first. The pinned ones, then the last changed first. */
+    suspend fun listNotes(folderId: String? = null, limit: Int? = null, offset: Int? = null): NotesPage = wire.decodeFromString(send("GET", address("/api/v1/notes", "folder_id" to folderId, "limit" to limit, "offset" to offset)))
 
     /** List notifications */
     suspend fun listNotifications(): List<Notification> = wire.decodeFromString(send("GET", address("/api/v1/notifications")))
@@ -2746,6 +2911,12 @@ abstract class Endpoints {
 
     /** List groups of photos that look the same */
     suspend fun listPhotoDuplicates(): List<PhotoDuplicateGroup> = wire.decodeFromString(send("GET", address("/api/v1/photos/duplicates")))
+
+    /** Count the photos of each month. The newest month first. Read a month's photos with listPhotosOfMonth. */
+    suspend fun listPhotoMonths(albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null, tz: String? = null): List<PhotoMonth> = wire.decodeFromString(send("GET", address("/api/v1/photos/months", "album_id" to albumId, "loose" to loose, "favourite" to favourite, "tz" to tz)))
+
+    /** List every photo of a month, the newest first */
+    suspend fun listPhotosOfMonth(month: String, albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null, tz: String? = null): List<PhotoItem> = wire.decodeFromString(send("GET", address("/api/v1/photos/months/${segment(month)}", "album_id" to albumId, "loose" to loose, "favourite" to favourite, "tz" to tz)))
 
     /** List photos taken on this day in other years */
     suspend fun listPhotosOnThisDay(tz: String? = null): List<PhotoItem> = wire.decodeFromString(send("GET", address("/api/v1/photos/on-this-day", "tz" to tz)))
@@ -2811,7 +2982,7 @@ abstract class Endpoints {
     suspend fun startUpdate(): StartUpdateResponse = wire.decodeFromString(send("POST", address("/api/v1/system/update")))
 
     /** List tasks in the order to do them. Open ones by due date, time and priority; completed ones with the latest first. */
-    suspend fun listTasks(done: Boolean? = null, limit: Int? = null, offset: Int? = null): TasksPage = wire.decodeFromString(send("GET", address("/api/v1/tasks", "done" to done, "limit" to limit, "offset" to offset)))
+    suspend fun listTasks(done: Boolean? = null, `when`: TaskWhen? = null, tz: String? = null, limit: Int? = null, offset: Int? = null): TasksPage = wire.decodeFromString(send("GET", address("/api/v1/tasks", "done" to done, "when" to `when`, "tz" to tz, "limit" to limit, "offset" to offset)))
 
     /** Move tasks to other days. Their times and repeats stay. Either all of them move or none, and the ones that are gone are left out of the answer. */
     suspend fun rescheduleTasks(body: RescheduleTasksRequest): List<TaskEntity> = wire.decodeFromString(send("POST", address("/api/v1/tasks/reschedule"), wire.encodeToString(body)))
