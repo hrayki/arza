@@ -1,33 +1,18 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import {
-  CalendarPlus,
-  CircleCheckBig,
-  FolderPlus,
-  History,
-  KeyRound,
-  Moon,
-  Newspaper,
-  Plus,
-  Settings,
-  SquarePen,
-  Upload,
-  type LucideIcon,
-} from "lucide-react"
+import { CalendarPlus, CircleCheckBig, FolderPlus, KeyRound, Moon, Newspaper, Plus, SquarePen, Upload, type LucideIcon } from "lucide-react"
 import { parseISO } from "date-fns"
-import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { api, unwrap } from "@/api/client"
 import { useSearch } from "@/api/hooks"
 import { keys } from "@/api/keys"
 import type { Entity, EntityType, TitleKind } from "@/api/schema"
-import { mediaDoors, usePlaces } from "@/components/places"
+import { mediaDoors, sections, usePlaces } from "@/components/places"
 import { Snippet } from "@/components/snippet"
 import { Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { useAdding } from "@/features/adding/adding"
 import { arrange, linkIn, type Group } from "@/features/adding/arrange"
-import type { EventTarget } from "@/features/calendar/event-dialog"
-import { pickedFromInput } from "@/features/files/api"
-import { useUpload } from "@/features/files/uploads"
+import { useStarters, type Starters } from "@/features/adding/starters"
 import { KINDS } from "@/features/library/kinds"
 import { useNewNote } from "@/features/notes/new-note"
 import { parseQuickAdd } from "@/features/tasks/quick-add"
@@ -35,9 +20,6 @@ import { readsMore, Understood } from "@/features/tasks/understood"
 import { useOpenEntity } from "@/lib/open-entity"
 import { toggleTheme } from "@/lib/theme"
 import { lookOf } from "@/lib/type-icon"
-
-const EventDialog = lazy(() => import("@/features/calendar/event-dialog").then((m) => ({ default: m.EventDialog })))
-const AddTitleDialog = lazy(() => import("@/features/library/add-title-dialog").then((m) => ({ default: m.AddTitleDialog })))
 
 const latelyTypes: EntityType[] = [
   "note",
@@ -75,7 +57,7 @@ function withoutHash(link: string) {
   return address.href
 }
 
-function useOffers(typed: string, found: Entity[], start: Starters): Group<Offer>[] {
+function useOffers(typed: string, found: Entity[], start: Starters, onTask: () => void): Group<Offer>[] {
   const navigate = useNavigate()
   const openEntity = useOpenEntity()
   const places = usePlaces()
@@ -97,16 +79,17 @@ function useOffers(typed: string, found: Entity[], start: Starters): Group<Offer
       run: () => void openEntity(item),
     }
   })
-  const pages: Offer[] = [
-    ...[...places, ...mediaDoors].map(({ to, label, icon }) => ({ key: to, label, icon, run: () => void navigate({ to }) })),
-    { key: "/settings", label: "Settings", icon: Settings, run: () => void navigate({ to: "/settings" }) },
-    { key: "/activity", label: "Recent activity", icon: History, run: () => void navigate({ to: "/activity" }) },
-  ]
+  const pages = [...places, ...mediaDoors, ...sections].map(({ to, label, icon }): Offer => ({
+    key: to,
+    label,
+    icon,
+    run: () => void navigate({ to }),
+  }))
   const makes: Offer[] = [
     { key: "new note", label: "New note", icon: SquarePen, hint: "Alt N", run: () => void newNote() },
-    { key: "new task", label: "New task", icon: CircleCheckBig, run: start.task },
+    { key: "new task", label: "New task", icon: CircleCheckBig, run: onTask },
     { key: "new event", label: "New event", icon: CalendarPlus, run: () => start.event({ kind: "new", day: new Date() }) },
-    { key: "upload", label: "Upload files", icon: Upload, run: start.upload },
+    { key: "upload", label: "Upload files", icon: Upload, run: start.pickFiles },
     { key: "add title", label: "Add a movie, show, book, game or podcast", icon: Plus, run: () => start.lookUp("movie", "") },
     { key: "add article", label: "Save an article", icon: Newspaper, run: () => start.lookUp("article", "") },
   ]
@@ -177,82 +160,43 @@ function useOffers(typed: string, found: Entity[], start: Starters): Group<Offer
   })
 }
 
-type Starters = {
-  task: () => void
-  event: (target: EventTarget) => void
-  upload: () => void
-  lookUp: (kind: TitleKind, words: string) => void
-}
-
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [lookUp, setLookUp] = useState<{ kind: TitleKind; words: string } | null>(null)
-  const [event, setEvent] = useState<EventTarget | null>(null)
   const [taskOnly, setTaskOnly] = useState(false)
-  const files = useRef<HTMLInputElement>(null)
-  const send = useUpload()
-  const adding = useAdding()
   const close = () => {
     setTaskOnly(false)
     onOpenChange(false)
   }
-  const upload = (picked: FileList) => {
-    close()
-    send(pickedFromInput(picked))
-  }
   return (
-    <>
-      <CommandDialog
-        open={open}
-        onOpenChange={(next) => (next ? onOpenChange(true) : close())}
-        title="Search or add"
-        description="Find something in Arza, add something to it, or go to a page"
-        className="sm:max-w-xl"
-      >
-        <Palette
-          key={taskOnly ? "task" : "all"}
-          taskOnly={taskOnly}
-          onLeaveTask={() => setTaskOnly(false)}
-          onFiles={upload}
-          onDone={close}
-          start={{
-            task: () => setTaskOnly(true),
-            event: setEvent,
-            upload: () => files.current?.click(),
-            lookUp: (kind, words) => setLookUp({ kind, words }),
-          }}
-        />
-      </CommandDialog>
-      <input
-        ref={files}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files?.length) upload(e.target.files)
-          e.target.value = ""
-        }}
+    <CommandDialog
+      open={open}
+      onOpenChange={(next) => (next ? onOpenChange(true) : close())}
+      title="Search or add"
+      description="Find something in Arza, add something to it, or go to a page"
+      className="sm:max-w-xl"
+    >
+      <Palette
+        key={taskOnly ? "task" : "all"}
+        taskOnly={taskOnly}
+        onTask={() => setTaskOnly(true)}
+        onLeaveTask={() => setTaskOnly(false)}
+        onDone={close}
       />
-      <Suspense>
-        {lookUp && <AddTitleDialog kind={lookUp.kind} words={lookUp.words} onClose={() => setLookUp(null)} />}
-        {event && <EventDialog target={event} onClose={() => setEvent(null)} onAdded={adding.confirm} />}
-      </Suspense>
-    </>
+    </CommandDialog>
   )
 }
 
 function Palette({
   taskOnly,
+  onTask,
   onLeaveTask,
-  onFiles,
   onDone,
-  start,
 }: {
   taskOnly: boolean
+  onTask: () => void
   onLeaveTask: () => void
-  onFiles: (files: FileList) => void
   onDone: () => void
-  start: Starters
 }) {
+  const start = useStarters()
   const [query, setQuery] = useState("")
   const [asked, setAsked] = useState("")
   const [picked, setPicked] = useState<string | null>(null)
@@ -268,7 +212,7 @@ function Palette({
   const settled =
     !typed || taskOnly || (asked === typed && (search.fetchStatus !== "fetching" || (!search.isPlaceholderData && !!search.data)))
   const found = typed ? (search.data ?? []) : (lately.data ?? [])
-  const all = useOffers(typed, found, start)
+  const all = useOffers(typed, found, start, onTask)
   const groups = taskOnly
     ? all
         .map((group) => ({ ...group, rows: group.rows.filter((row) => row.key === "task named") }))
@@ -326,7 +270,8 @@ function Palette({
         onPaste={(e) => {
           if (!e.clipboardData.files.length) return
           e.preventDefault()
-          onFiles(e.clipboardData.files)
+          onDone()
+          start.upload(e.clipboardData.files)
         }}
         enterKeyHint={taskOnly ? "done" : "go"}
         placeholder={taskOnly ? "What needs doing?" : "Find anything, or add it"}

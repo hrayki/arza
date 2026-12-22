@@ -5,8 +5,8 @@ import { api, unwrap } from "@/api/client"
 import { keepItem, refresh } from "@/api/keys"
 import type { Entity, NewEntity } from "@/api/schema"
 import { useNewNote } from "@/features/notes/new-note"
-import { dueLabel, repeatLabel } from "@/features/tasks/api"
 import { parseQuickAdd } from "@/features/tasks/quick-add"
+import { aboutTask } from "@/features/tasks/understood"
 import { create } from "@/lib/editing"
 import { useOpenEntity } from "@/lib/open-entity"
 
@@ -64,9 +64,7 @@ export function useAdding(): Adding {
       folder: (title) => void add({ type: "folder", title }),
       task: (typed) => {
         const task = parseQuickAdd(typed)
-        const { due_date, due_time } = task.properties
-        const about = [due_date && dueLabel(due_date, due_time), repeatLabel(task.properties)].filter(Boolean).join(" · ")
-        void add({ type: "task", ...task }, about || undefined)
+        void add({ type: "task", ...task }, aboutTask(task))
       },
     }
   }, [qc, openEntity, newNote])

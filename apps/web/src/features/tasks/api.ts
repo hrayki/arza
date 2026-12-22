@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { differenceInCalendarDays, format, isToday, isTomorrow, parseISO } from "date-fns"
+import { useInfiniteQuery } from "@tanstack/react-query"
+import { differenceInCalendarDays, format, parseISO } from "date-fns"
 import { useMemo } from "react"
 import { api, unwrap } from "@/api/client"
-import { keepItem, keys, refresh } from "@/api/keys"
+import { keys } from "@/api/keys"
 import type { TaskEntity, TaskProperties } from "@/api/schema"
 import { repeatUnit } from "@/features/calendar/events"
 
@@ -36,28 +36,17 @@ export function useTasks(view: TaskView) {
   }
 }
 
-export function useCompleteTask() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, done, due }: { id: string; done: boolean; due?: string }) =>
-      unwrap(api.POST("/api/v1/tasks/{id}/complete", { params: { path: { id } }, body: { done, due_date: due } })),
-    onSuccess: (task) => {
-      keepItem(qc, task)
-      refresh(qc, "task")
-    },
-  })
-}
-
-export function dueLabel(due: string, time?: string) {
+export function dueLabel(due: string, time?: string, today = ymd(new Date())) {
   const d = parseISO(due)
-  const diff = differenceInCalendarDays(d, new Date())
+  const from = parseISO(today)
+  const diff = differenceInCalendarDays(d, from)
   let s: string
-  if (isToday(d)) s = "Today"
-  else if (isTomorrow(d)) s = "Tomorrow"
+  if (diff === 0) s = "Today"
+  else if (diff === 1) s = "Tomorrow"
   else if (diff === -1) s = "Yesterday"
   else if (diff < -1 && diff > -7) s = `${-diff} days ago`
   else if (diff > 1 && diff < 7) s = format(d, "EEEE")
-  else if (d.getFullYear() === new Date().getFullYear()) s = format(d, "MMM d")
+  else if (d.getFullYear() === from.getFullYear()) s = format(d, "MMM d")
   else s = format(d, "MMM d, yyyy")
   return time ? `${s} ${time}` : s
 }

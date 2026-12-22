@@ -5,20 +5,24 @@ import {
   Clapperboard,
   FolderOpen,
   Gamepad2,
+  History,
+  House,
   Image,
   Library,
   Mic,
   Music,
   Newspaper,
   NotebookPen,
+  Settings,
   Tv,
   type LucideIcon,
 } from "lucide-react"
 import { useEffect, useSyncExternalStore } from "react"
 
-export type PlaceId = "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos"
+export type PlaceId = "home" | "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos"
 
 export type PagePath =
+  | "/"
   | "/calendar"
   | "/notes"
   | "/library"
@@ -38,6 +42,7 @@ export type Door = { label: string; to: PagePath; exact?: boolean; icon: LucideI
 
 export type Place = { id: PlaceId; label: string; to: PagePath; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
 
+const HOME = "var(--rubric)"
 const TIME = "var(--event)"
 const NOTES = "var(--chart-3)"
 const ARTICLES = "var(--slate)"
@@ -57,6 +62,7 @@ export const mediaDoors: Door[] = [
 ]
 
 const places: Place[] = [
+  { id: "home", label: "Home", to: "/", icon: House, color: HOME, roots: ["/"], doors: [] },
   { id: "calendar", label: "Calendar", to: "/calendar", icon: CalendarDays, color: TIME, roots: ["/calendar"], doors: [] },
   { id: "notes", label: "Notes", to: "/notes", icon: NotebookPen, color: NOTES, roots: ["/notes"], doors: [] },
   { id: "articles", label: "Articles", to: "/library/articles", icon: Newspaper, color: ARTICLES, roots: ["/library/articles"], doors: [] },
@@ -106,21 +112,19 @@ export function usePlace(): { place: PlaceId | null; doors: Door[]; active?: Doo
   return { place: here?.id ?? null, doors, active }
 }
 
-const sections: [string, string][] = [
-  ["/settings", "Settings"],
-  ["/activity", "Recent activity"],
+export const sections: Pick<Door, "label" | "to" | "icon">[] = [
+  { label: "Recent activity", to: "/activity", icon: History },
+  { label: "Settings", to: "/settings", icon: Settings },
 ]
 
 export function usePageName(): string {
   const path = useHerePath()
   const { place } = usePlace()
-  return places.find((p) => p.id === place)?.label ?? sections.find(([root]) => under(path, root))?.[1] ?? "Arza"
+  return places.find((p) => p.id === place)?.label ?? sections.find((s) => under(path, s.to))?.label ?? "Arza"
 }
 
 export function usePageNames(): (path: string) => string | undefined {
   return (path) => {
-    const door = mediaDoors.find((d) => d.to === path)
-    if (door) return door.label
-    return places.find((p) => p.to === path)?.label
+    return [...mediaDoors, ...places, ...sections].find((p) => p.to === path)?.label
   }
 }

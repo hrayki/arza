@@ -20,6 +20,7 @@ export function trackHistory(router: AnyRouter) {
 }
 
 const sections: Record<string, string> = {
+  "/": "Home",
   "/calendar": "Calendar",
   "/notes": "Notes",
   "/files": "Files",

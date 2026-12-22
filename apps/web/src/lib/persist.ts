@@ -5,6 +5,7 @@ import type { AuthStatus } from "@/api/schema"
 const kept = new Set<unknown>(
   [
     keys.me,
+    keys.home,
     keys.tree,
     keys.entities,
     keys.library,

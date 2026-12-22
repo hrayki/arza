@@ -8,6 +8,7 @@ const tree = ["tree"] as const
 
 export const keys = {
   me: ["me"],
+  home: ["home"],
   tree,
   treeFolders: [...tree, "folders"],
   notesIn: (folder: string | undefined) => [...tree, "in", folder ?? "top"],
@@ -41,38 +42,38 @@ export const keys = {
   sessions: ["account", "sessions"],
 } as const
 
-const title = (kind: TitleKind): readonly QueryKey[] => [keys.titles(kind), keys.upNext, keys.series]
+const title = (kind: TitleKind): readonly QueryKey[] => [keys.titles(kind), keys.upNext, keys.series, keys.home]
 const files = [keys.files, keys.folders, keys.photos, keys.music]
-const views = [keys.tree, keys.notes, keys.calendar, keys.tasks, keys.library, keys.series, ...files]
+const views = [keys.home, keys.tree, keys.notes, keys.calendar, keys.tasks, keys.library, keys.series, ...files]
 const anywhere = [keys.links, keys.search, keys.lately, keys.activity]
 
 const shownIn: Record<LiveTopic, readonly QueryKey[]> = {
-  note: [keys.tree, keys.notes, ...anywhere],
-  folder: [keys.tree, keys.notes, keys.entities, ...anywhere],
-  event: [keys.calendar, ...anywhere],
-  task: [keys.tasks, keys.calendar, ...anywhere],
+  note: [keys.home, keys.tree, keys.notes, ...anywhere],
+  folder: [keys.home, keys.tree, keys.notes, keys.entities, ...anywhere],
+  event: [keys.home, keys.calendar, ...anywhere],
+  task: [keys.home, keys.tasks, keys.calendar, ...anywhere],
   movie: [...title("movie"), ...anywhere],
   show: [...title("show"), keys.episodes, ...anywhere],
   book: [...title("book"), ...anywhere],
   game: [...title("game"), ...anywhere],
   podcast: [...title("podcast"), keys.episodes, ...anywhere],
-  article: [keys.titles("article"), ...anywhere],
-  series: [keys.series, keys.upNext, ...anywhere],
-  episode: [keys.titles("show"), keys.titles("podcast"), keys.upNext, keys.episodes, keys.series, keys.activity],
+  article: [keys.home, keys.titles("article"), ...anywhere],
+  series: [keys.home, keys.series, keys.upNext, ...anywhere],
+  episode: [keys.home, keys.titles("show"), keys.titles("podcast"), keys.upNext, keys.episodes, keys.series, keys.activity],
   album: [keys.music, ...anywhere],
   track: [keys.music, ...anywhere],
   artist: [keys.music, ...anywhere],
   playlist: [keys.musicLibrary, keys.songs, ...anywhere],
   music_listen: [keys.listens, keys.songs],
-  file: [...files, ...anywhere],
-  file_folder: [...files, keys.entities, ...anywhere],
+  file: [keys.home, ...files, ...anywhere],
+  file_folder: [keys.home, ...files, keys.entities, ...anywhere],
   import: [...views, ...anywhere],
   activity: [keys.activity],
   notification: [keys.notifications],
-  settings: [keys.settings, keys.activity],
+  settings: [keys.home, keys.settings, keys.activity],
 }
 
-const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = { note: [keys.recentNotes] }
+const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = { note: [keys.home, keys.recentNotes] }
 
 type Topic = LiveTopic | Subject
 type Parts = LiveEvent["fields"]

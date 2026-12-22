@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
-import { useSyncExternalStore } from "react"
+import { useCallback, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { listAll } from "@/api/items"
@@ -153,5 +153,5 @@ export function useUploads() {
 
 export function useUpload(folder?: string) {
   const qc = useQueryClient()
-  return (picked: Picked[] | Promise<Picked[]>) => void add(qc, picked, folder)
+  return useCallback((picked: Picked[] | Promise<Picked[]>) => void add(qc, picked, folder), [qc, folder])
 }

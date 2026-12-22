@@ -14,8 +14,9 @@ import { AppShell } from "@/components/app-shell"
 import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
 import { SetupPage } from "@/features/auth/setup-pages"
-import { goOn, startPage } from "@/features/auth/use-auth-config"
+import { goOn } from "@/features/auth/use-auth-config"
 import { preloadEditor } from "@/features/editor/lazy-editor"
+import { HomePage } from "@/features/home/home-page"
 import { forgetSession, signedInAs } from "@/lib/session"
 import type { SettingsTab } from "@/features/settings/settings-page"
 import type { MusicSearch } from "@/features/music/music-page"
@@ -62,20 +63,24 @@ const connectRoute = createRoute({
   beforeLoad: onlySignedIn,
 })
 
-const homeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/",
-  component: () => null,
-  beforeLoad: () => {
-    throw redirect({ to: startPage })
-  },
-})
-
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
   component: AppShell,
   beforeLoad: onlySignedIn,
+})
+
+export type HomeSearch = { task?: string; event?: string; photo?: string }
+
+const homeRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/",
+  component: HomePage,
+  validateSearch: (s: Record<string, unknown>): HomeSearch => ({
+    task: typeof s.task === "string" ? s.task : undefined,
+    event: typeof s.event === "string" ? s.event : undefined,
+    photo: typeof s.photo === "string" ? s.photo : undefined,
+  }),
 })
 
 const notesRoute = createRoute({
@@ -246,11 +251,11 @@ const notFoundRoute = createRoute({ getParentRoute: () => appRoute, path: "$", c
 
 const routeTree = rootRoute.addChildren([
   connectRoute,
-  homeRoute,
   loginRoute,
   inviteRoute,
   resetRoute,
   appRoute.addChildren([
+    homeRoute,
     filesRoute,
     fileRoute,
     notesRoute.addChildren([notesIndexRoute, noteRoute]),

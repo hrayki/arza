@@ -1,4 +1,4 @@
-export const startPage = "/calendar"
+export const startPage = "/"
 
 export function safeNext(next: string | undefined) {
   if (!next || !next.startsWith("/") || /^\/[/\\]/.test(next) || /[\\\u0000- \u007f]/.test(next)) return startPage

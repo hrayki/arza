@@ -2,7 +2,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
 import type { ReactNode } from "react"
-import { usePlace, usePlaces, type PagePath } from "@/components/places"
+import { sections, usePlace, usePlaces, type Door, type PagePath } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
 import { leave } from "@/components/sign-out"
@@ -47,7 +47,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
     return (
       <aside className="flex w-14 shrink-0 flex-col items-center border-r py-3 print:hidden" aria-label="Arza">
         {settings || narrow ? (
-          <Link to="/calendar" title="Arza" aria-label="Arza" className="flex size-9 items-center justify-center">
+          <Link to="/" title="Arza" aria-label="Arza" className="flex size-9 items-center justify-center">
             <Seal plain className="size-6.5" />
           </Link>
         ) : (
@@ -87,7 +87,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r print:hidden" aria-label="Arza">
       <div className="flex h-14 shrink-0 items-center pr-2.5 pl-5">
-        <Link to="/calendar" className="flex items-center gap-2 font-serif text-[20px] leading-none font-medium tracking-tight">
+        <Link to="/" className="flex items-center gap-2 font-serif text-[20px] leading-none font-medium tracking-tight">
           <Seal plain className="size-6.5" />
           Arza
         </Link>
@@ -221,25 +221,24 @@ export function YouMenu({ className, full }: { className?: string; full?: boolea
 export function PlaceMap({ onGo }: { onGo: () => void }) {
   const places = usePlaces()
   const { place } = usePlace()
-  const tile = "flex h-11 items-center gap-2.5 rounded-xl border bg-card px-3 text-[15px]"
+  const path = useRouterState({ select: (s) => s.location.pathname })
+  const tile = (p: Pick<Door, "to" | "label" | "icon"> & { color?: string }, on: boolean) => (
+    <Link
+      key={p.to}
+      to={p.to}
+      onClick={onGo}
+      aria-current={on ? "page" : undefined}
+      className={cn("flex h-11 items-center gap-2.5 rounded-xl border bg-card px-3 text-[15px]", on && "border-foreground font-medium")}
+    >
+      <p.icon className="size-4 shrink-0" strokeWidth={1.7} style={{ color: p.color ?? "var(--muted-foreground)" }} />
+      <span className="truncate">{p.label}</span>
+    </Link>
+  )
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <div className="grid grid-cols-2 gap-2">
-        {places.map((p) => {
-          const on = place === p.id
-          return (
-            <Link
-              key={p.id}
-              to={p.to}
-              onClick={onGo}
-              aria-current={on ? "page" : undefined}
-              className={cn(tile, on && "border-foreground font-medium")}
-            >
-              <p.icon className="size-4 shrink-0" strokeWidth={1.7} style={{ color: p.color }} />
-              <span className="truncate">{p.label}</span>
-            </Link>
-          )
-        })}
+        {places.map((p) => tile(p, place === p.id))}
+        {sections.map((p) => tile(p, path === p.to))}
       </div>
     </div>
   )

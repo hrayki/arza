@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button"
 import { pickedFromInput, thumbUrl } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
 import { clock } from "@/lib/clock"
-import { usePicture } from "@/lib/picture"
 import { fitting, Tiles } from "@/components/virtual"
 import { useRemove } from "@/lib/remove"
 import { useIsMobile } from "@/lib/use-mobile"
@@ -28,6 +27,7 @@ import {
   useTrashPhotos,
 } from "./api"
 import { MoveToAlbum } from "./move-menu"
+import { Thumb } from "./thumb"
 import { PhotoViewer } from "./viewer"
 
 type Tab = "all" | "favourites" | "albums" | "duplicates"
@@ -539,16 +539,6 @@ function Tile({ photo: p, selected, onClick }: { photo: PhotoItem; selected?: bo
         </span>
       )}
     </button>
-  )
-}
-
-function Thumb({ photo, className }: { photo: PhotoItem; className: string }) {
-  const picture = usePicture(photo.thumb ? thumbUrl(photo) : undefined)
-  if (picture.src) return <img {...picture} alt="" loading="lazy" className={className} />
-  return (
-    <span className={cn("flex items-center justify-center bg-muted text-muted-foreground", className)}>
-      <Images className="size-6 opacity-50" />
-    </span>
   )
 }
 
