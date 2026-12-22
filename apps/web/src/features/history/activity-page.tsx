@@ -8,6 +8,7 @@ import { Card, IconChip, Page, PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { useOpenEntity } from "@/lib/open-entity"
 import { typeColor, typeIcon, typeName } from "@/lib/type-icon"
+import { cn } from "@/lib/utils"
 
 const pageSize = 50
 
@@ -18,7 +19,14 @@ const shows = [
   ["deleted", "Deleted"],
 ] as const
 
-const did: Record<string, string> = { created: "added", updated: "changed", deleted: "deleted", linked: "linked", unlinked: "unlinked" }
+const did: Record<string, string> = {
+  created: "added",
+  updated: "changed",
+  deleted: "deleted",
+  linked: "linked",
+  unlinked: "unlinked",
+  fetched: "fetched",
+}
 
 const text = (v: unknown) => (typeof v === "string" ? v : "")
 
@@ -73,12 +81,13 @@ export function ActivityPage() {
                 const who = a.actor_kind === "user" ? "You" : a.actor_label || "An app"
                 const gone = a.action === "deleted" ? !a.undone_at : a.action === "created" && !!a.undone_at
                 const setting = type === "settings"
+                const fetched = a.action === "fetched"
                 const undoable = !!a.entity_id || setting
                 const body = (
                   <>
                     <IconChip icon={setting ? Settings : typeIcon(type)} color={typeColor(type)} className="size-8 rounded-md" />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium">{title}</div>
+                      <div className={cn("text-sm font-medium", fetched ? "break-all" : "truncate")}>{title}</div>
                       <div className="truncate text-xs text-muted-foreground">
                         {setting
                           ? `${who} changed this setting`

@@ -106,6 +106,7 @@ const (
 	ActionDeleted  = "deleted"
 	ActionLinked   = "linked"
 	ActionUnlinked = "unlinked"
+	ActionFetched  = "fetched"
 )
 
 const (

@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -58,7 +59,7 @@ func (s *Server) registerSystem() {
 				IDs []string `json:"ids,omitempty"`
 			}
 		}) (*nothing, error) {
-			ids, err := parseIDs("ids", in.Body.IDs)
+			ids, err := domain.ParseIDs("ids", in.Body.IDs)
 			if err == nil {
 				err = s.svc.MarkNotificationsRead(ctx, ids)
 			}

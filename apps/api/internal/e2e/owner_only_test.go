@@ -34,9 +34,9 @@ var serviceMethods = map[caller]string{
 	readers: `CheckUpdateForAI EntityLinks EntitySeries FileDownloadLink FileVariant GetArticleCopy GetEntity GetSeries GetSettings InspectFile ListActivity ListBookEditions ListEntities
 		ListNotifications ListPhotoDuplicates ListPhotos ListRelations ListSchedule ListSeries ListTrash MusicStats PhotosOnThisDay PinnedNotes ReadFileTable ReadFileText RenderPDFPages Rows
 		Search SearchCatalog ShowProgress SignOut TitlesInLibrary UpNext`,
-	writers: `AbortUpload AddCatalogTitle AddTitle AddTitles ApplyUpdate ChangeSeries CompleteTask CopyFile CreateArchive CreateEntity CreateFileFromContent DeleteEntity EditEntityBody
-		EditFileText EditText ExtractArchiveFile ExtractPDFPages FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast
-		RefreshTitle RestoreEntity RotatePhoto SaveFromURL SetBookEdition SetEpisodeDone SetPlaylistTracks SetSeriesItems StartUpload TransformImageFile TransformMediaFile UndoActivity
+	writers: `AbortUpload AddCatalogTitle AddTitle AddTitles ApplyUpdate ChangeSeries CompleteTask CreateEntity CreateFileFromContent DeleteEntity EditEntityBody
+		EditFileText EditText ExtractArchiveFile ExtractPDFPages FetchFile FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast
+		RefreshTitle RestoreEntity RotatePhoto SetBookEdition SetEpisodeDone SetPlaylistTracks SetSeriesItems StartUpload TransformImageFile TransformMediaFile UndoActivity
 		UnlinkEntities UpdateEntity UpdateSetting UploadFile`,
 	aCredential: `AcceptPasswordReset AcceptSetupInvite AuthenticateBearer AuthenticateSession ExchangeOAuthCode HasAccount OpenFileLink RefreshOAuthToken RegisterOAuthClient SignIn
 		UseUploadLink ValidatePasswordReset ValidateSetupInvite VerifyLoginTOTP`,

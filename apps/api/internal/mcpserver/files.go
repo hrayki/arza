@@ -20,7 +20,7 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "read_file",
 		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks, or rows of a CSV or TSV file.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in readFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -47,21 +47,16 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		Mime     string   `json:"mime,omitempty" jsonschema:"Optional MIME type (detected from filename/content if omitted)"`
 		CopyOf   string   `json:"copy_of,omitempty" jsonschema:"Instead of content: file UUID to copy"`
 		ZipOf    []string `json:"zip_of,omitempty" jsonschema:"Instead of content: file and folder UUIDs to zip (up to 500 files / 250 MB)"`
-		URL      string   `json:"url,omitempty" jsonschema:"Instead of content: an http(s) URL to download (up to 100 MB)"`
 		FolderID string   `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
 		LinkTo   string   `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
 		Label    string   `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "create_file",
-		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), a copy of a file, a zip of files and folders, or a URL, optionally placing it in a folder and linking it to an item.",
-		Annotations: writeWorld,
+		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), a copy of a file, or a zip of files and folders, optionally placing it in a folder and linking it to an item.",
+		Annotations: adds,
 	}, func(ctx context.Context, in createFileIn) (any, error) {
-		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
-		if err != nil {
-			return nil, err
-		}
-		linkTo, err := domain.ParseOptionalID("link_to", in.LinkTo)
+		place, err := placeOf(in.FolderID, in.LinkTo, in.Label)
 		if err != nil {
 			return nil, err
 		}
@@ -69,63 +64,57 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		zipOf := make([]uuid.UUID, 0, len(in.ZipOf))
-		for _, raw := range in.ZipOf {
-			id, err := domain.ParseID("zip_of", raw)
-			if err != nil {
-				return nil, err
-			}
-			zipOf = append(zipOf, id)
-		}
-		e, dup, err := svc.CreateFileFromContent(ctx, service.CreateFileInput{
-			Name:     in.Name,
-			Content:  in.Content,
-			Encoding: in.Encoding,
-			Mime:     in.Mime,
-			FolderID: folderID,
-			LinkTo:   linkTo,
-			Label:    in.Label,
-			CopyOf:   copyOf,
-			ZipOf:    zipOf,
-			URL:      in.URL,
-		})
+		zipOf, err := domain.ParseIDs("zip_of", in.ZipOf)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"file": fileBrief(e), "duplicate": dup}, nil
+		return saved(svc.CreateFileFromContent(ctx, service.CreateFileInput{
+			Name: in.Name, Content: in.Content, Encoding: in.Encoding, Mime: in.Mime, CopyOf: copyOf, ZipOf: zipOf,
+			FolderID: place.FolderID, LinkTo: place.LinkTo, Label: place.Label,
+		}))
 	})
 
-	type fileLinkIn struct {
-		ID       string `json:"id,omitempty" jsonschema:"File UUID to download"`
-		FolderID string `json:"folder_id,omitempty" jsonschema:"Instead of id: folder UUID to upload into (omit both for the top level)"`
-		Name     string `json:"name,omitempty" jsonschema:"Filename for the upload"`
+	type fetchFileIn struct {
+		URL      string `json:"url" jsonschema:"Public http(s) URL"`
+		Name     string `json:"name,omitempty" jsonschema:"Filename including extension (taken from the URL if omitted)"`
+		FolderID string `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
+		LinkTo   string `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
+		Label    string `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
 	}
 	add(s, svc, &mcp.Tool{
-		Name:        "file_link",
-		Description: "Get a one-time URL, valid 10 minutes without other credentials, that downloads a file or uploads one (PUT the bytes or POST form field 'file'), to work on files in your own sandbox.",
-		Annotations: writeSafe,
-	}, func(ctx context.Context, in fileLinkIn) (any, error) {
+		Name:        "fetch_file",
+		Description: "Download a file from a public URL (up to 100 MB) into the library. The user sees the URL in Recent activity.",
+		Annotations: fetches,
+	}, func(ctx context.Context, in fetchFileIn) (any, error) {
+		place, err := placeOf(in.FolderID, in.LinkTo, in.Label)
+		if err != nil {
+			return nil, err
+		}
+		return saved(svc.FetchFile(ctx, in.URL, in.Name, place))
+	})
+
+	addByID(s, svc, &mcp.Tool{
+		Name:        "download_link",
+		Description: "Get a one-time URL, valid 10 minutes without other credentials, that downloads a file, to work on it in your own sandbox.",
+		Annotations: adds,
+	}, func(ctx context.Context, id uuid.UUID) (any, error) {
+		return svc.FileDownloadLink(ctx, id)
+	})
+
+	type uploadLinkIn struct {
+		FolderID string `json:"folder_id,omitempty" jsonschema:"Folder UUID to upload into (omit for the top level)"`
+		Name     string `json:"name" jsonschema:"Filename including extension"`
+	}
+	add(s, svc, &mcp.Tool{
+		Name:        "upload_link",
+		Description: "Get a one-time URL, valid 10 minutes without other credentials, that takes one new file from your own sandbox (PUT the bytes or POST form field 'file').",
+		Annotations: adds,
+	}, func(ctx context.Context, in uploadLinkIn) (any, error) {
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
 			return nil, err
 		}
-		var link *service.FileLinkInfo
-		if in.ID != "" {
-			if folderID != nil || in.Name != "" {
-				return nil, domain.Invalid("id", "give either id, or folder_id and name, not both")
-			}
-			id, err := domain.ParseID("id", in.ID)
-			if err != nil {
-				return nil, err
-			}
-			link, err = svc.FileDownloadLink(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-		} else if link, err = svc.FileUploadLink(ctx, folderID, in.Name); err != nil {
-			return nil, err
-		}
-		return link, nil
+		return svc.FileUploadLink(ctx, folderID, in.Name)
 	})
 
 	type inspectFileIn struct {
@@ -135,7 +124,7 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "inspect_file",
 		Description: "Inspect a library file's metadata, PDF page count, audio tags, ZIP archive listing, and (for images) a resized preview for visual inspection.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in inspectFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -165,7 +154,7 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "archive_extract",
 		Description: "Extract a library .zip archive (or selected paths inside it) into a new folder in Files (up to 100 files / 250 MB).",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in archiveExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -185,4 +174,23 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		}
 		return map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}, nil
 	})
+}
+
+func placeOf(folder, linkTo, label string) (service.FilePlace, error) {
+	place := service.FilePlace{Label: label}
+	var err error
+	if place.FolderID, err = domain.ParseOptionalID("folder_id", folder); err != nil {
+		return place, err
+	}
+	place.LinkTo, err = domain.ParseOptionalID("link_to", linkTo)
+	return place, err
+}
+
+func saved(e *domain.Entity, duplicate bool, err error) (any, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := fileBrief(e)
+	out.Duplicate = duplicate
+	return out, nil
 }

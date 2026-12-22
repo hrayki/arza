@@ -143,14 +143,12 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		"link_to": note.ID.String(),
 		"label":   "steps export",
 	})
-	var createdCSV struct {
-		File domain.Entity `json:"file"`
-	}
+	var createdCSV domain.Entity
 	if err := json.Unmarshal([]byte(callText(csvRes)), &createdCSV); err != nil {
 		t.Fatalf("parse create_file: %v", err)
 	}
 	links, err := h.svc.EntityLinks(uCtx, note.ID)
-	if err != nil || len(links.Relations) != 1 || links.Relations[0].Item.ID != createdCSV.File.ID {
+	if err != nil || len(links.Relations) != 1 || links.Relations[0].Item.ID != createdCSV.ID {
 		t.Fatalf("expected csv linked to note, got %+v (err=%v)", links, err)
 	}
 
@@ -186,18 +184,16 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 		"encoding": "base64",
 		"content":  base64.StdEncoding.EncodeToString(imgBuf.Bytes()),
 	})
-	var createdImg struct {
-		File domain.Entity `json:"file"`
-	}
+	var createdImg domain.Entity
 	_ = json.Unmarshal([]byte(callText(imgCreate)), &createdImg)
 
-	insp := callRaw("inspect_file", map[string]any{"id": createdImg.File.ID.String()})
+	insp := callRaw("inspect_file", map[string]any{"id": createdImg.ID.String()})
 	if countImages(insp) != 1 {
 		t.Fatalf("expected 1 vision ImageContent preview from inspect_file, got %d", countImages(insp))
 	}
 
 	txRes := callRaw("image_transform", map[string]any{
-		"id":        createdImg.File.ID.String(),
+		"id":        createdImg.ID.String(),
 		"format":    "jpeg",
 		"rotate":    90,
 		"max_width": 30,
@@ -205,7 +201,7 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 	})
 	var transformed domain.Entity
 	_ = json.Unmarshal([]byte(callText(txRes)), &transformed)
-	if transformed.ID == uuid.Nil || transformed.ID == createdImg.File.ID || transformed.Title != "diagram-small.jpg" {
+	if transformed.ID == uuid.Nil || transformed.ID == createdImg.ID || transformed.Title != "diagram-small.jpg" {
 		t.Fatalf("unexpected transformed image: %+v", transformed)
 	}
 

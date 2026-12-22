@@ -25,7 +25,7 @@ func (w *Web) Supports(kind Kind) bool { return kind == KindArticle }
 func CanonicalURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", domain.Invalid("url", "%q is not an http or https address", raw)
+		return "", domain.Invalid("", "%q is not an http or https address", raw)
 	}
 	u.Fragment = ""
 	u.Host = strings.ToLower(u.Host)

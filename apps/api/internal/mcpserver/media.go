@@ -14,13 +14,13 @@ import (
 
 func registerMedia(s *mcp.Server, svc *service.Service) {
 	type catalogSearchIn struct {
-		Kind  string `json:"kind" jsonschema:"Catalog kind: movie, show, book, game, podcast, or article"`
-		Query string `json:"query" jsonschema:"Search query or article URL"`
+		Kind  string `json:"kind" jsonschema:"Catalog kind: movie, show, book, game, or podcast"`
+		Query string `json:"query" jsonschema:"Search query"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "search_catalog",
-		Description: "Search open media catalogs (Open Library, Wikipedia/Wikidata for movies and games, TVmaze, Apple Podcasts) before adding a title.",
-		Annotations: roWorld,
+		Description: "Search open media catalogs (Open Library, Wikipedia/Wikidata for movies and games, TVmaze, Apple Podcasts) before adding a title. Articles have no catalog: add one with add_title and its URL.",
+		Annotations: readsOutside,
 		Meta:        showsUI(pickerURI),
 	}, func(ctx context.Context, in catalogSearchIn) (any, error) {
 		res, err := svc.SearchCatalog(ctx, catalog.Kind(in.Kind), in.Query)
@@ -48,7 +48,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "add_title",
 		Description: "Add a movie, show, book, game, podcast, or article from a catalog with automatic artwork, metadata, and episodes. A title in the trash is restored instead.",
-		Annotations: writeWorld,
+		Annotations: fetchesOnce,
 	}, func(ctx context.Context, in addTitleIn) (any, error) {
 		if len(in.Items) == 0 {
 			res := svc.AddTitles(ctx, []service.TitleRequest{{Kind: catalog.Kind(in.Kind), ProviderID: in.ProviderID, Status: in.Status}})
@@ -82,7 +82,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "toggle_episode",
 		Description: "Mark a TV show or podcast episode as done or not done.",
-		Annotations: writeSafe,
+		Annotations: addsOnce,
 	}, func(ctx context.Context, in toggleEpIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -110,7 +110,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "up_next",
 		Description: "List what's next: the next episode of each active show and podcast, and the next title to start in each started series (in series order).",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		res, err := svc.UpNext(ctx)
 		if err != nil {
@@ -140,7 +140,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	addByID(s, svc, &mcp.Tool{
 		Name:        "show_progress",
 		Description: "Get watched/total episode counts per season and the next episode for a TV show or podcast.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		res, err := svc.ShowProgress(ctx, id)
 		if err != nil {
@@ -157,7 +157,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	addByID(s, svc, &mcp.Tool{
 		Name:        "refresh_media",
 		Description: "Fetch new episodes and updated air status for a TV show or podcast from its catalog source.",
-		Annotations: writeWorld,
+		Annotations: fetchesOnce,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		res, err := svc.RefreshTitle(ctx, id, true)
 		if err != nil {
@@ -169,7 +169,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	addByID(s, svc, &mcp.Tool{
 		Name:        "list_editions",
 		Description: "List available Open Library editions (covers, page counts, formats, ISBNs) for a book in your library.",
-		Annotations: roWorld,
+		Annotations: readsOutside,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		res, err := svc.ListBookEditions(ctx, id)
 		if err != nil {
@@ -185,7 +185,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "set_edition",
 		Description: "Apply an Open Library edition to a book, updating its title, year, cover, page count, ISBN, and edition_id.",
-		Annotations: writeWorld,
+		Annotations: replacesFromOutside,
 	}, func(ctx context.Context, in setEditionIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {

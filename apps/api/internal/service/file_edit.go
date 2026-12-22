@@ -12,9 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
-	"net/http"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -35,8 +32,6 @@ import (
 const (
 	maxFileVersions = 10
 	MaxZipFiles     = 500
-	MaxFetchedFile  = 100 << 20
-	fetchTimeout    = 2 * time.Minute
 	maxTableBytes   = 30000
 	maxTableRows    = 500
 )
@@ -243,10 +238,7 @@ func undoFileContent(ctx context.Context, tx *store.Tx, id uuid.UUID, before map
 	return tx.SetFileContent(ctx, id, md, cur.Version)
 }
 
-func (s *Service) CopyFile(ctx context.Context, id uuid.UUID, name string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
-	}
+func (s *Service) copyFile(ctx context.Context, id uuid.UUID, name string, place FilePlace) (*domain.Entity, error) {
 	e, err := s.GetEntity(ctx, id)
 	if err != nil {
 		return nil, err
@@ -254,13 +246,13 @@ func (s *Service) CopyFile(ctx context.Context, id uuid.UUID, name string, folde
 	if e.Type != "file" {
 		return nil, domain.Invalid("copy_of", "item is not a file")
 	}
-	if folderID == nil {
-		folderID = e.ParentID
+	if place.FolderID == nil {
+		place.FolderID = e.ParentID
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = e.Title
-		if sameParent(folderID, e.ParentID) {
+		if sameParent(place.FolderID, e.ParentID) {
 			ext := filepath.Ext(name)
 			name = strings.TrimSuffix(name, ext) + " copy" + ext
 		}
@@ -270,7 +262,7 @@ func (s *Service) CopyFile(ctx context.Context, id uuid.UUID, name string, folde
 		return nil, err
 	}
 	defer blob.Body.Close()
-	created, _, err := s.uploadFile(ctx, name, blob.Mime, blob.Body, blob.Size, folderID, dedupeNever)
+	created, _, err := s.uploadFile(ctx, name, blob.Mime, blob.Body, blob.Size, place, dedupeNever)
 	return created, err
 }
 
@@ -288,10 +280,7 @@ type zipEntry struct {
 	dir  bool
 }
 
-func (s *Service) CreateArchive(ctx context.Context, ids []uuid.UUID, name string, folderID *uuid.UUID) (*domain.Entity, error) {
-	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
-	}
+func (s *Service) zipFiles(ctx context.Context, ids []uuid.UUID, name string, place FilePlace) (*domain.Entity, error) {
 	if len(ids) == 0 {
 		return nil, domain.Invalid("zip_of", "give at least one file or folder")
 	}
@@ -384,8 +373,8 @@ func (s *Service) CreateArchive(ctx context.Context, ids []uuid.UUID, name strin
 	} else if !strings.EqualFold(filepath.Ext(name), ".zip") {
 		name += ".zip"
 	}
-	if folderID == nil {
-		folderID = first.ParentID
+	if place.FolderID == nil {
+		place.FolderID = first.ParentID
 	}
 	tmp, err := os.CreateTemp("", "arza-zip-*.zip")
 	if err != nil {
@@ -429,7 +418,7 @@ func (s *Service) CreateArchive(ctx context.Context, ids []uuid.UUID, name strin
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	created, _, err := s.uploadFile(ctx, name, "application/zip", tmp, size, folderID, dedupeInFolder)
+	created, _, err := s.uploadFile(ctx, name, "application/zip", tmp, size, place, dedupeInFolder)
 	return created, err
 }
 
@@ -556,87 +545,4 @@ func (s *Service) ReadFileTable(ctx context.Context, id uuid.UUID, spec string) 
 		out.NextRow = to + 1
 	}
 	return out, nil
-}
-
-var errFetchTooLarge = domain.Invalid("url", "the file is larger than %d MB", MaxFetchedFile>>20)
-
-type capReader struct {
-	r    io.Reader
-	left int64
-	err  error
-}
-
-func (c *capReader) Read(p []byte) (int, error) {
-	if c.left <= 0 {
-		var one [1]byte
-		if n, _ := c.r.Read(one[:]); n > 0 {
-			return 0, c.err
-		}
-		return 0, io.EOF
-	}
-	if int64(len(p)) > c.left {
-		p = p[:c.left]
-	}
-	n, err := c.r.Read(p)
-	c.left -= int64(n)
-	if err != nil && !errors.Is(err, io.EOF) {
-		err = outside(err)
-	}
-	return n, err
-}
-
-func (s *Service) SaveFromURL(ctx context.Context, rawURL, name string, folderID *uuid.UUID) (*domain.Entity, bool, error) {
-	if _, err := access.Writer(ctx); err != nil {
-		return nil, false, err
-	}
-	if err := s.canUploadTo(ctx, folderID); err != nil {
-		return nil, false, err
-	}
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, false, domain.Invalid("url", "expected an http or https URL")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return nil, false, domain.Invalid("url", "expected an http or https URL")
-	}
-	req.Header.Set("User-Agent", userAgent(s.cfg.Version))
-	res, err := outsideClient(s.cfg, fetchTimeout).Do(req)
-	if err != nil {
-		return nil, false, outside(err)
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, false, domain.Refuse(domain.OutsideFailed, "%s answered with status %d", u.Host, res.StatusCode)
-	}
-	if res.ContentLength > MaxFetchedFile {
-		return nil, false, errFetchTooLarge
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		if _, params, err := mime.ParseMediaType(res.Header.Get("Content-Disposition")); err == nil {
-			name = params["filename"]
-		}
-	}
-	if name == "" {
-		name = path.Base(res.Request.URL.Path)
-		if name == "/" || name == "." {
-			name = res.Request.URL.Hostname()
-		}
-	}
-	ct, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
-	ct = strings.TrimSpace(ct)
-	if filepath.Ext(name) == "" {
-		if ct == "text/html" {
-			name += ".html"
-		} else if exts, _ := mime.ExtensionsByType(ct); len(exts) > 0 {
-			name += exts[0]
-		}
-	}
-	body := &capReader{r: res.Body, left: MaxFetchedFile, err: errFetchTooLarge}
-	e, dup, err := s.uploadFile(ctx, name, ct, body, res.ContentLength, folderID, dedupeInFolder)
-	if errors.Is(err, errFetchTooLarge) {
-		return nil, false, errFetchTooLarge
-	}
-	return e, dup, err
 }

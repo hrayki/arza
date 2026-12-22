@@ -107,6 +107,18 @@ func ParseID(field, s string) (uuid.UUID, error) {
 	return id, nil
 }
 
+func ParseIDs(field string, raw []string) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := ParseID(field, r)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 func ParseOptionalID(field, s string) (*uuid.UUID, error) {
 	if strings.TrimSpace(s) == "" {
 		return nil, nil

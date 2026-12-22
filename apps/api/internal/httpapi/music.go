@@ -22,7 +22,7 @@ func (s *Server) registerMusic() {
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			tracks, err := parseIDs("track_ids", in.Body.TrackIDs)
+			tracks, err := domain.ParseIDs("track_ids", in.Body.TrackIDs)
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}

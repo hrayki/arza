@@ -30,8 +30,12 @@ func (s *Service) providerFor(kind catalog.Kind) catalog.Provider {
 }
 
 func (s *Service) SearchCatalog(ctx context.Context, kind catalog.Kind, query string) ([]catalog.Result, error) {
-	if _, err := access.Asker(ctx); err != nil {
+	who, err := access.Asker(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if kind == catalog.KindArticle && !who.IsOwner() {
+		return nil, domain.Invalid("kind", "articles have no catalog to search; add one by its address")
 	}
 	p := s.providerFor(kind)
 	if p == nil {
@@ -69,6 +73,11 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 	if prov == nil {
 		return nil, "", domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
+	if kind == catalog.KindArticle {
+		if providerID, err = catalog.CanonicalURL(providerID); err != nil {
+			return nil, "", err
+		}
+	}
 	known, err := view.FindByExternalID(ctx, prov.Name(), providerID)
 	if err != nil {
 		return nil, "", err
@@ -88,6 +97,11 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 			}
 		}
 		return e, TitleRestored, nil
+	}
+	if kind == catalog.KindArticle {
+		if err := s.noteFetch(ctx, providerID); err != nil {
+			return nil, "", err
+		}
 	}
 	t, err := prov.Fetch(ctx, kind, providerID)
 	if err != nil {

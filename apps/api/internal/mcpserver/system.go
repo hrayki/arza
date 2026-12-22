@@ -12,7 +12,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	add(s, svc, &mcp.Tool{
 		Name:        "settings",
 		Description: "Read Arza preferences (time zone, theme).",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		res, err := svc.GetSettings(ctx)
 		if err != nil {
@@ -28,7 +28,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	add(s, svc, &mcp.Tool{
 		Name:        "change_setting",
 		Description: "Update a non-secret preference setting.",
-		Annotations: writeSafe,
+		Annotations: replaces,
 	}, func(ctx context.Context, in changeSettingIn) (any, error) {
 		if err := svc.UpdateSetting(ctx, in.Key, in.Value); err != nil {
 			return nil, err
@@ -39,7 +39,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	add(s, svc, &mcp.Tool{
 		Name:        "check_update",
 		Description: "Check for a newer Arza release, whether this server can install it (or why not), whether apply_update is allowed, and how the last update went.",
-		Annotations: roWorld,
+		Annotations: readsOutside,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		res, err := svc.CheckUpdateForAI(ctx, version)
 		if err != nil {
@@ -63,7 +63,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	add(s, svc, &mcp.Tool{
 		Name:        "apply_update",
 		Description: "Install the newer release check_update found and restart the server, if the owner allows it (apply_allowed).",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(true)},
+		Annotations: installs,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		info, err := svc.ApplyUpdate(ctx, version)
 		if err != nil {

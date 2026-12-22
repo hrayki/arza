@@ -18,15 +18,20 @@ const serverInstructions = `Arza is the user's self-hosted personal library cove
 - Locked items and locked folders are hidden from AI clients everywhere.
 - Most library changes are logged in recent_activity and can be reversed with undo_activity.`
 
-func boolPtr(b bool) *bool { return &b }
-
 var (
-	ro          = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)}
-	roWorld     = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(true)}
-	writeSafe   = &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)}
-	writeWorld  = &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(true)}
-	destructive = &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)}
+	reads               = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: is(false)}
+	readsOutside        = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: is(true)}
+	adds                = &mcp.ToolAnnotations{DestructiveHint: is(false), OpenWorldHint: is(false)}
+	addsOnce            = &mcp.ToolAnnotations{DestructiveHint: is(false), IdempotentHint: true, OpenWorldHint: is(false)}
+	fetches             = &mcp.ToolAnnotations{DestructiveHint: is(false), OpenWorldHint: is(true)}
+	fetchesOnce         = &mcp.ToolAnnotations{DestructiveHint: is(false), IdempotentHint: true, OpenWorldHint: is(true)}
+	replaces            = &mcp.ToolAnnotations{DestructiveHint: is(true), IdempotentHint: true, OpenWorldHint: is(false)}
+	replacesFromOutside = &mcp.ToolAnnotations{DestructiveHint: is(true), IdempotentHint: true, OpenWorldHint: is(true)}
+	rewrites            = &mcp.ToolAnnotations{DestructiveHint: is(true), OpenWorldHint: is(false)}
+	installs            = &mcp.ToolAnnotations{DestructiveHint: is(true), OpenWorldHint: is(true)}
 )
+
+func is(b bool) *bool { return &b }
 
 type idIn struct {
 	ID string `json:"id" jsonschema:"Item UUID"`

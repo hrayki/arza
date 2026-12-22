@@ -24,44 +24,50 @@ func linkType(relType string) (string, error) {
 
 func (s *Service) LinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType, label string) error {
 	var src *domain.Entity
-	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		relType, err := linkType(relType)
-		if err != nil {
-			return err
-		}
-		if sourceID == targetID {
-			return domain.Invalid("target_id", "an item can't be linked to itself")
-		}
-		end := func(field string, id uuid.UUID) (*domain.Entity, error) {
-			e, err := tx.GetEntity(ctx, id, false)
-			if errors.Is(err, domain.ErrNotFound) {
-				return nil, domain.Invalid(field, "no item with id %s", id)
-			}
-			return e, err
-		}
-		if src, err = end("source_id", sourceID); err != nil {
-			return err
-		}
-		dst, err := end("target_id", targetID)
-		if err != nil {
-			return err
-		}
-		changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
-		if before, err := tx.GetRelation(ctx, sourceID, targetID, relType); err == nil {
-			changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
-		} else if !errors.Is(err, domain.ErrNotFound) {
-			return err
-		}
-		if err := tx.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
-			return err
-		}
-		return tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
+	err := s.library.Change(ctx, func(tx *store.Tx) (err error) {
+		src, err = linkEntities(ctx, tx, sourceID, targetID, relType, label)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	s.publish(src.Type, sourceID, nil, domain.ActionUpdated)
 	return nil
+}
+
+func linkEntities(ctx context.Context, tx *store.Tx, sourceID, targetID uuid.UUID, relType, label string) (*domain.Entity, error) {
+	relType, err := linkType(relType)
+	if err != nil {
+		return nil, err
+	}
+	if sourceID == targetID {
+		return nil, domain.Invalid("target_id", "an item can't be linked to itself")
+	}
+	end := func(field string, id uuid.UUID) (*domain.Entity, error) {
+		e, err := tx.GetEntity(ctx, id, false)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.Invalid(field, "no item with id %s", id)
+		}
+		return e, err
+	}
+	src, err := end("source_id", sourceID)
+	if err != nil {
+		return nil, err
+	}
+	dst, err := end("target_id", targetID)
+	if err != nil {
+		return nil, err
+	}
+	changes := map[string]any{"type": src.Type, "title": src.Title, "target": targetID, "target_title": dst.Title, "relation": relType, "label": label}
+	if before, err := tx.GetRelation(ctx, sourceID, targetID, relType); err == nil {
+		changes["before"] = map[string]any{"label": before.Label, "position": before.Position}
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return nil, err
+	}
+	if err := tx.UpsertRelation(ctx, sourceID, targetID, relType, label, nil); err != nil {
+		return nil, err
+	}
+	return src, tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
 }
 
 func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {

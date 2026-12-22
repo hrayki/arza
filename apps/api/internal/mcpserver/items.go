@@ -19,7 +19,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "describe_types",
 		Description: "Inspect the schema (property keys, value kinds, enum options, and parent rules) for Arza item types.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in describeTypesIn) (any, error) {
 		all := domain.Types()
 		if len(in.Types) == 0 {
@@ -43,7 +43,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "search",
 		Description: "Search across your Arza library (notes, schedule, media, music, and indexed PDF/DOCX/EPUB/text files). Locked files are never returned.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in searchIn) (any, error) {
 		res, err := svc.Search(ctx, in.Query, in.Types, in.Limit)
 		if err != nil {
@@ -62,7 +62,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "list_items",
 		Description: "List items in your library by type or parent folder/show, with limit and offset pagination.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in listIn) (any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
 		if err != nil {
@@ -80,7 +80,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	addByID(s, svc, &mcp.Tool{
 		Name:        "get_item",
 		Description: "Get an item's full details, markdown body, typed properties, metadata, linked relations, and backlinks.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		e, err := svc.GetEntity(ctx, id)
 		if err != nil {
@@ -107,7 +107,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "create_item",
 		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, series, playlist).",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in createIn) (any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
 		if err != nil {
@@ -139,7 +139,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "update_item",
 		Description: "Update an existing item's title, full body, typed properties, or folder, or the title and properties of several items at once.",
-		Annotations: destructive,
+		Annotations: replaces,
 	}, func(ctx context.Context, in updateIn) (any, error) {
 		if len(in.Items) > 0 {
 			if in.ID != "" {
@@ -198,7 +198,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "edit_body",
 		Description: "Make a targeted replace, append, or prepend edit to an item's Markdown body, or to a text file's content, without rewriting all of it.",
-		Annotations: writeSafe,
+		Annotations: rewrites,
 	}, func(ctx context.Context, in editBodyIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -226,7 +226,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	addByID(s, svc, &mcp.Tool{
 		Name:        "delete_item",
 		Description: "Move an item to the trash. Can be undone via undo_activity or restore_entity.",
-		Annotations: destructive,
+		Annotations: replaces,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		if err := svc.DeleteEntity(ctx, id); err != nil {
 			return nil, err
@@ -242,7 +242,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "link_items",
 		Description: "Link two library items together (for example, attaching an EPUB file to a book or a mod archive to a game).",
-		Annotations: writeSafe,
+		Annotations: addsOnce,
 	}, func(ctx context.Context, in linkIn) (any, error) {
 		src, err := domain.ParseID("source_id", in.SourceID)
 		if err != nil {
@@ -266,7 +266,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "unlink_items",
 		Description: "Remove a link between two library items.",
-		Annotations: writeSafe,
+		Annotations: replaces,
 	}, func(ctx context.Context, in unlinkIn) (any, error) {
 		src, err := domain.ParseID("source_id", in.SourceID)
 		if err != nil {

@@ -60,18 +60,6 @@ func withID[T any](ctx context.Context, s *Server, raw string, call func(context
 	return answer(ctx, s, v, err)
 }
 
-func parseIDs(field string, raw []string) ([]uuid.UUID, error) {
-	ids := make([]uuid.UUID, 0, len(raw))
-	for _, r := range raw {
-		id, err := domain.ParseID(field, r)
-		if err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, nil
-}
-
 func commaList(raw string) []string {
 	var list []string
 	for part := range strings.SplitSeq(raw, ",") {

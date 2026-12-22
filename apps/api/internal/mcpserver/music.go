@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -18,19 +17,15 @@ func registerMusic(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "set_playlist",
 		Description: "Set the ordered list of tracks in a music playlist.",
-		Annotations: writeSafe,
+		Annotations: replaces,
 	}, func(ctx context.Context, in setPlaylistIn) (any, error) {
 		pid, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, err
 		}
-		tids := make([]uuid.UUID, 0, len(in.TrackIDs))
-		for _, raw := range in.TrackIDs {
-			tid, err := domain.ParseID("track_ids", raw)
-			if err != nil {
-				return nil, err
-			}
-			tids = append(tids, tid)
+		tids, err := domain.ParseIDs("track_ids", in.TrackIDs)
+		if err != nil {
+			return nil, err
 		}
 		if err := svc.SetPlaylistTracks(ctx, pid, tids); err != nil {
 			return nil, err
@@ -44,7 +39,7 @@ func registerMusic(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "music_stats",
 		Description: "Get music listening stats: total plays, listening time, top tracks, top artists, and recent plays.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in musicStatsIn) (any, error) {
 		res, err := svc.MusicStats(ctx, in.Days)
 		if err != nil {

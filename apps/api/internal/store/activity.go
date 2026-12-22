@@ -30,7 +30,7 @@ func (q *Queries) seesActivity() string {
 	if q.who.SeesLocked() {
 		return "1"
 	}
-	cond := `(a.entity_id IS NULL OR ` + q.seesID("a.entity_id") + `)`
+	cond := `a.action != '` + domain.ActionFetched + `' AND (a.entity_id IS NULL OR ` + q.seesID("a.entity_id") + `)`
 	for _, path := range []string{"$.target", "$.before.parent_id", "$.after.parent_id"} {
 		id := `json_extract(a.changes_json, '` + path + `')`
 		cond += ` AND (` + id + ` IS NULL OR ` + q.seesID(id) + `)`

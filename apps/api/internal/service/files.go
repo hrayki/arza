@@ -45,7 +45,7 @@ func fileKey(id uuid.UUID, variant, ext string) string {
 }
 
 func (s *Service) UploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID) (*domain.Entity, bool, error) {
-	return s.uploadFile(ctx, name, contentType, r, size, folderID, dedupeAnywhere)
+	return s.uploadFile(ctx, name, contentType, r, size, FilePlace{FolderID: folderID}, dedupeAnywhere)
 }
 
 type dedupe int
@@ -56,11 +56,17 @@ const (
 	dedupeNever
 )
 
-func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
+type FilePlace struct {
+	FolderID *uuid.UUID
+	LinkTo   *uuid.UUID
+	Label    string
+}
+
+func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io.Reader, size int64, place FilePlace, dup dedupe) (*domain.Entity, bool, error) {
 	if _, err := access.Writer(ctx); err != nil {
 		return nil, false, err
 	}
-	if err := s.canUploadTo(ctx, folderID); err != nil {
+	if err := s.canUploadTo(ctx, place); err != nil {
 		return nil, false, err
 	}
 	if size == 0 {
@@ -86,37 +92,48 @@ func (s *Service) uploadFile(ctx context.Context, name, contentType string, r io
 		drop()
 		return nil, false, domain.Invalid("file", "invalid file size")
 	}
-	e, isDup, err := s.recordFile(ctx, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, folderID, dup)
+	e, isDup, err := s.recordFile(ctx, id, name, contentType, cr.n, hex.EncodeToString(h.Sum(nil)), key, place, dup)
 	if err != nil || isDup {
 		drop()
 	}
 	return e, isDup, err
 }
 
-func uploadFolder(ctx context.Context, view *store.Queries, folderID *uuid.UUID) error {
-	if folderID == nil {
+func (place FilePlace) check(ctx context.Context, view *store.Queries) error {
+	if place.FolderID != nil {
+		f, err := view.GetEntity(ctx, *place.FolderID, false)
+		if errors.Is(err, domain.ErrNotFound) || (err == nil && f.Type != "file_folder") {
+			return domain.Invalid("folder_id", "folder not found")
+		} else if err != nil {
+			return err
+		}
+	}
+	if place.LinkTo == nil {
+		if place.Label != "" {
+			return domain.Invalid("label", "a label describes the link to an item, so give link_to as well")
+		}
 		return nil
 	}
-	f, err := view.GetEntity(ctx, *folderID, false)
-	if errors.Is(err, domain.ErrNotFound) || (err == nil && f.Type != "file_folder") {
-		return domain.Invalid("folder_id", "folder not found")
+	_, err := view.GetEntity(ctx, *place.LinkTo, false)
+	if errors.Is(err, domain.ErrNotFound) {
+		return domain.Invalid("link_to", "no item with id %s", *place.LinkTo)
 	}
 	return err
 }
 
-func (s *Service) canUploadTo(ctx context.Context, folderID *uuid.UUID) error {
+func (s *Service) canUploadTo(ctx context.Context, place FilePlace) error {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return err
 	}
-	return uploadFolder(ctx, view, folderID)
+	return place.check(ctx, view)
 }
 
 func (s *Service) StartUpload(ctx context.Context, name, contentType string, size int64, folderID *uuid.UUID) (*store.Upload, error) {
 	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.canUploadTo(ctx, folderID); err != nil {
+	if err := s.canUploadTo(ctx, FilePlace{FolderID: folderID}); err != nil {
 		return nil, err
 	}
 	if size <= 0 || size > MaxUpload {
@@ -138,7 +155,7 @@ func (s *Service) StartUpload(ctx context.Context, name, contentType string, siz
 		CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
 	}
 	if err := s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := uploadFolder(ctx, &tx.Queries, folderID); err != nil {
+		if err := (FilePlace{FolderID: folderID}).check(ctx, &tx.Queries); err != nil {
 			return err
 		}
 		return tx.InsertUpload(ctx, u)
@@ -210,7 +227,7 @@ func (s *Service) FinishUpload(ctx context.Context, uploadID uuid.UUID) (*domain
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 		return nil, false, domain.Invalid("size", "the file arrived incomplete: %d of %d bytes", actualSize, u.Size)
 	}
-	e, dup, err := s.recordFile(ctx, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, u.FolderID, dedupeAnywhere)
+	e, dup, err := s.recordFile(ctx, u.ID, u.Name, u.Mime, actualSize, hex.EncodeToString(h.Sum(nil)), u.Key, FilePlace{FolderID: u.FolderID}, dedupeAnywhere)
 	if err != nil || dup {
 		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), u.Key)
 	}
@@ -241,46 +258,57 @@ func findDuplicate(ctx context.Context, view *store.Queries, hash string, folder
 	return uuid.Nil, false, nil
 }
 
-func (s *Service) recordFile(ctx context.Context, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID, dup dedupe) (*domain.Entity, bool, error) {
+func (s *Service) recordFile(ctx context.Context, id uuid.UUID, name, contentType string, size int64, hash, key string, place FilePlace, dup dedupe) (*domain.Entity, bool, error) {
 	var e *domain.Entity
 	existed := false
 	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := uploadFolder(ctx, &tx.Queries, folderID); err != nil {
+		if err := place.check(ctx, &tx.Queries); err != nil {
 			return err
 		}
-		old, found, err := findDuplicate(ctx, &tx.Queries, hash, folderID, dup)
+		old, found, err := findDuplicate(ctx, &tx.Queries, hash, place.FolderID, dup)
 		if err != nil {
 			return err
 		}
 		if found {
-			existed = true
-			e, err = tx.GetEntity(ctx, old, false)
+			id, existed = old, true
+		} else if err := insertFile(ctx, tx, id, name, contentType, size, hash, key, place.FolderID); err != nil {
 			return err
 		}
-		empty, src := "", "upload"
-		if err := tx.InsertEntity(ctx, &domain.Entity{
-			ID: id, Type: "file", Title: name, Body: &empty, ParentID: folderID,
-			Properties: map[string]any{},
-			Metadata: map[string]any{
-				"kind": files.KindOf(contentType, name), "mime": contentType, "size": size,
-				"sha256": hash, "key": key, "original_name": name,
-			},
-			MetadataSource: &src,
-		}); err != nil {
-			return err
-		}
-		if err := tx.Record(ctx, &id, domain.ActionCreated, map[string]any{"type": "file", "title": name}); err != nil {
-			return err
+		if place.LinkTo != nil {
+			if _, err := linkEntities(ctx, tx, id, *place.LinkTo, domain.RelationAttachedTo, place.Label); err != nil {
+				return err
+			}
 		}
 		e, err = tx.GetEntity(ctx, id, false)
 		return err
 	})
-	if err != nil || existed {
-		return e, existed, err
+	if err != nil {
+		return nil, false, err
 	}
-	s.nudgeFiles()
-	s.publish("file", e.ID, e.ParentID, domain.ActionCreated)
-	return e, false, nil
+	switch {
+	case !existed:
+		s.nudgeFiles()
+		s.publish("file", e.ID, e.ParentID, domain.ActionCreated)
+	case place.LinkTo != nil:
+		s.publish("file", e.ID, e.ParentID, domain.ActionUpdated)
+	}
+	return e, existed, nil
+}
+
+func insertFile(ctx context.Context, tx *store.Tx, id uuid.UUID, name, contentType string, size int64, hash, key string, folderID *uuid.UUID) error {
+	empty, src := "", "upload"
+	if err := tx.InsertEntity(ctx, &domain.Entity{
+		ID: id, Type: "file", Title: name, Body: &empty, ParentID: folderID,
+		Properties: map[string]any{},
+		Metadata: map[string]any{
+			"kind": files.KindOf(contentType, name), "mime": contentType, "size": size,
+			"sha256": hash, "key": key, "original_name": name,
+		},
+		MetadataSource: &src,
+	}); err != nil {
+		return err
+	}
+	return tx.Record(ctx, &id, domain.ActionCreated, map[string]any{"type": "file", "title": name})
 }
 
 func (s *Service) FileVariant(ctx context.Context, id uuid.UUID, variant string) (*FileBlob, error) {

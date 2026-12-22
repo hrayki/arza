@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -20,7 +19,7 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_render_pages",
 		Description: "Render up to 5 pages of a library PDF as JPEG images for visual inspection (useful for scanned PDFs, tables, diagrams, and receipts).",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in pdfRenderIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -42,7 +41,7 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_extract_pages",
 		Description: "Extract selected pages from a library PDF into a new PDF file without modifying the original.",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in pdfExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -52,11 +51,7 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		e, err := svc.ExtractPDFPages(ctx, id, in.Pages, in.Name, folderID)
-		if err != nil {
-			return nil, err
-		}
-		return fileBrief(e), nil
+		return saved(svc.ExtractPDFPages(ctx, id, in.Pages, in.Name, folderID))
 	})
 
 	type pdfMergeIn struct {
@@ -67,25 +62,17 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_merge",
 		Description: "Merge multiple library PDFs into a new PDF file in the given order without modifying the originals.",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in pdfMergeIn) (any, error) {
-		ids := make([]uuid.UUID, 0, len(in.IDs))
-		for _, raw := range in.IDs {
-			id, err := domain.ParseID("ids", raw)
-			if err != nil {
-				return nil, err
-			}
-			ids = append(ids, id)
+		ids, err := domain.ParseIDs("ids", in.IDs)
+		if err != nil {
+			return nil, err
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
 			return nil, err
 		}
-		e, err := svc.MergePDFs(ctx, ids, in.Name, folderID)
-		if err != nil {
-			return nil, err
-		}
-		return fileBrief(e), nil
+		return saved(svc.MergePDFs(ctx, ids, in.Name, folderID))
 	})
 
 	type imageTransformIn struct {
@@ -102,7 +89,7 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "image_transform",
 		Description: "Crop, rotate, resize, or convert a library image (including HEIC/HEIF) and save the result as a new file.",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in imageTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -112,18 +99,14 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		e, err := svc.TransformImageFile(ctx, id, files.ImageTransformSpec{
+		return saved(svc.TransformImageFile(ctx, id, files.ImageTransformSpec{
 			Format:    in.Format,
 			MaxWidth:  in.MaxWidth,
 			MaxHeight: in.MaxHeight,
 			Rotate:    in.Rotate,
 			Crop:      in.Crop,
 			Quality:   in.Quality,
-		}, in.Name, folderID)
-		if err != nil {
-			return nil, err
-		}
-		return fileBrief(e), nil
+		}, in.Name, folderID))
 	})
 
 	type mediaTransformIn struct {
@@ -137,7 +120,7 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "media_transform",
 		Description: "Trim, convert, or extract audio from a library audio/video file into a new file without modifying the original.",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in mediaTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
@@ -147,14 +130,10 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		e, err := svc.TransformMediaFile(ctx, id, files.MediaTransformSpec{
+		return saved(svc.TransformMediaFile(ctx, id, files.MediaTransformSpec{
 			Format:   in.Format,
 			Start:    in.Start,
 			Duration: in.Duration,
-		}, in.Name, folderID)
-		if err != nil {
-			return nil, err
-		}
-		return fileBrief(e), nil
+		}, in.Name, folderID))
 	})
 }

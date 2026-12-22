@@ -17,7 +17,7 @@ func registerSchedule(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "list_schedule",
 		Description: "List calendar events (including recurrences) and tasks in a date range.",
-		Annotations: ro,
+		Annotations: reads,
 	}, func(ctx context.Context, in scheduleIn) (any, error) {
 		res, err := svc.ListSchedule(ctx, in.From, in.To, "")
 		if err != nil {
@@ -33,7 +33,7 @@ func registerSchedule(s *mcp.Server, svc *service.Service) {
 	add(s, svc, &mcp.Tool{
 		Name:        "complete_task",
 		Description: "Mark a task completed (or advance a repeating task to its next due date).",
-		Annotations: writeSafe,
+		Annotations: adds,
 	}, func(ctx context.Context, in completeTaskIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {

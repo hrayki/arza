@@ -28,6 +28,7 @@ type confirmation struct {
 	Year      any            `json:"year,omitempty"`
 	Pages     any            `json:"pages,omitempty"`
 	Version   int            `json:"version,omitempty"`
+	Duplicate bool           `json:"duplicate,omitempty"`
 }
 
 func brief(e *domain.Entity) *confirmation {
