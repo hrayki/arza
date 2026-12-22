@@ -135,6 +135,7 @@ func TestHomeHoldsWhatToGoOnWith(t *testing.T) {
 	l.trash(uuid.MustParse(l.one(`SELECT id FROM entities WHERE title = 'thrown away.pdf'`)))
 	l.file("holiday.jpg", domain.FileImage, nil)
 	l.file("holiday.mp4", domain.FileVideo, nil)
+	l.file("song.flac", domain.FileAudio, nil)
 	l.put(domain.Entity{Type: domain.TypeFile, Title: "not read yet"})
 
 	home := l.home()

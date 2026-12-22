@@ -105,8 +105,8 @@ and background workers call into it so validation, activity logging and undo beh
   all aired ones watched is done, anything between is in progress. A stopped show stays stopped until another episode is
   watched.
 - **Home:** `GET /api/v1/home` answers everything the page shows, so it is drawn after one request: the schedule of today
-  and the week after it, overdue tasks, the first of Up next, unread articles, the last notes and files, and the photos
-  of this day in earlier years. The apps work out from it what is now, next, late and over (`features/home/day.ts`,
+  and the week after it, overdue tasks, the first of Up next, unread articles, the last notes and files (photos, videos
+  and songs have their own pages), and the photos of this day in earlier years. The apps work out from it what is now, next, late and over (`features/home/day.ts`,
   `ui/DayPlan.kt`), so that stays right as the hours pass, and ask again when the day changes.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
