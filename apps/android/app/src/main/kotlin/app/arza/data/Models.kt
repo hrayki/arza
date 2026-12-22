@@ -27,6 +27,7 @@ data class EntitySummary(
     val locked: Boolean = false,
     val builtin: String = "",
     val snippet: String = "",
+    val version: Int = 1,
     @SerialName("updated_at") val updatedAt: String = "",
 )
 

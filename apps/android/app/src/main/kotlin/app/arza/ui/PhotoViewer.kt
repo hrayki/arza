@@ -150,7 +150,7 @@ fun PhotoViewerOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val meta = buildList {
-                        if (current.takenAt.isNotBlank()) add(formatShortDate(current.takenAt))
+                        if (current.takenAt.isNotBlank()) add(formatShortDate(localDay(current.takenAt)))
                         if (current.width > 0 && current.height > 0) add("${current.width} × ${current.height}")
                         if (current.kind == "video" && current.duration > 0) add(formatDuration(current.duration))
                     }

@@ -342,7 +342,7 @@ fun VaultTab(
                                     SectionLabel("On this day", accent = colors.ochre)
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         items(onThisDay, key = { "otd-${it.id}" }) { mem ->
-                                            val yr = mem.takenAt.take(4)
+                                            val yr = localDay(mem.takenAt).take(4)
                                             Box(
                                                 modifier =
                                                     Modifier.size(width = 112.dp, height = 136.dp)
@@ -608,7 +608,7 @@ fun VaultTab(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (isImg) {
                                         AsyncImage(
-                                            model = app.api.fileUrl(f.id, "thumb"),
+                                            model = app.api.fileUrl(f.id, "thumb", f.version.toString()),
                                             contentDescription = f.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),

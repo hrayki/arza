@@ -201,8 +201,11 @@ class Api(private val session: SessionStore) {
         return call(Request.Builder().url(b.build()).get().build())
     }
 
-    suspend fun completeTask(id: String, done: Boolean): EntityDetail {
-        val payload = buildJsonObject { put("done", done) }
+    suspend fun completeTask(id: String, done: Boolean, due: String): EntityDetail {
+        val payload = buildJsonObject {
+            put("done", done)
+            if (due.isNotBlank()) put("due_date", due)
+        }
         return call(Request.Builder().url(url("/api/v1/tasks/$id/complete")).post(payload.toString().toRequestBody(jsonType)).build())
     }
 

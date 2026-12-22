@@ -95,8 +95,8 @@ import kotlinx.serialization.json.put
 
 private val en = Locale.ENGLISH
 
-suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean): EntityDetail? = runCatching {
-    app.api.completeTask(id, done)
+suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean, due: String = ""): EntityDetail? = runCatching {
+    app.api.completeTask(id, done, due)
 }
     .onSuccess { e ->
         val next = e.properties.str("due_date")
@@ -157,9 +157,9 @@ fun ScheduleTab(refreshSignal: Int) {
             weekDays.associateWith { d -> events.count { onDay(it, d) } + openTasks.mapNotNull(::taskEvent).count { onDay(it, d) } }
         }
 
-    fun toggle(id: String, done: Boolean) {
+    fun toggle(t: EntitySummary, done: Boolean) {
         scope.launch {
-            completeTaskAndTell(app, id, done)
+            completeTaskAndTell(app, t.id, done, t.properties.str("due_date"))
             reloads++
         }
     }
@@ -307,7 +307,7 @@ fun ScheduleTab(refreshSignal: Int) {
                                 task = t,
                                 today = today,
                                 showDue = key == "!",
-                                onToggle = { toggle(t.id, true) },
+                                onToggle = { toggle(t, true) },
                                 onOpen = { open = "task:${t.id}" },
                             )
                         }
@@ -334,7 +334,7 @@ fun ScheduleTab(refreshSignal: Int) {
                 }
                 item(key = "done-gap") { Spacer(Modifier.height(8.dp)) }
                 items(doneTasks, key = { "dn-${it.id}" }) { t ->
-                    TaskRow(task = t, today = today, showDue = true, onToggle = { toggle(t.id, false) }, onOpen = { open = "task:${t.id}" })
+                    TaskRow(task = t, today = today, showDue = true, onToggle = { toggle(t, false) }, onOpen = { open = "task:${t.id}" })
                 }
             }
         }
@@ -532,7 +532,7 @@ private fun TaskRow(task: EntitySummary, today: LocalDate, showDue: Boolean, onT
                 if (showDue && due.isNotBlank()) add(dueLabel(due, p.str("due_time"), today) to overdue)
                 if (!showDue && p.str("due_time").isNotBlank()) add(p.str("due_time") to false)
                 if (done && p.str("completed_at").isNotBlank())
-                    add("Done ${dueLabel(completedDay(p.str("completed_at")), today = today)}" to false)
+                    add("Done ${dueLabel(localDay(p.str("completed_at")), today = today)}" to false)
             }
             val repeat = repeatLabel(p)
             if (meta.isNotEmpty() || repeat.isNotBlank()) {
@@ -560,11 +560,6 @@ private fun TaskRow(task: EntitySummary, today: LocalDate, showDue: Boolean, onT
         }
     }
 }
-
-private fun completedDay(iso: String): String = runCatching {
-    OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString()
-}
-    .getOrDefault(iso.take(10))
 
 @Composable
 private fun EventRow(e: CalEvent, day: LocalDate, onOpen: () -> Unit) {
