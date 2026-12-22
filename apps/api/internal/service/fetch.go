@@ -55,7 +55,7 @@ func (s *Service) noteFetch(ctx context.Context, address string) error {
 		return err
 	}
 	return s.library.Change(ctx, func(tx *store.Tx) error {
-		return tx.Record(ctx, nil, domain.ActionFetched, map[string]any{"type": "address", "title": address})
+		return tx.Record(ctx, nil, domain.ActionFetched, domain.Changes{Type: domain.SubjectAddress, Title: address})
 	})
 }
 

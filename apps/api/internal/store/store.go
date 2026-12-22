@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"sync/atomic"
 	"time"
 
@@ -147,6 +148,7 @@ func parseJSONMap(s string) map[string]any {
 	if s != "" {
 		_ = json.Unmarshal([]byte(s), &out)
 	}
+	maps.DeleteFunc(out, func(_ string, value any) bool { return value == nil })
 	return out
 }
 

@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import type { EventProperties } from "@/api/schema"
 import { dayKey, layoutDay, onDay, sortEvents, timeLabel, toCalEvent, type CalEvent } from "./events"
 
 beforeEach(() => vi.stubEnv("TZ", "Europe/Berlin"))
 afterEach(() => vi.unstubAllEnvs())
 
-const shown = (item: Parameters<typeof toCalEvent>[0]): CalEvent => {
-  const event = toCalEvent(item)
-  if (!event) throw new Error(`"${item.title}" isn't shown at all`)
+const shown = (title: string, properties: EventProperties, at?: Parameters<typeof toCalEvent>[1]): CalEvent => {
+  const event = toCalEvent({ id: title, title, properties }, at)
+  if (!event) throw new Error(`"${title}" isn't shown at all`)
   return event
 }
 
@@ -17,15 +18,15 @@ const daysOf = (event: CalEvent, from: string, count: number) => {
     .map(dayKey)
 }
 
-const timed = (title: string, start: string, end: string) => shown({ id: title, title, properties: { start, end } })
+const timed = (title: string, start: string, end: string) => shown(title, { start, end })
 
 describe("a repeating event", () => {
   test("keeps its time of day when the clocks change, and each time is an entry of its own", () => {
-    const properties = { start: "2026-10-19T07:00:00Z", end: "2026-10-19T08:00:00Z", repeat: "weekly" }
+    const weekly: EventProperties = { start: "2026-10-19T07:00:00Z", end: "2026-10-19T08:00:00Z", repeat: "weekly" }
     const [before, after] = [
       { date: "2026-10-19", start: "2026-10-19T07:00:00Z", end: "2026-10-19T08:00:00Z" },
       { date: "2026-10-26", start: "2026-10-26T08:00:00Z", end: "2026-10-26T09:00:00Z" },
-    ].map((when) => shown({ id: "standup", title: "Standup", properties, repeat: "weekly", ...when }))
+    ].map((at) => shown("standup", weekly, at))
 
     expect([before, after].map((e) => [dayKey(e.start), timeLabel(e.start), timeLabel(e.end)])).toEqual([
       ["2026-10-19", "09:00", "10:00"],
@@ -36,14 +37,9 @@ describe("a repeating event", () => {
   })
 
   test("that lasts days fills the same number of days every time", () => {
-    const trip = {
-      id: "trip",
-      title: "Trip",
-      repeat: "yearly",
-      properties: { all_day: true, start_date: "2025-10-24", end_date: "2025-10-26", repeat: "yearly" },
-    }
-    expect(daysOf(shown({ ...trip, date: "2025-10-24" }), "2025-10-20", 10)).toEqual(["2025-10-24", "2025-10-25", "2025-10-26"])
-    expect(daysOf(shown({ ...trip, date: "2026-10-24" }), "2026-10-20", 10)).toEqual(["2026-10-24", "2026-10-25", "2026-10-26"])
+    const trip: EventProperties = { all_day: true, start_date: "2025-10-24", end_date: "2025-10-26", repeat: "yearly" }
+    expect(daysOf(shown("Trip", trip, { date: "2025-10-24" }), "2025-10-20", 10)).toEqual(["2025-10-24", "2025-10-25", "2025-10-26"])
+    expect(daysOf(shown("Trip", trip, { date: "2026-10-24" }), "2026-10-20", 10)).toEqual(["2026-10-24", "2026-10-25", "2026-10-26"])
   })
 })
 
@@ -60,7 +56,7 @@ describe("the days an event is on", () => {
   })
 
   test("one with no end is on its day, even at midnight", () => {
-    const event = shown({ id: "a", title: "New year", properties: { start: "2026-12-31T23:00:00Z" } })
+    const event = shown("New year", { start: "2026-12-31T23:00:00Z" })
     expect(daysOf(event, "2026-12-30", 4)).toEqual(["2027-01-01"])
   })
 })
@@ -70,7 +66,7 @@ test("a day lists all-day events first, then by time, then by name", () => {
     timed("Lunch", "2026-07-10T10:00:00Z", "2026-07-10T11:00:00Z"),
     timed("Call", "2026-07-10T10:00:00Z", "2026-07-10T10:30:00Z"),
     timed("Run", "2026-07-10T05:00:00Z", "2026-07-10T06:00:00Z"),
-    shown({ id: "h", title: "Holiday", properties: { all_day: true, start_date: "2026-07-10" } }),
+    shown("Holiday", { all_day: true, start_date: "2026-07-10" }),
   ]
   expect(events.sort(sortEvents).map((e) => e.title)).toEqual(["Holiday", "Run", "Call", "Lunch"])
 })

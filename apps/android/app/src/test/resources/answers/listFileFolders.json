@@ -1,0 +1,29 @@
+[
+  {
+    "files": 0,
+    "id": "01a29c3a-06cc-76d1-b92e-7ccc45a1df78",
+    "pictures": []
+  },
+  {
+    "files": 1,
+    "id": "01a29c3a-06cd-7155-aaec-849429a03632",
+    "pictures": [
+      {
+        "id": "01a29c3a-06f1-7003-aa5c-e0f3358e5f8a",
+        "version": 1
+      },
+      {
+        "id": "01a29c3a-06f2-7a3b-b11d-721803b4024d",
+        "version": 3
+      },
+      {
+        "id": "01a29c3a-06ef-71c7-8b6a-db9300b3ad58",
+        "version": 2
+      },
+      {
+        "id": "01a29c3a-06f4-70f1-a893-eb9c2075e2ff",
+        "version": 1
+      }
+    ]
+  }
+]

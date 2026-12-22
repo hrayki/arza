@@ -37,10 +37,10 @@ var serviceMethods = map[caller]string{
 	writers: `AbortUpload AddCatalogTitle AddTitle AddTitleWith ApplyUpdate ChangeSeries CompleteTask CreateEntity CreateFileFromContent DeleteEntity
 		EditText ExtractArchiveFile ExtractPDFPages FetchFile FileUploadLink FinishUpload LinkEntities MarkNotificationsRead MergePDFs PutUploadPart RecordListen RefreshPodcast
 		RefreshTitle RestoreEntity RotatePhoto SetBookEdition SetEpisodeDone SetPlaylistTracks SetSeriesItems StartUpload TransformImageFile TransformMediaFile UndoActivity
-		UnlinkEntities UpdateEntity UpdateSetting UploadFile`,
+		UnlinkEntities UpdateEntity UpdateSettings UploadFile`,
 	aCredential: `AcceptPasswordReset AcceptSetupInvite AuthenticateBearer AuthenticateSession ExchangeOAuthCode HasAccount OpenFileLink RefreshOAuthToken RegisterOAuthClient SignIn
 		UseUploadLink ValidatePasswordReset ValidateSetupInvite VerifyLoginTOTP`,
-	serverItself:  `EnsureBuiltins GetSettingBool GetSettingString Shutdown StartBackground`,
+	serverItself:  `EnsureBuiltins Shutdown StartBackground`,
 	takesNoCaller: `Config EndStreams Explain MatchesBucket SetUpdateTrigger Storage Streaming`,
 }
 
@@ -166,10 +166,10 @@ func TestOnlyTheOwnerLocksAndAllowsUpdates(t *testing.T) {
 	svc, _ := newTestService(t)
 	owner, ai := userCtx("owner"), aiCtx("Claude")
 	note := add(t, svc, service.CreateEntityInput{Type: "note", Title: "Plan"})
-	if err := svc.UpdateSetting(owner, "allow_ai_updates", true); err != nil {
+	if err := svc.UpdateSettings(owner, service.SettingsChange{AllowAIUpdates: new(true)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateSetting(owner, "allow_ai_updates", false); err != nil {
+	if err := svc.UpdateSettings(owner, service.SettingsChange{AllowAIUpdates: new(false)}); err != nil {
 		t.Fatal(err)
 	}
 	off := lastActivity(t, svc, owner, nil).ID
@@ -184,7 +184,7 @@ func TestOnlyTheOwnerLocksAndAllowsUpdates(t *testing.T) {
 			_, err := svc.CreateEntity(ai, service.CreateEntityInput{Type: "note", Title: "Mine", Locked: true})
 			return err
 		},
-		"allow updates":            func() error { return svc.UpdateSetting(ai, "allow_ai_updates", true) },
+		"allow updates":            func() error { return svc.UpdateSettings(ai, service.SettingsChange{AllowAIUpdates: new(true)}) },
 		"undo turning updates off": func() error { return svc.UndoActivity(ai, off) },
 		"make a token":             func() error { _, _, err := svc.CreateAPIToken(ai, "mine", "write"); return err },
 		"revoke a token":           func() error { return svc.RevokeAPIToken(ai, uuid.New()) },
@@ -193,7 +193,7 @@ func TestOnlyTheOwnerLocksAndAllowsUpdates(t *testing.T) {
 			t.Errorf("an AI could %s: %v", what, err)
 		}
 	}
-	if svc.GetSettingBool(owner, "allow_ai_updates") {
+	if set, err := svc.GetSettings(owner); err != nil || set.AllowAIUpdates {
 		t.Error("an AI turned updates on")
 	}
 }

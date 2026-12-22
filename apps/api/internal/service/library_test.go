@@ -90,7 +90,7 @@ func (l *testLibrary) blobKeys() string {
 	return strings.Join(keys, " ")
 }
 
-func (l *testLibrary) item(typ, title string, props map[string]any) *domain.Entity {
+func (l *testLibrary) item(typ domain.Type, title string, props map[string]any) *domain.Entity {
 	l.t.Helper()
 	e, err := l.CreateEntity(owner, CreateEntityInput{Type: typ, Title: title, Properties: props})
 	l.ok(err)

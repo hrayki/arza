@@ -335,6 +335,14 @@ func TestCommandsWithoutAServerAreSavedToTheBucket(t *testing.T) {
 	server.Stop()
 }
 
+func TestATokenIsOnlyMadeWithAKnownScope(t *testing.T) {
+	h := newHost(t)
+	if out, err := h.command("token", "create", "laptop", "raed"); err == nil || !strings.Contains(out, "read, write") {
+		t.Errorf("a mistyped scope: %v\n%s", err, out)
+	}
+	h.must("token", "create", "laptop", "read")
+}
+
 func TestABucketFromV050Opens(t *testing.T) {
 	t.Parallel()
 	const snapshot = "20261222T015138Z-shutdown.db"

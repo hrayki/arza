@@ -3,8 +3,10 @@ import { Link, Navigate, useNavigate, useParams } from "@tanstack/react-router"
 import { BookCopy, BookOpen, Check, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { useEntity, useUpdateEntity } from "@/api/hooks"
+import { ApiError } from "@/api/client"
+import { restoreDeleted, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { isOneOf } from "@/api/items"
+import type { BookChange, TitleEntity } from "@/api/schema"
 import { Clamp, Detail, Fact, Facts } from "@/components/detail"
 import { EntityLinksSection } from "@/components/entity-links"
 import { BackLink, barButton, Page, Tag, TopBar } from "@/components/page"
@@ -13,29 +15,26 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { mediaDoors, useBelongsTo } from "@/components/places"
 import { cn } from "@/lib/utils"
-import { libraryKeys, mediaMeta, statusesFor, useBookEditions, useRefreshMedia, useSetBookEdition } from "./api"
+import { coverOf, statusesFor, useBookEditions, useRefreshMedia, useSetBookEdition } from "./api"
 import { Attribution, Poster, StatusPicker } from "./bits"
-import { kindInfo } from "./kinds"
+import { kindInfo, MEDIA_KINDS } from "./kinds"
 import { LogViewingButton } from "./title-viewings"
 import { Episodes, PodcastEpisodes } from "./title-episodes"
-import { ExternalLinks, kindFacts, PageCell, PageProgress, plainText, SeriesLine } from "./title-parts"
+import { ExternalLinks, factsOf, PageCell, PageProgress, plainText, SeriesLine } from "./title-parts"
 import { useDocumentTitle } from "@/lib/document-title"
-
-const md = mediaMeta
 
 export function TitlePage() {
   const { id } = useParams({ from: "/app/library/$id" })
   const { data: entity, error } = useEntity(id)
   useDocumentTitle(entity?.title)
-  if (error instanceof ApiError && error.status === 404) {
-    return <div className="p-10 text-sm text-muted-foreground">This title doesn’t exist (or was deleted).</div>
-  }
+  const missing = <div className="p-10 text-sm text-muted-foreground">This title doesn’t exist (or was deleted).</div>
+  if (error instanceof ApiError && error.status === 404) return missing
   if (!entity) return null
   if (entity.type === "episode" && entity.parent_id) {
     return <Redirect to={entity.parent_id} />
   }
   if (entity.type === "album") return <Navigate to="/music/$id" params={{ id: entity.id }} replace />
-  return <Title key={entity.id} entity={entity} />
+  return isOneOf(entity, MEDIA_KINDS) ? <Title key={entity.id} entity={entity} /> : missing
 }
 
 function Redirect({ to }: { to: string }) {
@@ -46,8 +45,9 @@ function Redirect({ to }: { to: string }) {
   return null
 }
 
-function Title({ entity }: { entity: Entity }) {
+function Title({ entity }: { entity: TitleEntity }) {
   const update = useUpdateEntity()
+  const del = useDeleteEntity()
   const refreshMedia = useRefreshMedia()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -56,50 +56,30 @@ function Title({ entity }: { entity: Entity }) {
   const isBook = entity.type === "book"
   const isGame = entity.type === "game"
   const info = kindInfo(entity.type)
-  const back = [info.path, mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural] as const
-  const props = entity.properties as Record<string, unknown>
+  const section = mediaDoors.find((d) => d.to === info.path)?.label ?? info.plural
+  const { status } = entity.properties
   const [title, setTitle] = useState(entity.title)
   const [pickingEdition, setPickingEdition] = useState(false)
   useBelongsTo(info.path)
 
-  const setProp = (patch: Record<string, unknown>) =>
-    update.mutate(
-      { id: entity.id, properties: patch },
-      {
-        onSuccess: () => qc.invalidateQueries({ queryKey: libraryKeys.all }),
-      },
-    )
+  const setProp = (properties: BookChange) => update.mutate({ id: entity.id, properties })
 
   const remove = async () => {
-    await unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id: entity.id } } }))
-    qc.invalidateQueries({ queryKey: libraryKeys.all })
-    navigate({ to: back[0] })
+    await del.mutateAsync(entity)
+    navigate({ to: info.path })
     toast(`Deleted “${entity.title}”`, {
       action: {
         label: "Undo",
-        onClick: async () => {
-          const [last] = (await unwrap(api.GET("/api/v1/activity", { params: { query: { entity_id: entity.id, limit: 1 } } }))) ?? []
-          if (last?.action === "deleted") await unwrap(api.POST("/api/v1/activity/{id}/undo", { params: { path: { id: last.id } } }))
-          qc.invalidateQueries({ queryKey: libraryKeys.all })
-        },
+        onClick: () => void restoreDeleted(qc, entity),
       },
     })
   }
 
-  const list = (key: string) => ((md(entity, key) as string[] | undefined) ?? []).join(", ")
-  const facts = [
-    isBook || entity.type === "podcast" || entity.type === "article" ? list("authors") : isGame ? list("developers") : null,
-    md(entity, "year"),
-    isBook && md(entity, "pages") ? `${md(entity, "pages")} pages` : null,
-    md(entity, "runtime") ? `${md(entity, "runtime")} min` : null,
-    isShow ? md(entity, "network") : null,
-    isShow ? md(entity, "air_status") : null,
-    ...kindFacts(entity),
-  ].filter(Boolean) as string[]
-  const genres = (md(entity, "genres") as string[] | undefined) ?? []
+  const facts = factsOf(entity)
+  const { genres = [], overview } = entity.metadata
 
   const bar = (
-    <TopBar back={<BackLink to={back[0]} label={back[1]} />}>
+    <TopBar back={<BackLink to={info.path} label={section} />}>
       {(isShow || isPodcast) && (
         <button
           className={barButton}
@@ -118,7 +98,7 @@ function Title({ entity }: { entity: Entity }) {
           <span className="max-md:hidden">Refresh</span>
         </button>
       )}
-      {isBook && Boolean(md(entity, "provider_id")) && (
+      {isBook && entity.metadata.provider_id && (
         <button className={barButton} title="Choose edition" aria-label="Choose edition" onClick={() => setPickingEdition(true)}>
           <BookCopy />
           <span className="max-md:hidden">Edition</span>
@@ -141,22 +121,18 @@ function Title({ entity }: { entity: Entity }) {
   )
 
   const done = info.doneVerb.toLowerCase()
-  const page = typeof props.current_page === "number" ? props.current_page : 0
+  const page = isBook ? (entity.properties.current_page ?? 0) : 0
   const setPage = (current_page: number) =>
-    setProp(
-      current_page > 0 && (props.status === "want" || props.status === "dropped" || !props.status)
-        ? { current_page, status: "in_progress" }
-        : { current_page },
-    )
-  const reading = isBook && props.status !== "done" && (props.status === "in_progress" || page > 0)
-  const overview = typeof md(entity, "overview") === "string" ? plainText(md(entity, "overview") as string) : ""
+    setProp(current_page > 0 && status !== "in_progress" && status !== "done" ? { current_page, status: "in_progress" } : { current_page })
+  const reading = isBook && status !== "done" && (status === "in_progress" || page > 0)
+  const about = overview ? plainText(overview) : ""
 
   return (
     <Page bar={bar}>
       <Detail
         picture={
           <Poster
-            src={md(entity, "poster")}
+            src={coverOf(entity, "l")}
             title={entity.title}
             kind={entity.type}
             className="w-full shadow-md @max-3xl:mx-auto @max-3xl:w-36"
@@ -190,12 +166,7 @@ function Title({ entity }: { entity: Entity }) {
         }
         rail={
           <>
-            <StatusPicker
-              className="w-full"
-              value={props.status}
-              options={statusesFor(entity.type)}
-              onChange={(status) => setProp({ status })}
-            />
+            <StatusPicker className="w-full" value={status} options={statusesFor(entity.type)} onChange={(to) => setProp({ status: to })} />
             {entity.type === "article" && (
               <Button asChild className="w-full">
                 <Link to="/library/$id/read" params={{ id: entity.id }}>
@@ -203,25 +174,25 @@ function Title({ entity }: { entity: Entity }) {
                 </Link>
               </Button>
             )}
-            {!isShow && entity.type !== "podcast" && props.status !== "done" && (
+            {!isShow && entity.type !== "podcast" && status !== "done" && (
               <LogViewingButton ids={[entity.id]} verb={done} main={entity.type !== "article"} />
             )}
             <ExternalLinks entity={entity} />
           </>
         }
       >
-        {reading && <PageProgress page={props.current_page} pages={md(entity, "pages")} onChange={setPage} />}
+        {reading && <PageProgress page={page} pages={entity.metadata.pages} onChange={setPage} />}
         <Facts className={cn(reading && "mt-4")}>
-          {isBook && !reading && props.status !== "done" && <PageCell pages={md(entity, "pages")} onChange={setPage} />}
-          {isGame && list("publishers") && <Fact label="Publisher">{list("publishers")}</Fact>}
-          {isGame && list("platforms") && <Fact label="Platforms">{list("platforms")}</Fact>}
+          {isBook && !reading && status !== "done" && <PageCell pages={entity.metadata.pages} onChange={setPage} />}
+          {isGame && entity.metadata.publishers && <Fact label="Publisher">{entity.metadata.publishers.join(", ")}</Fact>}
+          {isGame && entity.metadata.platforms && <Fact label="Platforms">{entity.metadata.platforms.join(", ")}</Fact>}
         </Facts>
 
-        {overview && <Clamp text={overview} className="mt-5" />}
+        {about && <Clamp text={about} className="mt-5" />}
 
         {entity.type !== "article" && <SeriesLine entity={entity} />}
-        {isShow && <Episodes show={entity} />}
-        {entity.type === "podcast" && <PodcastEpisodes podcast={entity} />}
+        {isShow && <Episodes showId={entity.id} />}
+        {entity.type === "podcast" && <PodcastEpisodes podcastId={entity.id} />}
 
         <EntityLinksSection entityId={entity.id} className="mt-10" />
 
@@ -232,7 +203,7 @@ function Title({ entity }: { entity: Entity }) {
           open={pickingEdition}
           onOpenChange={setPickingEdition}
           bookId={entity.id}
-          currentEdition={typeof props.edition_id === "string" ? props.edition_id : undefined}
+          currentEdition={entity.properties.edition_id}
         />
       )}
     </Page>

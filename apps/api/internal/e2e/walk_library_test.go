@@ -79,7 +79,7 @@ func (b *builder) lock(id uuid.UUID) uuid.UUID {
 	return id
 }
 
-func (b *builder) item(typ, title string, parent *uuid.UUID, props map[string]any) uuid.UUID {
+func (b *builder) item(typ domain.Type, title string, parent *uuid.UUID, props map[string]any) uuid.UUID {
 	b.t.Helper()
 	body := title + " in full"
 	in := service.CreateEntityInput{Type: typ, Title: title, ParentID: parent, Properties: props}
@@ -260,9 +260,9 @@ func (b *builder) media() {
 	b.hide("solaris", b.lock(movie("Solaris", want)))
 
 	saga := b.name("saga", b.item("series", "Alien saga", nil, map[string]any{"kind": "movie"}))
-	entries := func(ids ...uuid.UUID) (out []service.SeriesEntryInput) {
+	entries := func(ids ...uuid.UUID) (out []service.SeriesEntry) {
 		for i, id := range ids {
-			out = append(out, service.SeriesEntryInput{ID: id, Label: fmt.Sprintf("Part %d", i+1)})
+			out = append(out, service.SeriesEntry{ID: id, Label: fmt.Sprintf("Part %d", i+1)})
 		}
 		out[1].Label = "Zanzibar part"
 		return out
@@ -273,7 +273,7 @@ func (b *builder) media() {
 	b.ok(err)
 	b.lib.names["saga_change"] = lastActivity(b.t, b.svc, b.owner, &saga).ID.String()
 	quiet := b.hide("quiet_saga", b.lock(b.item("series", "Zanzibar saga", nil, map[string]any{"kind": "movie"})))
-	_, err = b.svc.SetSeriesItems(b.owner, quiet, []service.SeriesEntryInput{{ID: first, Label: "Zanzibar 1"}, {ID: third}})
+	_, err = b.svc.SetSeriesItems(b.owner, quiet, []service.SeriesEntry{{ID: first, Label: "Zanzibar 1"}, {ID: third}})
 	b.ok(err)
 	b.hide("lonely_saga", b.lock(b.item("series", "Zanzibar shelf", nil, map[string]any{"kind": "game"})))
 
@@ -306,7 +306,7 @@ func (b *builder) media() {
 		{id("diary"), id("packing"), "zanzibar note"},
 		{id("packing"), id("diary"), "zanzibar list"},
 	} {
-		b.ok(b.svc.LinkEntities(b.owner, l.from, l.to, domain.RelationAttachedTo, l.label))
+		b.ok(b.svc.LinkEntities(b.owner, l.from, l.to, l.label))
 	}
 
 	article := func(path string) uuid.UUID {

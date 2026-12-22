@@ -20,7 +20,7 @@ pnpm --filter web exec playwright install --only-shell chromium
 | `pnpm dev` | Run server (:7700) and web (:5173) |
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
 | `pnpm dev:seed` | Add a large library to `.local/data`: 20,000 photos, 10,000 episodes, 5,000 files and tracks, 3,000 notes, tasks and events. Stop `pnpm dev` first |
-| `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
+| `pnpm gen:api` | Write `openapi.json` and the web's `schema.d.ts` (both in `apps/web/src/api`) and Android's `Schema.kt` from the server's code |
 | `pnpm check` | Run every check at the same time and list the ones that failed |
 | `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does |
 | `pnpm --filter web exec vitest` | Run the web's tests again on every change |
@@ -28,6 +28,36 @@ pnpm --filter web exec playwright install --only-shell chromium
 | `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
 | `pnpm format`, `format:check` | Run Prettier, `gofmt`, and `ktfmt` |
 | `pnpm android` | Install the debug APK on an attached Android device/emulator |
+
+## Adding a property, a detail or a type
+
+`apps/api/internal/domain/items.go` describes each type of item once: its properties, which you and AI clients set, and
+its details (`metadata`), which only the server sets. The checks on a write, the OpenAPI file, the types in the web and
+Android apps and what the MCP tools say all come from there.
+
+- **A property or detail** is a field of the type's `Properties` or `Metadata` struct, with its `json` name and one
+  sentence of `doc`. Its Go type says what it holds: `Date`, `Instant`, `Ref` with `to:"artist"`, one of the enums, or
+  a plain type, with `min` and `max` if it has limits. `internal:"true"` keeps a detail that only the server uses out of
+  the API's description.
+- **An enum value** is a constant in `kinds.go`, listed in the enum's `Values`.
+- **A type** is a constant in `kinds.go`, its two structs and an entry in `registry`.
+
+Then run `pnpm gen:api` and `pnpm check`. Whatever used a renamed field, or has to handle a new type or enum value, no
+longer compiles.
+
+- **Go** reads with `domain.Read[domain.TaskProperties](item.Properties)` and changes with `domain.Edit` or
+  `domain.Patch`. Stored keys the struct doesn't know stay as they are.
+- **The web** gets the fields by checking `item.type === "task"`, and its types from `@/api/schema`.
+- **Android** gets them with `is TaskEntity`. The app may be older or newer than its server, so it reads whatever it is
+  given: what is missing is empty, false or null, an enum value it doesn't know is null, and an item of a type it
+  doesn't know is an `UnknownEntity`. Pass a request's fields by name: they are in alphabetical order.
+
+Android's tests read answers recorded from the server. When an answer changes, record them again:
+
+```sh
+go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
+  -record ../../../android/app/src/test/resources/answers
+```
 
 ## Checking your work
 
@@ -40,14 +70,15 @@ pnpm --filter web exec playwright install --only-shell chromium
 
 `scripts/check.mjs` lists the checks. These need something from you when they fail:
 
-- **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
+- **openapi, schema:** `apps/web/src/api` or Android's `Schema.kt` doesn't match the server's code. Run `pnpm gen:api`
+  and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
 - **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests (`synctest.Sleep` uses a fake clock and is
   fine), programs the server starts outside `internal/files/run.go`, SQL outside `internal/store` and `internal/db`,
   `internal/store` imported by the HTTP API or MCP server, TypeScript casts that turn checking off, direct browser
-  storage, Kotlin `!!` and code comments, and compares each count with its number in `scripts/guard.json`. When a count
-  goes up, the check names the new places and what to write instead. When it goes down, lower the number. `node
-  scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
+  storage, server addresses written by hand in the Android app, Kotlin `!!` and code comments, and compares each count
+  with its number in `scripts/guard.json`. When a count goes up, the check names the new places and what to write
+  instead. When it goes down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
@@ -56,6 +87,10 @@ The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.tes
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
 the older compiler API.
+
+`internal/e2e/answers_test.go` compares what the server answers with what the OpenAPI file says, on items with every
+field filled in. `internal/store/paths_test.go` and `internal/mcpserver/words_test.go` fail when a query or a tool's
+text names a field that doesn't exist.
 
 `internal/store/sql_test.go` calls every method of the store on the real schema, as the owner and as an AI client. It
 fails when SQLite doesn't understand a statement, when a piece of SQL never ran, and when a query for an AI client reads
@@ -77,8 +112,8 @@ nothing.
 
 - All logic lives in `apps/api/internal/service`. HTTP (`internal/httpapi`), MCP (`internal/mcpserver`), and background
   workers only call into `service`.
-- Every write is validated against `internal/domain/types.go` and logged to `activity` with its actor so it can be
-  undone.
+- Every write is checked against the item's type in `internal/domain` and logged to `activity` with its actor so it can
+  be undone.
 - A schema change adds the next entry to `migrations` in `internal/db/migrations.go`, bumps `CurrentSchemaVersion`, and
   edits `schema.sql` to match, so new and existing databases end up the same.
 - A time stored as text is written with `domain.Timestamp`: UTC with a fixed width, so SQLite sorts and compares it

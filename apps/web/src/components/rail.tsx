@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
 import { useSyncExternalStore, type ReactNode } from "react"
 import { api } from "@/api/client"
-import { usePlace, usePlaces } from "@/components/places"
+import { usePlace, usePlaces, type PagePath } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
 import { UpdateButton } from "@/components/update-button"
@@ -102,8 +102,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
           {places.map((p) => (
             <Link
               key={p.id}
-              to={p.to as "/library"}
-              search={{} as never}
+              to={p.to}
               title={p.label}
               aria-label={p.label}
               aria-current={place === p.id ? "page" : undefined}
@@ -165,15 +164,9 @@ export function Mark({ children }: { children: ReactNode }) {
   return <span className="flex w-5 shrink-0 justify-center">{children}</span>
 }
 
-function Row({ to, on, title, children }: { to: string; on: boolean; title?: string; children: ReactNode }) {
+function Row({ to, on, title, children }: { to: PagePath; on: boolean; title?: string; children: ReactNode }) {
   return (
-    <Link
-      to={to as "/library"}
-      search={{} as never}
-      title={title}
-      aria-current={on ? "page" : undefined}
-      className={cn(listRow, on && listRowOn)}
-    >
+    <Link to={to} title={title} aria-current={on ? "page" : undefined} className={cn(listRow, on && listRowOn)}>
       {children}
     </Link>
   )
@@ -183,9 +176,9 @@ function Foot() {
   const path = useRouterState({ select: (s) => s.location.pathname })
   const { data: account } = useQuery(meQuery)
   const at = (to: string) => path === to || path.startsWith(to + "/")
-  const tool = (to: string, Icon: LucideIcon, label: string) => (
+  const tool = (to: PagePath, Icon: LucideIcon, label: string) => (
     <Link
-      to={to as "/settings"}
+      to={to}
       title={label}
       aria-label={label}
       aria-current={at(to) ? "page" : undefined}
@@ -280,8 +273,7 @@ export function PlaceMap({ onGo }: { onGo: () => void }) {
           return (
             <Link
               key={p.id}
-              to={p.to as "/library"}
-              search={{} as never}
+              to={p.to}
               onClick={onGo}
               aria-current={on ? "page" : undefined}
               className={cn(tile, on && "border-foreground font-medium")}

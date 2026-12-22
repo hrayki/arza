@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/select"
 import { useIsMobile, useMedia } from "@/lib/use-mobile"
 import { EventDialog, type EventTarget } from "./event-dialog"
-import { dayKey, toCalEvent, WEEK_STARTS_ON, type CalEvent } from "./events"
+import { dayKey, eventsIn, WEEK_STARTS_ON, type CalEvent } from "./events"
 import { MonthView } from "./month-view"
 import { PhoneMonth } from "./phone-month"
 import { WeekView } from "./week-view"
@@ -64,13 +64,13 @@ export function CalendarPage() {
   const taskEvents = useMemo(() => {
     const out: CalEvent[] = []
     for (const t of tasks) {
-      const p = t.properties as Record<string, unknown>
-      if (typeof p.due_date !== "string") continue
-      const day = parseISO(p.due_date)
+      const { due_date, due_time, repeat } = t.properties
+      if (!due_date) continue
+      const day = parseISO(due_date)
       if (day < range.start || day >= range.end) continue
-      const base = { key: `task:${t.id}`, id: t.id, recurring: typeof p.repeat === "string", title: t.title, task: true }
-      if (typeof p.due_time === "string") {
-        const start = parseISO(`${p.due_date}T${p.due_time}`)
+      const base = { key: `task:${t.id}`, id: t.id, recurring: !!repeat, title: t.title, task: true }
+      if (due_time) {
+        const start = parseISO(`${due_date}T${due_time}`)
         out.push({ ...base, allDay: false, start, end: addMinutes(start, 30) })
       } else {
         out.push({ ...base, allDay: true, start: day, end: addDays(day, 1) })
@@ -79,16 +79,7 @@ export function CalendarPage() {
     return out
   }, [tasks, range.start, range.end])
   const taskIds = useMemo(() => new Set(taskEvents.map((e) => e.id)), [taskEvents])
-  const events = useMemo(
-    () => [
-      ...data
-        .filter((i) => i.kind === "event")
-        .map(toCalEvent)
-        .filter((e): e is CalEvent => !!e),
-      ...taskEvents,
-    ],
-    [data, taskEvents],
-  )
+  const events = useMemo(() => [...eventsIn(data), ...taskEvents], [data, taskEvents])
   const openTask = (id?: string) => navigate({ search: (s) => ({ ...s, task: id }) })
   const openItem = (id: string) => {
     if (taskIds.has(id)) void openTask(id)

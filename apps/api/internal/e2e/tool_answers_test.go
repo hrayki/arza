@@ -45,7 +45,7 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		{"update_item", `{"id":"$note","move_to":"$gone","clear_parent":true}`, "not both"},
 		{"update_item", `{"id":"$book","body":"A review"}`, "no body"},
 		{"create_item", `{"type":"book","title":"x","body":"A review"}`, "no body"},
-		{"add_title", `{"items":[{"kind":"article","provider_id":"nope"},{"kind":"poem","provider_id":"1"}]}`, "not an http"},
+		{"add_title", `{"items":[{"kind":"article","provider_id":"nope"},{"kind":"article","provider_id":"no"}]}`, "not an http"},
 		{"add_title", `{"kind":"book","items":[{"kind":"article","provider_id":"nope"}]}`, "beside items"},
 		{"add_title", `{"items":[{"kind":"movie","provider_id":"Q1","series_id":"$saga"}]}`, "series of books"},
 		{"add_title", `{"items":[{"kind":"movie","provider_id":"Q1","series_id":"$gone"}]}`, "no series"},
@@ -54,16 +54,16 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		{"set_series", `{"id":"$saga"}`, "what to change"},
 		{"set_series", `{"id":"$saga","remove":["$book"]}`, "not in this series"},
 		{"set_series", `{"id":"$saga","move":[{"id":"$book"}]}`, "position or a label"},
-		{"unlink_items", `{"source_id":"$note","target_id":"$book"}`, "no such link"},
+		{"unlink_items", `{"source_id":"$note","target_id":"$book"}`, "there is no link"},
 		{"toggle_episode", `{"id":"$task","done":true}`, "not an episode"},
 		{"refresh_media", `{"id":"$book"}`, "only TV shows"},
 		{"list_editions", `{"id":"$book"}`, "catalog"},
 		{"edit_body", `{"id":"$note","mode":"append","old_text":"a","new_text":"b"}`, "mode replace"},
 		{"edit_body", `{"id":"$note","mode":"append","new_text":""}`, "no text"},
-		{"list_items", `{"types":["movies"]}`, "unknown type"},
+		{"list_items", `{"types":["movies"]}`, "movies does not equal any of"},
 		{"list_items", `{"parent_id":"$gone"}`, "no item"},
-		{"list_trash", `{"types":["movies"]}`, "unknown type"},
-		{"search", `{"query":"dune","types":["movies"]}`, "unknown type"},
+		{"list_trash", `{"types":["movies"]}`, "movies does not equal any of"},
+		{"search", `{"query":"dune","types":["movies"]}`, "movies does not equal any of"},
 		{"search", `{"query":" "}`, "search for"},
 		{"describe_types", `{"types":["note","movies"]}`, "unknown type"},
 		{"list_schedule", `{"from":"2026-05-01","to":"2026-04-01"}`, "before from"},
@@ -71,8 +71,8 @@ func TestAToolThatDidNothingSaysSo(t *testing.T) {
 		{"music_stats", `{"days":-3}`, "negative"},
 		{"read_file", `{"id":"$csv","rows":"1-5","offset":10}`, "not both"},
 		{"get_item", `{"id":"$note","body_offset":99}`, "body_offset"},
-		{"search_catalog", `{"kind":"tv","query":"dune"}`, "use movie, show"},
-		{"add_title", `{"kind":"tv","provider_id":"1"}`, "use movie, show"},
+		{"search_catalog", `{"kind":"tv","query":"dune"}`, "tv does not equal any of"},
+		{"add_title", `{"kind":"tv","provider_id":"1"}`, "tv does not equal any of"},
 		{"media_transform", `{"id":"$wav","format":"mp3","start":5}`, "1.0 seconds long"},
 		{"create_file", `{"copy_of":"$csv","mime":"text/plain"}`, "leave them out"},
 		{"create_file", `{"name":"a.txt","content":"x","label":"notes"}`, "link_to"},
@@ -135,7 +135,7 @@ func TestAnArchiveIsExtractedWholeOrNotAtAll(t *testing.T) {
 	if answer, failed := callTool(t, ai, "archive_extract", map[string]any{"id": z.ID.String(), "paths": []string{"trip/one.txt", "trip/three.txt"}}); !failed || !strings.Contains(answer, "trip/three.txt") {
 		t.Errorf("a path that isn't in the archive: failed %v, %s", failed, answer)
 	}
-	if folders, err := o.svc.ListEntities(owner, domain.ListFilter{Types: []string{"file_folder"}}); err != nil || slices.ContainsFunc(folders, func(f domain.EntitySummary) bool { return f.Title == "trip" }) {
+	if folders, err := o.svc.ListEntities(owner, domain.ListFilter{Types: []domain.Type{"file_folder"}}); err != nil || slices.ContainsFunc(folders, func(f domain.EntitySummary) bool { return f.Title == "trip" }) {
 		t.Errorf("a refused extraction left a folder: %v", err)
 	}
 	answer, failed := callTool(t, ai, "archive_extract", map[string]any{"id": z.ID.String()})

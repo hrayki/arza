@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router"
+import { Link, type LinkProps } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 import type { ComponentProps, ComponentType, ReactNode } from "react"
 import { usePageName, usePageNames } from "@/components/places"
@@ -35,18 +35,15 @@ export function BackLink({
   className,
   iconOnly,
 }: {
-  to: string
-  params?: Record<string, string>
-  search?: Record<string, string>
   label: string
   className?: string
   iconOnly?: boolean
-}) {
+} & Pick<LinkProps, "to" | "params" | "search">) {
   const from = useCameFrom()
   const named = usePageNames()
   const style =
     className ?? "flex h-7 items-center gap-1 rounded-md pr-2 pl-1 hover:bg-accent hover:text-foreground max-md:h-9 max-md:text-sm"
-  const name = from ? (named(new URL(from.href, window.location.origin).pathname) ?? from.label) : (named(to) ?? label)
+  const name = from ? (named(new URL(from.href, window.location.origin).pathname) ?? from.label) : ((to && named(to)) ?? label)
   const body = iconOnly ? (
     <ChevronLeft className="size-5" />
   ) : (
@@ -71,13 +68,7 @@ export function BackLink({
       </a>
     )
   return (
-    <Link
-      to={to as "/"}
-      params={params as never}
-      search={search as never}
-      aria-label={iconOnly ? `Back to ${name}` : undefined}
-      className={style}
-    >
+    <Link to={to} params={params} search={search} aria-label={iconOnly ? `Back to ${name}` : undefined} className={style}>
       {body}
     </Link>
   )
@@ -101,7 +92,7 @@ export function BarButton({
   )
 }
 
-type HeaderTabs<T extends string> = { value: T; options: readonly (readonly [T, ReactNode])[]; onChange: (v: T) => void }
+type HeaderTabs<T extends string> = { value: T | undefined; options: readonly (readonly [T, ReactNode])[]; onChange: (v: T) => void }
 
 /**
  * The top of every page, the same on each: its title, the views it has as tabs beside the title, what can be done on

@@ -1,13 +1,22 @@
-import createClient from "openapi-fetch"
+import createClient, { createFinalURL, createQuerySerializer, defaultPathSerializer } from "openapi-fetch"
 import { forgetCache } from "@/lib/persist"
-import type { components, paths } from "./schema"
+import type { ErrorModel, paths } from "./schema"
 
-export type Entity = components["schemas"]["Entity"]
-export type EntitySummary = components["schemas"]["EntitySummary"]
-export type Activity = components["schemas"]["Activity"]
-export type Me = components["schemas"]["AuthStatus"]
+const querySerializer = createQuerySerializer({ array: { style: "form", explode: false } })
 
-export const api = createClient<paths>({ baseUrl: "" })
+export const api = createClient<paths>({ baseUrl: "", querySerializer })
+
+type Blanks<Path> = Path extends `${string}{${infer Name}}${infer Rest}` ? Name | Blanks<Rest> : never
+type Query<Path extends keyof paths> = paths[Path] extends { get: { parameters: { query?: infer Q extends object } } } ? Q : never
+
+export function apiUrl<Path extends keyof paths>(path: Path, blanks: Record<Blanks<Path>, string | number>, query?: Query<Path>): string {
+  return createFinalURL(path, {
+    baseUrl: "",
+    params: { path: blanks, query: { ...query } },
+    querySerializer,
+    pathSerializer: defaultPathSerializer,
+  })
+}
 
 api.use({
   onResponse({ request, response }) {
@@ -19,8 +28,6 @@ api.use({
     }
   },
 })
-
-type Problem = components["schemas"]["ErrorModel"]
 
 const byStatus: Record<number, string> = {
   400: "The server couldn't read that request",
@@ -41,7 +48,7 @@ const fieldName = (location?: string) => location?.split(".").pop()?.replace(/_/
 function problemMessage(status: number, problem: unknown): string {
   if (typeof problem === "string" && problem.trim() && problem.length < 300 && !problem.trimStart().startsWith("<"))
     return sentence(problem.trim())
-  const p = (typeof problem === "object" && problem !== null ? problem : {}) as Problem
+  const p: Partial<ErrorModel> = typeof problem === "object" && problem !== null ? problem : {}
   const fields = (p.errors ?? []).map((e) => [fieldName(e.location), e.message].filter(Boolean).join(": ")).filter(Boolean)
   if (fields.length) return sentence(fields.join("; "))
   if (p.detail) return sentence(p.detail)
@@ -50,9 +57,9 @@ function problemMessage(status: number, problem: unknown): string {
 
 export class ApiError extends Error {
   status: number
-  problem?: Problem
+  problem?: unknown
 
-  constructor(status: number, problem?: Problem) {
+  constructor(status: number, problem?: unknown) {
     super(problemMessage(status, problem))
     this.status = status
     this.problem = problem
@@ -70,6 +77,6 @@ export class ApiError extends Error {
 
 export async function unwrap<T>(p: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await p
-  if (!response.ok) throw new ApiError(response.status, error as Problem | undefined)
+  if (!response.ok) throw new ApiError(response.status, error)
   return data as T
 }

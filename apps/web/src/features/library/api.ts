@@ -1,93 +1,51 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { useEffect, useRef } from "react"
-import { api, unwrap, type EntitySummary } from "@/api/client"
+import { api, apiUrl, unwrap } from "@/api/client"
+import { getItem, isOneOf, listAll } from "@/api/items"
+import { keys, refresh } from "@/api/keys"
+import type { Cover, EpisodeEntity, TitleEntity, TitleMetadata, TitleStatus } from "@/api/schema"
 import { KINDS, kindInfo, MEDIA_KINDS, type MediaKind } from "./kinds"
 
 export type { MediaKind }
 
-export type LibraryItem = EntitySummary & { created_at: string; episodes_aired: number; episodes_watched: number }
-export type EpisodeItem = EntitySummary & { season: number; number: number }
-export type UpNextSeries = { id: string; title: string; position: number; label?: string; done: number; total: number }
-export type UpNextEntry = {
-  item: EntitySummary
-  next_episode?: EntitySummary
-  watched: number
-  total: number
-  remaining: number
-  aired?: string
-  series?: UpNextSeries
-}
+export type LibraryItem = TitleEntity & { episodes_aired: number; episodes_watched: number }
 
 export const STATUSES = KINDS.movie.statuses
 
-export const statusesFor = (kind: string) => kindInfo(kind).statuses
+export const statusesFor = (kind: MediaKind) => kindInfo(kind).statuses
 
 const allStatuses = MEDIA_KINDS.flatMap((k) => KINDS[k].statuses)
 
-export const statusLabel = (s: unknown, kind?: string) =>
+export const statusLabel = (s: TitleStatus | undefined, kind?: MediaKind) =>
   (kind ? kindInfo(kind).statuses : allStatuses).find((x) => x.id === s)?.label ?? "No status"
 
-export const today = () => format(new Date(), "yyyy-MM-dd")
+const today = () => format(new Date(), "yyyy-MM-dd")
 
-export const libraryKeys = {
-  all: ["library"] as const,
-  list: (kind: MediaKind) => ["library", "list", kind] as const,
-  episodes: (id: string) => ["library", "episodes", id] as const,
-  upNext: ["library", "up-next"] as const,
+export function coverOf(item: { metadata: Pick<TitleMetadata, "poster" | "poster_url"> }, size: keyof Cover = "s"): string | undefined {
+  const { poster, poster_url } = item.metadata
+  return poster ? apiUrl("/media/{key}", { key: poster[size] }) : poster_url
 }
 
-const page = 500
+export type EpisodeItem = EpisodeEntity & { season: number; number: number }
 
-export async function listAll(type: string, query: { parent_id?: string } = {}) {
-  const out: EntitySummary[] = []
-  for (let offset = 0; ; offset += page) {
-    const got = (await unwrap(api.GET("/api/v1/entities", { params: { query: { type, limit: page, offset, ...query } } }))) ?? []
-    out.push(...got)
-    if (got.length < page) return out
-  }
+async function episodesOf(id: string): Promise<EpisodeItem[]> {
+  const episodes = await listAll(["episode"], { parent_id: id })
+  return episodes
+    .map((e) => ({ ...e, season: e.properties.season ?? 0, number: e.properties.number ?? 0 }))
+    .sort((a, b) => a.season - b.season || a.number - b.number)
 }
 
-function createdAt(id: string) {
-  const ms = parseInt(id.replace(/-/g, "").slice(0, 12), 16)
-  return Number.isFinite(ms) ? new Date(ms).toISOString() : ""
-}
-
-const prop = (e: { properties?: unknown }, key: string) => ((e.properties ?? {}) as Record<string, unknown>)[key]
-
-const aired = (e: { metadata?: unknown }, on: string) => {
-  const a = ((e.metadata ?? {}) as Record<string, unknown>).aired
-  return typeof a === "string" && a !== "" && a <= on
-}
-
-function toEpisode(e: EntitySummary): EpisodeItem {
-  return { ...e, season: Number(prop(e, "season") ?? 0), number: Number(prop(e, "number") ?? 0) }
-}
-
-const byNumber = (a: EpisodeItem, b: EpisodeItem) => a.season - b.season || a.number - b.number
-
-function progressOf(episodes: EpisodeItem[], on: string) {
-  const regular = episodes.filter((e) => e.season > 0)
-  return {
-    aired: regular.filter((e) => aired(e, on)).length,
-    watched: regular.filter((e) => prop(e, "done") === true).length,
-    seen: regular.filter((e) => aired(e, on) && prop(e, "done") === true).length,
-  }
-}
+export const isOut = ({ metadata }: EpisodeEntity) => !!metadata.aired && metadata.aired <= today()
 
 function libraryList(kind: MediaKind) {
   return {
-    queryKey: libraryKeys.list(kind),
+    queryKey: [...keys.library, "list", kind],
     queryFn: async (): Promise<LibraryItem[]> => {
-      const [items, shows] = await Promise.all([listAll(kind), kind === "show" ? unwrap(api.GET("/api/v1/media/progress")) : null])
-      const counts = new Map(shows?.map((s) => [s.id, s]))
+      const [items, shows] = await Promise.all([listAll([kind]), kind === "show" ? unwrap(api.GET("/api/v1/media/progress")) : []])
+      const counts = new Map(shows.map((s) => [s.id, s]))
       return items
-        .map((it) => ({
-          ...it,
-          created_at: createdAt(it.id),
-          episodes_aired: counts.get(it.id)?.aired ?? 0,
-          episodes_watched: counts.get(it.id)?.watched ?? 0,
-        }))
+        .map((it) => ({ ...it, episodes_aired: counts.get(it.id)?.aired ?? 0, episodes_watched: counts.get(it.id)?.watched ?? 0 }))
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
     },
   }
@@ -108,8 +66,8 @@ export function useLibraries(kinds: readonly MediaKind[]) {
 
 export function useShowEpisodes(id: string, enabled = true) {
   return useQuery({
-    queryKey: libraryKeys.episodes(id),
-    queryFn: async () => (await listAll("episode", { parent_id: id })).map(toEpisode).sort(byNumber),
+    queryKey: [...keys.library, "episodes", id],
+    queryFn: () => episodesOf(id),
     enabled,
   })
 }
@@ -131,8 +89,8 @@ export function useRefreshPodcast(id: string) {
 
 export function useUpNext() {
   return useQuery({
-    queryKey: libraryKeys.upNext,
-    queryFn: async (): Promise<UpNextEntry[]> => (await unwrap(api.GET("/api/v1/media/up-next"))) ?? [],
+    queryKey: [...keys.library, "up-next"],
+    queryFn: () => unwrap(api.GET("/api/v1/media/up-next")),
   })
 }
 
@@ -146,9 +104,9 @@ export function useRefreshMedia() {
 
 export function useBookEditions(id: string, enabled: boolean) {
   return useQuery({
-    queryKey: ["library", "editions", id],
+    queryKey: [...keys.library, "editions", id],
     enabled,
-    queryFn: async () => (await unwrap(api.GET("/api/v1/books/{id}/editions", { params: { path: { id } } }))) ?? [],
+    queryFn: () => unwrap(api.GET("/api/v1/books/{id}/editions", { params: { path: { id } } })),
     staleTime: 5 * 60_000,
   })
 }
@@ -165,7 +123,7 @@ export function useSetBookEdition() {
 export function useCatalogSearch(q: string, kind: MediaKind) {
   return useQuery({
     queryKey: ["catalog", "search", kind, q],
-    queryFn: async () => (await unwrap(api.GET("/api/v1/catalog/search", { params: { query: { q, kind } } }))) ?? [],
+    queryFn: () => unwrap(api.GET("/api/v1/catalog/search", { params: { query: { q, kind } } })),
     enabled: q.trim().length >= 2,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
@@ -175,46 +133,33 @@ export function useCatalogSearch(q: string, kind: MediaKind) {
 function useRefreshLibrary() {
   const qc = useQueryClient()
   return () => {
-    qc.invalidateQueries({ queryKey: libraryKeys.all })
-    qc.invalidateQueries({ queryKey: ["entity"] })
-    qc.invalidateQueries({ queryKey: ["activity"] })
+    refresh(qc, "show", "episode")
+    void qc.invalidateQueries({ queryKey: keys.entities })
   }
 }
 
-async function getEntity(id: string) {
-  return (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))).entity
-}
-
-const setStatus = (id: string, status: string) =>
+const setStatus = (id: string, status: TitleStatus) =>
   unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { properties: { status } } }))
 
 async function settleShow(showId: string) {
-  const [show, episodes] = await Promise.all([getEntity(showId), listAll("episode", { parent_id: showId })])
+  const [show, episodes] = await Promise.all([getItem(showId), episodesOf(showId)])
   if (show.type !== "show" && show.type !== "podcast") return
-  const p = progressOf(episodes.map(toEpisode), today())
-  const want = p.aired > 0 && p.seen === p.aired ? "done" : "in_progress"
-  if (prop(show, "status") !== want) await setStatus(showId, want)
+  const out = episodes.filter((e) => e.season > 0 && isOut(e))
+  const want = out.length > 0 && out.every((e) => e.properties.done) ? "done" : "in_progress"
+  if (show.properties.status !== want) await setStatus(showId, want)
 }
 
 async function markWatched(ids: string[], done: boolean) {
   const shows = new Set<string>()
   for (const id of ids) {
-    const e = await getEntity(id)
-    const status = prop(e, "status")
-    switch (e.type) {
-      case "episode":
-        await unwrap(api.POST("/api/v1/episodes/{id}/done", { params: { path: { id } }, body: { done } }))
-        if (e.parent_id) shows.add(e.parent_id)
-        break
-      case "movie":
-      case "book":
-      case "game":
-      case "article":
-        if (done && status !== "done" && status !== "dropped") await setStatus(id, "done")
-        break
-      case "podcast":
-        if (done && (status === "want" || status === "dropped" || !status)) await setStatus(id, "in_progress")
-        break
+    const e = await getItem(id)
+    if (e.type === "episode") {
+      await unwrap(api.POST("/api/v1/episodes/{id}/done", { params: { path: { id } }, body: { done } }))
+      if (e.parent_id) shows.add(e.parent_id)
+    } else if (e.type === "podcast") {
+      if (done && e.properties.status !== "in_progress" && e.properties.status !== "done") await setStatus(id, "in_progress")
+    } else if (isOneOf(e, ["movie", "book", "game", "article"])) {
+      if (done && e.properties.status !== "done" && e.properties.status !== "dropped") await setStatus(id, "done")
     }
   }
   for (const show of shows) await settleShow(show)
@@ -243,24 +188,4 @@ export function useAddTitle() {
       (await unwrap(api.POST("/api/v1/catalog/add", { body: { kind, provider_id: providerId } }))).entity,
     onSuccess: refresh,
   })
-}
-
-export function mediaMeta(x: { metadata?: unknown }, key: string): unknown {
-  const m = (x.metadata ?? {}) as Record<string, unknown>
-  const ed = m.edition as Record<string, unknown> | undefined
-  if (key === "poster" || key === "thumb") {
-    const size = key === "thumb" ? "s" : "l"
-    const pick = (src: unknown, cache: unknown) => {
-      const c = cache as Record<string, unknown> | undefined
-      return c && c.src === src && typeof c[size] === "string" ? c[size] : src
-    }
-    if (ed?.cover) return pick(ed.cover, ed.cover_cache)
-    if (m.poster && typeof m.poster === "object") {
-      const k = (m.poster as Record<string, unknown>)[size]
-      return typeof k === "string" ? `/media/${k}` : m.poster_url
-    }
-    return pick(m.poster, m.poster_cache) ?? m.poster_url
-  }
-  if (ed && key === "pages" && typeof ed.pages === "number" && ed.pages > 0) return ed.pages
-  return m[key]
 }

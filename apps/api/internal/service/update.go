@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 	"github.com/hrayki/arza/apps/api/internal/updater"
@@ -64,7 +65,7 @@ func (s *Service) CheckUpdateForAI(ctx context.Context, currentVersion string) (
 	if err != nil {
 		return nil, err
 	}
-	out := &UpdateCheck{UpdateInfo: info, CanUpdate: true, ApplyAllowed: s.GetSettingBool(ctx, "allow_ai_updates")}
+	out := &UpdateCheck{UpdateInfo: info, CanUpdate: true, ApplyAllowed: s.settings(ctx).AllowAIUpdates}
 	if err := s.updateBlocker(); err != nil {
 		out.CanUpdate, out.WhyNot = false, err.Error()
 		var ve *domain.ValidationError
@@ -125,7 +126,7 @@ func (s *Service) ApplyUpdate(ctx context.Context, currentVersion string) (*Upda
 	if err != nil {
 		return nil, err
 	}
-	if !who.IsOwner() && !s.GetSettingBool(ctx, "allow_ai_updates") {
+	if !who.IsOwner() && !s.settings(ctx).AllowAIUpdates {
 		return nil, ErrAIUpdatesOff
 	}
 	if err := s.updateBlocker(); err != nil {
@@ -170,17 +171,11 @@ func (s *Service) startUpdate(ctx context.Context, from, to string) error {
 	if to != "" {
 		title = "Update to " + to
 	}
-	changes := map[string]any{"type": "update", "title": title}
-	if from != "" {
-		changes["from"] = from
-	}
-	if to != "" {
-		changes["to"] = to
-	}
-	if err := s.library.Change(ctx, func(tx *store.Tx) error { return tx.Record(ctx, nil, "started", changes) }); err != nil {
+	changes := domain.Changes{Type: domain.SubjectUpdate, Title: title, From: from, To: to}
+	if err := s.library.Change(ctx, func(tx *store.Tx) error { return tx.Record(ctx, nil, domain.ActionStarted, changes) }); err != nil {
 		return err
 	}
-	s.publish("activity", uuid.Nil, nil, "started")
+	s.announce(live.Activity, uuid.Nil, nil, live.Created)
 	if err := updater.WriteStatus(s.cfg.DataDir, updater.Status{Status: updater.Updating, Version: to}); err != nil {
 		s.log.Warn("note that an update started", "err", err)
 	}

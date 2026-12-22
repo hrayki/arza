@@ -22,7 +22,7 @@ type slot struct {
 
 func hiddenOrTrashed(m store.Member) bool { return m.Hidden || m.Trashed }
 
-func listSlots(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType string, hidden func(store.Member) bool) ([]slot, error) {
+func listSlots(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType domain.RelationType, hidden func(store.Member) bool) ([]slot, error) {
 	list, err := tx.Members(ctx, listID, relType)
 	if err != nil {
 		return nil, err
@@ -34,7 +34,7 @@ func listSlots(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType stri
 	return out, nil
 }
 
-func storeSlots(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType string, slots []slot) error {
+func storeSlots(ctx context.Context, tx *store.Tx, listID uuid.UUID, relType domain.RelationType, slots []slot) error {
 	list := make([]store.Member, 0, len(slots))
 	for _, sl := range slots {
 		list = append(list, store.Member{ID: sl.id, Position: sl.pos, Label: sl.label})
@@ -100,13 +100,14 @@ func arrange(old, chosen []slot, explicit bool) []slot {
 }
 
 type memberList struct {
-	relation, before string
-	explicit         bool
+	relation domain.RelationType
+	explicit bool
+	record   func(changes *domain.Changes, before []domain.MemberBefore)
 }
 
 var (
-	tracksOf = memberList{relation: domain.RelationInPlaylist, before: "tracks_before"}
-	titlesOf = memberList{relation: domain.RelationInSeries, before: "series_before", explicit: true}
+	tracksOf = memberList{relation: domain.RelationInPlaylist, record: func(c *domain.Changes, before []domain.MemberBefore) { c.TracksBefore = before }}
+	titlesOf = memberList{relation: domain.RelationInSeries, record: func(c *domain.Changes, before []domain.MemberBefore) { c.SeriesBefore = before }, explicit: true}
 )
 
 func changeMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l memberList, change func(old []slot) ([]slot, error)) error {
@@ -114,10 +115,12 @@ func changeMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l member
 	if err != nil {
 		return err
 	}
-	before := make([]map[string]any, 0, len(old))
-	for _, sl := range old {
-		before = append(before, map[string]any{"id": sl.id.String(), "position": sl.pos, "label": sl.label})
+	before := make([]domain.MemberBefore, len(old))
+	for i, sl := range old {
+		before[i] = domain.MemberBefore{ID: sl.id, Position: &sl.pos, Label: sl.label}
 	}
+	changes := subject(e)
+	l.record(&changes, before)
 	next, err := change(old)
 	if err != nil {
 		return err
@@ -125,7 +128,7 @@ func changeMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l member
 	if err := storeSlots(ctx, tx, e.ID, l.relation, next); err != nil {
 		return err
 	}
-	return tx.Record(ctx, &e.ID, domain.ActionUpdated, map[string]any{"type": e.Type, "title": e.Title, l.before: before})
+	return tx.Record(ctx, &e.ID, domain.ActionUpdated, changes)
 }
 
 func undoMembers(ctx context.Context, tx *store.Tx, e *domain.Entity, l memberList, before []slot) error {

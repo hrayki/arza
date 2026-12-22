@@ -14,7 +14,7 @@ import (
 )
 
 func (s *Server) registerOAuth() {
-	huma.Register(s.api, huma.Operation{OperationID: "getOAuthClient", Method: http.MethodGet, Path: "/api/v1/oauth/clients/{id}"},
+	huma.Register(s.api, op("getOAuthClient", "GET /api/v1/oauth/clients/{id}", "Read the name of an AI client that asks to connect"),
 		func(ctx context.Context, in *byID) (*out[struct {
 			Name string `json:"name"`
 		}], error) {
@@ -29,7 +29,7 @@ func (s *Server) registerOAuth() {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"resource":              base + "/mcp",
 			"authorization_servers": []string{base},
-			"scopes_supported":      []string{"read", "write"},
+			"scopes_supported":      domain.Scope("").Values(),
 		})
 	})
 
@@ -44,7 +44,7 @@ func (s *Server) registerOAuth() {
 			"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
 			"code_challenge_methods_supported":      []string{"S256"},
 			"token_endpoint_auth_methods_supported": []string{"none"},
-			"scopes_supported":                      []string{"read", "write"},
+			"scopes_supported":                      domain.Scope("").Values(),
 		})
 	})
 
@@ -56,7 +56,24 @@ func (s *Server) registerOAuth() {
 		}
 		http.Redirect(w, r, "/oauth/consent?"+r.URL.Query().Encode(), http.StatusFound)
 	})
-	s.mux.HandleFunc("POST /oauth/authorize", s.handleOAuthAllow)
+	huma.Register(s.api, op("allowOAuthClient", "POST /oauth/authorize", "Let an AI client connect", "The answer is the client's address to go back to."),
+		func(ctx context.Context, in *struct {
+			Body struct {
+				ClientID      string       `json:"client_id"`
+				RedirectURI   string       `json:"redirect_uri"`
+				Scope         domain.Scope `json:"scope"`
+				State         string       `json:"state,omitempty"`
+				CodeChallenge string       `json:"code_challenge"`
+			}
+		}) (*out[struct {
+			Redirect string `json:"redirect"`
+		}], error) {
+			ask := in.Body
+			to, err := s.allowOAuth(ctx, ask.ClientID, ask.RedirectURI, ask.Scope, ask.CodeChallenge, ask.State)
+			return answer(ctx, s, struct {
+				Redirect string `json:"redirect"`
+			}{to}, err)
+		})
 	s.mux.HandleFunc("POST /oauth/token", s.handleOAuthToken)
 }
 
@@ -103,39 +120,25 @@ func (s *Server) handleOAuthRegister(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleOAuthAllow(w http.ResponseWriter, r *http.Request) {
-	if _, ok := domain.PrincipalFrom(r.Context()); !ok {
-		s.fail(w, r, domain.ErrUnauthorized)
-		return
+func (s *Server) allowOAuth(ctx context.Context, clientID, redirectURI string, scope domain.Scope, challenge, state string) (string, error) {
+	if _, ok := domain.PrincipalFrom(ctx); !ok {
+		return "", domain.ErrUnauthorized
 	}
-	var ask struct {
-		ClientID      string `json:"client_id"`
-		RedirectURI   string `json:"redirect_uri"`
-		Scope         string `json:"scope"`
-		State         string `json:"state"`
-		CodeChallenge string `json:"code_challenge"`
-	}
-	if err := readJSON(w, r, &ask); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	code, err := s.svc.AuthorizeOAuth(r.Context(), ask.ClientID, ask.RedirectURI, ask.Scope, ask.CodeChallenge)
+	code, err := s.svc.AuthorizeOAuth(ctx, clientID, redirectURI, scope, challenge)
 	if err != nil {
-		s.fail(w, r, err)
-		return
+		return "", err
 	}
-	back, err := url.Parse(ask.RedirectURI)
+	back, err := url.Parse(redirectURI)
 	if err != nil {
-		s.fail(w, r, domain.Invalid("redirect_uri", "is not an address"))
-		return
+		return "", domain.Invalid("redirect_uri", "is not an address")
 	}
 	q := back.Query()
 	q.Set("code", code)
-	if ask.State != "" {
-		q.Set("state", ask.State)
+	if state != "" {
+		q.Set("state", state)
 	}
 	back.RawQuery = q.Encode()
-	writeJSON(w, http.StatusOK, map[string]string{"redirect": back.String()})
+	return back.String(), nil
 }
 
 func (s *Server) handleOAuthToken(w http.ResponseWriter, r *http.Request) {

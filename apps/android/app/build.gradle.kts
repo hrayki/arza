@@ -1,3 +1,4 @@
+import com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask
 import groovy.json.JsonSlurper
 import java.util.Properties
 
@@ -12,6 +13,8 @@ ktfmt {
     kotlinLangStyle()
     maxWidth.set(140)
 }
+
+tasks.withType<KtfmtBaseTask>().configureEach { exclude("**/data/Schema.kt") }
 
 fun firebase(appId: String): Map<String, String> {
     val f = file("google-services.json")

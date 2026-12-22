@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useRouter, useRouterState, type AnyRouter } from "@tanstack/react-router"
+import { keys } from "@/api/keys"
 import { KINDS } from "@/features/library/kinds"
 
 const visitedKey = "arza.visited"
@@ -60,7 +61,7 @@ function titleIn(data: unknown, id: string, depth = 0): string | undefined {
 }
 
 function cachedTitle(qc: QueryClient, id: string) {
-  const own = titleIn(qc.getQueryData(["entity", id]), id)
+  const own = titleIn(qc.getQueryData(keys.entity(id)), id)
   if (own) return own
   for (const [, data] of qc.getQueriesData({})) {
     const t = titleIn(data, id)

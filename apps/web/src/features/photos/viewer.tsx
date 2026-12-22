@@ -3,10 +3,11 @@ import { ChevronLeft, ChevronRight, Download, FolderOpen, Heart, RotateCw, Trash
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useDeleteEntity } from "@/api/hooks"
+import type { PhotoItem } from "@/api/schema"
 import { confirmAction } from "@/components/confirm"
-import { contentUrl, fileUrl, previewUrl, thumbUrl } from "@/features/files/api"
+import { contentUrl, downloadUrl, previewUrl, thumbUrl } from "@/features/files/api"
 import { cn } from "@/lib/utils"
-import { type Photo, useRotatePhoto, useTogglePhotoFavourite } from "./api"
+import { useRotatePhoto, useTogglePhotoFavourite } from "./api"
 import { MoveToAlbum } from "./move-menu"
 
 const when = (iso: string) =>
@@ -25,7 +26,7 @@ export function PhotoViewer({
   onIndex,
   onClose,
 }: {
-  photos: Photo[]
+  photos: PhotoItem[]
   index: number
   onIndex: (i: number) => void
   onClose: () => void
@@ -56,7 +57,7 @@ export function PhotoViewer({
   }, [index, photos])
   if (!p) return null
   const isFav = p.id in localFav ? localFav[p.id] : Boolean(p.favourite)
-  const effective: Photo = { ...p, version: localVer[p.id] ?? p.version }
+  const effective: PhotoItem = { ...p, version: localVer[p.id] ?? p.version }
   const action = "rounded-full p-2 text-white/85 hover:bg-white/15 hover:text-white disabled:opacity-40"
   return (
     <div
@@ -109,8 +110,8 @@ export function PhotoViewer({
             <RotateCw className={cn("size-5", rotate.isPending && "animate-spin")} />
           </button>
         )}
-        <MoveToAlbum ids={[p.id]} current={p.album ?? null} />
-        <a className={action} href={fileUrl(p.id, "content", true)} aria-label="Download the original">
+        <MoveToAlbum ids={[p.id]} current={p.album_id ?? null} />
+        <a className={action} href={downloadUrl(p.id)} aria-label="Download the original">
           <Download className="size-5" />
         </a>
         <Link to="/files/$id" params={{ id: p.id }} className={action} aria-label="Open in Files" onClick={onClose}>

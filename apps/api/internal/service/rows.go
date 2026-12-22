@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,17 +18,17 @@ type RowSeries struct {
 }
 
 type ItemRow struct {
-	ID      uuid.UUID      `json:"id"`
-	Type    string         `json:"type"`
-	Title   string         `json:"title"`
-	Status  string         `json:"status,omitempty"`
-	By      string         `json:"by,omitempty"`
-	Year    int            `json:"year,omitempty"`
-	Kind    string         `json:"kind,omitempty"`
-	Props   map[string]any `json:"props,omitempty"`
-	Series  []RowSeries    `json:"series,omitempty"`
-	Parent  string         `json:"parent,omitempty"`
-	Snippet string         `json:"snippet,omitempty"`
+	ID      uuid.UUID       `json:"id"`
+	Type    domain.Type     `json:"type"`
+	Title   string          `json:"title"`
+	Status  domain.Status   `json:"status,omitempty"`
+	By      string          `json:"by,omitempty"`
+	Year    int             `json:"year,omitempty"`
+	Kind    domain.FileKind `json:"kind,omitempty"`
+	Props   map[string]any  `json:"props,omitempty"`
+	Series  []RowSeries     `json:"series,omitempty"`
+	Parent  string          `json:"parent,omitempty"`
+	Snippet string          `json:"snippet,omitempty"`
 }
 
 func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]ItemRow, error) {
@@ -54,16 +55,12 @@ func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]Ite
 	out := make([]ItemRow, 0, len(items))
 	for _, it := range items {
 		row := ItemRow{ID: it.ID, Type: it.Type, Title: it.Title}
-		row.Status, _ = it.Properties["status"].(string)
-		row.By = byline(it.Metadata)
-		if y, ok := it.Metadata["year"].(float64); ok && y > 0 {
-			row.Year = int(y)
-		}
-		if it.Type == "file" {
-			row.Kind, _ = it.Metadata["kind"].(string)
+		row.Status, row.By, row.Year = statusOf(it.Properties), byline(it), domain.Read[domain.TitleMetadata](it.Metadata).Year
+		if it.Type == domain.TypeFile {
+			row.Kind = fileOf(it.Metadata).Kind
 		}
 		for k, v := range it.Properties {
-			if k == "status" {
+			if k == "status" && row.Status != "" {
 				continue
 			}
 			switch val := v.(type) {
@@ -100,22 +97,16 @@ func (s *Service) Rows(ctx context.Context, items []domain.EntitySummary) ([]Ite
 
 var snippetMark = regexp.MustCompile(`\[[^\]]+\]([^(]|$)`)
 
-func byline(md map[string]any) string {
-	for _, key := range []string{"authors", "developers", "directors"} {
-		raw, _ := md[key].([]any)
-		var names []string
-		for _, v := range raw {
-			if n, ok := v.(string); ok && strings.TrimSpace(n) != "" {
-				names = append(names, strings.TrimSpace(n))
-			}
-		}
-		if len(names) > 3 {
-			names = append(names[:3], "et al.")
-		}
-		if len(names) > 0 {
-			return strings.Join(names, ", ")
-		}
+func byline(it domain.EntitySummary) string {
+	names := domain.Read[domain.TitleMetadata](it.Metadata).Authors
+	switch {
+	case it.Type == domain.TypeShow:
+		return domain.Read[domain.ShowMetadata](it.Metadata).Network
+	case it.Type == domain.TypeGame && len(names) == 0:
+		names = domain.Read[domain.GameMetadata](it.Metadata).Developers
 	}
-	network, _ := md["network"].(string)
-	return network
+	if len(names) > 3 {
+		names = append(slices.Clone(names[:3]), "et al.")
+	}
+	return strings.Join(names, ", ")
 }

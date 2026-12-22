@@ -2,8 +2,10 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
+import { listAll } from "@/api/items"
+import { keys } from "@/api/keys"
 import { uploadFile } from "@/lib/upload"
-import { filesKey, junk, listAll, type Picked } from "./api"
+import { junk, type Picked } from "./api"
 
 export type UploadItem = {
   id: number
@@ -53,7 +55,7 @@ const patch = (id: number, change: Partial<UploadItem>) => set({ items: state.it
 async function folders(files: Picked[], into?: string) {
   const made = new Map<string, string | undefined>([["", into]])
   if (!files.some((f) => f.path.length > 0)) return made
-  const existing = await listAll({ type: "file_folder" })
+  const existing = await listAll(["file_folder"])
   const paths = [...new Set(files.flatMap((f) => f.path.map((_, i) => f.path.slice(0, i + 1).join("/"))))].sort(
     (a, b) => a.split("/").length - b.split("/").length,
   )
@@ -67,7 +69,7 @@ async function folders(files: Picked[], into?: string) {
       found?.id ?? (await unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", title, parent_id: parent } }))).id,
     )
   }
-  void client?.invalidateQueries({ queryKey: ["file-folders"] })
+  void client?.invalidateQueries({ queryKey: keys.folders })
   return made
 }
 
@@ -85,12 +87,12 @@ async function send(item: UploadItem) {
     if (signal.aborted) patch(item.id, { state: "stopped" })
     else patch(item.id, { state: "failed", error: err instanceof Error && err.message ? err.message : "upload failed" })
   }
-  void client?.invalidateQueries({ queryKey: filesKey })
+  void client?.invalidateQueries({ queryKey: keys.files })
   if (!state.items.some(open)) for (const ms of [0, 2000, 6000, 12000]) window.setTimeout(lookAgain, ms)
 }
 
 function lookAgain() {
-  for (const queryKey of [["photos"], ["music"]]) void client?.invalidateQueries({ queryKey })
+  for (const queryKey of [keys.photos, keys.music]) void client?.invalidateQueries({ queryKey })
 }
 
 function pump() {

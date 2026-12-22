@@ -19,24 +19,25 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type PhotoItem struct {
-	ID        uuid.UUID  `json:"id"`
-	Title     string     `json:"title"`
-	Kind      string     `json:"kind"`
-	TakenAt   string     `json:"taken_at"`
-	Width     int        `json:"width,omitempty"`
-	Height    int        `json:"height,omitempty"`
-	Duration  float64    `json:"duration,omitempty"`
-	AlbumID   *uuid.UUID `json:"album_id,omitempty"`
-	Favourite bool       `json:"favourite,omitempty"`
-	Thumb     bool       `json:"thumb"`
-	Version   string     `json:"version,omitempty"`
-	Locked    bool       `json:"locked,omitempty"`
+	ID        uuid.UUID       `json:"id"`
+	Title     string          `json:"title"`
+	Kind      domain.FileKind `json:"kind"`
+	TakenAt   domain.Moment   `json:"taken_at"`
+	Width     int             `json:"width,omitempty"`
+	Height    int             `json:"height,omitempty"`
+	Duration  float64         `json:"duration,omitempty"`
+	AlbumID   *uuid.UUID      `json:"album_id,omitempty"`
+	Favourite bool            `json:"favourite,omitempty"`
+	Thumb     bool            `json:"thumb"`
+	Version   string          `json:"version,omitempty"`
+	Locked    bool            `json:"locked,omitempty"`
 }
 
 type PhotoAlbum struct {
@@ -71,12 +72,12 @@ func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.Nil, err
 	}
-	f, err := view.BuiltinFolder(ctx, "photos")
+	f, err := view.BuiltinFolder(ctx, domain.BuiltinPhotos)
 	if errors.Is(err, domain.ErrNotFound) {
 		if err := s.EnsureBuiltins(ctx); err != nil {
 			return uuid.Nil, err
 		}
-		if f, err = view.BuiltinFolder(ctx, "photos"); errors.Is(err, domain.ErrNotFound) {
+		if f, err = view.BuiltinFolder(ctx, domain.BuiltinPhotos); errors.Is(err, domain.ErrNotFound) {
 			return uuid.Nil, nil
 		}
 	}
@@ -87,13 +88,13 @@ func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
 }
 
 func toPhotoItem(p store.Photo, rootID uuid.UUID) PhotoItem {
+	file := fileOf(p.Metadata)
 	item := PhotoItem{
-		ID: p.ID, Title: p.Title, TakenAt: p.TakenAt, Locked: p.Locked,
-		Kind: metaString(p.Metadata, "kind"), Width: intMeta(p.Metadata["width"]), Height: intMeta(p.Metadata["height"]),
-		Thumb: metaString(p.Metadata, "thumb") != "", Version: pictureVersion(p.Entity),
+		ID: p.ID, Title: p.Title, TakenAt: domain.Moment(p.TakenAt), Locked: p.Locked,
+		Kind: file.Kind, Width: file.Width, Height: file.Height, Duration: file.Duration,
+		Thumb: file.Thumb != "", Version: pictureVersion(p.Entity),
+		Favourite: domain.Read[domain.FileProperties](p.Properties).Favourite,
 	}
-	item.Duration, _ = p.Metadata["duration"].(float64)
-	item.Favourite, _ = p.Properties["favourite"].(bool)
 	if p.ParentID != nil && *p.ParentID != rootID {
 		item.AlbumID = p.ParentID
 	}
@@ -101,24 +102,13 @@ func toPhotoItem(p store.Photo, rootID uuid.UUID) PhotoItem {
 }
 
 func pictureVersion(e domain.Entity) string {
-	src := cmp.Or(metaString(e.Metadata, "thumb"), metaString(e.Metadata, "key"))
+	file := fileOf(e.Metadata)
+	src := cmp.Or(file.Thumb, file.Key)
 	if src == "" {
 		return fmt.Sprintf("%d", e.UpdatedAt.Unix())
 	}
 	sum := sha256.Sum256([]byte(src))
 	return hex.EncodeToString(sum[:4])
-}
-
-func intMeta(v any) int {
-	switch n := v.(type) {
-	case float64:
-		return int(n)
-	case int:
-		return n
-	case int64:
-		return int(n)
-	}
-	return 0
 }
 
 func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, error) {
@@ -301,7 +291,7 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 	if err != nil {
 		return nil, err
 	}
-	taken := cmp.Or(metaString(e.Metadata, "taken_at"), domain.Timestamp(e.CreatedAt))
+	taken := cmp.Or(string(fileOf(e.Metadata).TakenAt), domain.Timestamp(e.CreatedAt))
 	item := toPhotoItem(store.Photo{Entity: *e, TakenAt: taken}, rootID)
 	return &item, nil
 }
@@ -327,24 +317,24 @@ func (s *Service) rotate(ctx context.Context, id uuid.UUID, degrees int, also fu
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("id", "not a file")
 	}
-	if metaString(e.Metadata, "kind") != "image" {
+	file := fileOf(e.Metadata)
+	if file.Kind != domain.FileImage {
 		return nil, domain.Invalid("id", "only images can be rotated")
 	}
 	if degrees%90 != 0 || degrees%360 == 0 {
 		return nil, domain.Invalid("degrees", "rotation must be 90, 180, or 270 degrees, got %d", degrees)
 	}
-	oldKey := metaString(e.Metadata, "key")
-	from := uploadedPicture(e.Metadata)
-	turned := ((from.turned+degrees)%360 + 360) % 360
-	rot, err := s.rotated(ctx, from.key, turned)
+	from, before := uploadedPicture(file)
+	turned := ((before.Degrees+degrees)%360 + 360) % 360
+	rot, err := s.rotated(ctx, from, turned)
 	if err != nil {
 		return nil, err
 	}
 	if turned == 0 {
-		rot.Mime = from.mime
+		rot.Mime = before.Mime
 	}
 	made := s.blobs.begin()
 	defer made.settle(ctx)
@@ -367,30 +357,26 @@ func (s *Service) rotate(ctx context.Context, id uuid.UUID, degrees int, also fu
 		keys[b.variant] = key
 	}
 	if turned == 0 {
-		keys["original"] = from.key
+		keys["original"] = from
 	}
 	sum := sha256.Sum256(rot.Data)
 	var updated *domain.Entity
 	if err := s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := tx.ChangeContent(ctx, id, oldKey, func(md map[string]any) error {
-			made.replaces(oldKey, metaString(md, "thumb"), metaString(md, "preview"))
-			md["key"], md["mime"], md["size"], md["sha256"] = keys["original"], rot.Mime, len(rot.Data), hex.EncodeToString(sum[:])
-			md["width"], md["height"], md["dhash"] = rot.Width, rot.Height, rot.DHash
-			if delete(md, "turned"); turned == 0 {
-				delete(md, "versions")
-			} else {
-				md["turned"], md["versions"] = map[string]any{"degrees": turned, "mime": from.mime}, []string{from.key}
-			}
-			for _, variant := range []string{"thumb", "preview"} {
-				if delete(md, variant); keys[variant] != "" {
-					md[variant] = keys[variant]
-				}
+		if err := tx.ChangeContent(ctx, id, file.Key, domain.Edit(func(f *domain.FileMetadata) error {
+			made.replaces(f.Key, f.Thumb, f.Preview)
+			f.Key, f.Mime, f.Size, f.SHA256 = keys["original"], rot.Mime, int64(len(rot.Data)), hex.EncodeToString(sum[:])
+			f.Width, f.Height, f.DHash = rot.Width, rot.Height, rot.DHash
+			f.Thumb, f.Preview, f.Turned, f.Versions = keys["thumb"], keys["preview"], nil, nil
+			if turned != 0 {
+				f.Turned, f.Versions = &domain.Turned{Degrees: turned, Mime: before.Mime}, []string{from}
 			}
 			return nil
-		}); err != nil {
+		})); err != nil {
 			return err
 		}
-		if err := tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{"type": "file", "title": e.Title, "rotated": degrees}); err != nil {
+		changes := subject(e)
+		changes.Rotated = degrees
+		if err := tx.Record(ctx, &id, domain.ActionUpdated, changes); err != nil {
 			return err
 		}
 		if also != nil {
@@ -403,24 +389,15 @@ func (s *Service) rotate(ctx context.Context, id uuid.UUID, degrees int, also fu
 	}); err != nil {
 		return nil, err
 	}
-	s.publish("file", id, e.ParentID, domain.ActionUpdated)
+	s.publish(domain.TypeFile, id, e.ParentID, live.Updated)
 	return updated, nil
 }
 
-type uploaded struct {
-	key, mime string
-	turned    int
-}
-
-func uploadedPicture(md map[string]any) uploaded {
-	turned, _ := md["turned"].(map[string]any)
-	versions, _ := md["versions"].([]any)
-	if turned != nil && len(versions) == 1 {
-		if key, ok := versions[0].(string); ok {
-			return uploaded{key, metaString(turned, "mime"), intMeta(turned["degrees"])}
-		}
+func uploadedPicture(f domain.FileMetadata) (key string, turned domain.Turned) {
+	if f.Turned != nil && len(f.Versions) == 1 {
+		return f.Versions[0], *f.Turned
 	}
-	return uploaded{metaString(md, "key"), metaString(md, "mime"), 0}
+	return f.Key, domain.Turned{Mime: f.Mime}
 }
 
 func (s *Service) rotated(ctx context.Context, key string, degrees int) (*files.RotatedImage, error) {

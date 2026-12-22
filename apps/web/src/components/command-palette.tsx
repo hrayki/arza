@@ -4,6 +4,7 @@ import { CalendarPlus, CircleCheckBig, FolderPlus, History, KeyRound, Moon, Plus
 import { useEffect, useState } from "react"
 import { api, unwrap } from "@/api/client"
 import { useCreateEntity, useSearch } from "@/api/hooks"
+import type { EntityType } from "@/api/schema"
 import { mediaDoors, usePlaces } from "@/components/places"
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { AddTitleDialog } from "@/features/library/add-title-dialog"
@@ -11,9 +12,23 @@ import { useNewNote } from "@/features/notes/new-note"
 import { parseQuickAdd } from "@/features/tasks/api"
 import { useOpenEntity } from "@/lib/open-entity"
 import { toggleTheme } from "@/lib/theme"
-import { typeColor, typeIcon, typeName } from "@/lib/type-icon"
+import { lookOf } from "@/lib/type-icon"
 
-const latelyTypes = "note,task,event,file,movie,show,book,game,podcast,article,series,album,playlist"
+const latelyTypes: EntityType[] = [
+  "note",
+  "task",
+  "event",
+  "file",
+  "movie",
+  "show",
+  "book",
+  "game",
+  "podcast",
+  "article",
+  "series",
+  "album",
+  "playlist",
+]
 
 type Action = { key: string; label: string; icon: LucideIcon; hint?: string; run: () => void }
 
@@ -29,7 +44,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const { data: found = [] } = useSearch(debounced, [], open && !!debounced.trim())
   const { data: lately = [] } = useQuery({
     queryKey: ["lately"],
-    queryFn: async () => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: latelyTypes, limit: 8 } } }))) ?? [],
+    queryFn: () => unwrap(api.GET("/api/v1/entities", { params: { query: { type: latelyTypes, limit: 8 } } })),
     enabled: open && !trimmed,
   })
   const results = trimmed ? found : lately
@@ -60,8 +75,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const named = (label: string) => words.every((w) => label.toLowerCase().includes(w))
 
   const pages: Action[] = [
-    ...places.map((p) => ({ key: p.id, label: p.label, icon: p.icon, run: () => navigate({ to: p.to as "/library" }) })),
-    ...mediaDoors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to as "/library" }) })),
+    ...places.map((p) => ({ key: p.id, label: p.label, icon: p.icon, run: () => navigate({ to: p.to }) })),
+    ...mediaDoors.map((d) => ({ key: d.to, label: d.label, icon: d.icon, run: () => navigate({ to: d.to }) })),
     { key: "/settings", label: "Settings", icon: Settings, run: () => navigate({ to: "/settings" }) },
     { key: "/activity", label: "Recent activity", icon: History, run: () => navigate({ to: "/activity" }) },
   ]
@@ -103,15 +118,15 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           {results.length > 0 && (
             <CommandGroup heading={trimmed ? "In your library" : "Lately"}>
               {results.map((r) => {
-                const Icon = typeIcon(r.type)
+                const { name, icon: Icon, color } = lookOf(r.type)
                 return (
                   <CommandItem key={r.id} value={r.id} onSelect={() => run(() => openEntity(r))}>
-                    <Icon style={{ color: typeColor(r.type) }} />
+                    <Icon style={{ color }} />
                     <div className="flex min-w-0 flex-col">
                       <span className="truncate">{r.title || "Untitled"}</span>
                       {r.snippet && <span className="truncate text-xs text-muted-foreground">{r.snippet.replace(/\*\*/g, "")}</span>}
                     </div>
-                    <CommandShortcut>{typeName(r.type)}</CommandShortcut>
+                    <CommandShortcut>{name}</CommandShortcut>
                   </CommandItem>
                 )
               })}

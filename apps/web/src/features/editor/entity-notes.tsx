@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { api, ApiError, unwrap } from "@/api/client"
+import { getItem } from "@/api/items"
+import { keys } from "@/api/keys"
+import type { Entity } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { useOpenEntity } from "@/lib/open-entity"
 import { LazyMarkdownEditor } from "./lazy-editor"
@@ -17,14 +19,12 @@ class Conflict extends Error {
 const patchBody = (id: string, body: string, version: number) =>
   unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { body, expected_version: version } }))
 
-const fetchLatest = async (id: string) => (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))).entity
-
 async function saveBody(id: string, body: string, version: number, base: string) {
   try {
     return await patchBody(id, body, version)
   } catch (err) {
     if (!(err instanceof ApiError && err.isConflict)) throw err
-    const latest = await fetchLatest(id)
+    const latest = await getItem(id)
     if ((latest.body ?? "") !== base) throw new Conflict(latest)
     return patchBody(id, body, latest.version)
   }

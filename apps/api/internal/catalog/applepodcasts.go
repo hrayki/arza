@@ -180,17 +180,16 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 	if s == nil {
 		return nil, domain.Invalid("provider_id", "Apple Podcasts has no podcast %s", id)
 	}
-	t := &Title{Provider: a.Name(), ID: id, Kind: KindPodcast, Title: strings.TrimSpace(s.CollectionName),
-		Poster: s.art(), Genres: s.genres(), Attribution: applePodcastsCredit,
-		Extra: map[string]any{"feed_url": s.FeedURL, "apple_url": s.ViewURL}}
-	if s.ArtistName != "" {
-		t.Authors = []string{s.ArtistName}
+	show := &domain.PodcastMetadata{
+		TitleMetadata: domain.TitleMetadata{Genres: s.genres(), Attribution: applePodcastsCredit},
+		FeedURL:       s.FeedURL, AppleURL: s.ViewURL, EpisodeCount: s.TrackCount,
 	}
-	if s.TrackCount > 0 {
-		t.Extra["episode_count"] = s.TrackCount
+	t := &Title{ID: id, Title: strings.TrimSpace(s.CollectionName), Poster: s.art(), Details: show}
+	if s.ArtistName != "" {
+		show.Authors = []string{s.ArtistName}
 	}
 	if len(s.ReleaseDate) >= 10 {
-		t.Extra["latest_episode"] = s.ReleaseDate[:10]
+		show.LatestEpisode = domain.Date(s.ReleaseDate[:10])
 	}
 	if s.FeedURL == "" {
 		return t, nil
@@ -199,32 +198,27 @@ func (a *ApplePodcasts) Fetch(ctx context.Context, kind Kind, id string) (*Title
 	if err != nil {
 		return t, nil
 	}
-	t.Overview = tidyText(plainText(firstNonEmpty(f.Description, f.Summary)))
+	show.Overview = tidyText(plainText(firstNonEmpty(f.Description, f.Summary)))
 	t.Episodes = f.episodes()
-	if f.Language != "" {
-		t.Extra["language"] = strings.ToLower(f.Language)
-	}
-	if f.Link != "" {
-		t.Extra["website"] = f.Link
-	}
+	show.Language, show.Website = strings.ToLower(f.Language), f.Link
 	if t.Poster == "" {
 		t.Poster = f.Image
 	}
-	if len(t.Genres) == 0 {
-		t.Genres = f.Categories
+	if len(show.Genres) == 0 {
+		show.Genres = f.Categories
 	}
-	if len(t.Authors) == 0 && f.Author != "" {
-		t.Authors = []string{f.Author}
+	if len(show.Authors) == 0 && f.Author != "" {
+		show.Authors = []string{f.Author}
 	}
 	if !f.Newest.IsZero() {
-		t.Extra["latest_episode"] = f.Newest.UTC().Format("2006-01-02")
+		show.LatestEpisode = domain.Date(f.Newest.UTC().Format(time.DateOnly))
 	}
 	// Some feeds keep only their latest episodes (The Daily's, its last 71 of thousands): then the oldest one isn't
 	// when the show began, and Apple's count is the right one. Apple's count runs a little over a whole feed's.
 	if f.Complete && f.Episodes*10 >= s.TrackCount*9 {
-		t.Extra["episode_count"] = f.Episodes
+		show.EpisodeCount = f.Episodes
 		if !f.Oldest.IsZero() {
-			t.Year, t.Released = f.Oldest.UTC().Year(), f.Oldest.UTC().Format("2006-01-02")
+			show.Year, show.Released = f.Oldest.UTC().Year(), f.Oldest.UTC().Format(time.DateOnly)
 		}
 	}
 	return t, nil

@@ -9,8 +9,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 @Serializable
@@ -32,10 +30,21 @@ data class Edit(
             locked = next.locked ?: locked,
         )
 
-    fun alreadyIn(e: EntityDetail): Boolean =
+    fun toChange(expectedVersion: Int) =
+        EntityChange(
+            title = title,
+            body = body,
+            properties = properties,
+            moveTo = moveTo,
+            clearParent = clearParent.takeIf { it },
+            locked = locked,
+            expectedVersion = expectedVersion,
+        )
+
+    fun alreadyIn(e: Entity): Boolean =
         (title == null || title == e.title) &&
             (body == null || body == e.body.orEmpty()) &&
-            properties.orEmpty().all { (k, v) -> if (v is JsonNull) k !in e.properties else e.properties[k] == v } &&
+            e.with(properties) == e &&
             (moveTo == null || moveTo == e.parentId) &&
             (!clearParent || e.parentId == null) &&
             (locked == null || locked == e.locked)
@@ -55,13 +64,12 @@ interface DraftStore {
 
 class PrefsDraftStore(context: Context) : DraftStore {
     private val prefs = context.getSharedPreferences("drafts", Context.MODE_PRIVATE)
-    private val json = Json { ignoreUnknownKeys = true }
 
     override fun ids(): Set<String> = prefs.all.keys.toSet()
 
-    override fun get(id: String): Draft? = prefs.getString(id, null)?.let { runCatching { json.decodeFromString<Draft>(it) }.getOrNull() }
+    override fun get(id: String): Draft? = prefs.getString(id, null)?.let { runCatching { wire.decodeFromString<Draft>(it) }.getOrNull() }
 
-    override fun put(id: String, draft: Draft) = prefs.edit { putString(id, json.encodeToString(draft)) }
+    override fun put(id: String, draft: Draft) = prefs.edit { putString(id, wire.encodeToString(draft)) }
 
     override fun clear(id: String) = prefs.edit { remove(id) }
 
@@ -77,20 +85,20 @@ sealed interface SyncState {
 
     data class Failed(val message: String) : SyncState
 
-    data class Conflict(val theirs: EntityDetail) : SyncState
+    data class Conflict(val theirs: Entity) : SyncState
 }
 
 class EntitySync(
     val id: String,
     private val store: DraftStore,
-    private val send: suspend (edit: Edit, expectedVersion: Int) -> EntityDetail,
-    private val fetch: suspend () -> EntityDetail,
+    private val send: suspend (edit: Edit, expectedVersion: Int) -> Entity,
+    private val fetch: suspend () -> Entity,
 ) {
     private val lock = Mutex()
     private val _state = MutableStateFlow<SyncState>(SyncState.Saved)
     val state: StateFlow<SyncState> = _state.asStateFlow()
-    private val _entity = MutableStateFlow<EntityDetail?>(null)
-    val entity: StateFlow<EntityDetail?> = _entity.asStateFlow()
+    private val _entity = MutableStateFlow<Entity?>(null)
+    val entity: StateFlow<Entity?> = _entity.asStateFlow()
 
     var version: Int = 0
         private set
@@ -103,7 +111,7 @@ class EntitySync(
 
     fun latest(): Edit? = pending ?: store.get(id)?.edit
 
-    fun open(server: EntityDetail) {
+    fun open(server: Entity) {
         if (_state.value == SyncState.Saving) return
         val found = pending?.let { Draft(it, version) } ?: store.get(id)
         val draft = found?.takeUnless { it.edit.alreadyIn(server) }
@@ -172,13 +180,13 @@ class EntitySync(
         }
     }
 
-    fun adopt(server: EntityDetail) {
+    fun adopt(server: Entity) {
         version = server.version
         _entity.value = server
         pending?.let { store.put(id, Draft(it, version)) }
     }
 
-    fun useTheirs(theirs: EntityDetail) {
+    fun useTheirs(theirs: Entity) {
         pending = null
         version = theirs.version
         _entity.value = theirs
@@ -186,7 +194,7 @@ class EntitySync(
         _state.value = SyncState.Saved
     }
 
-    suspend fun keepMine(theirs: EntityDetail): Boolean {
+    suspend fun keepMine(theirs: Entity): Boolean {
         version = theirs.version
         _entity.value = theirs
         pending?.let { store.put(id, Draft(it, version)) }

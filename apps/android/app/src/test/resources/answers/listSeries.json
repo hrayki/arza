@@ -1,0 +1,201 @@
+[
+  {
+    "collapse": true,
+    "done": 0,
+    "items": [],
+    "kind": "book",
+    "series": {
+      "created_at": "2026-12-22T05:29:38.84623147Z",
+      "id": "01a29c3a-091e-732d-bc15-7098c8c297c5",
+      "metadata": {},
+      "properties": {
+        "collapse": true,
+        "kind": "book"
+      },
+      "title": "A full series",
+      "type": "series",
+      "updated_at": "2026-12-22T05:29:38.84623147Z",
+      "version": 1
+    },
+    "total": 0
+  },
+  {
+    "collapse": false,
+    "done": 1,
+    "items": [
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.29456302Z",
+          "id": "01a29c3a-06f6-788a-9813-e6aedd8921d0",
+          "metadata": {},
+          "properties": {
+            "status": "done"
+          },
+          "title": "Alien",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.29456302Z",
+          "version": 1
+        },
+        "label": "Part 1",
+        "position": 1
+      },
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.29513465Z",
+          "id": "01a29c3a-06f7-71ff-b1d3-9a540b12075d",
+          "locked": true,
+          "metadata": {
+            "poster": {
+              "l": "abababababababababababababababababababab-s.jpg",
+              "s": "abababababababababababababababababababab-s.jpg"
+            }
+          },
+          "properties": {
+            "status": "want"
+          },
+          "title": "Zanzibar II",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.784923364Z",
+          "version": 2
+        },
+        "label": "Zanzibar part",
+        "position": 2
+      },
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.299127782Z",
+          "id": "01a29c3a-06fb-71d7-ad41-719669008966",
+          "metadata": {},
+          "properties": {
+            "status": "want"
+          },
+          "title": "Alien 3",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.299127782Z",
+          "version": 1
+        },
+        "label": "Part 3",
+        "position": 3
+      },
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.300589803Z",
+          "id": "01a29c3a-06fc-78f1-b71f-55a9d7041177",
+          "metadata": {},
+          "properties": {
+            "status": "want"
+          },
+          "title": "Covenant",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.300589803Z",
+          "version": 1
+        },
+        "label": "Part 4",
+        "position": 4
+      },
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.299982302Z",
+          "id": "01a29c3a-06fb-7eed-9c10-b2263392fb46",
+          "locked": true,
+          "metadata": {},
+          "properties": {
+            "status": "want"
+          },
+          "title": "Zanzibar IV",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.785472995Z",
+          "version": 2
+        },
+        "label": "Part 5",
+        "position": 5
+      }
+    ],
+    "kind": "movie",
+    "series": {
+      "created_at": "2026-12-22T05:29:38.302955594Z",
+      "id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "metadata": {},
+      "properties": {
+        "kind": "movie"
+      },
+      "title": "Alien saga",
+      "type": "series",
+      "updated_at": "2026-12-22T05:29:38.302955594Z",
+      "version": 1
+    },
+    "total": 5
+  },
+  {
+    "collapse": false,
+    "done": 1,
+    "items": [
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.29456302Z",
+          "id": "01a29c3a-06f6-788a-9813-e6aedd8921d0",
+          "metadata": {},
+          "properties": {
+            "status": "done"
+          },
+          "title": "Alien",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.29456302Z",
+          "version": 1
+        },
+        "label": "Zanzibar 1",
+        "position": 1
+      },
+      {
+        "item": {
+          "created_at": "2026-12-22T05:29:38.299127782Z",
+          "id": "01a29c3a-06fb-71d7-ad41-719669008966",
+          "metadata": {},
+          "properties": {
+            "status": "want"
+          },
+          "title": "Alien 3",
+          "type": "movie",
+          "updated_at": "2026-12-22T05:29:38.299127782Z",
+          "version": 1
+        },
+        "position": 2
+      }
+    ],
+    "kind": "movie",
+    "series": {
+      "created_at": "2026-12-22T05:29:38.307428105Z",
+      "id": "01a29c3a-0703-767b-a161-222dd9142ed5",
+      "locked": true,
+      "metadata": {},
+      "properties": {
+        "kind": "movie"
+      },
+      "title": "Zanzibar saga",
+      "type": "series",
+      "updated_at": "2026-12-22T05:29:38.787040315Z",
+      "version": 2
+    },
+    "total": 2
+  },
+  {
+    "collapse": false,
+    "done": 0,
+    "items": [],
+    "kind": "game",
+    "series": {
+      "created_at": "2026-12-22T05:29:38.309257626Z",
+      "id": "01a29c3a-0705-73cf-82ce-8e0156c60a2e",
+      "locked": true,
+      "metadata": {},
+      "properties": {
+        "kind": "game"
+      },
+      "title": "Zanzibar shelf",
+      "type": "series",
+      "updated_at": "2026-12-22T05:29:38.788152656Z",
+      "version": 2
+    },
+    "total": 0
+  }
+]

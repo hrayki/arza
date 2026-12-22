@@ -18,6 +18,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import app.arza.MainActivity
 import app.arza.arza
+import app.arza.data.RecordListenRequest
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -110,7 +111,9 @@ class PlaybackService : MediaLibraryService() {
                     if (playedMs >= threshold) {
                         recordedForCurrent = true
                         val sec = (durMs / 1000.0).coerceAtLeast(playedMs / 1000.0)
-                        scope.launch(Dispatchers.IO) { runCatching { arza.api.recordMusicListen(id, sec) } }
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { arza.api.recordListen(RecordListenRequest(trackId = id, durationS = sec)) }
+                        }
                     }
                 }
             }

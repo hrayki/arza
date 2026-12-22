@@ -227,39 +227,31 @@ func TestLinksToLockedItemsStayAsTheOwnerMadeThem(t *testing.T) {
 	note := add(t, svc, service.CreateEntityInput{Type: "note", Title: "Trip"})
 	diary := add(t, svc, service.CreateEntityInput{Type: "note", Title: "Diary"})
 	for _, pair := range [][2]uuid.UUID{{note, diary}, {diary, note}} {
-		if err := svc.LinkEntities(owner, pair[0], pair[1], "", "see"); err != nil {
+		if err := svc.LinkEntities(owner, pair[0], pair[1], "see"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	setLock(t, svc, diary, true)
 	missing := domain.NewID()
-	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, note, id, ""); return err })
-	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, id, note, ""); return err })
-	sameAnswer(t, "link to the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, note, id, "", "x") })
-	sameAnswer(t, "link from the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, id, note, "", "x") })
+	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, note, id); return err })
+	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, id, note); return err })
+	sameAnswer(t, "link to the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, note, id, "x") })
+	sameAnswer(t, "link from the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, id, note, "x") })
 	if rels, err := svc.ListRelations(owner, note); err != nil || len(rels) != 2 || rels[0].Label != "see" || rels[1].Label != "see" {
 		t.Fatalf("the owner's links are now %+v (%v)", rels, err)
 	}
 }
 
-func TestLinksCannotReplaceTheRulesOfSeriesAndPlaylists(t *testing.T) {
+func TestASeriesKeepsAMemberThatIsPlainlyUnlinked(t *testing.T) {
 	svc, _ := newTestService(t)
 	owner := userCtx("owner")
 	series := add(t, svc, service.CreateEntityInput{Type: "series", Title: "Discworld", Properties: map[string]any{"kind": "book"}})
-	playlist := add(t, svc, service.CreateEntityInput{Type: "playlist", Title: "Mix"})
-	movie := add(t, svc, service.CreateEntityInput{Type: "movie", Title: "Heat"})
 	book := add(t, svc, service.CreateEntityInput{Type: "book", Title: "Mort"})
-	if _, err := svc.SetSeriesItems(owner, series, []service.SeriesEntryInput{{ID: book}}); err != nil {
+	if _, err := svc.SetSeriesItems(owner, series, []service.SeriesEntry{{ID: book}}); err != nil {
 		t.Fatal(err)
 	}
-	var ve *domain.ValidationError
-	for source, rel := range map[uuid.UUID]string{series: "in_series", playlist: "in_playlist"} {
-		if err := svc.LinkEntities(owner, source, movie, rel, ""); !errors.As(err, &ve) {
-			t.Errorf("a movie was put in with a plain %s link: %v", rel, err)
-		}
-	}
-	if _, err := svc.UnlinkEntities(owner, series, book, "in_series"); !errors.As(err, &ve) {
-		t.Errorf("a series member was taken out with a plain unlink: %v", err)
+	if removed, err := svc.UnlinkEntities(owner, series, book); err != nil || removed {
+		t.Errorf("a plain unlink of a series member answers %v %v", removed, err)
 	}
 	if got := members(t, svc, series); !slices.Equal(got, []uuid.UUID{book}) {
 		t.Errorf("the series holds %v", got)
@@ -320,9 +312,9 @@ func TestAIUndoLeavesMembersItCannotSeeWhereTheyAre(t *testing.T) {
 					m = append(m, add(t, svc, service.CreateEntityInput{Type: "book", Title: title}))
 				}
 				set = func(ctx context.Context, ids ...uuid.UUID) error {
-					var in []service.SeriesEntryInput
+					var in []service.SeriesEntry
 					for _, id := range ids {
-						in = append(in, service.SeriesEntryInput{ID: id})
+						in = append(in, service.SeriesEntry{ID: id})
 					}
 					_, err := svc.SetSeriesItems(ctx, list, in)
 					return err
@@ -689,7 +681,7 @@ func TestMusicAnAIUploadsNeverMeetsALockedArtist(t *testing.T) {
 	for _, key := range []string{"artist", "album"} {
 		named, _ := song.Properties[key].(string)
 		id, _ := uuid.Parse(named)
-		if made, err := svc.GetEntity(ai, id); err != nil || made.Type != key {
+		if made, err := svc.GetEntity(ai, id); err != nil || made.Type != domain.Type(key) {
 			t.Errorf("a new %s would show on the track, and this one doesn't: %v %v", key, song.Properties, err)
 		}
 	}

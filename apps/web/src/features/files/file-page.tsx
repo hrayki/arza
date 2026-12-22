@@ -4,12 +4,14 @@ import { format } from "date-fns"
 import { Download, ExternalLink, Loader2, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
-import { keys, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import { keys } from "@/api/keys"
+import type { FileKind } from "@/api/schema"
 import { BackLink, BarButton, barButton, Page, TopBar } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
-import { contentUrl, fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText, thumbUrl } from "./api"
+import { contentUrl, downloadUrl, formatDuration, formatSize, kindLabel, readText, thumbUrl } from "./api"
 import { KindIcon } from "./files-page"
 import { useDocumentTitle } from "@/lib/document-title"
 
@@ -17,8 +19,9 @@ const textPeek = 1 << 16
 
 export function FilePage() {
   const { id } = useParams({ from: "/app/files/$id" })
-  const { data: f, isLoading } = useEntity(id)
-  useDocumentTitle(f?.title)
+  const { data: item, isLoading } = useEntity(id)
+  const f = item?.type === "file" ? item : undefined
+  useDocumentTitle(item?.title)
   const { data: folders = [] } = useFileFolders()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -29,11 +32,11 @@ export function FilePage() {
     if (f) setTitle(f.title)
   }, [f])
   const { data: text } = useQuery({
-    queryKey: [...filesKey, "text", id],
-    enabled: f?.metadata?.kind === "text",
+    queryKey: [...keys.files, "text", id],
+    enabled: f?.metadata.kind === "text",
     queryFn: () => readText(id, textPeek),
   })
-  const reading = f?.type === "file" && !f.metadata?.indexed
+  const reading = f && !f.metadata.indexed
   useEffect(() => {
     if (!reading) return
     const t = setInterval(() => qc.invalidateQueries({ queryKey: keys.entity(id) }), 2000)
@@ -41,36 +44,33 @@ export function FilePage() {
   }, [reading, id, qc])
 
   if (isLoading) return null
-  if (!f || f.type !== "file") {
+  if (!f) {
     return <div className="p-10 text-sm text-muted-foreground">This file no longer exists.</div>
   }
-  const kind = fileMeta<string>(f, "kind") ?? "other"
-  const mime = fileMeta<string>(f, "mime") ?? ""
-  const status = fileMeta(f, "indexed") ? undefined : "processing"
-  const taken = fileMeta<string>(f, "taken_at")
+  const { kind = "other", mime = "", size, width = 0, height = 0, pages, duration, taken_at: taken, tags = {}, thumb } = f.metadata
   // A file with nothing to look at but its text (a text file, a document without a picture) shows the text itself.
-  const textOnly = Boolean(text) && !["image", "pdf", "video", "audio"].includes(kind) && !fileMeta(f, "thumb")
+  const textOnly = Boolean(text) && !["image", "pdf", "video", "audio"].includes(kind) && !thumb
   const facts = [
     kindLabel[kind],
-    formatSize(fileMeta<number>(f, "size")),
-    kind !== "audio" && fileMeta<number>(f, "width") ? `${fileMeta<number>(f, "width")} × ${fileMeta<number>(f, "height")}` : "",
-    fileMeta<number>(f, "pages") ? `${fileMeta<number>(f, "pages")} pages` : "",
-    formatDuration(fileMeta<number>(f, "duration")),
+    formatSize(size),
+    kind !== "audio" && width ? `${width} × ${height}` : "",
+    pages ? `${pages} pages` : "",
+    formatDuration(duration),
   ].filter(Boolean)
 
   const saveTitle = () => {
     const t = title.trim()
-    if (t && t !== f.title) update.mutate({ id, title: t }, { onSuccess: () => qc.invalidateQueries({ queryKey: filesKey }) })
+    if (t && t !== f.title) update.mutate({ id, title: t })
     else setTitle(f.title)
   }
 
   const folderName = f.parent_id ? folders.find((x) => x.id === f.parent_id)?.title : undefined
   const bar = (
     <TopBar back={<BackLink to="/files" search={f.parent_id ? { folder: f.parent_id } : undefined} label={folderName ?? "Files"} />}>
-      <a href={fileUrl(f.id, "content", true)} className={barButton} title="Download">
+      <a href={downloadUrl(f.id)} className={barButton} title="Download">
         <Download /> <span className="max-md:hidden">Download</span>
       </a>
-      <a href={fileUrl(f.id)} target="_blank" rel="noreferrer" className={barButton} title="Open in a new tab">
+      <a href={contentUrl({ id: f.id })} target="_blank" rel="noreferrer" className={barButton} title="Open in a new tab">
         <ExternalLink /> <span className="max-md:hidden">Open</span>
       </a>
       <BarButton
@@ -82,7 +82,6 @@ export function FilePage() {
           remove.mutate(f, {
             onSuccess: () => {
               toast.success("Deleted")
-              qc.invalidateQueries({ queryKey: filesKey })
               navigate({ to: "/files" })
             },
           })
@@ -97,7 +96,7 @@ export function FilePage() {
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onBlur={saveTitle}
-        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         className="w-full bg-transparent font-serif text-[32px] leading-tight font-medium tracking-tight outline-none"
       />
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -105,7 +104,7 @@ export function FilePage() {
         {taken && <span>Taken {format(new Date(taken), "d MMM yyyy, HH:mm")}</span>}
         <span>Uploaded {format(new Date(f.created_at), "d MMM yyyy")}</span>
       </div>
-      {status === "processing" && (
+      {reading && (
         <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" /> Reading the file…
         </p>
@@ -113,22 +112,17 @@ export function FilePage() {
 
       <div className="mt-6">
         {textOnly ? (
-          <ExtractedText id={f.id} text={text} truncated={(fileMeta<number>(f, "size") ?? 0) > textPeek} />
+          <ExtractedText id={f.id} text={text} truncated={(size ?? 0) > textPeek} />
         ) : kind === "audio" ? (
-          <Song
-            id={f.id}
-            version={f.version}
-            tags={fileMeta<Record<string, string>>(f, "tags") ?? {}}
-            hasCover={Boolean(fileMeta(f, "thumb"))}
-          />
+          <Song id={f.id} version={f.version} tags={tags} hasCover={Boolean(thumb)} />
         ) : (
           <Preview
             version={f.version}
             id={f.id}
             kind={kind}
             mime={mime}
-            hasThumb={Boolean(fileMeta(f, "thumb"))}
-            tall={(fileMeta<number>(f, "height") ?? 0) > 2.5 * (fileMeta<number>(f, "width") ?? Infinity)}
+            hasThumb={Boolean(thumb)}
+            tall={width > 0 && height > 2.5 * width}
           />
         )}
       </div>
@@ -148,7 +142,7 @@ function Preview({
 }: {
   id: string
   version: number
-  kind: string
+  kind: FileKind
   mime: string
   hasThumb: boolean
   tall: boolean

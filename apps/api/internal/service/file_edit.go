@@ -25,6 +25,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
@@ -43,23 +44,12 @@ func versionTag() string {
 	return hex.EncodeToString(b)
 }
 
-func metaSize(md map[string]any) int64 {
-	switch v := md["size"].(type) {
-	case float64:
-		return int64(v)
-	case int64:
-		return v
-	case int:
-		return int64(v)
-	}
-	return -1
-}
-
 func (s *Service) fileText(ctx context.Context, e *domain.Entity) (string, bool, error) {
-	if size := metaSize(e.Metadata); size < 0 || size > MaxInlineCreateFile {
+	file := fileOf(e.Metadata)
+	if file.Size <= 0 || file.Size > MaxInlineCreateFile {
 		return "", false, nil
 	}
-	rc, _, err := s.storage.Files().Get(ctx, metaString(e.Metadata, "key"))
+	rc, _, err := s.storage.Files().Get(ctx, file.Key)
 	if errors.Is(err, media.ErrNotFound) {
 		return "", false, domain.ErrNotFound
 	}
@@ -87,7 +77,7 @@ type FileEditInput struct {
 
 func EditableFile(mimeType, name string) bool {
 	kind := files.KindOf(mimeType, name)
-	return kind == "text" || kind == "other" || strings.EqualFold(filepath.Ext(name), ".svg")
+	return kind == domain.FileText || kind == domain.FileOther || strings.EqualFold(filepath.Ext(name), ".svg")
 }
 
 func (s *Service) EditText(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {
@@ -99,7 +89,7 @@ func (s *Service) EditText(ctx context.Context, id uuid.UUID, in FileEditInput) 
 	if err != nil {
 		return nil, err
 	}
-	if e.Type == "file" {
+	if e.Type == domain.TypeFile {
 		return s.editFileText(ctx, e, in)
 	}
 	return s.editBody(ctx, id, in)
@@ -121,7 +111,8 @@ func (s *Service) editFileText(ctx context.Context, e *domain.Entity, in FileEdi
 	}
 	var err error
 	text, ok := "", false
-	if EditableFile(metaString(e.Metadata, "mime"), e.Title) {
+	file := fileOf(e.Metadata)
+	if EditableFile(file.Mime, e.Title) {
 		if text, ok, err = s.fileText(ctx, e); err != nil {
 			return nil, err
 		}
@@ -142,18 +133,17 @@ func (s *Service) editFileText(ctx context.Context, e *domain.Entity, in FileEdi
 	if next == text {
 		return e, nil
 	}
-	oldKey := metaString(e.Metadata, "key")
-	after := fileContent{Key: fileKey(id, "original-"+versionTag(), strings.ToLower(path.Ext(oldKey))), Size: int64(len(next))}
+	after := domain.FileContent{Key: fileKey(id, "original-"+versionTag(), strings.ToLower(path.Ext(file.Key))), Size: int64(len(next))}
 	sum := sha256.Sum256([]byte(next))
 	after.Hash = hex.EncodeToString(sum[:])
 	made := s.blobs.begin()
 	defer made.settle(ctx)
-	if err := made.put(ctx, after.Key, strings.NewReader(next), metaString(e.Metadata, "mime")); err != nil {
+	if err := made.put(ctx, after.Key, strings.NewReader(next), file.Mime); err != nil {
 		return nil, fmt.Errorf("store file: %w", err)
 	}
 	if err := s.library.Change(ctx, func(tx *store.Tx) error {
-		dropped, err := replaceContent(ctx, tx, e, oldKey, after, func(versions []string) ([]string, error) {
-			return append(versions, oldKey), nil
+		dropped, err := replaceContent(ctx, tx, e, file.Key, after, func(versions []string) ([]string, error) {
+			return append(versions, file.Key), nil
 		})
 		if err != nil {
 			return err
@@ -165,52 +155,33 @@ func (s *Service) editFileText(ctx context.Context, e *domain.Entity, in FileEdi
 		return nil, err
 	}
 	s.nudgeFiles()
-	s.publish("file", id, e.ParentID, domain.ActionUpdated)
+	s.publish(domain.TypeFile, id, e.ParentID, live.Updated)
 	return e, nil
 }
 
-type fileContent struct {
-	Key  string `json:"key"`
-	Size int64  `json:"size"`
-	Hash string `json:"sha256"`
-}
-
-func contentOf(md map[string]any) fileContent {
-	return fileContent{Key: metaString(md, "key"), Size: metaSize(md), Hash: metaString(md, "sha256")}
-}
-
-func replaceContent(ctx context.Context, tx *store.Tx, e *domain.Entity, from string, to fileContent, keep func(versions []string) ([]string, error)) (dropped []string, err error) {
-	var before fileContent
-	if err := tx.ChangeContent(ctx, e.ID, from, func(md map[string]any) error {
-		before = contentOf(md)
-		all, _ := md["versions"].([]any)
-		versions := make([]string, 0, len(all)+1)
-		for _, v := range all {
-			if k, ok := v.(string); ok && k != "" {
-				versions = append(versions, k)
-			}
-		}
-		if versions, err = keep(versions); err != nil {
+func replaceContent(ctx context.Context, tx *store.Tx, e *domain.Entity, from string, to domain.FileContent, keep func(versions []string) ([]string, error)) (dropped []string, err error) {
+	changes := subject(e)
+	changes.ContentAfter = &to
+	if err := tx.ChangeContent(ctx, e.ID, from, domain.Edit(func(f *domain.FileMetadata) error {
+		changes.ContentBefore = &domain.FileContent{Key: f.Key, Size: f.Size, Hash: f.SHA256}
+		versions, err := keep(f.Versions)
+		if err != nil {
 			return err
 		}
 		if cut := len(versions) - maxFileVersions; cut > 0 {
 			versions, dropped = versions[cut:], versions[:cut]
 		}
-		md["key"], md["size"], md["sha256"], md["versions"] = to.Key, to.Size, to.Hash, versions
-		for _, field := range []string{"indexed", "index_failed", "index_tries", "index_after"} {
-			delete(md, field)
-		}
+		f.Key, f.Size, f.SHA256, f.Versions = to.Key, to.Size, to.Hash, versions
+		f.Indexed, f.IndexFailed, f.IndexTries, f.IndexAfter = false, false, 0, ""
 		return nil
-	}); err != nil {
+	})); err != nil {
 		return nil, err
 	}
-	return dropped, tx.Record(ctx, &e.ID, domain.ActionUpdated, map[string]any{
-		"type": e.Type, "title": e.Title, "content_before": before, "content_after": to,
-	})
+	return dropped, tx.Record(ctx, &e.ID, domain.ActionUpdated, changes)
 }
 
-func undoFileContent(ctx context.Context, tx *store.Tx, cur *domain.Entity, before map[string]any) error {
-	back, current := contentOf(before), metaString(cur.Metadata, "key")
+func undoFileContent(ctx context.Context, tx *store.Tx, cur *domain.Entity, back domain.FileContent) error {
+	current := fileOf(cur.Metadata).Key
 	_, err := replaceContent(ctx, tx, cur, current, back, func(versions []string) ([]string, error) {
 		at := slices.Index(versions, back.Key)
 		if at < 0 {
@@ -226,7 +197,7 @@ func (s *Service) copyFile(ctx context.Context, id uuid.UUID, name string, place
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("copy_of", "item is not a file")
 	}
 	if place.FolderID == nil {
@@ -292,17 +263,18 @@ func (s *Service) zipFiles(ctx context.Context, ids []uuid.UUID, name string, pl
 			base = "untitled"
 		}
 		switch e.Type {
-		case "file":
+		case domain.TypeFile:
 			count++
 			if count > MaxZipFiles {
 				return domain.Invalid("zip_of", "a zip can hold at most %d files", MaxZipFiles)
 			}
-			total += max(metaSize(e.Metadata), 0)
+			file := fileOf(e.Metadata)
+			total += file.Size
 			if total > files.MaxArchiveBytes {
 				return domain.Invalid("zip_of", "the files add up to more than %d MB", files.MaxArchiveBytes>>20)
 			}
-			entries = append(entries, zipEntry{path: unique(prefix + base), id: e.ID, mime: metaString(e.Metadata, "mime")})
-		case "file_folder":
+			entries = append(entries, zipEntry{path: unique(prefix + base), id: e.ID, mime: file.Mime})
+		case domain.TypeFileFolder:
 			if depth > 32 {
 				return domain.Invalid("zip_of", "folders are nested too deeply")
 			}
@@ -310,7 +282,7 @@ func (s *Service) zipFiles(ctx context.Context, ids []uuid.UUID, name string, pl
 			entries = append(entries, zipEntry{path: dir, dir: true})
 			fid := e.ID
 			for offset := 0; ; offset += 500 {
-				kids, err := s.ListEntities(ctx, domain.ListFilter{ParentID: &fid, Types: []string{"file", "file_folder"}, Limit: 500, Offset: offset})
+				kids, err := s.ListEntities(ctx, domain.ListFilter{ParentID: &fid, Types: []domain.Type{domain.TypeFile, domain.TypeFileFolder}, Limit: 500, Offset: offset})
 				if err != nil {
 					return err
 				}
@@ -349,7 +321,7 @@ func (s *Service) zipFiles(ctx context.Context, ids []uuid.UUID, name string, pl
 		name = "archive.zip"
 		if len(ids) == 1 {
 			name = strings.TrimSuffix(first.Title, filepath.Ext(first.Title)) + ".zip"
-			if first.Type == "file_folder" {
+			if first.Type == domain.TypeFileFolder {
 				name = first.Title + ".zip"
 			}
 		}
@@ -475,7 +447,7 @@ func (s *Service) ReadFileTable(ctx context.Context, id uuid.UUID, spec string) 
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("id", "item is not a file")
 	}
 	blob, err := s.FileVariant(ctx, id, "content")

@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -29,12 +28,9 @@ func registerSchedule(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		rows := make([]scheduleRow, 0, len(found))
+		rows := make([]map[string]any, 0, len(found))
 		for _, it := range found {
-			rows = append(rows, scheduleRow{
-				ID: it.ID, Kind: it.Kind, Title: it.Title, Date: it.Date, Start: it.Start, End: it.End, AllDay: it.AllDay,
-				DueTime: it.DueTime, Done: it.Done, Priority: it.Priority, Location: it.Location, Repeat: it.Repeat,
-			})
+			rows = append(rows, scheduled(it))
 		}
 		return listed(after(rows, offset), offset, false, ", or narrow it with from and to")
 	})
@@ -60,21 +56,23 @@ func registerSchedule(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		return changed(res, nil, map[string]any{"done": nil, "due_date": nil}), nil
+		task := domain.Read[domain.TaskProperties](res.Properties)
+		return confirmed(res, domain.TaskProperties{Done: task.Done, DueDate: task.DueDate}), nil
 	})
 }
 
-type scheduleRow struct {
-	ID       uuid.UUID `json:"id"`
-	Kind     string    `json:"kind"`
-	Title    string    `json:"title"`
-	Date     string    `json:"date,omitempty"`
-	Start    string    `json:"start,omitempty"`
-	End      string    `json:"end,omitempty"`
-	AllDay   bool      `json:"all_day,omitempty"`
-	DueTime  string    `json:"due_time,omitempty"`
-	Done     bool      `json:"done,omitempty"`
-	Priority string    `json:"priority,omitempty"`
-	Location string    `json:"location,omitempty"`
-	Repeat   string    `json:"repeat,omitempty"`
+func scheduled(it service.ScheduleItem) map[string]any {
+	var row map[string]any
+	if it.Item.Type == domain.TypeTask {
+		task := domain.Read[domain.TaskProperties](it.Item.Properties)
+		row = domain.Fields(domain.TaskProperties{DueTime: task.DueTime, Done: task.Done, Priority: task.Priority, Repeat: task.Repeat})
+	} else {
+		event := domain.Read[domain.EventProperties](it.Item.Properties)
+		row = domain.Fields(domain.EventProperties{AllDay: event.AllDay, Start: it.Start, End: it.End, Location: event.Location, Repeat: event.Repeat})
+	}
+	row["id"], row["kind"], row["title"] = it.Item.ID, it.Item.Type, it.Item.Title
+	if it.Date != "" {
+		row["date"] = it.Date
+	}
+	return row
 }

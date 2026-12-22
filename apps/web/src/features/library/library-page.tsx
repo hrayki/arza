@@ -2,7 +2,8 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { Layers, Library, Plus } from "lucide-react"
 import { useMemo, useState } from "react"
 import { FilterChips, Page, PageHeader, PageTools } from "@/components/page"
-import { mediaDoors } from "@/components/places"
+import type { TitleStatus } from "@/api/schema"
+import { mediaDoors, type PagePath } from "@/components/places"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/select"
@@ -11,8 +12,8 @@ import { AddTitleDialog } from "./add-title-dialog"
 import { statusesFor, useLibraries, type MediaKind } from "./api"
 import { Attribution } from "./bits"
 import { CollectionSkeleton, CollectionView } from "./collection-view"
-import { kindInfo } from "./kinds"
-import { useSeriesList, type SeriesKind } from "./series-api"
+import { kindInfo, type StatusOption } from "./kinds"
+import { useSeriesList } from "./series-api"
 import { CreateSeriesDialog } from "./series-page"
 import { buildShelf, seriesOnShelf, type Sort } from "./shelf"
 import { UpNext } from "./up-next"
@@ -61,7 +62,7 @@ const teach: Record<MediaKind, { body: string }> = {
   },
 }
 
-const mixedStatuses = [
+const mixedStatuses: StatusOption[] = [
   { id: "want", label: "Want" },
   { id: "in_progress", label: "In progress" },
   { id: "done", label: "Done" },
@@ -77,12 +78,12 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   const kind = kinds[0]
   const sortKey = `arza.library.${mixed ? "all" : kind}.sort`
   const [sort, setSort] = useState<Sort>(() => stored(sortKey, "added", ["added", "title", "year"]))
-  const [status, setStatus] = useState<string>("all")
+  const [status, setStatus] = useState<TitleStatus | "all">("all")
   const [adding, setAdding] = useState(false)
   const [creatingSeries, setCreatingSeries] = useState(false)
   const info = kindInfo(kind)
   const media = kind !== "article"
-  const { data: seriesList = [], isLoading: seriesLoading } = useSeriesList(mixed || !media ? undefined : (kind as SeriesKind), media)
+  const { data: seriesList = [], isLoading: seriesLoading } = useSeriesList(mixed || kind === "article" ? undefined : kind, media)
   const loading = isLoading || seriesLoading
   const series = useMemo(() => (media ? seriesList : []), [media, seriesList])
   const shelf = useMemo(() => buildShelf(items, series, status, sort), [items, series, status, sort])
@@ -92,11 +93,8 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   }, [series, items])
 
   const counts = useMemo(() => {
-    const c: Record<string, number> = {}
-    for (const it of items) {
-      const s = String((it.properties as Record<string, unknown>).status ?? "")
-      c[s] = (c[s] ?? 0) + 1
-    }
+    const c: Partial<Record<TitleStatus, number>> = {}
+    for (const { properties } of items) if (properties.status) c[properties.status] = (c[properties.status] ?? 0) + 1
     return c
   }, [items])
 
@@ -106,7 +104,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
     setSort(v)
     remember(sortKey, v)
   }
-  const sources = mixed ? [...new Map(items.map((it) => [kindInfo(it.type).source + it.type, it.type as MediaKind])).values()] : [kind]
+  const sources = mixed ? [...new Map(items.map((it) => [kindInfo(it.type).source + it.type, it.type])).values()] : [kind]
 
   return (
     <Page>
@@ -127,8 +125,8 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         tabs={
           media
             ? {
-                value: mixed ? "" : info.path,
-                onChange: (to: string) => navigate({ to }),
+                value: mixed ? undefined : info.path,
+                onChange: (to: PagePath) => navigate({ to }),
                 options: mediaDoors.map((d) => [d.to, d.label] as const),
               }
             : undefined
@@ -161,13 +159,13 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
       />
       <PageTools
         className={cn(items.length === 0 && "hidden")}
-        right={<Select value={sort} onChange={(v) => pickSort(v as Sort)} size="sm" align="end" aria-label="Sort" options={sortOptions} />}
+        right={<Select value={sort} onChange={(v) => v && pickSort(v)} size="sm" align="end" aria-label="Sort" options={sortOptions} />}
       >
         <FilterChips
           value={status}
           onChange={setStatus}
           options={[
-            { id: "all", label: "All", count: items.length },
+            { id: "all" as const, label: "All", count: items.length },
             ...(mixed ? mixedStatuses : statusesFor(kind)).map((x) => ({ id: x.id, label: x.label, count: counts[x.id] ?? 0 })),
           ].filter((o) => o.id === "all" || o.count > 0)}
         />
@@ -241,7 +239,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
         <CreateSeriesDialog
           open={creatingSeries}
           onOpenChange={setCreatingSeries}
-          defaultKind={mixed ? "book" : (kind as SeriesKind)}
+          defaultKind={mixed ? "book" : kind}
           onCreated={(id) => navigate({ to: "/library/series/$id", params: { id } })}
         />
       )}

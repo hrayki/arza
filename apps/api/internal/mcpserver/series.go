@@ -79,14 +79,14 @@ func registerSeries(s *mcp.Server, svc *service.Service) {
 			if err != nil {
 				return nil, err
 			}
-			ch.Replace = append(ch.Replace, service.SeriesEntryInput{ID: member, Position: it.Position, Label: it.Label})
+			ch.Replace = append(ch.Replace, service.SeriesEntry{ID: member, Position: it.Position, Label: it.Label})
 		}
 		for _, it := range in.Add {
 			member, err := domain.ParseID("add.id", it.ID)
 			if err != nil {
 				return nil, err
 			}
-			ch.Add = append(ch.Add, service.SeriesEntryInput{ID: member, Position: it.Position, Label: it.Label})
+			ch.Add = append(ch.Add, service.SeriesEntry{ID: member, Position: it.Position, Label: it.Label})
 		}
 		for _, it := range in.Move {
 			member, err := domain.ParseID("move.id", it.ID)
@@ -110,20 +110,20 @@ func registerSeries(s *mcp.Server, svc *service.Service) {
 }
 
 type seriesMember struct {
-	ID       uuid.UUID `json:"id"`
-	Title    string    `json:"title"`
-	Year     int       `json:"year,omitempty"`
-	By       string    `json:"by,omitempty"`
-	Status   string    `json:"status,omitempty"`
-	Label    string    `json:"label,omitempty"`
-	Position float64   `json:"position"`
-	Cover    string    `json:"cover,omitempty"`
+	ID       uuid.UUID     `json:"id"`
+	Title    string        `json:"title"`
+	Year     int           `json:"year,omitempty"`
+	By       string        `json:"by,omitempty"`
+	Status   domain.Status `json:"status,omitempty"`
+	Label    string        `json:"label,omitempty"`
+	Position float64       `json:"position"`
+	Cover    string        `json:"cover,omitempty"`
 }
 
 type seriesView struct {
 	ID         uuid.UUID         `json:"id"`
 	Title      string            `json:"title"`
-	Kind       string            `json:"kind"`
+	Kind       domain.SeriesKind `json:"kind"`
 	CanEdit    bool              `json:"can_edit"`
 	Total      int               `json:"total"`
 	Members    []json.RawMessage `json:"members"`

@@ -5,12 +5,17 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/hrayki/arza/apps/api/internal/live"
 )
 
 const pingEvery = 25 * time.Second
 
 func (s *Server) registerLive() {
-	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
+	s.raw("GET /api/v1/events", rawOperation{
+		id: "followEvents", summary: "Follow changes as they happen", description: "Every data line of the stream is one LiveEvent.",
+		answer: "text/event-stream", schema: schemaOf[live.Event](s),
+	}, s.handleEvents)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

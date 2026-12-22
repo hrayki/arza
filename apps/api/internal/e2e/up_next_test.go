@@ -5,13 +5,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
 func TestUpNextFollowsSeriesOrder(t *testing.T) {
 	o, _ := newOwnerServer(t)
 	svc, ctx, ai := o.svc, userCtx("dev"), aiCtx("Claude")
-	item := func(typ, title, status string, locked bool) uuid.UUID {
+	item := func(typ domain.Type, title, status string, locked bool) uuid.UUID {
 		t.Helper()
 		e, err := svc.CreateEntity(ctx, service.CreateEntityInput{
 			Type: typ, Title: title, Properties: map[string]any{"status": status}, Locked: locked,
@@ -39,9 +40,9 @@ func TestUpNextFollowsSeriesOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := ser.ID
-		entries := make([]service.SeriesEntryInput, 0, len(members))
+		entries := make([]service.SeriesEntry, 0, len(members))
 		for _, m := range members {
-			entries = append(entries, service.SeriesEntryInput{ID: m})
+			entries = append(entries, service.SeriesEntry{ID: m})
 		}
 		if _, err := svc.SetSeriesItems(ctx, s, entries); err != nil {
 			t.Fatalf("series %s: %v", title, err)

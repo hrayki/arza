@@ -68,9 +68,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.arza.MainActivity
 import app.arza.arza
-import app.arza.data.AppNotification
-import app.arza.data.EntitySummary
+import app.arza.data.Entity
+import app.arza.data.EntityType
+import app.arza.data.Notification
 import app.arza.data.PhotoItem
+import app.arza.data.ReadNotificationsRequest
 import app.arza.data.SeriesView
 import app.arza.data.SharedContent
 import app.arza.push.Push
@@ -152,7 +154,7 @@ fun AppShell(
     var tab by rememberSaveable { mutableStateOf(MainTab.Schedule) }
     val backStack = rememberSaveable(saver = routesSaver) { mutableStateListOf() }
     var refreshSignal by remember { mutableIntStateOf(0) }
-    var notifications by remember { mutableStateOf<List<AppNotification>>(emptyList()) }
+    var notifications by remember { mutableStateOf<List<Notification>>(emptyList()) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showQuickCapture by rememberSaveable { mutableStateOf(false) }
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
@@ -179,53 +181,46 @@ fun AppShell(
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     fun refreshNotifications() {
-        scope.launch { runCatching { app.api.notifications() }.onSuccess { notifications = it } }
+        scope.launch { runCatching { app.api.listNotifications() }.onSuccess { notifications = it } }
     }
 
-    fun navigateToEntityType(id: String, type: String) {
-        when (type) {
-            "note" -> backStack.add(DetailRoute.Note(id))
-            "book",
-            "movie",
-            "show",
-            "game",
-            "podcast",
-            "article" -> backStack.add(DetailRoute.Title(id))
-            "series" -> scope.launch { runCatching { app.api.getSeries(id) }.onSuccess { openSeriesSheet = it } }
-            "file" -> openFileSheetId = id
-            "task",
-            "event" -> {
-                backStack.clear()
-                tab = MainTab.Schedule
-            }
-            "track",
-            "album",
-            "artist",
-            "playlist" -> {
-                backStack.clear()
-                tab = MainTab.Music
-            }
-            else -> backStack.add(DetailRoute.Note(id))
+    fun openTab(next: MainTab) {
+        backStack.clear()
+        tab = next
+    }
+
+    fun open(item: Entity) {
+        when (item.type) {
+            EntityType.Note -> backStack.add(DetailRoute.Note(item.id))
+            EntityType.Book,
+            EntityType.Movie,
+            EntityType.Show,
+            EntityType.Game,
+            EntityType.Podcast,
+            EntityType.Article -> backStack.add(DetailRoute.Title(item.id))
+            EntityType.Episode -> item.parentId?.let { backStack.add(DetailRoute.Title(it)) }
+            EntityType.Series -> scope.launch { runCatching { app.api.getSeries(item.id) }.onSuccess { openSeriesSheet = it } }
+            EntityType.File -> openFileSheetId = item.id
+            EntityType.Task,
+            EntityType.Event -> openTab(MainTab.Schedule)
+            EntityType.Track,
+            EntityType.Album,
+            EntityType.Artist,
+            EntityType.Playlist -> openTab(MainTab.Music)
+            EntityType.Folder -> openTab(MainTab.Notes)
+            EntityType.FileFolder -> openTab(MainTab.Vault)
+            null -> app.notify("Update the app to open this.")
         }
     }
 
     fun navigateToEntityId(id: String) {
-        scope.launch {
-            runCatching { app.api.getEntity(id) }
-                .onSuccess { e ->
-                    if (e.type == "episode" && e.parentId != null) {
-                        backStack.add(DetailRoute.Title(e.parentId))
-                    } else {
-                        navigateToEntityType(e.id, e.type)
-                    }
-                }
-        }
+        scope.launch { runCatching { app.api.getItem(id) }.onSuccess(::open) }
     }
 
     LaunchedEffect(open, openEntityId, openNotificationId) {
         if (openNotificationId != null) {
             scope.launch {
-                runCatching { app.api.markNotificationsRead(listOf(openNotificationId)) }
+                runCatching { app.api.readNotifications(ReadNotificationsRequest(ids = listOf(openNotificationId))) }
                 runCatching { Shade.sync(app, post = false) }
                 refreshNotifications()
             }
@@ -425,7 +420,7 @@ fun AppShell(
                                     refreshSignal = refreshSignal,
                                     onOpenSettings = { backStack.add(DetailRoute.Settings) },
                                     onOpenViewer = { list, idx -> viewerState = ViewerState(list, idx) },
-                                    onOpenEntitySummary = { e -> navigateToEntityType(e.id, e.type) },
+                                    onOpenEntity = ::open,
                                 )
                             MainTab.Library ->
                                 LibraryTab(
@@ -438,7 +433,7 @@ fun AppShell(
                     DetailRoute.Search ->
                         SearchAndActivityScreen(
                             onBack = { backStack.removeAt(backStack.lastIndex) },
-                            onOpenEntitySummary = { e -> navigateToEntityType(e.id, e.type) },
+                            onOpenEntity = ::open,
                             onOpenEntityId = { id -> navigateToEntityId(id) },
                         )
 
@@ -452,7 +447,7 @@ fun AppShell(
                                 refreshSignal++
                             },
                             onOpenEntityId = { id -> navigateToEntityId(id) },
-                            onOpenEntitySummary = { e -> navigateToEntityType(e.id, e.type) },
+                            onOpenEntity = ::open,
                         )
 
                     is DetailRoute.Title ->
@@ -463,7 +458,7 @@ fun AppShell(
                                 refreshSignal++
                             },
                             onOpenEntityId = { id -> navigateToEntityId(id) },
-                            onOpenEntitySummary = { e -> navigateToEntityType(e.id, e.type) },
+                            onOpenEntity = ::open,
                         )
                 }
             }
@@ -510,7 +505,7 @@ fun AppShell(
                     showNotifications = false
                     scope.launch {
                         if (n.readAt == null) {
-                            runCatching { app.api.markNotificationsRead(listOf(n.id)) }
+                            runCatching { app.api.readNotifications(ReadNotificationsRequest(ids = listOf(n.id))) }
                             runCatching { Shade.sync(app, post = false) }
                             refreshNotifications()
                         }
@@ -567,9 +562,9 @@ fun AppShell(
                     openFileSheetId = null
                     refreshSignal++
                 },
-                onOpenEntity = { e: EntitySummary ->
+                onOpenEntity = {
                     openFileSheetId = null
-                    navigateToEntityType(e.id, e.type)
+                    open(it)
                 },
             )
         }

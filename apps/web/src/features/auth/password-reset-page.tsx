@@ -14,7 +14,7 @@ const backToSignIn = (
 )
 
 export function ResetPasswordPage() {
-  const { token } = useParams({ strict: false }) as { token?: string }
+  const { token } = useParams({ from: "/reset/$token" })
   const navigate = useNavigate()
   const [valid, setValid] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
@@ -24,10 +24,6 @@ export function ResetPasswordPage() {
   const minLength = 8
 
   useEffect(() => {
-    if (!token) {
-      setLinkError("This link is incomplete. Copy the whole link and try again.")
-      return
-    }
     unwrap(api.GET("/api/v1/auth/reset/{token}", { params: { path: { token } } }))
       .then(() => setValid(true))
       .catch((err) => setLinkError(err instanceof Error ? err.message : "This link is not valid"))
@@ -38,7 +34,7 @@ export function ResetPasswordPage() {
     setBusy(true)
     setError(null)
     try {
-      await unwrap(api.POST("/api/v1/auth/reset", { body: { token: token!, password } }))
+      await unwrap(api.POST("/api/v1/auth/reset", { body: { token, password } }))
       toast.success("Password changed")
       navigate({ to: "/login", search: {} })
     } catch (err) {

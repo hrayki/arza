@@ -21,8 +21,19 @@ import (
 
 const formInMemory = 32 << 20
 
+type uploaded struct {
+	Entity    *domain.Entity `json:"entity" of:"file"`
+	Duplicate bool           `json:"duplicate" doc:"True when this very file was already here; that one is the answer."`
+}
+
+type linkUpload struct {
+	ID    uuid.UUID `json:"id"`
+	Title string    `json:"title"`
+	Size  int64     `json:"size"`
+}
+
 func (s *Server) registerFiles() {
-	huma.Register(s.api, huma.Operation{OperationID: "listFileFolders", Method: http.MethodGet, Path: "/api/v1/files/folders"},
+	huma.Register(s.api, op("listFileFolders", "GET /api/v1/files/folders", "List folders with what is inside each"),
 		func(ctx context.Context, in *struct {
 			ParentID string `query:"parent_id"`
 		}) (*out[[]domain.FolderContents], error) {
@@ -34,7 +45,7 @@ func (s *Server) registerFiles() {
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "startUpload", Method: http.MethodPost, Path: "/api/v1/uploads"},
+	huma.Register(s.api, op("startUpload", "POST /api/v1/uploads", "Start an upload in parts", "Send the parts with putUploadPart, then call finishUpload."),
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Name     string `json:"name"`
@@ -63,26 +74,39 @@ func (s *Server) registerFiles() {
 			}{u.ID, u.ChunkSize}}, nil
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "finishUpload", Method: http.MethodPost, Path: "/api/v1/uploads/{id}/finish"},
-		readOne(s, func(ctx context.Context, id uuid.UUID) (made struct {
-			Entity    *domain.Entity `json:"entity"`
-			Duplicate bool           `json:"duplicate"`
-		}, err error) {
+	huma.Register(s.api, op("finishUpload", "POST /api/v1/uploads/{id}/finish", "Make a file from an upload's parts"),
+		readOne(s, func(ctx context.Context, id uuid.UUID) (made uploaded, err error) {
 			made.Entity, made.Duplicate, err = s.svc.FinishUpload(ctx, id)
 			return made, err
 		}))
 
-	huma.Register(s.api, huma.Operation{OperationID: "abortUpload", Method: http.MethodDelete, Path: "/api/v1/uploads/{id}"}, changeOne(s, s.svc.AbortUpload))
+	huma.Register(s.api, op("abortUpload", "DELETE /api/v1/uploads/{id}", "Throw an upload away"), changeOne(s, s.svc.AbortUpload))
 
-	s.mux.HandleFunc("POST /api/v1/files/upload", s.handleFileUpload)
-	s.mux.HandleFunc("PUT /api/v1/uploads/{id}/parts/{part}", s.handleUploadPart)
-	s.mux.HandleFunc("GET /api/v1/files/{id}/content", s.serveFile("content"))
-	s.mux.HandleFunc("GET /api/v1/files/{id}/thumb", s.serveFile("thumb"))
-	s.mux.HandleFunc("GET /api/v1/files/{id}/preview", s.serveFile("preview"))
-	s.mux.HandleFunc("GET /api/v1/file-links/{token}", s.handleFileLinkDownload)
-	s.mux.HandleFunc("PUT /api/v1/file-links/{token}", s.handleFileLinkUpload)
-	s.mux.HandleFunc("POST /api/v1/file-links/{token}", s.handleFileLinkUpload)
-	s.mux.Handle("GET /media/{key}", media.Handler(func() media.Store { return s.svc.Storage().Files() }))
+	s.raw("POST /api/v1/files/upload", rawOperation{
+		id: "uploadFile", summary: "Upload a whole file", form: map[string]*huma.Schema{"folder_id": {Type: huma.TypeString}},
+		answer: "application/json", schema: schemaOf[uploaded](s),
+	}, s.handleFileUpload)
+	s.raw("PUT /api/v1/uploads/{id}/parts/{part}", rawOperation{
+		id: "putUploadPart", summary: "Send one part of an upload", description: "Parts count from 1 and are chunk_size bytes each, save the last.", body: "application/octet-stream",
+	}, s.handleUploadPart)
+
+	bytes := []*huma.Param{
+		{Name: "v", In: "query", Description: "Any text that changes with the file: the answer may then be kept forever.", Schema: &huma.Schema{Type: huma.TypeString}},
+		{Name: "download", In: "query", Description: "Save it, don't show it.", Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{"1"}}},
+	}
+	s.raw("GET /api/v1/files/{id}/content", rawOperation{id: "getFileContent", summary: "Read a file", query: bytes, answer: "*/*"}, s.serveFile("content"))
+	s.raw("GET /api/v1/files/{id}/thumb", rawOperation{id: "getFileThumb", summary: "Read a file's thumbnail", query: bytes, answer: "image/*"}, s.serveFile("thumb"))
+	s.raw("GET /api/v1/files/{id}/preview", rawOperation{id: "getFilePreview", summary: "Read a photo as large as a screen", query: bytes, answer: "image/*"}, s.serveFile("preview"))
+
+	link := rawOperation{answer: "application/json", schema: schemaOf[linkUpload](s), description: "The link itself is the permission. It works once."}
+	link.id, link.summary, link.body = "uploadToLink", "Upload to a one-time link", "application/octet-stream"
+	s.raw("PUT /api/v1/file-links/{token}", link, s.handleFileLinkUpload)
+	link.id, link.body, link.form = "uploadFormToLink", "", map[string]*huma.Schema{}
+	s.raw("POST /api/v1/file-links/{token}", link, s.handleFileLinkUpload)
+	s.raw("GET /api/v1/file-links/{token}", rawOperation{id: "downloadFromLink", summary: "Download from a one-time link", description: link.description, answer: "*/*"}, s.handleFileLinkDownload)
+
+	s.raw("GET /media/{key}", rawOperation{id: "getCover", summary: "Read a cover kept on this server", answer: "image/*"},
+		media.Handler(func() media.Store { return s.svc.Storage().Files() }).ServeHTTP)
 }
 
 func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +135,7 @@ func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entity": e, "duplicate": dup})
+	writeJSON(w, http.StatusOK, uploaded{Entity: e, Duplicate: dup})
 }
 
 func formError(err error) error {
@@ -219,7 +243,7 @@ func (s *Server) handleFileLinkUpload(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"id": e.ID, "title": e.Title, "size": e.Metadata["size"]})
+	writeJSON(w, http.StatusOK, linkUpload{ID: e.ID, Title: e.Title, Size: domain.Read[domain.FileMetadata](e.Metadata).Size})
 }
 
 func bareType(mime string) string {

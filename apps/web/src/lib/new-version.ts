@@ -1,9 +1,11 @@
+import { apiUrl } from "@/api/client"
+
 const stale = /dynamically imported module|Importing a module script failed|error loading dynamically imported|Unable to preload CSS/i
 
 export const isStaleBuild = (err: unknown) => stale.test(err instanceof Error ? err.message : String(err ?? ""))
 
 export async function reloadForNewVersion() {
-  const answers = await fetch("/healthz", { cache: "no-store" }).then(
+  const answers = await fetch(apiUrl("/healthz", {}), { cache: "no-store" }).then(
     (res) => res.ok,
     () => false,
   )

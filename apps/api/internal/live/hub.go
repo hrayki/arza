@@ -2,13 +2,43 @@ package live
 
 import (
 	"sync"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
+type Topic string
+
+const (
+	Settings      Topic = "settings"
+	Activity      Topic = "activity"
+	Import        Topic = "import"
+	Listens       Topic = "music_listen"
+	Notifications Topic = "notification"
+)
+
+func (Topic) Values() []string {
+	return append(domain.Type("").Values(), domain.Texts([]Topic{Settings, Activity, Import, Listens, Notifications})...)
+}
+
+type Action string
+
+const (
+	Created Action = "created"
+	Updated Action = "updated"
+	Deleted Action = "deleted"
+	Undone  Action = "undone"
+	Read    Action = "read"
+)
+
+func (Action) Values() []string {
+	return domain.Texts([]Action{Created, Updated, Deleted, Undone, Read})
+}
+
 type Event struct {
-	Type     string `json:"type"`
-	ID       string `json:"id,omitempty"`
-	ParentID string `json:"parent_id,omitempty"`
-	Action   string `json:"action,omitempty"`
+	Type     Topic  `json:"type" doc:"What changed: a type of item, or something that isn't an item."`
+	ID       string `json:"id,omitempty" doc:"The item that changed. Missing when several did."`
+	ParentID string `json:"parent_id,omitempty" doc:"The folder, show or podcast it is in."`
+	Action   Action `json:"action"`
 }
 
 type Hub struct {

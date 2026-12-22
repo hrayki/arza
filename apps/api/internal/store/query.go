@@ -9,10 +9,10 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-const summaryColumns = `e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.version, e.updated_at`
+const summaryColumns = `e.id, e.type, e.title, e.parent_id, e.properties, e.metadata, e.locked, e.version, e.created_at, e.updated_at`
 
 type entityQuery struct {
-	types   []string
+	types   []domain.Type
 	cond    string
 	args    []any
 	orderBy string
@@ -39,7 +39,7 @@ func (q *Queries) queryEntities(ctx context.Context, eq entityQuery) ([]domain.E
 	return q.scanSummaries(ctx, query, args...)
 }
 
-func ofTypes(types []string) (string, []any) {
+func ofTypes(types []domain.Type) (string, []any) {
 	if len(types) == 0 {
 		return ` FROM entities e WHERE e.deleted_at IS NULL`, nil
 	}
@@ -47,7 +47,7 @@ func ofTypes(types []string) (string, []any) {
 	return ` FROM entities e INDEXED BY idx_entities_type WHERE e.deleted_at IS NULL` + only, args
 }
 
-func amongTypes(types []string) (string, []any) {
+func amongTypes(types []domain.Type) (string, []any) {
 	if len(types) == 0 {
 		return ``, nil
 	}
@@ -58,7 +58,7 @@ func amongTypes(types []string) (string, []any) {
 	return ` AND e.type IN (?` + strings.Repeat(",?", len(types)-1) + `)`, args
 }
 
-func (q *Queries) AllOfTypes(ctx context.Context, types ...string) ([]domain.EntitySummary, error) {
+func (q *Queries) AllOfTypes(ctx context.Context, types ...domain.Type) ([]domain.EntitySummary, error) {
 	return q.queryEntities(ctx, entityQuery{types: types})
 }
 
@@ -81,7 +81,7 @@ func (q *Queries) SummariesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UU
 func (q *Queries) ScheduleCandidates(ctx context.Context, from, to string, days Span) ([]domain.EntitySummary, error) {
 	first, last := domain.Timestamp(days.From), domain.Timestamp(days.To)
 	return q.queryEntities(ctx, entityQuery{
-		types: []string{"event", "task"},
+		types: []domain.Type{domain.TypeEvent, domain.TypeTask},
 		cond: `CASE WHEN e.type = 'event' THEN
 				COALESCE(json_extract(e.properties, '$.start'), json_extract(e.properties, '$.start_date')) <= ?
 				AND (json_extract(e.properties, '$.repeat') IS NOT NULL OR COALESCE(json_extract(e.properties, '$.end'), json_extract(e.properties, '$.end_date'), json_extract(e.properties, '$.start')) >= ?)
@@ -93,7 +93,7 @@ func (q *Queries) ScheduleCandidates(ctx context.Context, from, to string, days 
 
 func (q *Queries) OpenTasksDueSince(ctx context.Context, since string) ([]domain.EntitySummary, error) {
 	return q.queryEntities(ctx, entityQuery{
-		types: []string{"task"},
+		types: []domain.Type{domain.TypeTask},
 		cond: `COALESCE(json_extract(e.properties, '$.done'), 0) != 1
 			AND COALESCE(json_extract(e.properties, '$.due_time'), '') != ''
 			AND json_extract(e.properties, '$.due_date') >= ?`,
@@ -109,7 +109,7 @@ func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]doma
 	})
 }
 
-func (q *Queries) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
+func (q *Queries) ListTrash(ctx context.Context, types []domain.Type, limit, offset int) ([]domain.EntitySummary, error) {
 	if limit <= 0 {
 		limit = 50
 	}

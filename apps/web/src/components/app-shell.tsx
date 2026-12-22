@@ -10,6 +10,7 @@ import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
 import { Reminders } from "@/components/reminders"
 import { UpdateButton } from "@/components/update-button"
+import { keys } from "@/api/keys"
 import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
@@ -22,7 +23,7 @@ import { useNewNote } from "@/features/notes/new-note"
 import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
 import { useLiveUpdates } from "@/lib/live-updates"
-import { useDefaultTimeZone } from "@/lib/time-zone"
+import { useDefaultTimeZone } from "@/lib/settings"
 import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
@@ -175,7 +176,7 @@ function useDoorSwipe() {
       if (from.rows.some((r) => (dx < 0 ? r.left < r.room - 2 : r.left > 2))) return
       const next = doors[here + (dx < 0 ? 1 : -1)]
       if (!next) return
-      void navigate({ to: next.to as "/library" })
+      void navigate({ to: next.to })
       e.currentTarget.animate(
         [
           { opacity: 0.3, transform: `translateX(${dx < 0 ? 28 : -28}px)` },
@@ -224,8 +225,7 @@ function MobileBar() {
     const p = places.find((x) => x.id === id)!
     return (
       <Link
-        to={p.to as "/library"}
-        search={{} as never}
+        to={p.to}
         className={cn(tab, place === id ? "text-foreground" : "text-muted-foreground")}
         aria-current={place === id ? "page" : undefined}
       >
@@ -298,8 +298,8 @@ export function NotesHome() {
 // The notes landing on a wide screen: the latest notes to pick up where you left off.
 function RecentNotes({ onNew }: { onNew: () => void }) {
   const { data: notes = [] } = useQuery({
-    queryKey: ["notes", "recent"],
-    queryFn: async () => (await unwrap(api.GET("/api/v1/entities", { params: { query: { type: "note", limit: 200 } } }))) ?? [],
+    queryKey: [...keys.notes, "recent"],
+    queryFn: () => unwrap(api.GET("/api/v1/entities", { params: { query: { type: ["note"], limit: 200 } } })),
   })
   const recent = [...notes].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12)
   return (

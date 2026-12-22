@@ -11,16 +11,15 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/auth"
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 const (
-	FileLinkTTL      = 10 * time.Minute
-	MaxLinkUpload    = 250 << 20
-	FileLinkPath     = "/api/v1/file-links/"
-	fileLinkDownload = "download"
-	fileLinkUpload   = "upload"
+	FileLinkTTL   = 10 * time.Minute
+	MaxLinkUpload = 250 << 20
+	FileLinkPath  = "/api/v1/file-links/"
 )
 
 var ErrFileLinkGone = domain.Refuse(domain.Gone, "this link has expired or was already used")
@@ -46,9 +45,9 @@ func (s *Service) mintFileLink(ctx context.Context, l store.FileLink, title stri
 	}
 	now := time.Now().UTC()
 	l.Actor, l.CreatedAt, l.ExpiresAt = who.Actor, now, now.Add(FileLinkTTL)
-	action := "shared"
-	if l.Kind == fileLinkUpload {
-		action = "requested"
+	action := domain.ActionShared
+	if l.Kind == domain.LinkUpload {
+		action = domain.ActionRequested
 	}
 	err = s.library.Server(ctx, func(tx *store.Admin) error {
 		if !who.IsOwner() {
@@ -64,21 +63,23 @@ func (s *Service) mintFileLink(ctx context.Context, l store.FileLink, title stri
 			return err
 		}
 		mine := tx.As(who)
-		changes := map[string]any{"type": "file", "title": title, "link": l.Kind, "expires_at": l.ExpiresAt.Format(time.RFC3339)}
+		changes := domain.Changes{
+			Type: domain.Subject(domain.TypeFile), Title: title, Link: l.Kind, ExpiresAt: domain.Moment(l.ExpiresAt.Format(time.RFC3339)),
+		}
 		if l.EntityID != nil {
 			if _, err := mine.GetEntity(ctx, *l.EntityID, false); err != nil {
 				return err
 			}
-			changes["target"] = l.EntityID.String()
+			changes.Target = l.EntityID.String()
 		}
 		return mine.Record(ctx, nil, action, changes)
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.publish("activity", uuid.Nil, nil, action)
+	s.announce(live.Activity, uuid.Nil, nil, live.Created)
 	info := &FileLinkInfo{URL: s.cfg.PublicURL + FileLinkPath + raw, Method: "GET", ExpiresAt: l.ExpiresAt}
-	if l.Kind == fileLinkUpload {
+	if l.Kind == domain.LinkUpload {
 		info.Method, info.MaxBytes = "PUT", l.MaxBytes
 	}
 	return info, nil
@@ -89,10 +90,10 @@ func (s *Service) FileDownloadLink(ctx context.Context, id uuid.UUID) (*FileLink
 	if err != nil {
 		return nil, err
 	}
-	if e.Type != "file" {
+	if e.Type != domain.TypeFile {
 		return nil, domain.Invalid("id", "item is not a file")
 	}
-	return s.mintFileLink(ctx, store.FileLink{Kind: fileLinkDownload, EntityID: &id}, e.Title)
+	return s.mintFileLink(ctx, store.FileLink{Kind: domain.LinkDownload, EntityID: &id}, e.Title)
 }
 
 func (s *Service) FileUploadLink(ctx context.Context, folderID *uuid.UUID, name string) (*FileLinkInfo, error) {
@@ -107,7 +108,7 @@ func (s *Service) FileUploadLink(ctx context.Context, folderID *uuid.UUID, name 
 	if err := s.canUploadTo(ctx, FilePlace{FolderID: folderID}); err != nil {
 		return nil, err
 	}
-	return s.mintFileLink(ctx, store.FileLink{Kind: fileLinkUpload, EntityID: folderID, Name: name, MaxBytes: MaxLinkUpload}, name)
+	return s.mintFileLink(ctx, store.FileLink{Kind: domain.LinkUpload, EntityID: folderID, Name: name, MaxBytes: MaxLinkUpload}, name)
 }
 
 type openLink struct {
@@ -116,7 +117,7 @@ type openLink struct {
 	as   context.Context
 }
 
-func (s *Service) openFileLink(ctx context.Context, raw, kind string) (*openLink, error) {
+func (s *Service) openFileLink(ctx context.Context, raw string, kind domain.LinkUse) (*openLink, error) {
 	hash := auth.HashToken(raw)
 	link := &openLink{hash: hash}
 	err := s.library.Server(ctx, func(tx *store.Admin) error {
@@ -139,7 +140,7 @@ func (s *Service) openFileLink(ctx context.Context, raw, kind string) (*openLink
 			}
 			who = clientPrincipal(acc, tok)
 		}
-		if kind == fileLinkUpload && !who.CanWrite {
+		if kind == domain.LinkUpload && !who.CanWrite {
 			return domain.ErrNotFound
 		}
 		link.FileLink, link.as = *l, domain.WithPrincipal(ctx, who)
@@ -167,7 +168,7 @@ func (s *Service) claimFileLink(ctx context.Context, link *openLink, also func(t
 }
 
 func (s *Service) OpenFileLink(ctx context.Context, raw string, use bool) (*FileBlob, error) {
-	link, err := s.openFileLink(ctx, raw, fileLinkDownload)
+	link, err := s.openFileLink(ctx, raw, domain.LinkDownload)
 	if err != nil {
 		return nil, err
 	}
@@ -179,18 +180,18 @@ func (s *Service) OpenFileLink(ctx context.Context, raw string, use bool) (*File
 		return blob, err
 	}
 	if err := s.claimFileLink(ctx, link, func(tx *store.Tx) error {
-		return tx.Record(ctx, nil, "downloaded",
-			map[string]any{"type": "file", "title": blob.Name, "target": link.EntityID.String(), "link": fileLinkDownload})
+		return tx.Record(ctx, nil, domain.ActionDownloaded,
+			domain.Changes{Type: domain.Subject(domain.TypeFile), Title: blob.Name, Target: link.EntityID.String(), Link: domain.LinkDownload})
 	}); err != nil {
 		blob.Body.Close()
 		return nil, err
 	}
-	s.publish("activity", uuid.Nil, nil, "downloaded")
+	s.announce(live.Activity, uuid.Nil, nil, live.Created)
 	return blob, nil
 }
 
 func (s *Service) UseUploadLink(ctx context.Context, raw string, r io.Reader, size int64) (*domain.Entity, error) {
-	link, err := s.openFileLink(ctx, raw, fileLinkUpload)
+	link, err := s.openFileLink(ctx, raw, domain.LinkUpload)
 	if err != nil {
 		return nil, err
 	}

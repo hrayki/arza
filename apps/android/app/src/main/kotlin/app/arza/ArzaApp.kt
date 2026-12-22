@@ -48,19 +48,8 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
             EntitySync(
                 id,
                 drafts,
-                send = { e, v ->
-                    api.updateEntity(
-                        id,
-                        title = e.title,
-                        body = e.body,
-                        properties = e.properties,
-                        moveTo = e.moveTo,
-                        clearParent = e.clearParent,
-                        locked = e.locked,
-                        expectedVersion = v,
-                    )
-                },
-                fetch = { api.getEntity(id) },
+                send = { edit, version -> api.updateEntity(id, edit.toChange(version)) },
+                fetch = { api.getItem(id) },
             )
         }
 
@@ -68,7 +57,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         for (id in drafts.ids()) {
             val s = sync(id)
             if (s.state.value == SyncState.Saving) continue
-            val server = runCatching { api.getEntity(id) }
+            val server = runCatching { api.getItem(id) }
             server.exceptionOrNull()?.let { if (it is ApiException && it.code == 404) drafts.clear(id) }
             s.open(server.getOrNull() ?: continue)
             when (s.state.value) {
@@ -81,7 +70,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
 
     suspend fun change(id: String, edit: Edit): Boolean {
         val s = sync(id)
-        if (!s.unsaved) runCatching { s.open(api.getEntity(id)) }
+        if (!s.unsaved) runCatching { s.open(api.getItem(id)) }
         s.edit(edit)
         if (s.flush()) return true
         when (val st = s.state.value) {
@@ -133,7 +122,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
             withContext(NonCancellable) {
                 withTimeoutOrNull(10_000) {
                     Push.unregister(this@ArzaApp, s.serverUrl, s.token)
-                    runCatching { api.logout(s.serverUrl, s.token) }
+                    runCatching { api.at(s.serverUrl, s.token).signOut() }
                 }
             }
         }

@@ -47,8 +47,8 @@ describe("days are the person's own", () => {
     ["Europe/Berlin", "2026-12-31T22:59:00Z", "2026-12-31", "2027-01-01"],
   ])("in %s at %s", (zone, instant, today, tomorrow) => {
     at(zone, instant)
-    expect(parseQuickAdd("Bins today").properties?.due_date).toBe(today)
-    expect(parseQuickAdd("Bins tomorrow").properties?.due_date).toBe(tomorrow)
+    expect(parseQuickAdd("Bins today").properties.due_date).toBe(today)
+    expect(parseQuickAdd("Bins tomorrow").properties.due_date).toBe(tomorrow)
     expect(dueLabel(today)).toBe("Today")
     expect(dueLabel(tomorrow)).toBe("Tomorrow")
   })

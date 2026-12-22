@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
-import { api, unwrap, type Me } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { api, unwrap } from "@/api/client"
+import type { AuthStatus } from "@/api/schema"
+import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -21,7 +22,7 @@ function PasswordForm({
   after = startPage,
 }: {
   submitLabel: string
-  onSubmit: (password: string, username: string) => Promise<Me>
+  onSubmit: (password: string, username: string) => Promise<AuthStatus>
   after?: string
 }) {
   const navigate = useNavigate()
@@ -32,7 +33,7 @@ function PasswordForm({
   const [busy, setBusy] = useState(false)
   const minLength = 8
 
-  const signedIn = (me: Me) => {
+  const signedIn = (me: AuthStatus) => {
     qc.clear()
     qc.setQueryData(keys.me, me)
     navigate({ to: after })
@@ -87,15 +88,11 @@ function PasswordForm({
 }
 
 export function SetupPage() {
-  const { token } = useParams({ strict: false }) as { token?: string }
+  const { token } = useParams({ from: "/join/$token" })
   const [valid, setValid] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!token) {
-      setLinkError("This link is incomplete. Copy the whole setup link and try again.")
-      return
-    }
     unwrap(api.GET("/api/v1/auth/invite/{token}", { params: { path: { token } } }))
       .then(() => setValid(true))
       .catch((err) => setLinkError(err instanceof Error ? err.message : "This link is not valid"))

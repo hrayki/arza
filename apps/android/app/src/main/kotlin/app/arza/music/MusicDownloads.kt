@@ -50,7 +50,7 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         try {
             for ((i, t) in todo.withIndex()) {
                 if (isStopped || !app.session.state.value.signedIn) break
-                runCatching { app.api.downloadTo(app.api.fileUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
+                runCatching { app.api.downloadTo(app.api.contentUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
                 store.rescan()
                 runCatching { setForeground(info(i + 1, todo.size)) }
             }

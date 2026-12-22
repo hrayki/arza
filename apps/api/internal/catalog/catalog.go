@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/readable"
 )
 
@@ -20,7 +21,9 @@ const (
 	KindArticle Kind = "article"
 )
 
-var Kinds = []Kind{KindMovie, KindShow, KindBook, KindGame, KindPodcast, KindArticle}
+func (Kind) Values() []string {
+	return domain.Texts([]Kind{KindMovie, KindShow, KindBook, KindGame, KindPodcast, KindArticle})
+}
 
 var leadingNumber = regexp.MustCompile(`^\d+(\.\d+)?`)
 
@@ -56,40 +59,19 @@ func (s *Series) Order() (float64, bool) {
 	return n, err == nil
 }
 
-func (s *Series) addTo(extra map[string]any) {
-	if s == nil {
-		return
-	}
-	extra["series"] = s.Name
-	if s.ID != "" {
-		extra["series_id"] = s.ID
-	}
-	if s.Position != "" {
-		extra["series_position"] = s.Position
+func (s *Series) addTo(t *domain.TitleMetadata) {
+	if s != nil {
+		t.Series, t.SeriesID, t.SeriesPosition = s.Name, s.ID, s.Position
 	}
 }
 
 type Title struct {
-	Provider    string
-	ID          string
-	Kind        Kind
-	Title       string
-	Year        int
-	Overview    string
-	Poster      string
-	Genres      []string
-	Runtime     int
-	Released    string
-	AirStatus   string
-	Network     string
-	Authors     []string
-	Pages       int
-	ISBN        string
-	Episodes    []Episode
-	Attribution string
-	Series      *Series
-	Extra       map[string]any
-	Copy        *readable.Copy
+	ID       string
+	Title    string
+	Poster   string
+	Details  domain.TitleDetails
+	Episodes []Episode
+	Copy     *readable.Copy
 }
 
 type Episode struct {

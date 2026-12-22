@@ -241,7 +241,7 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create book: %v", err)
 	}
-	if err := svc.LinkEntities(ctx, note.ID, book.ID, domain.RelationAttachedTo, "reading notes"); err != nil {
+	if err := svc.LinkEntities(ctx, note.ID, book.ID, "reading notes"); err != nil {
 		t.Fatalf("link entities: %v", err)
 	}
 	links, err := svc.EntityLinks(ctx, note.ID)

@@ -93,61 +93,64 @@ func (c *icsWriter) moment(field string, at time.Time, zone *time.Location, repe
 }
 
 func (c *icsWriter) event(e domain.Entity, zone *time.Location) error {
-	rule := icsRule(e.Properties)
+	ev := domain.Read[domain.EventProperties](e.Properties)
+	rule := icsRule(ev.Repeat, ev.RepeatEvery)
 	c.begin("VEVENT")
 	c.about(e)
-	if allDay, _ := e.Properties["all_day"].(bool); allDay {
-		if first, err := time.Parse(time.DateOnly, metaString(e.Properties, "start_date")); err == nil {
-			last, err := time.Parse(time.DateOnly, metaString(e.Properties, "end_date"))
+	if ev.AllDay {
+		if first, err := ev.StartDate.Time(); err == nil {
+			last, err := ev.EndDate.Time()
 			if err != nil || last.Before(first) {
 				last = first
 			}
 			c.line("DTSTART;VALUE=DATE:%s", first.Format(icsDate))
 			c.line("DTEND;VALUE=DATE:%s", last.AddDate(0, 0, 1).Format(icsDate))
 		}
-		c.rule(rule, e.Properties, nil)
+		c.rule(rule, ev.RepeatUntil, nil)
 	} else {
-		for _, f := range [][2]string{{"DTSTART", "start"}, {"DTEND", "end"}} {
-			if at, err := time.Parse(time.RFC3339, metaString(e.Properties, f[1])); err == nil {
-				c.moment(f[0], at, zone, rule != "")
-			}
+		if at, err := ev.Start.Time(); err == nil {
+			c.moment("DTSTART", at, zone, rule != "")
 		}
-		c.rule(rule, e.Properties, zone)
+		if at, err := ev.End.Time(); err == nil {
+			c.moment("DTEND", at, zone, rule != "")
+		}
+		c.rule(rule, ev.RepeatUntil, zone)
 	}
-	if where := metaString(e.Properties, "location"); where != "" {
-		c.line("LOCATION:%s", escapeICS(where))
+	if ev.Location != "" {
+		c.line("LOCATION:%s", escapeICS(ev.Location))
 	}
 	c.end("VEVENT")
 	return c.err
 }
 
 func (c *icsWriter) task(e domain.Entity, owners *time.Location) error {
-	rule := icsRule(e.Properties)
+	task := domain.Read[domain.TaskProperties](e.Properties)
+	rule := icsRule(task.Repeat, task.RepeatEvery)
 	c.begin("VTODO")
 	c.about(e)
-	if done, _ := e.Properties["done"].(bool); done {
+	if task.Done {
 		c.line("STATUS:COMPLETED")
-		if at, err := time.Parse(time.RFC3339, metaString(e.Properties, "completed_at")); err == nil {
+		if at, err := task.CompletedAt.Time(); err == nil {
 			c.line("COMPLETED:%s", at.UTC().Format(icsInstant))
 		}
 	} else {
 		c.line("STATUS:NEEDS-ACTION")
 	}
-	if at, ok := dueAt(e.Properties, owners); ok {
-		zone := taskZone(e.Properties, owners)
+	if at, ok := dueAt(task, owners); ok {
+		zone := taskZone(task, owners)
 		if rule != "" {
 			c.moment("DTSTART", at, zone, true)
 		}
 		c.moment("DUE", at, zone, rule != "")
-		c.rule(rule, e.Properties, zone)
-	} else if due, err := time.Parse(time.DateOnly, metaString(e.Properties, "due_date")); err == nil {
+		c.rule(rule, task.RepeatUntil, zone)
+	} else if due, err := task.DueDate.Time(); err == nil {
 		if rule != "" {
 			c.line("DTSTART;VALUE=DATE:%s", due.Format(icsDate))
 		}
 		c.line("DUE;VALUE=DATE:%s", due.Format(icsDate))
-		c.rule(rule, e.Properties, nil)
+		c.rule(rule, task.RepeatUntil, nil)
 	}
-	if rank := map[string]int{"high": 1, "medium": 5, "low": 9}[metaString(e.Properties, "priority")]; rank > 0 {
+	if rank := map[domain.Priority]int{domain.PriorityHigh: 1, domain.PriorityMedium: 5, domain.PriorityLow: 9}[task.Priority]; rank > 0 {
 		c.line("PRIORITY:%d", rank)
 	}
 	c.end("VTODO")
@@ -163,23 +166,22 @@ func (c *icsWriter) about(e domain.Entity) {
 	}
 }
 
-func icsRule(props map[string]any) string {
-	freq := map[string]string{"daily": "DAILY", "weekly": "WEEKLY", "monthly": "MONTHLY", "yearly": "YEARLY"}[metaString(props, "repeat")]
-	if freq == "" {
+func icsRule(repeat domain.Repeat, every int) string {
+	if repeat == "" {
 		return ""
 	}
-	rule := "FREQ=" + freq
-	if every := intMeta(props["repeat_every"]); every > 1 {
+	rule := "FREQ=" + strings.ToUpper(string(repeat))
+	if every > 1 {
 		rule += fmt.Sprintf(";INTERVAL=%d", every)
 	}
 	return rule
 }
 
-func (c *icsWriter) rule(rule string, props map[string]any, zone *time.Location) {
+func (c *icsWriter) rule(rule string, until domain.Date, zone *time.Location) {
 	if rule == "" {
 		return
 	}
-	if last, err := time.Parse(time.DateOnly, metaString(props, "repeat_until")); err == nil {
+	if last, err := until.Time(); err == nil {
 		if zone == nil {
 			rule += ";UNTIL=" + last.Format(icsDate)
 		} else {

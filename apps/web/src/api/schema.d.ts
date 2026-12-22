@@ -11,6 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List connected AI clients */
         get: operations["listOAuthGrants"];
         put?: never;
         post?: never;
@@ -30,6 +31,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Disconnect an AI client */
         delete: operations["revokeOAuthGrant"];
         options?: never;
         head?: never;
@@ -45,6 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Change the password */
         post: operations["changePassword"];
         delete?: never;
         options?: never;
@@ -59,9 +62,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List signed-in sessions */
         get: operations["listSessions"];
         put?: never;
         post?: never;
+        /** End every session but this one */
         delete: operations["revokeOtherSessions"];
         options?: never;
         head?: never;
@@ -78,6 +83,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** End a session */
         delete: operations["revokeSession"];
         options?: never;
         head?: never;
@@ -91,8 +97,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List access tokens */
         get: operations["listTokens"];
         put?: never;
+        /**
+         * Make an access token
+         * @description This answer is the only one that has the token itself.
+         */
         post: operations["createToken"];
         delete?: never;
         options?: never;
@@ -110,6 +121,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Revoke an access token */
         delete: operations["revokeToken"];
         options?: never;
         head?: never;
@@ -125,6 +137,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Turn two-factor sign-in off */
         post: operations["disableTOTP"];
         delete?: never;
         options?: never;
@@ -141,6 +154,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Turn two-factor sign-in on */
         post: operations["enableTOTP"];
         delete?: never;
         options?: never;
@@ -157,6 +171,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Make a two-factor secret
+         * @description It only counts once enableTOTP gets a code made with it.
+         */
         post: operations["setupTOTP"];
         delete?: never;
         options?: never;
@@ -171,6 +189,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List changes
+         * @description The latest first.
+         */
         get: operations["listActivity"];
         put?: never;
         post?: never;
@@ -189,6 +211,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Undo a change */
         post: operations["undoActivity"];
         delete?: never;
         options?: never;
@@ -203,6 +226,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read the kept copy of an article */
         get: operations["getArticleCopy"];
         put?: never;
         post?: never;
@@ -221,6 +245,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Create the account from an invite and sign in */
         post: operations["acceptInvite"];
         delete?: never;
         options?: never;
@@ -235,7 +260,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["validateInvite"];
+        /** Check that an invite still works */
+        get: operations["checkInvite"];
         put?: never;
         post?: never;
         delete?: never;
@@ -253,6 +279,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Sign in with a password
+         * @description With two-factor sign-in on, the answer has a challenge_token for verifyTOTP instead of a session.
+         */
         post: operations["signIn"];
         delete?: never;
         options?: never;
@@ -269,6 +299,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Finish signing in with a two-factor or recovery code */
         post: operations["verifyTOTP"];
         delete?: never;
         options?: never;
@@ -285,6 +316,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** End this session */
         post: operations["signOut"];
         delete?: never;
         options?: never;
@@ -301,6 +333,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Set a new password with a reset link */
         post: operations["resetPassword"];
         delete?: never;
         options?: never;
@@ -315,7 +348,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["validatePasswordReset"];
+        /** Check that a password reset link still works */
+        get: operations["checkPasswordReset"];
         put?: never;
         post?: never;
         delete?: never;
@@ -331,7 +365,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["authStatus"];
+        /** Read whether this server has an account and who is signed in */
+        get: operations["getAuthStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -349,6 +384,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Choose a book's edition */
         post: operations["setBookEdition"];
         delete?: never;
         options?: never;
@@ -363,6 +399,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List a book's editions */
         get: operations["listBookEditions"];
         put?: never;
         post?: never;
@@ -381,6 +418,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Add a title from a catalog */
         post: operations["addTitle"];
         delete?: never;
         options?: never;
@@ -395,6 +433,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Search the public catalogs for a title */
         get: operations["searchCatalog"];
         put?: never;
         post?: never;
@@ -411,8 +450,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List items
+         * @description The last changed first.
+         */
         get: operations["listEntities"];
         put?: never;
+        /**
+         * Create an item
+         * @description Files, albums and tracks come from uploads instead.
+         */
         post: operations["createEntity"];
         delete?: never;
         options?: never;
@@ -427,12 +474,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read an item and its links */
         get: operations["getEntity"];
         put?: never;
         post?: never;
+        /**
+         * Move an item to the trash
+         * @description What is inside it goes along.
+         */
         delete: operations["deleteEntity"];
         options?: never;
         head?: never;
+        /**
+         * Change an item
+         * @description Only the fields given change.
+         */
         patch: operations["updateEntity"];
         trace?: never;
     };
@@ -443,7 +499,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["entityLinks"];
+        /** List what an item links to and what links to it */
+        get: operations["getEntityLinks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -459,7 +516,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["entitySeries"];
+        /** List the series a title is in */
+        get: operations["listSeriesOf"];
         put?: never;
         post?: never;
         delete?: never;
@@ -477,7 +535,73 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["toggleEpisode"];
+        /** Mark an episode watched or listened, or not */
+        post: operations["setEpisodeDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow changes as they happen
+         * @description Every data line of the stream is one LiveEvent.
+         */
+        get: operations["followEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download everything */
+        get: operations["exportLibrary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/file-links/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download from a one-time link
+         * @description The link itself is the permission. It works once.
+         */
+        get: operations["downloadFromLink"];
+        /**
+         * Upload to a one-time link
+         * @description The link itself is the permission. It works once.
+         */
+        put: operations["uploadToLink"];
+        /**
+         * Upload to a one-time link
+         * @description The link itself is the permission. It works once.
+         */
+        post: operations["uploadFormToLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -491,9 +615,98 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List folders with what is inside each */
         get: operations["listFileFolders"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a whole file */
+        post: operations["uploadFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a file */
+        get: operations["getFileContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a photo as large as a screen */
+        get: operations["getFilePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{id}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a file's thumbnail */
+        get: operations["getFileThumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add what an export has
+         * @description What is already here stays as it is.
+         */
+        post: operations["importLibrary"];
         delete?: never;
         options?: never;
         head?: never;
@@ -507,7 +720,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["countShows"];
+        /** Count the episodes out and watched of each show and podcast */
+        get: operations["listShowCounts"];
         put?: never;
         post?: never;
         delete?: never;
@@ -523,7 +737,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["mediaUpNext"];
+        /** List the next episode of each show and podcast in progress */
+        get: operations["listUpNext"];
         put?: never;
         post?: never;
         delete?: never;
@@ -539,7 +754,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["showProgress"];
+        /** Read how far a show or podcast is, season by season */
+        get: operations["getShowProgress"];
         put?: never;
         post?: never;
         delete?: never;
@@ -557,7 +773,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["refreshMedia"];
+        /** Fetch a title's details and new episodes again */
+        post: operations["refreshTitle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -573,7 +790,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["recordMusicListen"];
+        /** Record that a track was played */
+        post: operations["recordListen"];
         delete?: never;
         options?: never;
         head?: never;
@@ -587,7 +805,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["musicStats"];
+        /** Read what was played lately */
+        get: operations["getMusicStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -603,6 +822,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List notifications */
         get: operations["listNotifications"];
         put?: never;
         post?: never;
@@ -621,6 +841,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Mark notifications read
+         * @description All of them when no ids are given.
+         */
         post: operations["readNotifications"];
         delete?: never;
         options?: never;
@@ -635,6 +859,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read the name of an AI client that asks to connect */
         get: operations["getOAuthClient"];
         put?: never;
         post?: never;
@@ -651,6 +876,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List photos by the day they were taken */
         get: operations["listPhotos"];
         put?: never;
         post?: never;
@@ -667,6 +893,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List groups of photos that look the same */
         get: operations["listPhotoDuplicates"];
         put?: never;
         post?: never;
@@ -683,7 +910,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["photosOnThisDay"];
+        /** List photos taken on this day in other years */
+        get: operations["listPhotosOnThisDay"];
         put?: never;
         post?: never;
         delete?: never;
@@ -701,6 +929,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Turn a photo */
         post: operations["rotatePhoto"];
         delete?: never;
         options?: never;
@@ -716,6 +945,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** Set a playlist's tracks and their order */
         put: operations["setPlaylistTracks"];
         post?: never;
         delete?: never;
@@ -733,6 +963,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Look for new episodes of a podcast
+         * @description Does nothing when that was just done, unlike refreshTitle.
+         */
         post: operations["refreshPodcast"];
         delete?: never;
         options?: never;
@@ -749,7 +983,9 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Send push notifications to a phone */
         post: operations["registerPushDevice"];
+        /** Stop push notifications to a phone */
         delete: operations["unregisterPushDevice"];
         options?: never;
         head?: never;
@@ -765,7 +1001,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Link two items */
         post: operations["linkEntities"];
+        /**
+         * Remove a link between two items
+         * @description Series and playlists change with setSeriesItems and setPlaylistTracks instead.
+         */
         delete: operations["unlinkEntities"];
         options?: never;
         head?: never;
@@ -779,6 +1020,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /**
+         * List events and tasks between two days
+         * @description Repeating events are listed once for each day they fall on.
+         */
         get: operations["listSchedule"];
         put?: never;
         post?: never;
@@ -795,7 +1040,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["search"];
+        /** Search titles and text */
+        get: operations["searchEntities"];
         put?: never;
         post?: never;
         delete?: never;
@@ -811,6 +1057,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List series */
         get: operations["listSeries"];
         put?: never;
         post?: never;
@@ -827,6 +1074,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read a series and its titles */
         get: operations["getSeries"];
         put?: never;
         post?: never;
@@ -844,6 +1092,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
+        /** Set a series' titles, their places and their order */
         put: operations["setSeriesItems"];
         post?: never;
         delete?: never;
@@ -859,13 +1108,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Read the settings */
         get: operations["getSettings"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["updateSetting"];
+        /**
+         * Change settings
+         * @description Only the ones given change.
+         */
+        patch: operations["updateSettings"];
         trace?: never;
     };
     "/api/v1/system/update": {
@@ -875,9 +1129,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Check for a newer release */
         get: operations["checkUpdate"];
         put?: never;
-        post: operations["triggerUpdate"];
+        /** Install the newest release and restart */
+        post: operations["startUpdate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -893,6 +1149,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Complete a task, or reopen it
+         * @description A repeating task moves on to its next date instead.
+         */
         post: operations["completeTask"];
         delete?: never;
         options?: never;
@@ -907,6 +1167,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** List deleted items */
         get: operations["listTrash"];
         put?: never;
         post?: never;
@@ -925,23 +1186,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["restoreTrash"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/types": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listTypes"];
-        put?: never;
-        post?: never;
+        /**
+         * Take an item out of the trash
+         * @description What was deleted along with it comes back too.
+         */
+        post: operations["restoreEntity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -957,6 +1206,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Start an upload in parts
+         * @description Send the parts with putUploadPart, then call finishUpload.
+         */
         post: operations["startUpload"];
         delete?: never;
         options?: never;
@@ -974,6 +1227,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
+        /** Throw an upload away */
         delete: operations["abortUpload"];
         options?: never;
         head?: never;
@@ -989,7 +1243,82 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Make a file from an upload's parts */
         post: operations["finishUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/uploads/{id}/parts/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send one part of an upload
+         * @description Parts count from 1 and are chunk_size bytes each, save the last.
+         */
+        put: operations["putUploadPart"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/healthz": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read whether this server answers and its version */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a cover kept on this server */
+        get: operations["getCover"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an AI client connect
+         * @description The answer is the client's address to go back to.
+         */
+        post: operations["allowOAuthClient"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1010,37 +1339,25 @@ export interface components {
             /** Format: date-time */
             last_used_at?: string;
             name: string;
-            scope: string;
+            scope: components["schemas"]["Scope"];
         };
         AcceptInviteRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/AcceptInviteRequest.json
-             */
-            readonly $schema?: string;
             password: string;
             token: string;
             username: string;
         };
         AcceptInviteResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/AcceptInviteResponse.json
-             */
-            readonly $schema?: string;
             token: string;
             username: string;
         };
+        /** @enum {string} */
+        Action: "created" | "updated" | "deleted" | "linked" | "unlinked" | "fetched" | "shared" | "requested" | "downloaded" | "started";
         Activity: {
-            action: string;
+            action: components["schemas"]["Action"];
             actor_id: string;
-            actor_kind: string;
+            actor_kind: components["schemas"]["ActorKind"];
             actor_label: string;
-            changes: {
-                [key: string]: unknown;
-            };
+            changes: components["schemas"]["Changes"];
             /** Format: date-time */
             created_at: string;
             entity_id?: string;
@@ -1048,118 +1365,132 @@ export interface components {
             /** Format: date-time */
             undone_at?: string;
         };
+        /** @enum {string} */
+        ActorKind: "user" | "client" | "system";
         AddTitleRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/AddTitleRequest.json
-             */
-            readonly $schema?: string;
-            kind: string;
+            kind: components["schemas"]["TitleKind"];
+            /** @description The id searchCatalog gave. */
             provider_id: string;
-            status?: string;
+            /** @description Missing means want. */
+            status?: components["schemas"]["TitleStatus"];
         };
         AddTitleResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/AddTitleResponse.json
-             */
-            readonly $schema?: string;
-            entity: components["schemas"]["Entity"];
+            entity: components["schemas"]["TitleEntity"];
             existed: boolean;
+        };
+        AlbumChange: {
+            /** @description Id of the album's artist. */
+            artist?: string | null;
+        };
+        /** @description An album in your music library. */
+        AlbumEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["AlbumMetadata"];
+            properties: components["schemas"]["AlbumProperties"];
+            /** @enum {string} */
+            type: "album";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "album";
+        };
+        AlbumMetadata: components["schemas"]["TitleMetadata"] & {
+            /** @description Album, EP or single. */
+            album_type?: string;
+            /** @description Record label. */
+            label?: string;
+            /** @description The track list of an album that Arza 0.1 added from a catalog. */
+            tracks?: components["schemas"]["AlbumTrack"][];
+        };
+        AlbumProperties: {
+            /** @description Id of the album's artist. */
+            artist?: string;
+        };
+        AlbumTrack: {
+            /** Format: int32 */
+            ms?: number;
+            n?: string;
+            title?: string;
+        };
+        AllowOAuthClientRequest: {
+            client_id: string;
+            code_challenge: string;
+            redirect_uri: string;
+            scope: components["schemas"]["Scope"];
+            state?: string;
+        };
+        AllowOAuthClientResponse: {
+            redirect: string;
+        };
+        /** @description A saved web article or essay. */
+        ArticleEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["ArticleMetadata"];
+            properties: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "article";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "article";
+        };
+        ArticleMetadata: components["schemas"]["TitleMetadata"] & {
+            /**
+             * Format: int32
+             * @description Minutes it takes to read.
+             */
+            reading_minutes?: number;
+            /** @description The site's name. */
+            site?: string;
+            /** @description Its address. */
+            url?: string;
+            /**
+             * Format: int32
+             * @description Words in it.
+             */
+            words?: number;
+        };
+        /** @description A musician or band in your music library. */
+        ArtistEntity: components["schemas"]["EntityFields"] & {
+            /** @enum {string} */
+            type: "artist";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "artist";
         };
         ArtistListenStat: {
             artist_id?: string;
             name: string;
-            /** Format: int64 */
+            /** Format: int32 */
             plays: number;
         };
         AuthStatus: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/AuthStatus.json
-             */
-            readonly $schema?: string;
             has_account: boolean;
             signed_in: boolean;
             two_factor?: boolean;
             username?: string;
         };
-        ChangePasswordRequest: {
+        BookChange: components["schemas"]["TitleChange"] & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ChangePasswordRequest.json
+             * Format: int32
+             * @description Current reading page.
              */
-            readonly $schema?: string;
-            current_password: string;
-            new_password: string;
+            current_page?: number | null;
+            /** @description Open Library edition id. */
+            edition_id?: string | null;
         };
-        CompleteTaskRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/CompleteTaskRequest.json
-             */
-            readonly $schema?: string;
-            done: boolean;
-            /** @description The due date being completed. When a repeating task has already moved on from it, nothing changes. */
-            due_date?: string;
-        };
-        CreateEntityInput: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/CreateEntityInput.json
-             */
-            readonly $schema?: string;
-            body?: string;
-            locked?: boolean;
-            parent_id?: string;
-            properties?: {
-                [key: string]: unknown;
-            };
-            title: string;
-            type: string;
-        };
-        CreateTokenRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/CreateTokenRequest.json
-             */
-            readonly $schema?: string;
-            name: string;
-            scope?: string;
-        };
-        CreateTokenResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/CreateTokenResponse.json
-             */
-            readonly $schema?: string;
-            item: components["schemas"]["APIToken"];
-            token: string;
-        };
-        DisableTOTPRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/DisableTOTPRequest.json
-             */
-            readonly $schema?: string;
-            password: string;
-        };
-        Edition: {
+        BookEdition: {
             cover?: string;
             format?: string;
             id: string;
             isbn?: string;
             language?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             pages?: number;
             published?: string;
             publisher?: string;
@@ -1167,31 +1498,183 @@ export interface components {
             subtitle?: string;
             title: string;
         };
-        EnableTOTPRequest: {
+        /** @description A book in your library. */
+        BookEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["BookMetadata"];
+            properties: components["schemas"]["BookProperties"];
+            /** @enum {string} */
+            type: "book";
+        } & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/EnableTOTPRequest.json
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            readonly $schema?: string;
+            type: "book";
+        };
+        BookMetadata: components["schemas"]["TitleMetadata"] & {
+            /** @description Paperback, ebook and so on. */
+            edition_format?: string;
+            /** @description Title of the edition. */
+            edition_title?: string;
+            /** @description ISBN of the edition. */
+            isbn?: string;
+            /**
+             * Format: int32
+             * @description Pages of the edition.
+             */
+            pages?: number;
+            /** @description When the edition came out, as the catalog writes it. */
+            published?: string;
+            /** @description Publisher of the edition. */
+            publisher?: string;
+        };
+        BookProperties: components["schemas"]["TitleProperties"] & {
+            /**
+             * Format: int32
+             * @description Current reading page.
+             */
+            current_page?: number;
+            /** @description Open Library edition id. */
+            edition_id?: string;
+        };
+        /** @enum {string} */
+        BuiltinFolder: "music" | "photos";
+        CatalogSeries: {
+            id?: string;
+            name: string;
+            position?: string;
+        };
+        CatalogTitle: {
+            byline?: string;
+            /** Format: int32 */
+            editions?: number;
+            id: string;
+            image?: string;
+            kind: components["schemas"]["TitleKind"];
+            overview?: string;
+            provider: string;
+            series?: components["schemas"]["CatalogSeries"];
+            subtitle?: string;
+            title: string;
+            year?: string;
+        };
+        ChangePasswordRequest: {
+            current_password: string;
+            new_password: string;
+        };
+        Changes: {
+            /** @description A setting's new value. */
+            after?: unknown;
+            /** @description What was there: an item's title, body, properties and folder, a link's label and position, or a setting's value. */
+            before?: unknown;
+            /** @description What was deleted along with it. */
+            cascade?: string[];
+            /** @description The file's new content. */
+            content_after?: components["schemas"]["FileContent"];
+            /** @description The file's content that was there. */
+            content_before?: components["schemas"]["FileContent"];
+            /**
+             * Format: date-time
+             * @description When the one-time link stops working.
+             */
+            expires_at?: string;
+            /** @description The version an update started from. */
+            from?: string;
+            /** @description The link's label. */
+            label?: string;
+            /** @description What the one-time link does. */
+            link?: components["schemas"]["LinkUse"];
+            /** @description True when the item was locked then. */
+            locked?: boolean;
+            /** @description The details that were there. */
+            metadata_before?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: double
+             * @description The link's place in its list.
+             */
+            position?: number;
+            /** @description The kind of link. */
+            relation?: components["schemas"]["RelationType"];
+            /** @description True when it came back from the trash. */
+            restored?: boolean;
+            /**
+             * Format: int32
+             * @description Degrees a photo was turned.
+             */
+            rotated?: number;
+            /** @description The series' titles that were there. */
+            series_before?: components["schemas"]["MemberBefore"][];
+            /** @description The setting that was changed. */
+            setting?: string;
+            /** @description Id of the item at the other end of a link, or of the file or folder a one-time link is for. */
+            target?: string;
+            /** @description Its title then. */
+            target_title?: string;
+            /** @description Its name then. */
+            title?: string;
+            /** @description The version an update goes to. */
+            to?: string;
+            /** @description The playlist's tracks that were there. */
+            tracks_before?: components["schemas"]["MemberBefore"][];
+            /** @description What was changed: an item's type, or settings, address or update. */
+            type?: components["schemas"]["Subject"];
+        };
+        CheckInviteResponse: {
+            valid: boolean;
+        };
+        CheckPasswordResetResponse: {
+            valid: boolean;
+        };
+        CompleteTaskRequest: {
+            done: boolean;
+            /**
+             * Format: date
+             * @description The due date being completed. When a repeating task has already moved on from it, nothing changes.
+             */
+            due_date?: string;
+        };
+        Cover: {
+            /** @description Key of the large one, served from /media. */
+            l: string;
+            /** @description Key of the small one, served from /media. */
+            s: string;
+        };
+        CreateTokenRequest: {
+            name: string;
+            /** @description Missing means write. */
+            scope?: components["schemas"]["Scope"];
+        };
+        CreateTokenResponse: {
+            item: components["schemas"]["APIToken"];
+            token: string;
+        };
+        /** @enum {string} */
+        Direction: "in" | "out";
+        DisableTOTPRequest: {
+            password: string;
+        };
+        EnableTOTPRequest: {
             code: string;
         };
         EnableTOTPResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/EnableTOTPResponse.json
-             */
-            readonly $schema?: string;
-            recovery_codes: string[] | null;
+            recovery_codes: string[];
         };
-        Entity: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/Entity.json
-             */
-            readonly $schema?: string;
+        Entity: components["schemas"]["FolderEntity"] | components["schemas"]["NoteEntity"] | components["schemas"]["EventEntity"] | components["schemas"]["TaskEntity"] | components["schemas"]["FileEntity"] | components["schemas"]["FileFolderEntity"] | components["schemas"]["MovieEntity"] | components["schemas"]["ShowEntity"] | components["schemas"]["BookEntity"] | components["schemas"]["GameEntity"] | components["schemas"]["PodcastEntity"] | components["schemas"]["ArticleEntity"] | components["schemas"]["EpisodeEntity"] | components["schemas"]["SeriesEntity"] | components["schemas"]["AlbumEntity"] | components["schemas"]["TrackEntity"] | components["schemas"]["ArtistEntity"] | components["schemas"]["PlaylistEntity"];
+        EntityChange: {
+            body?: string;
+            clear_parent?: boolean;
+            /** Format: int32 */
+            expected_version?: number;
+            locked?: boolean;
+            move_to?: string;
+            /** @description The properties to change, of the item's type. null clears one. */
+            properties?: components["schemas"]["NoteChange"] | components["schemas"]["EventChange"] | components["schemas"]["TaskChange"] | components["schemas"]["FileChange"] | components["schemas"]["TitleChange"] | components["schemas"]["BookChange"] | components["schemas"]["GameChange"] | components["schemas"]["EpisodeChange"] | components["schemas"]["SeriesChange"] | components["schemas"]["AlbumChange"] | components["schemas"]["TrackChange"];
+            title?: string;
+        };
+        EntityFields: {
+            /** @description Markdown. Only in an answer about one item, not in lists. */
             body?: string;
             /** Format: date-time */
             created_at: string;
@@ -1199,60 +1682,80 @@ export interface components {
             deleted_at?: string;
             id: string;
             locked?: boolean;
-            metadata: {
-                [key: string]: unknown;
-            };
             /** Format: date-time */
             metadata_fetched_at?: string;
             metadata_source?: string;
             parent_id?: string;
-            properties: {
-                [key: string]: unknown;
-            };
+            /** @description The words around a match. Only in search answers. */
+            snippet?: string;
             title: string;
-            type: string;
             /** Format: date-time */
             updated_at: string;
-            /** Format: int64 */
+            /** Format: int32 */
             version: number;
         };
         EntityLinks: {
+            backlinks: components["schemas"]["Entity"][];
+            relations: components["schemas"]["LinkedItem"][];
+        };
+        /** @enum {string} */
+        EntityType: "folder" | "note" | "event" | "task" | "file" | "file_folder" | "movie" | "show" | "book" | "game" | "podcast" | "article" | "episode" | "series" | "album" | "track" | "artist" | "playlist";
+        EpisodeChange: {
+            /** @description True once watched or listened. */
+            done?: boolean | null;
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/EntityLinks.json
+             * Format: int32
+             * @description Episode number.
              */
-            readonly $schema?: string;
-            backlinks: components["schemas"]["EntitySummary"][] | null;
-            relations: components["schemas"]["LinkedItem"][] | null;
+            number?: number | null;
+            /**
+             * Format: int32
+             * @description Season number; 0 for specials.
+             */
+            season?: number | null;
         };
-        EntitySummary: {
-            builtin?: string;
-            id: string;
-            locked?: boolean;
-            metadata?: {
-                [key: string]: unknown;
-            };
-            parent_id?: string;
-            properties: {
-                [key: string]: unknown;
-            };
-            snippet?: string;
-            title: string;
-            type: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** Format: int64 */
-            version: number;
+        /** @description An episode of a TV show or podcast. */
+        EpisodeEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["EpisodeMetadata"];
+            properties: components["schemas"]["EpisodeProperties"];
+            /** @enum {string} */
+            type: "episode";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "episode";
         };
-        EntityType: {
-            description: string;
-            fields: components["schemas"]["Field"][] | null;
-            has_body: boolean;
-            label: string;
-            managed?: boolean;
-            name: string;
-            parent_types: string[] | null;
+        EpisodeMetadata: {
+            /**
+             * Format: date
+             * @description Day it came out.
+             */
+            aired?: string;
+            /** @description Address of a picture. */
+            image?: string;
+            /** @description Its id in the catalog. */
+            provider_id?: string;
+            /**
+             * Format: int32
+             * @description Minutes.
+             */
+            runtime?: number;
+        };
+        EpisodeProperties: {
+            /** @description True once watched or listened. */
+            done?: boolean;
+            /**
+             * Format: int32
+             * @description Episode number.
+             */
+            number?: number;
+            /**
+             * Format: int32
+             * @description Season number; 0 for specials.
+             */
+            season?: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -1264,18 +1767,12 @@ export interface components {
         };
         ErrorModel: {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ErrorModel.json
-             */
-            readonly $schema?: string;
-            /**
              * @description A human-readable explanation specific to this occurrence of the problem.
              * @example Property foo is required but is missing.
              */
             detail?: string;
             /** @description Optional list of individual error details */
-            errors?: components["schemas"]["ErrorDetail"][] | null;
+            errors?: components["schemas"]["ErrorDetail"][];
             /**
              * Format: uri
              * @description A URI reference that identifies the specific occurrence of the problem.
@@ -1283,7 +1780,7 @@ export interface components {
              */
             instance?: string;
             /**
-             * Format: int64
+             * Format: int32
              * @description HTTP status code
              * @example 400
              */
@@ -1301,119 +1798,537 @@ export interface components {
              */
             type: string;
         };
-        Field: {
-            description: string;
-            key: string;
-            kind: string;
-            label: string;
-            /** Format: double */
-            min?: number;
-            options?: string[] | null;
-            targets?: string[] | null;
-        };
-        FinishUploadResponse: {
+        EventChange: {
+            /** @description True for all-day events. */
+            all_day?: boolean | null;
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/FinishUploadResponse.json
+             * Format: date-time
+             * @description End time. Defaults to one hour after start.
              */
-            readonly $schema?: string;
-            duplicate: boolean;
-            entity: components["schemas"]["Entity"];
+            end?: string | null;
+            /**
+             * Format: date
+             * @description Last day (inclusive) of an all-day event.
+             */
+            end_date?: string | null;
+            /** @description Where it happens. */
+            location?: string | null;
+            /** @description How often it repeats. */
+            repeat?: components["schemas"]["Repeat"] | null;
+            /**
+             * Format: int32
+             * @description Interval for repeat. Defaults to 1.
+             */
+            repeat_every?: number | null;
+            /**
+             * Format: date
+             * @description Last occurrence date (inclusive).
+             */
+            repeat_until?: string | null;
+            /**
+             * Format: date-time
+             * @description Start time, RFC 3339 with offset.
+             */
+            start?: string | null;
+            /**
+             * Format: date
+             * @description First day of an all-day event, YYYY-MM-DD.
+             */
+            start_date?: string | null;
+        };
+        /** @description Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. */
+        EventEntity: components["schemas"]["EntityFields"] & {
+            properties: components["schemas"]["EventProperties"];
+            /** @enum {string} */
+            type: "event";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "event";
+        };
+        EventProperties: {
+            /** @description True for all-day events. */
+            all_day?: boolean;
+            /**
+             * Format: date-time
+             * @description End time. Defaults to one hour after start.
+             */
+            end?: string;
+            /**
+             * Format: date
+             * @description Last day (inclusive) of an all-day event.
+             */
+            end_date?: string;
+            /** @description Where it happens. */
+            location?: string;
+            /** @description How often it repeats. */
+            repeat?: components["schemas"]["Repeat"];
+            /**
+             * Format: int32
+             * @description Interval for repeat. Defaults to 1.
+             */
+            repeat_every?: number;
+            /**
+             * Format: date
+             * @description Last occurrence date (inclusive).
+             */
+            repeat_until?: string;
+            /**
+             * Format: date-time
+             * @description Start time, RFC 3339 with offset.
+             */
+            start?: string;
+            /**
+             * Format: date
+             * @description First day of an all-day event, YYYY-MM-DD.
+             */
+            start_date?: string;
+        };
+        FileChange: {
+            /** @description Starred photo or file. */
+            favourite?: boolean | null;
+        };
+        FileContent: {
+            key: string;
+            sha256: string;
+            /** Format: int64 */
+            size: number;
+        };
+        /** @description An uploaded file: document, photo, audio, video, or archive. Created by uploading. */
+        FileEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["FileMetadata"];
+            properties: components["schemas"]["FileProperties"];
+            /** @enum {string} */
+            type: "file";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "file";
+        };
+        /** @description A folder in Files. Music and Photos are built-in folders. */
+        FileFolderEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["FileFolderMetadata"];
+            /** @enum {string} */
+            type: "file_folder";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "file_folder";
+        };
+        FileFolderMetadata: {
+            /** @description Set on the folders Arza made: they can't be renamed, moved or deleted. */
+            builtin?: components["schemas"]["BuiltinFolder"];
+        };
+        /** @enum {string} */
+        FileKind: "image" | "pdf" | "document" | "text" | "video" | "audio" | "other";
+        FileMetadata: {
+            /**
+             * Format: double
+             * @description Seconds, of audio or video.
+             */
+            duration?: number;
+            /**
+             * Format: int32
+             * @description Pixels, of a picture or video.
+             */
+            height?: number;
+            /** @description True once the server has read it. */
+            indexed?: boolean;
+            /** @description What sort of file it is. */
+            kind?: components["schemas"]["FileKind"];
+            /** @description Its MIME type. */
+            mime?: string;
+            /** @description The name it was uploaded with. */
+            original_name?: string;
+            /**
+             * Format: int32
+             * @description Pages of a PDF.
+             */
+            pages?: number;
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            size?: number;
+            /** @description The tags inside an audio file. */
+            tags?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: date-time
+             * @description When the photo was taken.
+             */
+            taken_at?: string;
+            /** @description Set when it has a thumbnail. */
+            thumb?: string;
+            /**
+             * Format: int32
+             * @description Pixels, of a picture or video.
+             */
+            width?: number;
+        };
+        FileProperties: {
+            /** @description Starred photo or file. */
+            favourite?: boolean;
         };
         FolderContents: {
-            /** Format: int64 */
+            /** Format: int32 */
             files: number;
             id: string;
-            pictures: components["schemas"]["Picture"][] | null;
+            pictures: components["schemas"]["Picture"][];
+        };
+        /** @description A folder for notes and other folders. */
+        FolderEntity: components["schemas"]["EntityFields"] & {
+            /** @enum {string} */
+            type: "folder";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "folder";
+        };
+        GameChange: components["schemas"]["TitleChange"] & {
+            /** @description Platform you play it on (e.g. PC, Switch). */
+            platform?: string | null;
+        };
+        /** @description A video game in your library. Link mod archives or notes to it. */
+        GameEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["GameMetadata"];
+            properties: components["schemas"]["GameProperties"];
+            /** @enum {string} */
+            type: "game";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "game";
+        };
+        GameMetadata: components["schemas"]["TitleMetadata"] & {
+            /** @description Who made it. */
+            developers?: string[];
+            /** @description What it runs on. */
+            platforms?: string[];
+            /** @description Who published it. */
+            publishers?: string[];
+            /** @description Its id on Steam. */
+            steam_app_id?: string;
+            /** @description Address of its article. */
+            wikipedia?: string;
+        };
+        GameProperties: components["schemas"]["TitleProperties"] & {
+            /** @description Platform you play it on (e.g. PC, Switch). */
+            platform?: string;
         };
         GetArticleCopyResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/GetArticleCopyResponse.json
-             */
-            readonly $schema?: string;
             html: string;
         };
         GetEntityResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/GetEntityResponse.json
-             */
-            readonly $schema?: string;
             entity: components["schemas"]["Entity"];
-            relations: components["schemas"]["Relation"][] | null;
+            relations: components["schemas"]["Relation"][];
         };
         GetOAuthClientResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/GetOAuthClientResponse.json
-             */
-            readonly $schema?: string;
             name: string;
         };
-        Item: {
+        Health: {
+            ok: boolean;
+            version: string;
+        };
+        ImportResult: {
+            /** Format: int32 */
+            already_here: number;
+            /** Format: int32 */
+            imported: number;
+            left_out: components["schemas"]["LeftOut"][];
+        };
+        ItemSeriesContext: {
+            /** Format: int32 */
+            done: number;
+            /** Format: int32 */
+            index: number;
+            items: components["schemas"]["SeriesItem"][];
+            kind: components["schemas"]["SeriesKind"];
+            label?: string;
+            next?: components["schemas"]["SeriesItem"];
+            prev?: components["schemas"]["SeriesItem"];
+            series: components["schemas"]["SeriesEntity"];
+            /** Format: int32 */
+            total: number;
+        };
+        LeftOut: {
+            /** Format: int32 */
+            count: number;
+            what: string;
+        };
+        LinkEntitiesRequest: {
+            label?: string;
+            source_id: string;
+            target_id: string;
+        };
+        LinkUpload: {
+            id: string;
+            /** Format: int64 */
+            size: number;
+            title: string;
+        };
+        /** @enum {string} */
+        LinkUse: "download" | "upload";
+        LinkedItem: {
+            direction: components["schemas"]["Direction"];
+            item: components["schemas"]["Entity"];
+            label?: string;
+        };
+        /** @enum {string} */
+        LiveAction: "created" | "updated" | "deleted" | "undone" | "read";
+        LiveEvent: {
+            action: components["schemas"]["LiveAction"];
+            /** @description The item that changed. Missing when several did. */
+            id?: string;
+            /** @description The folder, show or podcast it is in. */
+            parent_id?: string;
+            /** @description What changed: a type of item, or something that isn't an item. */
+            type: components["schemas"]["LiveTopic"];
+        };
+        /** @enum {string} */
+        LiveTopic: "folder" | "note" | "event" | "task" | "file" | "file_folder" | "movie" | "show" | "book" | "game" | "podcast" | "article" | "episode" | "series" | "album" | "track" | "artist" | "playlist" | "settings" | "activity" | "import" | "music_listen" | "notification";
+        MemberBefore: {
             id: string;
             label?: string;
             /** Format: double */
             position?: number;
         };
-        ItemSeriesContext: {
-            /** Format: int64 */
-            done: number;
-            /** Format: int64 */
-            index: number;
-            items: components["schemas"]["SeriesItem"][] | null;
-            kind: string;
-            label?: string;
-            next?: components["schemas"]["SeriesItem"];
-            prev?: components["schemas"]["SeriesItem"];
-            series: components["schemas"]["EntitySummary"];
-            /** Format: int64 */
-            total: number;
-        };
-        LinkEntitiesRequest: {
+        /** @description A film in your library. */
+        MovieEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["MovieMetadata"];
+            properties: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "movie";
+        } & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/LinkEntitiesRequest.json
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            readonly $schema?: string;
-            label?: string;
-            source_id: string;
-            target_id: string;
-            type?: string;
+            type: "movie";
         };
-        LinkedItem: {
-            direction: string;
-            item: components["schemas"]["EntitySummary"];
-            label?: string;
-            relation_type: string;
+        MovieMetadata: components["schemas"]["TitleMetadata"] & {
+            /**
+             * Format: int32
+             * @description Minutes.
+             */
+            runtime?: number;
+            /** @description Address of its article. */
+            wikipedia?: string;
         };
         MusicStatsSummary: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/MusicStatsSummary.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             days: number;
-            recent: components["schemas"]["RecentListen"][] | null;
-            top_artists: components["schemas"]["ArtistListenStat"][] | null;
-            top_tracks: components["schemas"]["TrackListenStat"][] | null;
-            /** Format: int64 */
+            recent: components["schemas"]["RecentListen"][];
+            top_artists: components["schemas"]["ArtistListenStat"][];
+            top_tracks: components["schemas"]["TrackListenStat"][];
+            /** Format: int32 */
             total_plays: number;
             /** Format: double */
             total_seconds: number;
             track_counts: {
                 [key: string]: number;
             };
-            /** Format: int64 */
+            /** Format: int32 */
             unique_tracks: number;
+        };
+        NewArticle: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "article";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "article";
+        };
+        NewArtist: components["schemas"]["NewEntityFields"] & {
+            /** @enum {string} */
+            type: "artist";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "artist";
+        };
+        NewBook: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["BookProperties"];
+            /** @enum {string} */
+            type: "book";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "book";
+        };
+        NewEntity: components["schemas"]["NewFolder"] | components["schemas"]["NewNote"] | components["schemas"]["NewEvent"] | components["schemas"]["NewTask"] | components["schemas"]["NewFileFolder"] | components["schemas"]["NewMovie"] | components["schemas"]["NewShow"] | components["schemas"]["NewBook"] | components["schemas"]["NewGame"] | components["schemas"]["NewPodcast"] | components["schemas"]["NewArticle"] | components["schemas"]["NewEpisode"] | components["schemas"]["NewSeries"] | components["schemas"]["NewArtist"] | components["schemas"]["NewPlaylist"];
+        NewEntityFields: {
+            body?: string;
+            locked?: boolean;
+            parent_id?: string;
+            title: string;
+        };
+        NewEpisode: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["EpisodeProperties"];
+            /** @enum {string} */
+            type: "episode";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "episode";
+        };
+        NewEvent: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["EventProperties"];
+            /** @enum {string} */
+            type: "event";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "event";
+        };
+        NewFileFolder: components["schemas"]["NewEntityFields"] & {
+            /** @enum {string} */
+            type: "file_folder";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "file_folder";
+        };
+        NewFolder: components["schemas"]["NewEntityFields"] & {
+            /** @enum {string} */
+            type: "folder";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "folder";
+        };
+        NewGame: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["GameProperties"];
+            /** @enum {string} */
+            type: "game";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "game";
+        };
+        NewMovie: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "movie";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "movie";
+        };
+        NewNote: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["NoteProperties"];
+            /** @enum {string} */
+            type: "note";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "note";
+        };
+        NewPlaylist: components["schemas"]["NewEntityFields"] & {
+            /** @enum {string} */
+            type: "playlist";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "playlist";
+        };
+        NewPodcast: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "podcast";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "podcast";
+        };
+        NewSeries: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["SeriesProperties"];
+            /** @enum {string} */
+            type: "series";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "series";
+        };
+        NewShow: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "show";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "show";
+        };
+        NewTask: components["schemas"]["NewEntityFields"] & {
+            properties?: components["schemas"]["TaskProperties"];
+            /** @enum {string} */
+            type: "task";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task";
+        };
+        NoteChange: {
+            /** @description Pin this note to the top (e.g. a context note). */
+            pinned?: boolean | null;
+        };
+        /** @description Free-form markdown note. Link to any item with [Title](arza:<id>). Supports KaTeX math. */
+        NoteEntity: components["schemas"]["EntityFields"] & {
+            properties: components["schemas"]["NoteProperties"];
+            /** @enum {string} */
+            type: "note";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "note";
+        };
+        NoteProperties: {
+            /** @description Pin this note to the top (e.g. a context note). */
+            pinned?: boolean;
         };
         Notification: {
             body: string;
@@ -1421,11 +2336,13 @@ export interface components {
             created_at: string;
             entity_id?: string;
             id: string;
-            kind: string;
+            kind: components["schemas"]["NotificationKind"];
             /** Format: date-time */
             read_at?: string;
             title: string;
         };
+        /** @enum {string} */
+        NotificationKind: "reminder";
         OAuthGrant: {
             client_id: string;
             client_name: string;
@@ -1435,10 +2352,10 @@ export interface components {
             /** Format: date-time */
             last_used_at?: string;
             redirect_uri: string;
-            scope: string;
+            scope: components["schemas"]["Scope"];
         };
         PhotoAlbum: {
-            /** Format: int64 */
+            /** Format: int32 */
             count: number;
             cover_id?: string;
             cover_version?: string;
@@ -1447,60 +2364,89 @@ export interface components {
             title: string;
         };
         PhotoDuplicateGroup: {
-            photos: components["schemas"]["PhotoItem"][] | null;
+            photos: components["schemas"]["PhotoItem"][];
             reason: string;
         };
         PhotoItem: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/PhotoItem.json
-             */
-            readonly $schema?: string;
             album_id?: string;
             /** Format: double */
             duration?: number;
             favourite?: boolean;
-            /** Format: int64 */
+            /** Format: int32 */
             height?: number;
             id: string;
-            kind: string;
+            kind: components["schemas"]["FileKind"];
             locked?: boolean;
+            /** Format: date-time */
             taken_at: string;
             thumb: boolean;
             title: string;
             version?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             width?: number;
         };
         PhotosPage: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/PhotosPage.json
-             */
-            readonly $schema?: string;
-            albums: components["schemas"]["PhotoAlbum"][] | null;
+            albums: components["schemas"]["PhotoAlbum"][];
             next_cursor?: string;
-            photos: components["schemas"]["PhotoItem"][] | null;
+            photos: components["schemas"]["PhotoItem"][];
             root_id: string;
-            /** Format: int64 */
+            /** Format: int32 */
             total: number;
-            years: number[] | null;
+            years: number[];
         };
         Picture: {
             id: string;
             /** Format: int64 */
             version: number;
         };
-        ReadNotificationsRequest: {
+        /** @description An ordered playlist of tracks. */
+        PlaylistEntity: components["schemas"]["EntityFields"] & {
+            /** @enum {string} */
+            type: "playlist";
+        } & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ReadNotificationsRequest.json
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            readonly $schema?: string;
-            ids?: string[] | null;
+            type: "playlist";
+        };
+        /** @description A podcast show with child episodes tracking progress. */
+        PodcastEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["PodcastMetadata"];
+            properties: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "podcast";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "podcast";
+        };
+        PodcastMetadata: components["schemas"]["TitleMetadata"] & {
+            /** @description Address on Apple Podcasts. */
+            apple_url?: string;
+            /**
+             * Format: int32
+             * @description Episodes there are.
+             */
+            episode_count?: number;
+            /** @description Address of its feed. */
+            feed_url?: string;
+            /** @description Language code from the feed. */
+            language?: string;
+            /**
+             * Format: date
+             * @description Day the latest one came out.
+             */
+            latest_episode?: string;
+            /** @description Address of its site. */
+            website?: string;
+        };
+        /** @enum {string} */
+        Priority: "low" | "medium" | "high";
+        ReadNotificationsRequest: {
+            ids?: string[];
         };
         RecentListen: {
             artist?: string;
@@ -1509,45 +2455,21 @@ export interface components {
             title: string;
             track_id: string;
         };
-        RecordMusicListenRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/RecordMusicListenRequest.json
-             */
-            readonly $schema?: string;
+        RecordListenRequest: {
             /** Format: double */
             duration_s?: number;
             track_id: string;
         };
         RefreshPodcastResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/RefreshPodcastResponse.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             added: number;
         };
         RefreshResult: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/RefreshResult.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             added: number;
             air_status?: string;
         };
         RegisterPushDeviceRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/RegisterPushDeviceRequest.json
-             */
-            readonly $schema?: string;
             name?: string;
             token: string;
         };
@@ -1560,103 +2482,99 @@ export interface components {
             position?: number;
             source_id: string;
             target_id: string;
-            type: string;
+            type: components["schemas"]["RelationType"];
         };
+        /** @enum {string} */
+        RelationType: "attached_to" | "in_playlist" | "in_series";
+        /** @enum {string} */
+        Repeat: "daily" | "weekly" | "monthly" | "yearly";
         ResetPasswordRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ResetPasswordRequest.json
-             */
-            readonly $schema?: string;
             password: string;
             token: string;
         };
-        Result: {
-            byline?: string;
-            /** Format: int64 */
-            editions?: number;
-            id: string;
-            image?: string;
-            kind: string;
-            overview?: string;
-            provider: string;
-            series?: components["schemas"]["Series"];
-            subtitle?: string;
-            title: string;
-            year?: string;
-        };
         RotatePhotoRequest: {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/RotatePhotoRequest.json
+             * Format: int32
+             * @description Clockwise: 90, 180 or 270.
              */
-            readonly $schema?: string;
-            /** Format: int64 */
             degrees: number;
         };
         ScheduleItem: {
-            all_day?: boolean;
+            /**
+             * Format: date
+             * @description The day it is on, or a task's due date. Missing for a task without one.
+             */
             date?: string;
-            done?: boolean;
-            due_time?: string;
+            /**
+             * Format: date-time
+             * @description When this occurrence of a timed event ends.
+             */
             end?: string;
-            id: string;
-            kind: string;
-            location?: string;
+            item: components["schemas"]["EventEntity"] | components["schemas"]["TaskEntity"];
+            /** @description True for a repeat after the first. */
             occurrence?: boolean;
-            priority?: string;
-            properties: {
-                [key: string]: unknown;
-            };
-            repeat?: string;
+            /**
+             * Format: date-time
+             * @description When this occurrence of a timed event starts.
+             */
             start?: string;
-            title: string;
         };
+        /** @enum {string} */
+        Scope: "read" | "write";
         SeasonProgress: {
-            /** Format: int64 */
+            /** Format: int32 */
             season: number;
-            /** Format: int64 */
+            /** Format: int32 */
             total: number;
-            /** Format: int64 */
+            /** Format: int32 */
             watched: number;
         };
-        Series: {
-            id?: string;
-            name: string;
-            position?: string;
+        SeriesChange: {
+            /** @description When true, member titles collapse into one stacked series card on the shelf. */
+            collapse?: boolean | null;
+            /** @description Media kind held by this series. */
+            kind?: components["schemas"]["SeriesKind"] | null;
         };
-        SeriesDetail: {
+        /** @description An ordered series or multi-volume set of titles of the same media kind (e.g. a book series or film franchise). */
+        SeriesEntity: components["schemas"]["EntityFields"] & {
+            properties: components["schemas"]["SeriesProperties"];
+            /** @enum {string} */
+            type: "series";
+        } & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SeriesDetail.json
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            readonly $schema?: string;
-            collapse: boolean;
-            /** Format: int64 */
-            done: number;
-            items: components["schemas"]["SeriesItem"][] | null;
-            kind: string;
-            series: components["schemas"]["Entity"];
-            /** Format: int64 */
-            total: number;
+            type: "series";
+        };
+        SeriesEntry: {
+            id: string;
+            label?: string;
+            /** Format: double */
+            position?: number;
         };
         SeriesItem: {
-            item: components["schemas"]["EntitySummary"];
+            item: components["schemas"]["TitleEntity"];
             label?: string;
             /** Format: double */
             position: number;
         };
+        /** @enum {string} */
+        SeriesKind: "book" | "movie" | "show" | "game" | "podcast";
+        SeriesProperties: {
+            /** @description When true, member titles collapse into one stacked series card on the shelf. */
+            collapse?: boolean;
+            /** @description Media kind held by this series. */
+            kind?: components["schemas"]["SeriesKind"];
+        };
         SeriesView: {
             collapse: boolean;
-            /** Format: int64 */
+            /** Format: int32 */
             done: number;
-            items: components["schemas"]["SeriesItem"][] | null;
-            kind: string;
-            series: components["schemas"]["EntitySummary"];
-            /** Format: int64 */
+            items: components["schemas"]["SeriesItem"][];
+            kind: components["schemas"]["SeriesKind"];
+            series: components["schemas"]["SeriesEntity"];
+            /** Format: int32 */
             total: number;
         };
         SessionInfo: {
@@ -1669,85 +2587,89 @@ export interface components {
             user_agent: string;
         };
         SetBookEditionRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SetBookEditionRequest.json
-             */
-            readonly $schema?: string;
             edition_id: string;
         };
+        SetEpisodeDoneRequest: {
+            done: boolean;
+        };
         SetPlaylistTracksRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SetPlaylistTracksRequest.json
-             */
-            readonly $schema?: string;
-            track_ids: string[] | null;
+            track_ids: string[];
         };
         SetSeriesItemsRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SetSeriesItemsRequest.json
-             */
-            readonly $schema?: string;
-            items: components["schemas"]["Item"][] | null;
+            items: components["schemas"]["SeriesEntry"][];
+        };
+        Settings: {
+            /** @description Whether AI clients may install updates. */
+            allow_ai_updates: boolean;
+            /** @description Where files and snapshots go. */
+            storage_mode: components["schemas"]["StorageMode"];
+            theme?: components["schemas"]["Theme"];
+            /** @description The owner's IANA time zone. Missing until the first browser signs in. */
+            time_zone?: string;
+            /** @description The version this server runs. */
+            version?: string;
+        };
+        SettingsChange: {
+            allow_ai_updates?: boolean;
+            theme?: components["schemas"]["Theme"];
+            time_zone?: string;
         };
         ShowCount: {
-            /** Format: int64 */
+            /** Format: int32 */
             aired: number;
             id: string;
-            /** Format: int64 */
+            /** Format: int32 */
             watched: number;
         };
-        ShowProgressSummary: {
+        /** @description A TV series with child episodes tracking progress. */
+        ShowEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["ShowMetadata"];
+            properties: components["schemas"]["TitleProperties"];
+            /** @enum {string} */
+            type: "show";
+        } & {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ShowProgressSummary.json
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
              */
-            readonly $schema?: string;
-            item: components["schemas"]["EntitySummary"];
-            next_episode?: components["schemas"]["EntitySummary"];
-            /** Format: int64 */
+            type: "show";
+        };
+        ShowMetadata: components["schemas"]["TitleMetadata"] & {
+            /** @description Whether it still airs, in the catalog's words. */
+            air_status?: string;
+            /** @description Where it airs. */
+            network?: string;
+            /**
+             * Format: int32
+             * @description Minutes an episode takes.
+             */
+            runtime?: number;
+        };
+        ShowProgressSummary: {
+            item: components["schemas"]["ShowEntity"] | components["schemas"]["PodcastEntity"];
+            next_episode?: components["schemas"]["EpisodeEntity"];
+            /** Format: int32 */
             remaining: number;
-            seasons: components["schemas"]["SeasonProgress"][] | null;
-            /** Format: int64 */
+            seasons: components["schemas"]["SeasonProgress"][];
+            /** Format: int32 */
             total: number;
-            /** Format: int64 */
+            /** Format: int32 */
             watched: number;
         };
         SignInRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SignInRequest.json
-             */
-            readonly $schema?: string;
             password: string;
             username: string;
         };
         SignInResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/SignInResponse.json
-             */
-            readonly $schema?: string;
             challenge_token?: string;
             token?: string;
             two_factor?: boolean;
             username?: string;
         };
+        StartUpdateResponse: {
+            starting: boolean;
+        };
         StartUploadRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/StartUploadRequest.json
-             */
-            readonly $schema?: string;
             folder_id?: string;
             mime?: string;
             name: string;
@@ -1755,173 +2677,284 @@ export interface components {
             size: number;
         };
         StartUploadResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/StartUploadResponse.json
-             */
-            readonly $schema?: string;
-            /** Format: int64 */
+            /** Format: int32 */
             chunk_size: number;
             id: string;
         };
-        Status: {
-            /** Format: date-time */
-            at: string;
-            error?: string;
-            status: string;
-            version?: string;
-        };
+        /** @enum {string} */
+        StorageMode: "local" | "s3";
+        /** @enum {string} */
+        Subject: "folder" | "note" | "event" | "task" | "file" | "file_folder" | "movie" | "show" | "book" | "game" | "podcast" | "article" | "episode" | "series" | "album" | "track" | "artist" | "playlist" | "settings" | "address" | "update";
         TOTPSetup: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/TOTPSetup.json
-             */
-            readonly $schema?: string;
             secret: string;
             uri: string;
         };
-        ToggleEpisodeRequest: {
+        TaskChange: {
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ToggleEpisodeRequest.json
+             * Format: date-time
+             * @description When it was completed.
              */
-            readonly $schema?: string;
-            done: boolean;
+            completed_at?: string | null;
+            /** @description True once completed. */
+            done?: boolean | null;
+            /**
+             * Format: date
+             * @description Due date YYYY-MM-DD. Omit for someday.
+             */
+            due_date?: string | null;
+            /** @description Local time HH:MM (24h) on due_date; triggers a reminder. */
+            due_time?: string | null;
+            /** @description Priority level. */
+            priority?: components["schemas"]["Priority"] | null;
+            /** @description How often it repeats. */
+            repeat?: components["schemas"]["Repeat"] | null;
+            /**
+             * Format: int32
+             * @description Interval for repeat. Defaults to 1.
+             */
+            repeat_every?: number | null;
+            /**
+             * Format: date
+             * @description Last date it may recur on.
+             */
+            repeat_until?: string | null;
+            /** @description IANA time zone for due_date and due_time. */
+            time_zone?: string | null;
+        };
+        /** @description A to-do or reminder, with optional due_date, due_time (triggers reminder notification), priority, and repeat. */
+        TaskEntity: components["schemas"]["EntityFields"] & {
+            properties: components["schemas"]["TaskProperties"];
+            /** @enum {string} */
+            type: "task";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task";
+        };
+        TaskProperties: {
+            /**
+             * Format: date-time
+             * @description When it was completed.
+             */
+            completed_at?: string;
+            /** @description True once completed. */
+            done?: boolean;
+            /**
+             * Format: date
+             * @description Due date YYYY-MM-DD. Omit for someday.
+             */
+            due_date?: string;
+            /** @description Local time HH:MM (24h) on due_date; triggers a reminder. */
+            due_time?: string;
+            /** @description Priority level. */
+            priority?: components["schemas"]["Priority"];
+            /** @description How often it repeats. */
+            repeat?: components["schemas"]["Repeat"];
+            /**
+             * Format: int32
+             * @description Interval for repeat. Defaults to 1.
+             */
+            repeat_every?: number;
+            /**
+             * Format: date
+             * @description Last date it may recur on.
+             */
+            repeat_until?: string;
+            /** @description IANA time zone for due_date and due_time. */
+            time_zone?: string;
+        };
+        /** @enum {string} */
+        Theme: "light" | "dark" | "system";
+        TitleChange: {
+            /** @description Where you are with it. */
+            status?: components["schemas"]["TitleStatus"] | null;
+        };
+        TitleEntity: components["schemas"]["MovieEntity"] | components["schemas"]["ShowEntity"] | components["schemas"]["BookEntity"] | components["schemas"]["GameEntity"] | components["schemas"]["PodcastEntity"] | components["schemas"]["ArticleEntity"];
+        /** @enum {string} */
+        TitleKind: "movie" | "show" | "book" | "game" | "podcast" | "article";
+        TitleMetadata: {
+            /** @description Credit the catalog asks for. */
+            attribution?: string;
+            /** @description Who made it: a book's or article's authors, a game's developers, a podcast's host. */
+            authors?: string[];
+            /** @description Genres or subjects. */
+            genres?: string[];
+            /** @description What it is about. */
+            overview?: string;
+            /** @description The cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description The cover's address outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** @description The catalog it came from. */
+            provider?: string;
+            /** @description Its id in that catalog. */
+            provider_id?: string;
+            /** @description Date it came out, or as much of it as the catalog knows. */
+            released?: string;
+            /** @description The series the catalog puts it in. */
+            series?: string;
+            /** @description That series' id in the catalog. */
+            series_id?: string;
+            /** @description Its volume in that series, as the catalog writes it. */
+            series_position?: string;
+            /**
+             * Format: int32
+             * @description Year it came out.
+             */
+            year?: number;
+        };
+        TitleProperties: {
+            /** @description Where you are with it. */
+            status?: components["schemas"]["TitleStatus"];
+        };
+        /** @enum {string} */
+        TitleStatus: "want" | "in_progress" | "done" | "dropped";
+        TrackChange: {
+            /** @description Track album id. */
+            album?: string | null;
+            /** @description Track artist id. */
+            artist?: string | null;
+            /**
+             * Format: int32
+             * @description Disc number.
+             */
+            disc_number?: number | null;
+            /**
+             * Format: double
+             * @description Length in seconds.
+             */
+            duration?: number | null;
+            /** @description Audio file entity id. */
+            file?: string | null;
+            /** @description Genre. */
+            genre?: string | null;
+            /**
+             * Format: int32
+             * @description Track number.
+             */
+            track_number?: number | null;
+            /**
+             * Format: int32
+             * @description Release year.
+             */
+            year?: number | null;
+        };
+        /** @description An audio track in your Music folder. */
+        TrackEntity: components["schemas"]["EntityFields"] & {
+            metadata: components["schemas"]["TrackMetadata"];
+            properties: components["schemas"]["TrackProperties"];
+            /** @enum {string} */
+            type: "track";
+        } & {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "track";
         };
         TrackListenStat: {
             album?: string;
             artist?: string;
             /** Format: date-time */
             last_played: string;
-            /** Format: int64 */
+            /** Format: int32 */
             plays: number;
             /** Format: double */
             seconds: number;
             title: string;
             track_id: string;
         };
-        TriggerUpdateResponse: {
+        TrackMetadata: {
+            /** @description Set when its file has a cover inside. */
+            thumb?: string;
+        };
+        TrackProperties: {
+            /** @description Track album id. */
+            album?: string;
+            /** @description Track artist id. */
+            artist?: string;
             /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/TriggerUpdateResponse.json
+             * Format: int32
+             * @description Disc number.
              */
-            readonly $schema?: string;
-            starting: boolean;
+            disc_number?: number;
+            /**
+             * Format: double
+             * @description Length in seconds.
+             */
+            duration?: number;
+            /** @description Audio file entity id. */
+            file?: string;
+            /** @description Genre. */
+            genre?: string;
+            /**
+             * Format: int32
+             * @description Track number.
+             */
+            track_number?: number;
+            /**
+             * Format: int32
+             * @description Release year.
+             */
+            year?: number;
         };
         UnregisterPushDeviceRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/UnregisterPushDeviceRequest.json
-             */
-            readonly $schema?: string;
             token: string;
         };
         UpNextItem: {
+            /** Format: date */
             aired?: string;
-            item: components["schemas"]["EntitySummary"];
-            next_episode?: components["schemas"]["EntitySummary"];
-            /** Format: int64 */
+            item: components["schemas"]["TitleEntity"];
+            next_episode?: components["schemas"]["EpisodeEntity"];
+            /** Format: int32 */
             remaining: number;
             series?: components["schemas"]["UpNextSeries"];
-            /** Format: int64 */
+            /** Format: int32 */
             total: number;
-            /** Format: int64 */
+            /** Format: int32 */
             watched: number;
         };
         UpNextSeries: {
-            /** Format: int64 */
+            /** Format: int32 */
             done: number;
             id: string;
             label?: string;
             /** Format: double */
             position: number;
             title: string;
-            /** Format: int64 */
+            /** Format: int32 */
             total: number;
         };
-        UpdateEntityInput: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/UpdateEntityInput.json
-             */
-            readonly $schema?: string;
-            body?: string;
-            clear_parent?: boolean;
-            /** Format: int64 */
-            expected_version?: number;
-            locked?: boolean;
-            move_to?: string;
-            properties?: {
-                [key: string]: unknown;
-            };
-            title?: string;
-        };
         UpdateInfo: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/UpdateInfo.json
-             */
-            readonly $schema?: string;
             check_error?: string;
             current_version: string;
-            last_status?: components["schemas"]["Status"];
+            last_status?: components["schemas"]["UpdateStatus"];
             latest_version?: string;
             managed: boolean;
             release_url?: string;
             update_available: boolean;
         };
-        UpdateSettingRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/UpdateSettingRequest.json
-             */
-            readonly $schema?: string;
-            key: string;
-            value: unknown;
+        /** @enum {string} */
+        UpdateState: "updating" | "updated" | "error";
+        UpdateStatus: {
+            /** Format: date-time */
+            at: string;
+            error?: string;
+            status: components["schemas"]["UpdateState"];
+            version?: string;
         };
-        ValidateInviteResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ValidateInviteResponse.json
-             */
-            readonly $schema?: string;
-            valid: boolean;
-        };
-        ValidatePasswordResetResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/ValidatePasswordResetResponse.json
-             */
-            readonly $schema?: string;
-            valid: boolean;
+        Uploaded: {
+            /** @description True when this very file was already here; that one is the answer. */
+            duplicate: boolean;
+            entity: components["schemas"]["FileEntity"];
         };
         VerifyTOTPRequest: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/VerifyTOTPRequest.json
-             */
-            readonly $schema?: string;
             challenge_token: string;
             code: string;
         };
         VerifyTOTPResponse: {
-            /**
-             * Format: uri
-             * @description A URL to the JSON Schema for this object.
-             * @example https://example.com/api/schemas/VerifyTOTPResponse.json
-             */
-            readonly $schema?: string;
             token: string;
             username: string;
         };
@@ -1932,6 +2965,188 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type ApiToken = components['schemas']['APIToken'];
+export type AcceptInviteRequest = components['schemas']['AcceptInviteRequest'];
+export type AcceptInviteResponse = components['schemas']['AcceptInviteResponse'];
+export type Action = components['schemas']['Action'];
+export type Activity = components['schemas']['Activity'];
+export type ActorKind = components['schemas']['ActorKind'];
+export type AddTitleRequest = components['schemas']['AddTitleRequest'];
+export type AddTitleResponse = components['schemas']['AddTitleResponse'];
+export type AlbumChange = components['schemas']['AlbumChange'];
+export type AlbumEntity = components['schemas']['AlbumEntity'];
+export type AlbumMetadata = components['schemas']['AlbumMetadata'];
+export type AlbumProperties = components['schemas']['AlbumProperties'];
+export type AlbumTrack = components['schemas']['AlbumTrack'];
+export type AllowOAuthClientRequest = components['schemas']['AllowOAuthClientRequest'];
+export type AllowOAuthClientResponse = components['schemas']['AllowOAuthClientResponse'];
+export type ArticleEntity = components['schemas']['ArticleEntity'];
+export type ArticleMetadata = components['schemas']['ArticleMetadata'];
+export type ArtistEntity = components['schemas']['ArtistEntity'];
+export type ArtistListenStat = components['schemas']['ArtistListenStat'];
+export type AuthStatus = components['schemas']['AuthStatus'];
+export type BookChange = components['schemas']['BookChange'];
+export type BookEdition = components['schemas']['BookEdition'];
+export type BookEntity = components['schemas']['BookEntity'];
+export type BookMetadata = components['schemas']['BookMetadata'];
+export type BookProperties = components['schemas']['BookProperties'];
+export type BuiltinFolder = components['schemas']['BuiltinFolder'];
+export type CatalogSeries = components['schemas']['CatalogSeries'];
+export type CatalogTitle = components['schemas']['CatalogTitle'];
+export type ChangePasswordRequest = components['schemas']['ChangePasswordRequest'];
+export type Changes = components['schemas']['Changes'];
+export type CheckInviteResponse = components['schemas']['CheckInviteResponse'];
+export type CheckPasswordResetResponse = components['schemas']['CheckPasswordResetResponse'];
+export type CompleteTaskRequest = components['schemas']['CompleteTaskRequest'];
+export type Cover = components['schemas']['Cover'];
+export type CreateTokenRequest = components['schemas']['CreateTokenRequest'];
+export type CreateTokenResponse = components['schemas']['CreateTokenResponse'];
+export type Direction = components['schemas']['Direction'];
+export type DisableTotpRequest = components['schemas']['DisableTOTPRequest'];
+export type EnableTotpRequest = components['schemas']['EnableTOTPRequest'];
+export type EnableTotpResponse = components['schemas']['EnableTOTPResponse'];
+export type Entity = components['schemas']['Entity'];
+export type EntityChange = components['schemas']['EntityChange'];
+export type EntityFields = components['schemas']['EntityFields'];
+export type EntityLinks = components['schemas']['EntityLinks'];
+export type EntityType = components['schemas']['EntityType'];
+export type EpisodeChange = components['schemas']['EpisodeChange'];
+export type EpisodeEntity = components['schemas']['EpisodeEntity'];
+export type EpisodeMetadata = components['schemas']['EpisodeMetadata'];
+export type EpisodeProperties = components['schemas']['EpisodeProperties'];
+export type ErrorDetail = components['schemas']['ErrorDetail'];
+export type ErrorModel = components['schemas']['ErrorModel'];
+export type EventChange = components['schemas']['EventChange'];
+export type EventEntity = components['schemas']['EventEntity'];
+export type EventProperties = components['schemas']['EventProperties'];
+export type FileChange = components['schemas']['FileChange'];
+export type FileContent = components['schemas']['FileContent'];
+export type FileEntity = components['schemas']['FileEntity'];
+export type FileFolderEntity = components['schemas']['FileFolderEntity'];
+export type FileFolderMetadata = components['schemas']['FileFolderMetadata'];
+export type FileKind = components['schemas']['FileKind'];
+export type FileMetadata = components['schemas']['FileMetadata'];
+export type FileProperties = components['schemas']['FileProperties'];
+export type FolderContents = components['schemas']['FolderContents'];
+export type FolderEntity = components['schemas']['FolderEntity'];
+export type GameChange = components['schemas']['GameChange'];
+export type GameEntity = components['schemas']['GameEntity'];
+export type GameMetadata = components['schemas']['GameMetadata'];
+export type GameProperties = components['schemas']['GameProperties'];
+export type GetArticleCopyResponse = components['schemas']['GetArticleCopyResponse'];
+export type GetEntityResponse = components['schemas']['GetEntityResponse'];
+export type GetOAuthClientResponse = components['schemas']['GetOAuthClientResponse'];
+export type Health = components['schemas']['Health'];
+export type ImportResult = components['schemas']['ImportResult'];
+export type ItemSeriesContext = components['schemas']['ItemSeriesContext'];
+export type LeftOut = components['schemas']['LeftOut'];
+export type LinkEntitiesRequest = components['schemas']['LinkEntitiesRequest'];
+export type LinkUpload = components['schemas']['LinkUpload'];
+export type LinkUse = components['schemas']['LinkUse'];
+export type LinkedItem = components['schemas']['LinkedItem'];
+export type LiveAction = components['schemas']['LiveAction'];
+export type LiveEvent = components['schemas']['LiveEvent'];
+export type LiveTopic = components['schemas']['LiveTopic'];
+export type MemberBefore = components['schemas']['MemberBefore'];
+export type MovieEntity = components['schemas']['MovieEntity'];
+export type MovieMetadata = components['schemas']['MovieMetadata'];
+export type MusicStatsSummary = components['schemas']['MusicStatsSummary'];
+export type NewArticle = components['schemas']['NewArticle'];
+export type NewArtist = components['schemas']['NewArtist'];
+export type NewBook = components['schemas']['NewBook'];
+export type NewEntity = components['schemas']['NewEntity'];
+export type NewEntityFields = components['schemas']['NewEntityFields'];
+export type NewEpisode = components['schemas']['NewEpisode'];
+export type NewEvent = components['schemas']['NewEvent'];
+export type NewFileFolder = components['schemas']['NewFileFolder'];
+export type NewFolder = components['schemas']['NewFolder'];
+export type NewGame = components['schemas']['NewGame'];
+export type NewMovie = components['schemas']['NewMovie'];
+export type NewNote = components['schemas']['NewNote'];
+export type NewPlaylist = components['schemas']['NewPlaylist'];
+export type NewPodcast = components['schemas']['NewPodcast'];
+export type NewSeries = components['schemas']['NewSeries'];
+export type NewShow = components['schemas']['NewShow'];
+export type NewTask = components['schemas']['NewTask'];
+export type NoteChange = components['schemas']['NoteChange'];
+export type NoteEntity = components['schemas']['NoteEntity'];
+export type NoteProperties = components['schemas']['NoteProperties'];
+export type Notification = components['schemas']['Notification'];
+export type NotificationKind = components['schemas']['NotificationKind'];
+export type OAuthGrant = components['schemas']['OAuthGrant'];
+export type PhotoAlbum = components['schemas']['PhotoAlbum'];
+export type PhotoDuplicateGroup = components['schemas']['PhotoDuplicateGroup'];
+export type PhotoItem = components['schemas']['PhotoItem'];
+export type PhotosPage = components['schemas']['PhotosPage'];
+export type Picture = components['schemas']['Picture'];
+export type PlaylistEntity = components['schemas']['PlaylistEntity'];
+export type PodcastEntity = components['schemas']['PodcastEntity'];
+export type PodcastMetadata = components['schemas']['PodcastMetadata'];
+export type Priority = components['schemas']['Priority'];
+export type ReadNotificationsRequest = components['schemas']['ReadNotificationsRequest'];
+export type RecentListen = components['schemas']['RecentListen'];
+export type RecordListenRequest = components['schemas']['RecordListenRequest'];
+export type RefreshPodcastResponse = components['schemas']['RefreshPodcastResponse'];
+export type RefreshResult = components['schemas']['RefreshResult'];
+export type RegisterPushDeviceRequest = components['schemas']['RegisterPushDeviceRequest'];
+export type Relation = components['schemas']['Relation'];
+export type RelationType = components['schemas']['RelationType'];
+export type Repeat = components['schemas']['Repeat'];
+export type ResetPasswordRequest = components['schemas']['ResetPasswordRequest'];
+export type RotatePhotoRequest = components['schemas']['RotatePhotoRequest'];
+export type ScheduleItem = components['schemas']['ScheduleItem'];
+export type Scope = components['schemas']['Scope'];
+export type SeasonProgress = components['schemas']['SeasonProgress'];
+export type SeriesChange = components['schemas']['SeriesChange'];
+export type SeriesEntity = components['schemas']['SeriesEntity'];
+export type SeriesEntry = components['schemas']['SeriesEntry'];
+export type SeriesItem = components['schemas']['SeriesItem'];
+export type SeriesKind = components['schemas']['SeriesKind'];
+export type SeriesProperties = components['schemas']['SeriesProperties'];
+export type SeriesView = components['schemas']['SeriesView'];
+export type SessionInfo = components['schemas']['SessionInfo'];
+export type SetBookEditionRequest = components['schemas']['SetBookEditionRequest'];
+export type SetEpisodeDoneRequest = components['schemas']['SetEpisodeDoneRequest'];
+export type SetPlaylistTracksRequest = components['schemas']['SetPlaylistTracksRequest'];
+export type SetSeriesItemsRequest = components['schemas']['SetSeriesItemsRequest'];
+export type Settings = components['schemas']['Settings'];
+export type SettingsChange = components['schemas']['SettingsChange'];
+export type ShowCount = components['schemas']['ShowCount'];
+export type ShowEntity = components['schemas']['ShowEntity'];
+export type ShowMetadata = components['schemas']['ShowMetadata'];
+export type ShowProgressSummary = components['schemas']['ShowProgressSummary'];
+export type SignInRequest = components['schemas']['SignInRequest'];
+export type SignInResponse = components['schemas']['SignInResponse'];
+export type StartUpdateResponse = components['schemas']['StartUpdateResponse'];
+export type StartUploadRequest = components['schemas']['StartUploadRequest'];
+export type StartUploadResponse = components['schemas']['StartUploadResponse'];
+export type StorageMode = components['schemas']['StorageMode'];
+export type Subject = components['schemas']['Subject'];
+export type TotpSetup = components['schemas']['TOTPSetup'];
+export type TaskChange = components['schemas']['TaskChange'];
+export type TaskEntity = components['schemas']['TaskEntity'];
+export type TaskProperties = components['schemas']['TaskProperties'];
+export type Theme = components['schemas']['Theme'];
+export type TitleChange = components['schemas']['TitleChange'];
+export type TitleEntity = components['schemas']['TitleEntity'];
+export type TitleKind = components['schemas']['TitleKind'];
+export type TitleMetadata = components['schemas']['TitleMetadata'];
+export type TitleProperties = components['schemas']['TitleProperties'];
+export type TitleStatus = components['schemas']['TitleStatus'];
+export type TrackChange = components['schemas']['TrackChange'];
+export type TrackEntity = components['schemas']['TrackEntity'];
+export type TrackListenStat = components['schemas']['TrackListenStat'];
+export type TrackMetadata = components['schemas']['TrackMetadata'];
+export type TrackProperties = components['schemas']['TrackProperties'];
+export type UnregisterPushDeviceRequest = components['schemas']['UnregisterPushDeviceRequest'];
+export type UpNextItem = components['schemas']['UpNextItem'];
+export type UpNextSeries = components['schemas']['UpNextSeries'];
+export type UpdateInfo = components['schemas']['UpdateInfo'];
+export type UpdateState = components['schemas']['UpdateState'];
+export type UpdateStatus = components['schemas']['UpdateStatus'];
+export type Uploaded = components['schemas']['Uploaded'];
+export type VerifyTotpRequest = components['schemas']['VerifyTOTPRequest'];
+export type VerifyTotpResponse = components['schemas']['VerifyTOTPResponse'];
 export type $defs = Record<string, never>;
 export interface operations {
     listOAuthGrants: {
@@ -1949,7 +3164,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OAuthGrant"][] | null;
+                    "application/json": components["schemas"]["OAuthGrant"][];
                 };
             };
             /** @description Error */
@@ -2038,7 +3253,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionInfo"][] | null;
+                    "application/json": components["schemas"]["SessionInfo"][];
                 };
             };
             /** @description Error */
@@ -2123,7 +3338,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["APIToken"][] | null;
+                    "application/json": components["schemas"]["APIToken"][];
                 };
             };
             /** @description Error */
@@ -2297,7 +3512,7 @@ export interface operations {
             query?: {
                 entity_id?: string;
                 /** @description Only changes of this kind that haven't been undone. */
-                action?: "created" | "updated" | "deleted";
+                action?: components["schemas"]["Action"];
                 limit?: number;
                 offset?: number;
             };
@@ -2313,7 +3528,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Activity"][] | null;
+                    "application/json": components["schemas"]["Activity"][];
                 };
             };
             /** @description Error */
@@ -2423,7 +3638,7 @@ export interface operations {
             };
         };
     };
-    validateInvite: {
+    checkInvite: {
         parameters: {
             query?: never;
             header?: never;
@@ -2440,7 +3655,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ValidateInviteResponse"];
+                    "application/json": components["schemas"]["CheckInviteResponse"];
                 };
             };
             /** @description Error */
@@ -2585,7 +3800,7 @@ export interface operations {
             };
         };
     };
-    validatePasswordReset: {
+    checkPasswordReset: {
         parameters: {
             query?: never;
             header?: never;
@@ -2602,7 +3817,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ValidatePasswordResetResponse"];
+                    "application/json": components["schemas"]["CheckPasswordResetResponse"];
                 };
             };
             /** @description Error */
@@ -2616,7 +3831,7 @@ export interface operations {
             };
         };
     };
-    authStatus: {
+    getAuthStatus: {
         parameters: {
             query?: never;
             header?: never;
@@ -2666,7 +3881,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entity"];
+                    "application/json": components["schemas"]["BookEntity"];
                 };
             };
             /** @description Error */
@@ -2697,7 +3912,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Edition"][] | null;
+                    "application/json": components["schemas"]["BookEdition"][];
                 };
             };
             /** @description Error */
@@ -2746,9 +3961,9 @@ export interface operations {
     };
     searchCatalog: {
         parameters: {
-            query?: {
-                kind?: string;
-                q?: string;
+            query: {
+                kind: components["schemas"]["TitleKind"];
+                q: string;
             };
             header?: never;
             path?: never;
@@ -2762,7 +3977,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Result"][] | null;
+                    "application/json": components["schemas"]["CatalogTitle"][];
                 };
             };
             /** @description Error */
@@ -2779,11 +3994,12 @@ export interface operations {
     listEntities: {
         parameters: {
             query?: {
-                type?: string;
+                type?: components["schemas"]["EntityType"][];
                 parent_id?: string;
+                /** @description Only items that aren't in a folder. */
                 root_only?: boolean;
-                /** @description Only files of this kind: image, pdf, document, text, video, audio or other. */
-                kind?: string;
+                /** @description Only files of this kind. */
+                kind?: components["schemas"]["FileKind"];
                 /** @description List the newest first, not the last changed. */
                 newest?: boolean;
                 limit?: number;
@@ -2801,7 +4017,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EntitySummary"][] | null;
+                    "application/json": components["schemas"]["Entity"][];
                 };
             };
             /** @description Error */
@@ -2824,7 +4040,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateEntityInput"];
+                "application/json": components["schemas"]["NewEntity"];
             };
         };
         responses: {
@@ -2919,7 +4135,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateEntityInput"];
+                "application/json": components["schemas"]["EntityChange"];
             };
         };
         responses: {
@@ -2943,7 +4159,7 @@ export interface operations {
             };
         };
     };
-    entityLinks: {
+    getEntityLinks: {
         parameters: {
             query?: never;
             header?: never;
@@ -2974,7 +4190,7 @@ export interface operations {
             };
         };
     };
-    entitySeries: {
+    listSeriesOf: {
         parameters: {
             query?: never;
             header?: never;
@@ -2991,7 +4207,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ItemSeriesContext"][] | null;
+                    "application/json": components["schemas"]["ItemSeriesContext"][];
                 };
             };
             /** @description Error */
@@ -3005,7 +4221,7 @@ export interface operations {
             };
         };
     };
-    toggleEpisode: {
+    setEpisodeDone: {
         parameters: {
             query?: never;
             header?: never;
@@ -3016,7 +4232,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ToggleEpisodeRequest"];
+                "application/json": components["schemas"]["SetEpisodeDoneRequest"];
             };
         };
         responses: {
@@ -3026,7 +4242,172 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entity"];
+                    "application/json": components["schemas"]["EpisodeEntity"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    followEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["LiveEvent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportLibrary: {
+        parameters: {
+            query?: {
+                /** @description readable: notes as Markdown and files in folders, to read without Arza. It can't be imported. */
+                format?: "readable";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    downloadFromLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    uploadToLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    uploadFormToLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkUpload"];
                 };
             };
             /** @description Error */
@@ -3057,7 +4438,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FolderContents"][] | null;
+                    "application/json": components["schemas"]["FolderContents"][];
                 };
             };
             /** @description Error */
@@ -3071,7 +4452,185 @@ export interface operations {
             };
         };
     };
-    countShows: {
+    uploadFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    folder_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFileContent: {
+        parameters: {
+            query?: {
+                /** @description Any text that changes with the file: the answer may then be kept forever. */
+                v?: string;
+                /** @description Save it, don't show it. */
+                download?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFilePreview: {
+        parameters: {
+            query?: {
+                /** @description Any text that changes with the file: the answer may then be kept forever. */
+                v?: string;
+                /** @description Save it, don't show it. */
+                download?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getFileThumb: {
+        parameters: {
+            query?: {
+                /** @description Any text that changes with the file: the answer may then be kept forever. */
+                v?: string;
+                /** @description Save it, don't show it. */
+                download?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listShowCounts: {
         parameters: {
             query?: never;
             header?: never;
@@ -3086,7 +4645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ShowCount"][] | null;
+                    "application/json": components["schemas"]["ShowCount"][];
                 };
             };
             /** @description Error */
@@ -3100,7 +4659,7 @@ export interface operations {
             };
         };
     };
-    mediaUpNext: {
+    listUpNext: {
         parameters: {
             query?: never;
             header?: never;
@@ -3115,7 +4674,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UpNextItem"][] | null;
+                    "application/json": components["schemas"]["UpNextItem"][];
                 };
             };
             /** @description Error */
@@ -3129,7 +4688,7 @@ export interface operations {
             };
         };
     };
-    showProgress: {
+    getShowProgress: {
         parameters: {
             query?: never;
             header?: never;
@@ -3160,7 +4719,7 @@ export interface operations {
             };
         };
     };
-    refreshMedia: {
+    refreshTitle: {
         parameters: {
             query?: never;
             header?: never;
@@ -3191,7 +4750,7 @@ export interface operations {
             };
         };
     };
-    recordMusicListen: {
+    recordListen: {
         parameters: {
             query?: never;
             header?: never;
@@ -3200,7 +4759,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RecordMusicListenRequest"];
+                "application/json": components["schemas"]["RecordListenRequest"];
             };
         };
         responses: {
@@ -3222,7 +4781,7 @@ export interface operations {
             };
         };
     };
-    musicStats: {
+    getMusicStats: {
         parameters: {
             query?: {
                 days?: number;
@@ -3268,7 +4827,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Notification"][] | null;
+                    "application/json": components["schemas"]["Notification"][];
                 };
             };
             /** @description Error */
@@ -3347,10 +4906,15 @@ export interface operations {
     listPhotos: {
         parameters: {
             query?: {
+                /** @description Only photos in this folder. */
                 album_id?: string;
+                /** @description Only photos that aren't in an album. */
                 loose?: boolean;
+                /** @description Only starred photos. */
                 favourite?: boolean;
+                /** @description Only photos taken in this year. */
                 year?: number;
+                /** @description The next_cursor of the page before. */
                 cursor?: string;
                 limit?: number;
             };
@@ -3395,7 +4959,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PhotoDuplicateGroup"][] | null;
+                    "application/json": components["schemas"]["PhotoDuplicateGroup"][];
                 };
             };
             /** @description Error */
@@ -3409,7 +4973,7 @@ export interface operations {
             };
         };
     };
-    photosOnThisDay: {
+    listPhotosOnThisDay: {
         parameters: {
             query?: {
                 tz?: string;
@@ -3426,7 +4990,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PhotoItem"][] | null;
+                    "application/json": components["schemas"]["PhotoItem"][];
                 };
             };
             /** @description Error */
@@ -3637,7 +5201,6 @@ export interface operations {
             query?: {
                 source_id?: string;
                 target_id?: string;
-                type?: string;
             };
             header?: never;
             path?: never;
@@ -3666,7 +5229,9 @@ export interface operations {
     listSchedule: {
         parameters: {
             query?: {
+                /** @description The first day, YYYY-MM-DD. Defaults to a week ago. */
                 from?: string;
+                /** @description The last day, YYYY-MM-DD. Defaults to five weeks ahead. */
                 to?: string;
                 /** @description IANA time zone the days are in. Defaults to the time_zone setting. */
                 tz?: string;
@@ -3683,7 +5248,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ScheduleItem"][] | null;
+                    "application/json": components["schemas"]["ScheduleItem"][];
                 };
             };
             /** @description Error */
@@ -3697,11 +5262,11 @@ export interface operations {
             };
         };
     };
-    search: {
+    searchEntities: {
         parameters: {
             query?: {
                 q?: string;
-                type?: string;
+                type?: components["schemas"]["EntityType"][];
                 limit?: number;
             };
             header?: never;
@@ -3716,7 +5281,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EntitySummary"][] | null;
+                    "application/json": components["schemas"]["Entity"][];
                 };
             };
             /** @description Error */
@@ -3733,7 +5298,7 @@ export interface operations {
     listSeries: {
         parameters: {
             query?: {
-                kind?: string;
+                kind?: components["schemas"]["SeriesKind"];
             };
             header?: never;
             path?: never;
@@ -3747,7 +5312,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SeriesView"][] | null;
+                    "application/json": components["schemas"]["SeriesView"][];
                 };
             };
             /** @description Error */
@@ -3778,7 +5343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SeriesDetail"];
+                    "application/json": components["schemas"]["SeriesView"];
                 };
             };
             /** @description Error */
@@ -3813,7 +5378,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SeriesDetail"];
+                    "application/json": components["schemas"]["SeriesView"];
                 };
             };
             /** @description Error */
@@ -3842,9 +5407,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["Settings"];
                 };
             };
             /** @description Error */
@@ -3858,7 +5421,7 @@ export interface operations {
             };
         };
     };
-    updateSetting: {
+    updateSettings: {
         parameters: {
             query?: never;
             header?: never;
@@ -3867,7 +5430,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateSettingRequest"];
+                "application/json": components["schemas"]["SettingsChange"];
             };
         };
         responses: {
@@ -3892,6 +5455,7 @@ export interface operations {
     checkUpdate: {
         parameters: {
             query?: {
+                /** @description Ask now, not from what was found lately. */
                 refresh?: boolean;
             };
             header?: never;
@@ -3920,7 +5484,7 @@ export interface operations {
             };
         };
     };
-    triggerUpdate: {
+    startUpdate: {
         parameters: {
             query?: never;
             header?: never;
@@ -3935,7 +5499,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TriggerUpdateResponse"];
+                    "application/json": components["schemas"]["StartUpdateResponse"];
                 };
             };
             /** @description Error */
@@ -3970,7 +5534,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entity"];
+                    "application/json": components["schemas"]["TaskEntity"];
                 };
             };
             /** @description Error */
@@ -3987,7 +5551,7 @@ export interface operations {
     listTrash: {
         parameters: {
             query?: {
-                type?: string;
+                type?: components["schemas"]["EntityType"][];
                 limit?: number;
                 offset?: number;
             };
@@ -4003,7 +5567,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EntitySummary"][] | null;
+                    "application/json": components["schemas"]["Entity"][];
                 };
             };
             /** @description Error */
@@ -4017,7 +5581,7 @@ export interface operations {
             };
         };
     };
-    restoreTrash: {
+    restoreEntity: {
         parameters: {
             query?: never;
             header?: never;
@@ -4035,35 +5599,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Entity"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    listTypes: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EntityType"][] | null;
                 };
             };
             /** @description Error */
@@ -4156,7 +5691,134 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FinishUploadResponse"];
+                    "application/json": components["schemas"]["Uploaded"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    putUploadPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                part: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Done */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer */
+            "2XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    allowOAuthClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllowOAuthClientRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowOAuthClientResponse"];
                 };
             };
             /** @description Error */

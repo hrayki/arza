@@ -25,7 +25,7 @@ export function MoveToAlbum({
 }) {
   const albums = useAlbums()
   const move = useMovePhotos()
-  const root = albums.data?.folder
+  const root = albums.data?.root_id
   const to = (id: string, title: string) =>
     move.mutate(
       { ids, to: id },

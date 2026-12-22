@@ -1,10 +1,6 @@
 package app.arza.data
 
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -28,10 +24,10 @@ class EntitySyncTest {
         }
     }
 
-    private class Server(var current: EntityDetail) {
+    private class Server(var current: NoteEntity) {
         val sent = mutableListOf<Pair<Edit, Int>>()
 
-        fun patch(edit: Edit, expected: Int): EntityDetail {
+        fun patch(edit: Edit, expected: Int): NoteEntity {
             sent += edit to expected
             if (expected != current.version) throw ApiException(409, """{"title":"Conflict","status":409,"detail":"version conflict"}""")
             current =
@@ -44,8 +40,7 @@ class EntitySyncTest {
         }
     }
 
-    private fun note(version: Int, body: String) =
-        EntityDetail(id = "n1", type = "note", title = "Shopping", body = body, version = version)
+    private fun note(version: Int, body: String) = NoteEntity(id = "n1", title = "Shopping", body = body, version = version)
 
     private fun syncFor(server: Server, drafts: DraftStore = MemoryDrafts()) =
         EntitySync("n1", drafts, send = { e, v -> server.patch(e, v) }, fetch = { server.current })
@@ -123,13 +118,50 @@ class EntitySyncTest {
     }
 
     @Test
+    fun aDraftOfPropertiesTheServerAlreadyHasIsDropped() = runBlocking {
+        val drafts = MemoryDrafts()
+        val task = TaskEntity(id = "t1", version = 4, properties = TaskProperties(priority = Priority.High))
+        drafts.put(
+            "t1",
+            Draft(
+                Edit(
+                    properties =
+                        taskChange {
+                            done = false
+                            dueDate = null
+                            priority = Priority.High
+                        }
+                ),
+                baseVersion = 3,
+            ),
+        )
+        val sync = EntitySync("t1", drafts, send = { _, _ -> error("nothing to send") }, fetch = { task })
+        sync.open(task)
+        assertEquals(SyncState.Saved, sync.state.value)
+        assertNull(drafts.saved["t1"])
+    }
+
+    @Test
+    fun aDraftAnEarlierVersionKeptStillOpensAndIsSent() = runBlocking {
+        val kept = """{"edit":{"properties":{"due_date":null,"priority":"high","repeat_every":2},"clearParent":true},"baseVersion":3}"""
+        val draft = wire.decodeFromString<Draft>(kept)
+        val task = TaskEntity(id = "t1", version = 3, properties = TaskProperties(dueDate = "2026-12-04", dueTime = "18:00"))
+        assertEquals(
+            TaskProperties(dueTime = "18:00", priority = Priority.High, repeatEvery = 2),
+            task.with(draft.edit.properties).properties,
+        )
+        assertEquals(
+            """{"clear_parent":true,"expected_version":3,"properties":{"due_date":null,"priority":"high","repeat_every":2}}""",
+            wire.encodeToString(draft.edit.toChange(draft.baseVersion)),
+        )
+    }
+
+    @Test
     fun clearingAFieldSendsNullAndLaterEditsKeepIt() {
-        val first = Edit(properties = buildJsonObject { put("due_date", JsonNull) })
-        val merged = first.then(Edit(properties = buildJsonObject { put("priority", "high") }))
-        assertEquals(JsonNull, merged.properties!!["due_date"])
-        assertEquals(JsonPrimitive("high"), merged.properties!!["priority"])
-        val payload = Api.entityPatch(properties = merged.properties, expectedVersion = 2)
-        assertEquals(JsonNull, (payload["properties"] as kotlinx.serialization.json.JsonObject)["due_date"])
-        assertEquals(JsonPrimitive(2), payload["expected_version"])
+        val merged = Edit(properties = taskChange { dueDate = null }).then(Edit(properties = taskChange { priority = Priority.High }))
+        assertEquals(
+            """{"expected_version":2,"properties":{"due_date":null,"priority":"high"}}""",
+            wire.encodeToString(merged.toChange(expectedVersion = 2)),
+        )
     }
 }

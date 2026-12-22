@@ -2,10 +2,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import { Download, Loader2, Upload, X } from "lucide-react"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
-import { ApiError } from "@/api/client"
+import { ApiError, apiUrl } from "@/api/client"
+import type { ImportResult } from "@/api/schema"
 import { Button } from "@/components/ui/button"
-
-type Imported = { imported: number; already_here: number; left_out: { count: number; what: string }[] }
 
 const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"}`
 
@@ -13,7 +12,7 @@ const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"
 export function ImportExport() {
   const qc = useQueryClient()
   const [uploading, setUploading] = useState<number | null>(null)
-  const [done, setDone] = useState<Imported | null>(null)
+  const [done, setDone] = useState<ImportResult | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const xhr = useRef<XMLHttpRequest | null>(null)
 
@@ -21,10 +20,10 @@ export function ImportExport() {
     setUploading(0)
     setDone(null)
     // XMLHttpRequest rather than fetch: an export can take minutes to send, and only it reports how far it got.
-    const res = await new Promise<{ status: number; body: ReturnType<typeof JSON.parse> } | "cancelled" | null>((resolve) => {
+    const sent = new Promise<ImportResult | undefined>((resolve, reject) => {
       const r = new XMLHttpRequest()
       xhr.current = r
-      r.open("POST", "/api/v1/import")
+      r.open("POST", apiUrl("/api/v1/import", {}))
       r.withCredentials = true
       r.setRequestHeader("Content-Type", "application/zip")
       r.upload.onprogress = (e) => e.lengthComputable && setUploading(e.loaded / e.total)
@@ -35,25 +34,24 @@ export function ImportExport() {
         } catch {
           /* not JSON */
         }
-        resolve({ status: r.status, body })
+        if (r.status < 300) resolve(body)
+        else reject(new ApiError(r.status, body))
       }
-      r.onerror = () => resolve(null)
-      r.onabort = () => resolve("cancelled")
+      r.onerror = () => reject(new Error("The upload was interrupted"))
+      r.onabort = () => resolve(undefined)
       r.send(file)
     })
-    xhr.current = null
-    setUploading(null)
-    if (res === "cancelled") return
-    if (!res) {
-      toast.error("The upload was interrupted")
-      return
+    try {
+      const result = await sent
+      if (!result) return
+      setDone(result)
+      void qc.invalidateQueries()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The upload was interrupted")
+    } finally {
+      xhr.current = null
+      setUploading(null)
     }
-    if (res.status >= 300) {
-      toast.error(new ApiError(res.status, res.body).message)
-      return
-    }
-    setDone(res.body as Imported)
-    qc.invalidateQueries()
   }
 
   return (
@@ -87,7 +85,7 @@ export function ImportExport() {
           </>
         )}
         <Button asChild variant="outline" title="Everything in one zip that another Arza can import">
-          <a href="/api/v1/export" download>
+          <a href={apiUrl("/api/v1/export", {})} download>
             <Download /> Export backup
           </a>
         </Button>
@@ -96,7 +94,7 @@ export function ImportExport() {
           variant="outline"
           title="Notes as Markdown, files under their own names, and calendar.ics. It can't be imported again."
         >
-          <a href="/api/v1/export?format=readable" download>
+          <a href={apiUrl("/api/v1/export", {}, { format: "readable" })} download>
             <Download /> Export readable
           </a>
         </Button>

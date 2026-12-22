@@ -76,7 +76,7 @@ func TestAIEditsATextFileWithoutLosingAChange(t *testing.T) {
 	if _, err := svc.ReadFileText(ai, f.ID, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := svc.Search(userCtx("dev"), "gamma", []string{"file"}, 5); err != nil || len(res) != 1 {
+	if res, err := svc.Search(userCtx("dev"), "gamma", []domain.Type{"file"}, 5); err != nil || len(res) != 1 {
 		t.Fatalf("search doesn't find the restored text: %+v %v", res, err)
 	}
 
@@ -207,7 +207,7 @@ func TestTheOwnerSeesEveryAddressAnAIChose(t *testing.T) {
 	if got := fetched(aiCtx("Another AI")); got != nil {
 		t.Errorf("an AI client reads which addresses were fetched: %v", got)
 	}
-	articles, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []string{"article"}})
+	articles, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []domain.Type{"article"}})
 	if err != nil || len(articles) != 1 {
 		t.Errorf("one article added with two tracking links is kept %d times: %v", len(articles), err)
 	}
@@ -217,7 +217,7 @@ func TestAFileIsMadeAndLinkedOrNotMade(t *testing.T) {
 	o, cookies := newOwnerServer(t)
 	ai := o.mcp(o.token(cookies, "write"))
 	count := func() int {
-		files, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []string{"file"}})
+		files, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []domain.Type{"file"}})
 		if err != nil {
 			t.Fatal(err)
 		}

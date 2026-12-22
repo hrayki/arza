@@ -1,326 +1,80 @@
 package domain
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
-	"regexp"
+	"maps"
+	"reflect"
 	"slices"
-	"sort"
 	"strings"
-	"time"
-
-	"github.com/google/uuid"
 )
-
-type FieldKind string
-
-const (
-	KindText    FieldKind = "text"
-	KindNumber  FieldKind = "number"
-	KindInteger FieldKind = "integer"
-	KindBool    FieldKind = "boolean"
-	KindDate    FieldKind = "date"
-	KindInstant FieldKind = "instant"
-	KindEnum    FieldKind = "enum"
-	KindRef     FieldKind = "ref"
-)
-
-type Field struct {
-	Key         string    `json:"key"`
-	Label       string    `json:"label"`
-	Kind        FieldKind `json:"kind"`
-	Description string    `json:"description"`
-	Options     []string  `json:"options,omitempty"`
-	Targets     []string  `json:"targets,omitempty"`
-	Min         *float64  `json:"min,omitempty"`
-}
 
 type EntityType struct {
-	Name        string   `json:"name"`
-	Label       string   `json:"label"`
-	Description string   `json:"description"`
-	HasBody     bool     `json:"has_body"`
-	ParentTypes []string `json:"parent_types"`
-	Fields      []Field  `json:"fields"`
-	Managed     bool     `json:"managed,omitempty"`
-	normalize   func(props map[string]any) error
+	Name        Type    `json:"name"`
+	Description string  `json:"description"`
+	HasBody     bool    `json:"has_body"`
+	ParentTypes []Type  `json:"parent_types,omitempty"`
+	Fields      []Field `json:"fields,omitempty"`
+	Managed     bool    `json:"managed,omitempty"`
+	Properties  *Shape  `json:"-"`
+	Metadata    *Shape  `json:"-"`
+	settle      func(props map[string]any) error
 }
 
-func (t *EntityType) Field(key string) (Field, bool) {
-	for _, f := range t.Fields {
-		if f.Key == key {
-			return f, true
+type settles interface{ settle() error }
+
+func describe[P, M any](t EntityType) *EntityType {
+	t.Properties, t.Metadata = ShapeOf(reflect.TypeFor[P]()), ShapeOf(reflect.TypeFor[M]())
+	t.Fields = t.Properties.Fields
+	if _, ok := any(new(P)).(settles); ok {
+		t.settle = func(props map[string]any) error {
+			p := Read[P](props)
+			if err := any(&p).(settles).settle(); err != nil {
+				return err
+			}
+			Write(props, p)
+			return nil
 		}
 	}
-	return Field{}, false
+	return &t
 }
-
-func (t *EntityType) fieldKeys() []string {
-	keys := make([]string, len(t.Fields))
-	for i, f := range t.Fields {
-		keys[i] = f.Key
-	}
-	return keys
-}
-
-var MediaStatusOptions = []string{"want", "in_progress", "done", "dropped"}
-
-var mediaStatusField = Field{
-	Key: "status", Label: "Status", Kind: KindEnum, Options: MediaStatusOptions,
-	Description: "Where you are with it: want, in_progress, done, or dropped.",
-}
-
-var registry = []*EntityType{
-	{
-		Name:        "folder",
-		Label:       "Folder",
-		Description: "A folder for notes and other folders.",
-		ParentTypes: []string{"folder"},
-		Fields:      []Field{},
-	},
-	{
-		Name:        "note",
-		Label:       "Note",
-		Description: "Free-form markdown note. Link to any item with [Title](arza:<id>). Supports KaTeX math.",
-		HasBody:     true,
-		ParentTypes: []string{"folder"},
-		Fields: []Field{
-			{Key: "pinned", Label: "Pinned", Kind: KindBool, Description: "Pin this note to the top (e.g. a context note)."},
-		},
-	},
-	{
-		Name:        "event",
-		Label:       "Calendar event",
-		Description: "Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "start", Label: "Start", Kind: KindInstant, Description: "Start time, RFC 3339 with offset."},
-			{Key: "end", Label: "End", Kind: KindInstant, Description: "End time. Defaults to one hour after start."},
-			{Key: "all_day", Label: "All day", Kind: KindBool, Description: "True for all-day events."},
-			{Key: "start_date", Label: "Start date", Kind: KindDate, Description: "First day of an all-day event, YYYY-MM-DD."},
-			{Key: "end_date", Label: "End date", Kind: KindDate, Description: "Last day (inclusive) of an all-day event."},
-			{Key: "location", Label: "Location", Kind: KindText, Description: "Where it happens."},
-			{Key: "repeat", Label: "Repeat", Kind: KindEnum, Options: RepeatOptions, Description: "daily, weekly, monthly, or yearly."},
-			{Key: "repeat_every", Label: "Repeat every", Kind: KindInteger, Description: "Interval for repeat. Defaults to 1."},
-			{Key: "repeat_until", Label: "Repeat until", Kind: KindDate, Description: "Last occurrence date (inclusive)."},
-		},
-		normalize: normalizeEvent,
-	},
-	{
-		Name:        "task",
-		Label:       "Task",
-		Description: "A to-do or reminder, with optional due_date, due_time (triggers reminder notification), priority, and repeat.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "done", Label: "Done", Kind: KindBool, Description: "True once completed."},
-			{Key: "completed_at", Label: "Completed at", Kind: KindInstant, Description: "When it was completed."},
-			{Key: "due_date", Label: "Due date", Kind: KindDate, Description: "Due date YYYY-MM-DD. Omit for someday."},
-			{Key: "due_time", Label: "Due time", Kind: KindText, Description: "Local time HH:MM (24h) on due_date; triggers a reminder."},
-			{Key: "priority", Label: "Priority", Kind: KindEnum, Options: []string{"low", "medium", "high"}, Description: "Priority level."},
-			{Key: "repeat", Label: "Repeat", Kind: KindEnum, Options: RepeatOptions, Description: "daily, weekly, monthly, or yearly."},
-			{Key: "repeat_every", Label: "Repeat every", Kind: KindInteger, Description: "Interval for repeat. Defaults to 1."},
-			{Key: "repeat_until", Label: "Repeat until", Kind: KindDate, Description: "Last date it may recur on."},
-			{Key: "time_zone", Label: "Time zone", Kind: KindText, Description: "IANA time zone for due_date and due_time."},
-		},
-		normalize: normalizeTask,
-	},
-	{
-		Name:        "file",
-		Label:       "File",
-		Description: "An uploaded file: document, photo, audio, video, or archive. Created by uploading.",
-		HasBody:     false,
-		ParentTypes: []string{"file_folder"},
-		Fields: []Field{
-			{Key: "favourite", Label: "Favourite", Kind: KindBool, Description: "Starred photo or file."},
-		},
-		Managed: true,
-	},
-	{
-		Name:        "file_folder",
-		Label:       "Files folder",
-		Description: "A folder in Files. Music and Photos are built-in folders.",
-		ParentTypes: []string{"file_folder"},
-		Fields:      []Field{},
-	},
-	{
-		Name:        "movie",
-		Label:       "Movie",
-		Description: "A film in your library.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields:      []Field{mediaStatusField},
-	},
-	{
-		Name:        "show",
-		Label:       "TV show",
-		Description: "A TV series with child episodes tracking progress.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields:      []Field{mediaStatusField},
-	},
-	{
-		Name:        "book",
-		Label:       "Book",
-		Description: "A book in your library.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields: []Field{
-			mediaStatusField,
-			{Key: "current_page", Label: "Current page", Kind: KindInteger, Min: ptr(0), Description: "Current reading page."},
-			{Key: "edition_id", Label: "Edition", Kind: KindText, Description: "Open Library edition id."},
-		},
-	},
-	{
-		Name:        "game",
-		Label:       "Game",
-		Description: "A video game in your library. Link mod archives or notes to it.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields: []Field{
-			mediaStatusField,
-			{Key: "platform", Label: "Platform", Kind: KindText, Description: "Platform you play it on (e.g. PC, Switch)."},
-		},
-	},
-	{
-		Name:        "podcast",
-		Label:       "Podcast",
-		Description: "A podcast show with child episodes tracking progress.",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields:      []Field{mediaStatusField},
-	},
-	{
-		Name:        "article",
-		Label:       "Article",
-		Description: "A saved web article or essay.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields:      []Field{mediaStatusField},
-	},
-	{
-		Name:        "episode",
-		Label:       "Episode",
-		Description: "An episode of a TV show or podcast.",
-		HasBody:     true,
-		ParentTypes: []string{"show", "podcast"},
-		Fields: []Field{
-			{Key: "season", Label: "Season", Kind: KindInteger, Min: ptr(0), Description: "Season number; 0 for specials."},
-			{Key: "number", Label: "Episode", Kind: KindInteger, Min: ptr(0), Description: "Episode number."},
-			{Key: "done", Label: "Done", Kind: KindBool, Description: "True once watched or listened."},
-		},
-	},
-	{
-		Name:        "series",
-		Label:       "Series",
-		Description: "An ordered series or multi-volume set of titles of the same media kind (e.g. a book series or film franchise).",
-		HasBody:     false,
-		ParentTypes: []string{},
-		Fields: []Field{
-			{Key: "kind", Label: "Kind", Kind: KindEnum, Options: SeriesKinds, Description: "Media kind held by this series: book, movie, show, game, or podcast."},
-			{Key: "collapse", Label: "Collapse on shelf", Kind: KindBool, Description: "When true, member titles collapse into one stacked series card on the shelf."},
-		},
-		normalize: normalizeSeries,
-	},
-	{
-		Name:        "album",
-		Label:       "Album",
-		Description: "An album in your music library.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Managed:     true,
-		Fields: []Field{
-			{Key: "artist", Label: "Artist", Kind: KindRef, Targets: []string{"artist"}, Description: "Id of the album's artist."},
-		},
-	},
-	{
-		Name:        "track",
-		Label:       "Track",
-		Description: "An audio track in your Music folder.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Managed:     true,
-		Fields: []Field{
-			{Key: "artist", Label: "Artist", Kind: KindRef, Targets: []string{"artist"}, Description: "Track artist id."},
-			{Key: "album", Label: "Album", Kind: KindRef, Targets: []string{"album"}, Description: "Track album id."},
-			{Key: "track_number", Label: "Track", Kind: KindInteger, Min: ptr(0), Description: "Track number."},
-			{Key: "disc_number", Label: "Disc", Kind: KindInteger, Min: ptr(0), Description: "Disc number."},
-			{Key: "duration", Label: "Length", Kind: KindNumber, Min: ptr(0), Description: "Length in seconds."},
-			{Key: "year", Label: "Year", Kind: KindInteger, Description: "Release year."},
-			{Key: "genre", Label: "Genre", Kind: KindText, Description: "Genre."},
-			{Key: "file", Label: "File", Kind: KindRef, Targets: []string{"file"}, Description: "Audio file entity id."},
-		},
-	},
-	{
-		Name:        "artist",
-		Label:       "Artist",
-		Description: "A musician or band in your music library.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields:      []Field{},
-	},
-	{
-		Name:        "playlist",
-		Label:       "Playlist",
-		Description: "An ordered playlist of tracks.",
-		HasBody:     true,
-		ParentTypes: []string{},
-		Fields:      []Field{},
-	},
-}
-
-func ptr(f float64) *float64 { return &f }
 
 func Types() []*EntityType { return registry }
 
-func LookupType(name string) (*EntityType, error) {
+func LookupType(name Type) (*EntityType, error) {
 	for _, t := range registry {
 		if t.Name == name {
 			return t, nil
 		}
 	}
-	names := make([]string, len(registry))
-	for i, t := range registry {
-		names[i] = t.Name
-	}
-	return nil, Invalid("type", "unknown type %q (known types: %s)", name, strings.Join(names, ", "))
+	return nil, Invalid("type", "unknown type %q (known types: %s)", name, strings.Join(name.Values(), ", "))
 }
 
+func (t *EntityType) AllowsParent(parent Type) bool { return slices.Contains(t.ParentTypes, parent) }
+
 func (t *EntityType) ApplyProperties(current, patch map[string]any) (map[string]any, error) {
-	merged := make(map[string]any, len(current)+len(patch))
-	for k, v := range current {
-		merged[k] = v
-	}
-	keys := make([]string, 0, len(patch))
-	for k := range patch {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		v := patch[k]
-		f, ok := t.Field(k)
+	merged := map[string]any{}
+	maps.Copy(merged, current)
+	for _, k := range sortedKeys(patch) {
+		f, ok := t.Properties.Field(k)
 		if !ok {
 			allowed := "none"
 			if len(t.Fields) > 0 {
-				allowed = strings.Join(t.fieldKeys(), ", ")
+				allowed = strings.Join(t.Properties.keys(), ", ")
 			}
 			return nil, Invalid("properties."+k, "unknown property for type %s (allowed: %s)", t.Name, allowed)
 		}
-		if v == nil {
+		if patch[k] == nil {
 			delete(merged, k)
 			continue
 		}
-		nv, err := normalizeValue(f, v)
+		v, err := f.check(patch[k])
 		if err != nil {
 			return nil, err
 		}
-		merged[k] = nv
+		merged[k] = v
 	}
-	if t.normalize != nil {
-		if err := t.normalize(merged); err != nil {
+	if t.settle != nil {
+		if err := t.settle(merged); err != nil {
 			return nil, err
 		}
 	}
@@ -333,21 +87,21 @@ func (t *EntityType) Accept(props map[string]any) (kept map[string]any, dropped 
 		if value == nil {
 			continue
 		}
-		f, known := t.Field(key)
+		f, known := t.Properties.Field(key)
 		if !known {
 			dropped = append(dropped, key)
 			continue
 		}
-		v, err := normalizeValue(f, value)
+		v, err := f.check(value)
 		if err != nil {
 			dropped = append(dropped, key)
 			continue
 		}
 		kept[key] = v
 	}
-	for t.normalize != nil {
+	for t.settle != nil {
 		var wrong *ValidationError
-		if !errors.As(t.normalize(kept), &wrong) {
+		if !errors.As(t.settle(kept), &wrong) {
 			break
 		}
 		key := strings.TrimPrefix(wrong.Field, "properties.")
@@ -357,11 +111,37 @@ func (t *EntityType) Accept(props map[string]any) (kept map[string]any, dropped 
 		delete(kept, key)
 		dropped = append(dropped, key)
 	}
-	sort.Strings(dropped)
+	slices.Sort(dropped)
 	return kept, dropped
 }
 
-func RefFields(typ string) []Field {
+func (t *EntityType) CleanMetadata(md map[string]any) (dropped int) {
+	for _, f := range t.Metadata.Fields {
+		value := md[f.Key]
+		if value == nil {
+			continue
+		}
+		if kept, ok := f.learned(value); ok {
+			md[f.Key] = kept
+		} else {
+			delete(md, f.Key)
+			dropped++
+		}
+	}
+	return dropped
+}
+
+func (t *EntityType) KnownProperties(props map[string]any) map[string]any {
+	known := make(map[string]any, len(props))
+	for k, v := range props {
+		if _, ok := t.Properties.Field(k); ok {
+			known[k] = v
+		}
+	}
+	return known
+}
+
+func RefFields(typ Type) []Field {
 	t, err := LookupType(typ)
 	if err != nil {
 		return nil
@@ -373,261 +153,4 @@ func RefFields(typ string) []Field {
 		}
 	}
 	return refs
-}
-
-func (t *EntityType) KnownProperties(props map[string]any) map[string]any {
-	known := make(map[string]any, len(props))
-	for k, v := range props {
-		if _, ok := t.Field(k); ok {
-			known[k] = v
-		}
-	}
-	return known
-}
-
-func (t *EntityType) AllowsParent(parentType string) bool {
-	return slices.Contains(t.ParentTypes, parentType)
-}
-
-const instantLayout = "2006-01-02T15:04:05Z"
-const dateLayout = "2006-01-02"
-
-func normalizeMediaStatus(s string) string {
-	switch s {
-	case "want_to_watch", "want_to_read", "want_to_listen", "want_to_play":
-		return "want"
-	case "watching", "reading", "listening", "playing":
-		return "in_progress"
-	case "finished":
-		return "done"
-	case "stopped", "paused":
-		return "dropped"
-	default:
-		return s
-	}
-}
-
-func normalizeValue(f Field, v any) (any, error) {
-	field := "properties." + f.Key
-	switch f.Kind {
-	case KindText:
-		s, ok := v.(string)
-		if !ok {
-			return nil, Invalid(field, "expected a string")
-		}
-		return s, nil
-	case KindNumber, KindInteger:
-		n, ok := toFloat(v)
-		if !ok {
-			return nil, Invalid(field, "expected a number")
-		}
-		if f.Kind == KindInteger && n != math.Trunc(n) {
-			return nil, Invalid(field, "expected a whole number")
-		}
-		if f.Min != nil && n < *f.Min {
-			return nil, Invalid(field, "must be at least %v", *f.Min)
-		}
-		return n, nil
-	case KindBool:
-		b, ok := v.(bool)
-		if !ok {
-			return nil, Invalid(field, "expected true or false")
-		}
-		return b, nil
-	case KindDate:
-		s, ok := v.(string)
-		if !ok {
-			return nil, Invalid(field, "expected a date string YYYY-MM-DD")
-		}
-		d, err := time.Parse(dateLayout, s)
-		if err != nil {
-			return nil, Invalid(field, "expected a date string YYYY-MM-DD, got %q", s)
-		}
-		return d.Format(dateLayout), nil
-	case KindInstant:
-		s, ok := v.(string)
-		if !ok {
-			return nil, Invalid(field, "expected an RFC 3339 timestamp")
-		}
-		ts, err := time.Parse(time.RFC3339, s)
-		if err != nil {
-			return nil, Invalid(field, "expected an RFC 3339 timestamp, got %q", s)
-		}
-		return ts.UTC().Truncate(time.Second).Format(instantLayout), nil
-	case KindEnum:
-		s, ok := v.(string)
-		if ok && f.Key == "status" && slices.Contains(f.Options, "in_progress") {
-			s = normalizeMediaStatus(s)
-		}
-		if !ok || !slices.Contains(f.Options, s) {
-			return nil, Invalid(field, "expected one of: %s", strings.Join(f.Options, ", "))
-		}
-		return s, nil
-	case KindRef:
-		s, ok := v.(string)
-		if !ok {
-			return nil, Invalid(field, "expected the id of: %s", strings.Join(f.Targets, ", "))
-		}
-		id, err := uuid.Parse(BareID(s))
-		if err != nil {
-			return nil, Invalid(field, "expected the id of: %s, got %q", strings.Join(f.Targets, ", "), s)
-		}
-		return id.String(), nil
-	}
-	return nil, fmt.Errorf("field %s: unhandled kind %s", f.Key, f.Kind)
-}
-
-func toFloat(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case float32:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	}
-	return 0, false
-}
-
-var RepeatOptions = []string{"daily", "weekly", "monthly", "yearly"}
-var timeOfDay = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
-
-func normalizeEvent(p map[string]any) error {
-	if err := normalizeTiming(p); err != nil {
-		return err
-	}
-	return normalizeRepeat(p)
-}
-
-const westernmost = 12 * time.Hour
-
-func text(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-func normalizeRepeat(p map[string]any) error {
-	if _, ok := p["repeat"]; !ok {
-		delete(p, "repeat_every")
-		delete(p, "repeat_until")
-		return nil
-	}
-	every, ok := p["repeat_every"].(float64)
-	if !ok {
-		every = 1
-	}
-	if every < 1 || every > 366 {
-		return Invalid("properties.repeat_every", "must be between 1 and 366")
-	}
-	p["repeat_every"] = every
-	if until, ok := p["repeat_until"].(string); ok {
-		first, _ := p["start_date"].(string)
-		if start, err := time.Parse(instantLayout, text(p["start"])); err == nil {
-			first = start.Add(-westernmost).Format(dateLayout)
-		}
-		if first != "" && until < first {
-			return Invalid("properties.repeat_until", "must not be before the first occurrence")
-		}
-	}
-	return nil
-}
-
-func normalizeTiming(p map[string]any) error {
-	allDay, _ := p["all_day"].(bool)
-	if allDay {
-		delete(p, "start")
-		delete(p, "end")
-		start, ok := p["start_date"].(string)
-		if !ok {
-			return Invalid("properties.start_date", "required for all-day events")
-		}
-		end, ok := p["end_date"].(string)
-		if !ok {
-			end = start
-			p["end_date"] = end
-		}
-		if end < start {
-			return Invalid("properties.end_date", "must not be before start_date")
-		}
-		return nil
-	}
-	delete(p, "all_day")
-	delete(p, "start_date")
-	delete(p, "end_date")
-	start, ok := p["start"].(string)
-	if !ok {
-		return Invalid("properties.start", "required for timed events (or set all_day with start_date)")
-	}
-	end, ok := p["end"].(string)
-	if !ok {
-		st, _ := time.Parse(instantLayout, start)
-		end = st.Add(time.Hour).Format(instantLayout)
-		p["end"] = end
-	}
-	if end < start {
-		return Invalid("properties.end", "must not be before start")
-	}
-	return nil
-}
-
-func normalizeTask(p map[string]any) error {
-	if t, ok := p["due_time"].(string); ok {
-		if !timeOfDay.MatchString(t) {
-			return Invalid("properties.due_time", "expected HH:MM (24h), got %q", t)
-		}
-		if _, ok := p["due_date"]; !ok {
-			return Invalid("properties.due_time", "needs a due_date")
-		}
-	}
-	if tz, ok := p["time_zone"].(string); ok {
-		tz = strings.TrimSpace(tz)
-		if tz == "" {
-			delete(p, "time_zone")
-		} else if _, err := time.LoadLocation(tz); err != nil {
-			return Invalid("properties.time_zone", "unknown time zone %q", tz)
-		} else {
-			p["time_zone"] = tz
-		}
-	}
-	if done, _ := p["done"].(bool); !done {
-		delete(p, "done")
-		delete(p, "completed_at")
-	}
-	if _, repeats := p["repeat"].(string); !repeats {
-		delete(p, "repeat_every")
-		delete(p, "repeat_until")
-		return nil
-	}
-	due, hasDue := p["due_date"].(string)
-	if !hasDue {
-		return Invalid("properties.repeat", "a repeating task needs a due_date")
-	}
-	every, ok := p["repeat_every"].(float64)
-	if !ok {
-		every = 1
-	}
-	if every < 1 || every > 366 {
-		return Invalid("properties.repeat_every", "must be between 1 and 366")
-	}
-	p["repeat_every"] = every
-	if until, ok := p["repeat_until"].(string); ok && until < due {
-		return Invalid("properties.repeat_until", "must not be before due_date")
-	}
-	return nil
-}
-
-func normalizeSeries(p map[string]any) error {
-	k, _ := p["kind"].(string)
-	if !slices.Contains(SeriesKinds, k) {
-		return Invalid("properties.kind", "series kind is required (book, movie, show, game, or podcast)")
-	}
-	if collapse, _ := p["collapse"].(bool); !collapse {
-		delete(p, "collapse")
-	}
-	return nil
 }

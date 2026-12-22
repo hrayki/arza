@@ -57,12 +57,12 @@ func ReasonOf(err error) Reason {
 }
 
 type HoldsHiddenError struct {
-	Type string
+	Type Type
 }
 
 func (e *HoldsHiddenError) Error() string {
 	what := "item"
-	if e.Type == "folder" || e.Type == "file_folder" {
+	if e.Type == TypeFolder || e.Type == TypeFileFolder {
 		what = "folder"
 	}
 	return "this can't be done, because the " + what + " holds something you have no access to"

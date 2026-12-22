@@ -82,16 +82,16 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	token := o.token(cookies, "write")
 	ai := o.mcp(token)
 
-	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"key": "allow_ai_updates", "value": true}, nil, token); got != http.StatusForbidden {
+	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"allow_ai_updates": true}, nil, token); got != http.StatusForbidden {
 		t.Fatalf("AI token PATCH allow_ai_updates: %d, want 403", got)
 	}
-	if _, isErr := callTool(t, ai, "change_setting", map[string]any{"key": "allow_ai_updates", "value": true}); !isErr {
+	if _, isErr := callTool(t, ai, "change_setting", map[string]any{"allow_ai_updates": true}); !isErr {
 		t.Fatal("change_setting turned on allow_ai_updates for an AI")
 	}
-	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"key": "allow_ai_updates", "value": true}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
+	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"allow_ai_updates": true}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
 		t.Fatalf("owner couldn't turn it on: %d", got)
 	}
-	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"key": "allow_ai_updates", "value": false}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
+	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"allow_ai_updates": false}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
 		t.Fatalf("owner couldn't turn it off: %d", got)
 	}
 	acts, err := o.svc.ListActivity(userCtx("dev"), nil, domain.ActionUpdated, 1, 0)
@@ -116,7 +116,7 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 		t.Fatalf("the update started while it is off: %+v %v", acts, err)
 	}
 
-	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"key": "allow_ai_updates", "value": true}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
+	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"allow_ai_updates": true}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
 		t.Fatalf("owner couldn't turn it on: %d", got)
 	}
 	if text, isErr := callTool(t, ai, "apply_update", nil); isErr {

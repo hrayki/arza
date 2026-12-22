@@ -50,7 +50,7 @@ func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
 func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 	svc, _ := newTestService(t)
 	ctx, actx := userCtx("owner"), aiCtx("Claude")
-	insert := func(typ, title string, md map[string]any, locked bool) *domain.Entity {
+	insert := func(typ domain.Type, title string, md map[string]any, locked bool) *domain.Entity {
 		t.Helper()
 		body := ""
 		e := &domain.Entity{Type: typ, Title: title, Body: &body, Metadata: md, Locked: locked}
@@ -106,7 +106,7 @@ func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.ChangeSeries(ctx, ser.ID, service.SeriesChange{Add: []service.SeriesEntryInput{{ID: mort.ID}}}); err != nil {
+	if _, err := svc.ChangeSeries(ctx, ser.ID, service.SeriesChange{Add: []service.SeriesEntry{{ID: mort.ID}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ids(ctx, "discworld"); len(got) != 2 || got[0] != ser.ID || got[1] != mort.ID {

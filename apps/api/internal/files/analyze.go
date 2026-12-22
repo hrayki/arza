@@ -27,6 +27,8 @@ import (
 	xdraw "golang.org/x/image/draw"
 	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
 const (
@@ -52,7 +54,7 @@ func decodeImage(data []byte) (image.Image, error) {
 }
 
 type Result struct {
-	Kind     string
+	Kind     domain.FileKind
 	Width    int
 	Height   int
 	Pages    int
@@ -65,39 +67,39 @@ type Result struct {
 	Tags     map[string]string
 }
 
-func KindOf(mime, name string) string {
+func KindOf(mime, name string) domain.FileKind {
 	ext := strings.ToLower(filepath.Ext(name))
 	switch {
 	case strings.HasPrefix(mime, "image/") || ext == ".heic" || ext == ".heif" || ext == ".svg":
-		return "image"
+		return domain.FileImage
 	case mime == "application/pdf" || ext == ".pdf":
-		return "pdf"
+		return domain.FilePDF
 	case strings.HasPrefix(mime, "video/"):
-		return "video"
+		return domain.FileVideo
 	case strings.HasPrefix(mime, "audio/") || ext == ".mp3" || ext == ".flac" || ext == ".ogg" || ext == ".opus" || ext == ".m4a" || ext == ".wav":
-		return "audio"
+		return domain.FileAudio
 	case ext == ".docx" || ext == ".pptx" || ext == ".xlsx" || ext == ".odt" || ext == ".epub":
-		return "document"
+		return domain.FileDocument
 	case strings.HasPrefix(mime, "text/") || ext == ".md" || ext == ".txt" || ext == ".csv" || ext == ".json" || ext == ".log":
-		return "text"
+		return domain.FileText
 	}
-	return "other"
+	return domain.FileOther
 }
 
 func Analyze(ctx context.Context, path, mime, name string, ownersZone *time.Location) (Result, error) {
 	r := Result{Kind: KindOf(mime, name)}
 	var err error
 	switch r.Kind {
-	case "image":
+	case domain.FileImage:
 		var data []byte
 		if data, err = readHead(path, maxImage+1); err == nil && len(data) <= maxImage {
 			err = analyzeImage(ctx, data, name, ownersZone, &r)
 		}
-	case "pdf":
+	case domain.FilePDF:
 		err = analyzePDF(ctx, path, &r)
-	case "video", "audio":
+	case domain.FileVideo, domain.FileAudio:
 		err = analyzeMedia(ctx, path, &r)
-	case "document":
+	case domain.FileDocument:
 		var text string
 		if strings.EqualFold(filepath.Ext(name), ".epub") {
 			text, err = epubText(path)
@@ -107,7 +109,7 @@ func Analyze(ctx context.Context, path, mime, name string, ownersZone *time.Loca
 		if err == nil {
 			r.Text = clipText(text)
 		}
-	case "text":
+	case domain.FileText:
 		var data []byte
 		data, err = readHead(path, 4*MaxText)
 		for i := 0; i < 3 && len(data) > 0 && !utf8.Valid(data); i++ {
@@ -413,7 +415,7 @@ func analyzeMedia(ctx context.Context, path string, r *Result) error {
 		return errors.Join(failed...)
 	}
 	width, args := CoverWidth, []string{"-v", "error", "-i", path, "-an", "-map", "0:v:0", "-frames:v", "1"}
-	if r.Kind == "video" {
+	if r.Kind == domain.FileVideo {
 		at := "1"
 		if r.Duration > 0 && r.Duration < 2 {
 			at = "0"
@@ -424,7 +426,7 @@ func analyzeMedia(ctx context.Context, path string, r *Result) error {
 		return append(args, "-vf", "scale="+strconv.Itoa(width)+":-2", "-y", out)
 	})
 	r.Thumb = thumb
-	if r.Kind == "audio" && !MayPass(err) {
+	if r.Kind == domain.FileAudio && !MayPass(err) {
 		err = nil
 	}
 	return errors.Join(append(failed, err)...)
@@ -459,7 +461,7 @@ func probeMedia(ctx context.Context, path string, r *Result) error {
 			r.Width, r.Height = st.Width, st.Height
 		}
 	}
-	if r.Kind != "audio" {
+	if r.Kind != domain.FileAudio {
 		return nil
 	}
 	addTags(r, probe.Format.Tags)

@@ -3,6 +3,7 @@ package service
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -53,20 +55,18 @@ func (s *Service) RecordListen(ctx context.Context, trackID uuid.UUID, durationS
 		if err != nil {
 			return err
 		}
-		if e.Type != "track" {
+		if e.Type != domain.TypeTrack {
 			return domain.Invalid("track_id", "not a track")
 		}
 		if durationS <= 0 {
-			if d, ok := e.Properties["duration"].(float64); ok && d > 0 {
-				durationS = d
-			}
+			durationS = domain.Read[domain.TrackProperties](e.Properties).Duration
 		}
 		return tx.InsertListen(ctx, trackID, durationS)
 	})
 	if err != nil {
 		return err
 	}
-	s.publish("music_listen", trackID, nil, "created")
+	s.announce(live.Listens, trackID, nil, live.Created)
 	return nil
 }
 
@@ -117,8 +117,9 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 	}
 	named := slices.Collect(maps.Keys(byArtist))
 	for _, t := range tracks {
-		for _, field := range []string{"artist", "album"} {
-			if id, err := uuid.Parse(metaString(t.Properties, field)); err == nil {
+		track := domain.Read[domain.TrackProperties](t.Properties)
+		for _, ref := range []domain.Ref{track.Artist, track.Album} {
+			if id, err := uuid.Parse(string(ref)); err == nil {
 				named = append(named, id)
 			}
 		}
@@ -127,14 +128,18 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 	if err != nil {
 		return nil, err
 	}
-	title := func(t domain.EntitySummary, field string) string {
-		id, _ := uuid.Parse(metaString(t.Properties, field))
+	title := func(ref domain.Ref) string {
+		id, err := uuid.Parse(string(ref))
+		if err != nil {
+			return ""
+		}
 		return titles[id]
 	}
 	for _, c := range shown {
 		t := tracks[c.TrackID]
+		track := domain.Read[domain.TrackProperties](t.Properties)
 		out.TopTracks = append(out.TopTracks, TrackListenStat{
-			TrackID: c.TrackID, Title: t.Title, Artist: title(t, "artist"), Album: title(t, "album"),
+			TrackID: c.TrackID, Title: t.Title, Artist: title(track.Artist), Album: title(track.Album),
 			Plays: c.Plays, Seconds: c.Seconds, LastPlayed: c.LastPlayed,
 		})
 	}
@@ -149,7 +154,7 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 	out.TopArtists = out.TopArtists[:min(len(out.TopArtists), topArtists)]
 	for _, l := range recent {
 		t := tracks[l.TrackID]
-		out.Recent = append(out.Recent, RecentListen{TrackID: l.TrackID, Title: t.Title, Artist: title(t, "artist"), PlayedAt: l.PlayedAt})
+		out.Recent = append(out.Recent, RecentListen{TrackID: l.TrackID, Title: t.Title, Artist: title(domain.Read[domain.TrackProperties](t.Properties).Artist), PlayedAt: l.PlayedAt})
 	}
 	return out, nil
 }
@@ -159,3 +164,32 @@ const (
 	topArtists  = 15
 	recentShown = 20
 )
+
+func (s *Service) SetPlaylistTracks(ctx context.Context, playlistID uuid.UUID, trackIDs []uuid.UUID) error {
+	err := s.library.Change(ctx, func(tx *store.Tx) error {
+		e, err := tx.GetEntity(ctx, playlistID, false)
+		if err != nil {
+			return err
+		}
+		if e.Type != domain.TypePlaylist {
+			return domain.Invalid("id", "not a playlist")
+		}
+		var chosen []slot
+		for i, id := range trackIDs {
+			t, err := tx.GetEntity(ctx, id, false)
+			if errors.Is(err, domain.ErrNotFound) || (err == nil && t.Type != domain.TypeTrack) {
+				return domain.Invalid("track_ids", "%s is not a track", id)
+			} else if err != nil {
+				return err
+			}
+			chosen = slices.DeleteFunc(chosen, func(sl slot) bool { return sl.id == id })
+			chosen = append(chosen, slot{id: id, title: t.Title, pos: float64(i + 1)})
+		}
+		return changeMembers(ctx, tx, e, tracksOf, func(old []slot) ([]slot, error) { return arrange(old, chosen, false), nil })
+	})
+	if err != nil {
+		return err
+	}
+	s.publish(domain.TypePlaylist, playlistID, nil, live.Updated)
+	return nil
+}

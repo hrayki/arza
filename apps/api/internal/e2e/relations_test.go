@@ -28,10 +28,10 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 	book, _ := svc.CreateEntity(ctx, service.CreateEntityInput{Type: "note", Title: "Guide"})
 
 	var ve *domain.ValidationError
-	if err := svc.LinkEntities(ctx, note.ID, uuid.New(), "", ""); !errors.As(err, &ve) {
+	if err := svc.LinkEntities(ctx, note.ID, uuid.New(), ""); !errors.As(err, &ve) {
 		t.Fatalf("link to an id that doesn't exist: %v", err)
 	}
-	if err := svc.LinkEntities(ctx, note.ID, book.ID, "", "read first"); err != nil {
+	if err := svc.LinkEntities(ctx, note.ID, book.ID, "read first"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, &note.ID).ID); err != nil {
@@ -40,10 +40,10 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 	if rels, _ := svc.ListRelations(ctx, note.ID); len(rels) != 0 {
 		t.Fatalf("undoing a link left %d links", len(rels))
 	}
-	if err := svc.LinkEntities(ctx, note.ID, book.ID, "", "read first"); err != nil {
+	if err := svc.LinkEntities(ctx, note.ID, book.ID, "read first"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.UnlinkEntities(ctx, note.ID, book.ID, ""); err != nil {
+	if _, err := svc.UnlinkEntities(ctx, note.ID, book.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, &note.ID).ID); err != nil {
@@ -75,16 +75,34 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 		t.Fatalf("undo brought back %v", got)
 	}
 
-	if err := svc.UpdateSetting(ctx, "theme", "dark"); err != nil {
+	if err := svc.UpdateSettings(ctx, service.SettingsChange{Theme: new(service.ThemeDark)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UpdateSetting(ctx, "theme", "light"); err != nil {
+	if err := svc.UpdateSettings(ctx, service.SettingsChange{Theme: new(service.ThemeLight)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, nil).ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := svc.GetSettingString(ctx, "theme", ""); got != "dark" {
-		t.Fatalf("undoing a setting left %q", got)
+	if got, err := svc.GetSettings(ctx); err != nil || got.Theme != service.ThemeDark {
+		t.Fatalf("undoing a setting left %+v %v", got, err)
+	}
+}
+
+func TestATrackListRecordedByVersion050IsBroughtBack(t *testing.T) {
+	svc, _ := newTestService(t)
+	ctx := userCtx("owner")
+	list := add(t, svc, service.CreateEntityInput{Type: "playlist", Title: "Mix"})
+	one, two := newTrack(t, svc, "One"), newTrack(t, svc, "Two")
+	if err := svc.SetPlaylistTracks(ctx, list, []uuid.UUID{two}); err != nil {
+		t.Fatal(err)
+	}
+	change := lastActivity(t, svc, ctx, &list).ID
+	run(t, svc, `UPDATE activity SET changes_json = json_set(changes_json, '$.tracks_before', json_array(?, ?)) WHERE id = ?`, two.String(), one.String(), change.String())
+	if err := svc.UndoActivity(ctx, change); err != nil {
+		t.Fatal(err)
+	}
+	if got := members(t, svc, list); !slices.Equal(got, []uuid.UUID{two, one}) {
+		t.Fatalf("undo brought back %v", got)
 	}
 }

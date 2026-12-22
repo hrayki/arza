@@ -14,6 +14,8 @@ const (
 	ActorSystem ActorKind = "system"
 )
 
+func (ActorKind) Values() []string { return texts(ActorUser, ActorClient, ActorSystem) }
+
 type Actor struct {
 	Kind  ActorKind
 	ID    string

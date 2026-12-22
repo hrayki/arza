@@ -16,28 +16,18 @@ import {
 } from "lucide-react"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
 import { api, unwrap } from "@/api/client"
-import { searchEntities } from "@/api/hooks"
+import { isOneOf, searchItems, type EntityOf } from "@/api/items"
+import { keys } from "@/api/keys"
+import type { FileKind } from "@/api/schema"
 import { FilterChips, PageHeader, PageTools } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import {
-  asFileItem,
-  canPickFolders,
-  fileMeta,
-  filesKey,
-  thumbUrl,
-  formatDuration,
-  kindLabel,
-  pickedFromDrop,
-  pickedFromInput,
-  readText,
-  type FileItem,
-} from "./api"
+import { canPickFolders, thumbUrl, formatDuration, kindLabel, pickedFromDrop, pickedFromInput, readText } from "./api"
 import { useUpload } from "./uploads"
 import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions, useFoldersIn } from "./folders"
 
-const filters = [
+const filters: { id: FileKind | ""; label: string }[] = [
   { id: "", label: "All" },
   { id: "image", label: "Photos" },
   { id: "pdf", label: "PDFs" },
@@ -50,33 +40,38 @@ const filters = [
 const shown = 300
 
 export function FilesPage() {
-  const [kind, setKind] = useState("")
+  const [kind, setKind] = useState<FileKind | "">("")
   const [q, setQ] = useState("")
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const folderInput = useRef<HTMLInputElement>(null)
-  const { folder } = useSearch({ strict: false }) as { folder?: string }
+  const { folder } = useSearch({ from: "/app/files" })
   const navigate = useNavigate()
   const upload = useUpload(folder)
   const browsing = !q && !kind
   const { data: items = [], isLoading } = useQuery({
-    queryKey: [...filesKey, kind, q, browsing ? (folder ?? "root") : "all"],
+    queryKey: [...keys.files, kind, q, browsing ? (folder ?? "root") : "all"],
     queryFn: async () =>
       (q
-        ? await searchEntities(q, ["file"], 100)
-        : ((await unwrap(
+        ? await searchItems(q, ["file"], 100)
+        : await unwrap(
             api.GET("/api/v1/entities", {
               params: {
-                query: { type: "file", newest: true, limit: shown, ...(browsing ? { parent_id: folder, root_only: !folder } : { kind }) },
+                query: {
+                  type: ["file"],
+                  newest: true,
+                  limit: shown,
+                  ...(browsing ? { parent_id: folder, root_only: !folder } : { kind: kind || undefined }),
+                },
               },
             }),
-          )) ?? [])
+          )
       )
-        .map(asFileItem)
-        .filter((f) => !kind || fileMeta(f, "kind") === kind)
+        .filter((f) => isOneOf(f, ["file"]))
+        .filter((f) => !kind || f.metadata.kind === kind)
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
         .slice(0, shown),
-    refetchInterval: (query) => (query.state.data?.some((f) => !fileMeta(f, "indexed")) ? 2000 : false),
+    refetchInterval: (query) => (query.state.data?.some((f) => !f.metadata.indexed) ? 2000 : false),
   })
   const { data: folders = [], isSuccess: foldersLoaded } = useFileFolders()
   const { data: inside } = useFoldersIn(folder, browsing)
@@ -206,7 +201,7 @@ export function FilesPage() {
           <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {browsing && here.map((f) => <FolderTile key={f.id} folder={f} all={folders} inside={inside?.get(f.id)} />)}
             {items.map((f) => (
-              <FileTileMenu key={f.id} file={{ ...f, parent_id: browsing ? (folder ?? null) : undefined }} all={folders}>
+              <FileTileMenu key={f.id} file={f} all={folders}>
                 <FileTile f={f} />
               </FileTileMenu>
             ))}
@@ -222,7 +217,7 @@ export function FilesPage() {
   )
 }
 
-export function KindIcon({ kind, className }: { kind?: string; className?: string }) {
+export function KindIcon({ kind, className }: { kind?: FileKind; className?: string }) {
   const Icon =
     kind === "image"
       ? ImageIcon
@@ -237,19 +232,20 @@ export function KindIcon({ kind, className }: { kind?: string; className?: strin
 }
 
 // Each kind of file wears one colour where it has no picture of its own.
-const kindColor = (kind?: string) =>
-  ({ image: "var(--chart-5)", pdf: "var(--chart-4)", document: "var(--chart-1)", video: "var(--chart-3)", audio: "var(--chart-2)" })[
-    kind ?? ""
-  ] ?? "var(--muted-foreground)"
+const kindColor: Record<FileKind, string> = {
+  image: "var(--chart-5)",
+  pdf: "var(--chart-4)",
+  document: "var(--chart-1)",
+  video: "var(--chart-3)",
+  audio: "var(--chart-2)",
+  text: "var(--muted-foreground)",
+  other: "var(--muted-foreground)",
+}
 
-function FileTile({ f }: { f: FileItem }) {
-  const kind = fileMeta<string>(f, "kind")
-  const thumb = fileMeta<string>(f, "thumb")
-  const status = fileMeta(f, "indexed") ? undefined : "processing"
-  const taken = fileMeta<string>(f, "taken_at")
-  const duration = fileMeta<number>(f, "duration")
+function FileTile({ f }: { f: EntityOf<"file"> }) {
+  const { kind = "other", thumb, indexed, taken_at: taken, duration } = f.metadata
   const { data: textStart } = useQuery({
-    queryKey: [...filesKey, "text-start", f.id],
+    queryKey: [...keys.files, "text-start", f.id],
     enabled: kind === "text" && !thumb,
     staleTime: Infinity,
     queryFn: async () => (await readText(f.id, 1600)).slice(0, 400),
@@ -273,15 +269,15 @@ function FileTile({ f }: { f: FileItem }) {
         ) : (
           <div
             className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center"
-            style={{ backgroundColor: `color-mix(in oklab, ${kindColor(kind)} 12%, var(--muted))`, color: kindColor(kind) }}
+            style={{ backgroundColor: `color-mix(in oklab, ${kindColor[kind]} 12%, var(--muted))`, color: kindColor[kind] }}
           >
             <KindIcon kind={kind} className="size-9 opacity-70" />
             <span className="text-[11px] font-medium tracking-wide uppercase opacity-80">
-              {f.title.includes(".") ? f.title.split(".").pop()?.slice(0, 5) : kindLabel[kind ?? "other"]}
+              {f.title.includes(".") ? f.title.split(".").pop()?.slice(0, 5) : kindLabel[kind]}
             </span>
           </div>
         )}
-        {status === "processing" && (
+        {!indexed && (
           <div className="absolute top-2 right-2 rounded-full bg-background/90 p-1" title="Reading the file…">
             <Loader2 className="size-3.5 animate-spin" />
           </div>

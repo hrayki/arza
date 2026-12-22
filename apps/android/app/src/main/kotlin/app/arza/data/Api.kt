@@ -9,12 +9,6 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,12 +23,9 @@ class ApiException(val code: Int, val body: String) : IOException(ApiErrors.mess
         get() = code == 409
 }
 
-class Api(private val session: SessionStore) {
-    val json = Json {
-        ignoreUnknownKeys = true
-        coerceInputValues = true
-    }
+fun AnyTitleMetadata.coverAddress(large: Boolean = false): String? = poster?.let { Paths.getCover(if (large) it.l else it.s) } ?: posterUrl
 
+class Api(private val session: SessionStore) : Endpoints() {
     @Volatile var onUnauthorized: () -> Unit = {}
 
     val userAgent = "Arza Android ${BuildConfig.VERSION_NAME}"
@@ -56,280 +47,85 @@ class Api(private val session: SessionStore) {
             }
             .build()
 
-    private val jsonType = "application/json; charset=utf-8".toMediaType()
+    val server: String
+        get() = session.state.value.serverUrl.trimEnd('/')
 
-    fun url(path: String): String = session.state.value.serverUrl.trimEnd('/') + path
+    fun url(address: String): String = if (address.startsWith("/")) server + address else address
 
-    fun mediaUrl(keyOrUrl: String): String {
-        if (keyOrUrl.startsWith("http://") || keyOrUrl.startsWith("https://")) return keyOrUrl
-        return if (keyOrUrl.startsWith("/")) url(keyOrUrl) else url("/media/$keyOrUrl")
-    }
+    fun contentUrl(fileId: String, version: String? = null): String = url(Paths.getFileContent(fileId, version))
 
-    fun fileUrl(fileId: String, variant: String = "content", version: String = ""): String {
-        val base = url("/api/v1/files/$fileId/$variant")
-        return if (version.isNotBlank()) "$base?v=$version" else base
-    }
+    fun previewUrl(fileId: String, version: String? = null): String = url(Paths.getFilePreview(fileId, version))
 
-    private suspend inline fun <reified T> call(req: Request): T =
+    fun thumbUrl(fileId: String, version: String? = null): String = url(Paths.getFileThumb(fileId, version))
+
+    fun coverUrl(title: AnyTitleMetadata, large: Boolean = false): String? = title.coverAddress(large)?.let(::url)
+
+    private suspend fun answerTo(request: Request): String =
         withContext(Dispatchers.IO) {
-            httpClient.newCall(req).execute().use { res ->
-                val body = res.body.string()
-                if (!res.isSuccessful) throw ApiException(res.code, body)
-                json.decodeFromString(body)
+            httpClient.newCall(request).execute().use { res ->
+                val text = res.body.string()
+                if (!res.isSuccessful) throw ApiException(res.code, text)
+                text
             }
         }
 
-    private suspend fun send(req: Request) {
-        withContext(Dispatchers.IO) {
-            httpClient.newCall(req).execute().use { if (!it.isSuccessful) throw ApiException(it.code, it.body.string()) }
+    private fun request(url: String, method: String, body: String?): Request.Builder {
+        val json = "application/json; charset=utf-8".toMediaType()
+        return Request.Builder().url(url).method(method, if (method == "GET") null else body.orEmpty().toRequestBody(json))
+    }
+
+    override suspend fun send(method: String, address: String, body: String?): String =
+        answerTo(request(url(address), method, body).build())
+
+    fun at(server: String, token: String? = null): Endpoints =
+        object : Endpoints() {
+            override suspend fun send(method: String, address: String, body: String?): String =
+                answerTo(
+                    request(SessionStore.normalizeServer(server) + address, method, body)
+                        .apply { if (token != null) header("Authorization", "Bearer $token") }
+                        .build()
+                )
         }
-    }
 
-    private fun withSession(base: String, token: String, path: String) =
-        Request.Builder().url(SessionStore.normalizeServer(base) + path).header("Authorization", "Bearer $token")
-
-    suspend fun login(serverUrl: String, username: String, password: String): LoginResponse {
-        val base = SessionStore.normalizeServer(serverUrl)
-        val body = json.encodeToString(LoginRequest(username.trim(), password)).toRequestBody(jsonType)
-        val req = Request.Builder().url("$base/api/v1/auth/login").post(body).build()
-        return call(req)
-    }
-
-    suspend fun verifyTotp(serverUrl: String, challenge: String, code: String): LoginResponse {
-        val base = SessionStore.normalizeServer(serverUrl)
-        val body = json.encodeToString(TotpRequest(challenge, code.trim())).toRequestBody(jsonType)
-        val req = Request.Builder().url("$base/api/v1/auth/login/totp").post(body).build()
-        return call(req)
-    }
-
-    suspend fun logout(serverUrl: String, token: String) =
-        send(withSession(serverUrl, token, "/api/v1/auth/logout").post("{}".toRequestBody(jsonType)).build())
-
-    suspend fun registerPush(token: String, name: String) {
-        val payload = json.encodeToString(PushDevice(token, name)).toRequestBody(jsonType)
-        send(Request.Builder().url(url("/api/v1/push/devices")).post(payload).build())
-    }
-
-    suspend fun unregisterPush(serverUrl: String, sessionToken: String, token: String) {
-        val payload = json.encodeToString(PushDevice(token)).toRequestBody(jsonType)
-        send(withSession(serverUrl, sessionToken, "/api/v1/push/devices").delete(payload).build())
-    }
-
-    suspend fun notifications(): List<AppNotification> = call(Request.Builder().url(url("/api/v1/notifications")).get().build())
-
-    suspend fun markNotificationsRead(ids: List<String> = emptyList()) {
-        val payload = buildJsonObject { if (ids.isNotEmpty()) put("ids", JsonArray(ids.map { JsonPrimitive(it) })) }
-        send(Request.Builder().url(url("/api/v1/notifications/read")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun search(q: String, type: String? = null, limit: Int = 30): List<EntitySummary> {
-        val b =
-            url("/api/v1/search").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("q", q).addQueryParameter("limit", limit.toString())
-        if (!type.isNullOrBlank()) b.addQueryParameter("type", type)
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
-    suspend fun listEntities(
-        type: String,
+    suspend inline fun <reified E : Entity> listAll(
+        types: List<EntityType> = entityTypes.getValue(E::class),
         parentId: String? = null,
-        rootOnly: Boolean = false,
-        limit: Int? = null,
-        offset: Int? = null,
-    ): List<EntitySummary> {
-        val b = url("/api/v1/entities").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("type", type)
-        if (parentId != null) b.addQueryParameter("parent_id", parentId)
-        if (rootOnly) b.addQueryParameter("root_only", "true")
-        if (limit != null) b.addQueryParameter("limit", limit.toString())
-        if (offset != null) b.addQueryParameter("offset", offset.toString())
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
-    suspend fun listAll(type: String, parentId: String? = null): List<EntitySummary> {
+    ): List<E> {
         val page = 500
-        val out = mutableListOf<EntitySummary>()
+        val out = mutableListOf<Entity>()
         while (true) {
-            val got = listEntities(type, parentId = parentId, limit = page, offset = out.size)
+            val got = listEntities(type = types, parentId = parentId, limit = page, offset = out.size)
             out += got
-            if (got.size < page) return out.distinctBy { it.id }
+            if (got.size < page) return out.distinctBy { it.id }.filterIsInstance<E>()
         }
     }
 
-    suspend fun getEntityEnvelope(id: String): EntityEnvelope = call(Request.Builder().url(url("/api/v1/entities/$id")).get().build())
-
-    suspend fun getEntity(id: String): EntityDetail = getEntityEnvelope(id).entity
-
-    suspend fun entityLinks(id: String): EntityLinks = call(Request.Builder().url(url("/api/v1/entities/$id/links")).get().build())
-
-    suspend fun createEntity(
-        type: String,
-        title: String,
-        body: String? = null,
-        properties: JsonObject? = null,
-        parentId: String? = null,
-    ): EntityDetail {
-        val payload = buildJsonObject {
-            put("type", type)
-            put("title", title)
-            if (body != null) put("body", body)
-            if (properties != null) put("properties", properties)
-            if (parentId != null) put("parent_id", parentId)
-        }
-        val req = Request.Builder().url(url("/api/v1/entities")).post(payload.toString().toRequestBody(jsonType)).build()
-        return call(req)
-    }
-
-    suspend fun updateEntity(
-        id: String,
-        title: String? = null,
-        body: String? = null,
-        properties: JsonObject? = null,
-        moveTo: String? = null,
-        clearParent: Boolean = false,
-        locked: Boolean? = null,
-        expectedVersion: Int? = null,
-    ): EntityDetail {
-        val payload = entityPatch(title, body, properties, moveTo, clearParent, locked, expectedVersion)
-        val req = Request.Builder().url(url("/api/v1/entities/$id")).patch(payload.toString().toRequestBody(jsonType)).build()
-        return call(req)
-    }
-
-    suspend fun deleteEntity(id: String) = send(Request.Builder().url(url("/api/v1/entities/$id")).delete().build())
-
-    suspend fun schedule(from: String, to: String, tz: String? = null): List<ScheduleItem> {
-        val b = url("/api/v1/schedule").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("from", from).addQueryParameter("to", to)
-        if (!tz.isNullOrBlank()) b.addQueryParameter("tz", tz)
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
-    suspend fun completeTask(id: String, done: Boolean, due: String): EntityDetail {
-        val payload = buildJsonObject {
-            put("done", done)
-            if (due.isNotBlank()) put("due_date", due)
-        }
-        return call(Request.Builder().url(url("/api/v1/tasks/$id/complete")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun toggleEpisode(id: String, done: Boolean) {
-        val payload = buildJsonObject { put("done", done) }
-        send(Request.Builder().url(url("/api/v1/episodes/$id/done")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun upNext(): List<UpNextItem> = call(Request.Builder().url(url("/api/v1/media/up-next")).get().build())
-
-    suspend fun listSeries(kind: String? = null): List<SeriesView> {
-        val b = url("/api/v1/series").toHttpUrlOrNull()!!.newBuilder()
-        if (!kind.isNullOrBlank()) b.addQueryParameter("kind", kind)
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
-    suspend fun getSeries(id: String): SeriesView = call(Request.Builder().url(url("/api/v1/series/$id")).get().build())
-
-    suspend fun entitySeries(id: String): List<ItemSeriesContext> =
-        call(Request.Builder().url(url("/api/v1/entities/$id/series")).get().build())
-
-    suspend fun refreshMedia(id: String): RefreshResult =
-        call(Request.Builder().url(url("/api/v1/media/$id/refresh")).post("{}".toRequestBody(jsonType)).build())
-
-    suspend fun articleCopy(id: String): String =
-        call<ArticleCopyResponse>(Request.Builder().url(url("/api/v1/articles/$id/copy")).get().build()).html
-
-    suspend fun searchCatalog(kind: String, q: String): List<CatalogResult> {
-        val u =
-            url("/api/v1/catalog/search").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("kind", kind).addQueryParameter("q", q).build()
-        return call(Request.Builder().url(u).get().build())
-    }
-
-    suspend fun addTitle(kind: String, providerId: String, status: String = "want"): AddTitleResponse {
-        val payload = buildJsonObject {
-            put("kind", kind)
-            put("provider_id", providerId)
-            put("status", status)
-        }
-        return call(Request.Builder().url(url("/api/v1/catalog/add")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun photos(
-        albumId: String? = null,
-        loose: Boolean = false,
-        favourite: Boolean = false,
-        year: Int? = null,
-        cursor: String? = null,
-        limit: Int = 90,
-    ): PhotosPage {
-        val b = url("/api/v1/photos").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("limit", limit.toString())
-        if (!albumId.isNullOrBlank()) b.addQueryParameter("album_id", albumId)
-        if (loose) b.addQueryParameter("loose", "true")
-        if (favourite) b.addQueryParameter("favourite", "true")
-        if (year != null && year > 0) b.addQueryParameter("year", year.toString())
-        if (!cursor.isNullOrBlank()) b.addQueryParameter("cursor", cursor)
-        return call(Request.Builder().url(b.build()).get().build())
-    }
-
-    suspend fun photosOnThisDay(tz: String): List<PhotoItem> {
-        val u = url("/api/v1/photos/on-this-day").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("tz", tz).build()
-        return call(Request.Builder().url(u).get().build())
-    }
-
-    suspend fun rotatePhoto(id: String, degrees: Int = 90): PhotoItem {
-        val payload = buildJsonObject { put("degrees", degrees) }
-        return call(Request.Builder().url(url("/api/v1/photos/$id/rotate")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun togglePhotoFavourite(id: String, favourite: Boolean) {
-        updateEntity(id, properties = buildJsonObject { put("favourite", favourite) })
-    }
-
-    suspend fun recordMusicListen(trackId: String, durationSeconds: Double) {
-        val payload = buildJsonObject {
-            put("track_id", trackId)
-            put("duration_s", durationSeconds)
-        }
-        send(Request.Builder().url(url("/api/v1/music/listens")).post(payload.toString().toRequestBody(jsonType)).build())
-    }
-
-    suspend fun musicStats(days: Int = 30): MusicStatsSummary {
-        val u = url("/api/v1/music/stats").toHttpUrlOrNull()!!.newBuilder().addQueryParameter("days", days.toString()).build()
-        return call(Request.Builder().url(u).get().build())
-    }
-
-    suspend fun playlistTrackIds(playlistId: String): List<String> =
-        getEntityEnvelope(playlistId)
-            .relations
-            .filter { it.type == "in_playlist" && it.sourceId == playlistId }
-            .sortedBy { it.position ?: 0.0 }
-            .map { it.targetId }
-
-    suspend fun listSessions(): List<SessionInfo> = call(Request.Builder().url(url("/api/v1/account/sessions")).get().build())
-
-    suspend fun revokeSession(id: String) = send(Request.Builder().url(url("/api/v1/account/sessions/$id")).delete().build())
-
-    suspend fun activity(entityId: String? = null, limit: Int? = null): List<ActivityEntry> {
-        val b = url("/api/v1/activity").toHttpUrlOrNull()!!.newBuilder()
-        if (entityId != null) b.addQueryParameter("entity_id", entityId)
-        if (limit != null) b.addQueryParameter("limit", limit.toString())
-        return call(Request.Builder().url(b.build()).get().build())
-    }
+    suspend fun getItem(id: String): Entity = getEntity(id).entity
 
     suspend fun restoreDeleted(id: String) {
-        val deleted = activity(entityId = id, limit = 10).firstOrNull { it.action == "deleted" && it.undoneAt == null }
+        val deleted = listActivity(entityId = id, action = Action.Deleted, limit = 1).firstOrNull()
         undoActivity(deleted?.id ?: throw IOException("Could not undo"))
     }
 
-    suspend fun undoActivity(id: String) =
-        send(Request.Builder().url(url("/api/v1/activity/$id/undo")).post("{}".toRequestBody(jsonType)).build())
+    suspend fun playlistTrackIds(playlistId: String): List<String> =
+        getEntity(playlistId)
+            .relations
+            .filter { it.type == RelationType.InPlaylist && it.sourceId == playlistId }
+            .sortedBy { it.position ?: 0.0 }
+            .map { it.targetId }
 
-    suspend fun uploadFile(file: File, fileName: String, mime: String, folderId: String? = null): UploadResult {
-        val safeMime = mime.ifBlank { "application/octet-stream" }
-        val mp =
+    suspend fun uploadFile(file: File, fileName: String, mime: String, folderId: String? = null): Uploaded {
+        val content = file.asRequestBody(mime.ifBlank { "application/octet-stream" }.toMediaType())
+        val form =
             MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart("file", fileName, file.asRequestBody(safeMime.toMediaType()))
-                .apply { if (folderId != null) addFormDataPart("folder_id", folderId) }
+                .addFormDataPart(Forms.UploadFile.File, fileName, content)
+                .apply { if (folderId != null) addFormDataPart(Forms.UploadFile.FolderId, folderId) }
                 .build()
-        return call(Request.Builder().url(url("/api/v1/files/upload")).post(mp).build())
+        return wire.decodeFromString(answerTo(Request.Builder().url(url(Paths.uploadFile())).post(form).build()))
     }
 
-    suspend fun uploadUri(context: Context, uri: Uri, folderId: String? = null): UploadResult =
+    suspend fun uploadUri(context: Context, uri: Uri, folderId: String? = null): Uploaded =
         withContext(Dispatchers.IO) {
             val cr = context.contentResolver
             val mime = cr.getType(uri) ?: "application/octet-stream"
@@ -367,24 +163,6 @@ class Api(private val session: SessionStore) {
     }
 
     companion object {
-        fun entityPatch(
-            title: String? = null,
-            body: String? = null,
-            properties: JsonObject? = null,
-            moveTo: String? = null,
-            clearParent: Boolean = false,
-            locked: Boolean? = null,
-            expectedVersion: Int? = null,
-        ): JsonObject = buildJsonObject {
-            if (title != null) put("title", title)
-            if (body != null) put("body", body)
-            if (properties != null) put("properties", properties)
-            if (moveTo != null) put("move_to", moveTo)
-            if (clearParent) put("clear_parent", true)
-            if (locked != null) put("locked", locked)
-            if (expectedVersion != null) put("expected_version", expectedVersion)
-        }
-
         fun sameOrigin(url: HttpUrl, server: String): Boolean {
             val base = server.toHttpUrlOrNull() ?: return false
             return url.scheme == base.scheme && url.host == base.host && url.port == base.port

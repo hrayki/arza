@@ -89,14 +89,17 @@ and background workers call into it so validation, activity logging and undo beh
   - An item restored after its folder is gone comes back at the top level, and stays locked if that folder was locked.
   - Links that the owner wrote into an open note are part of its text, so an AI client reads them even when they point
     at a locked item.
-- **Typed library:** Core items follow a single type registry (`internal/domain/types.go`) checked on every write.
-  Items can link to each other (`arza:<id>`) and to stored files (for example, an EPUB linked to a book or a mod archive
-  linked to a game). Same-type media titles can be grouped into ordered series (`in_series` relations with position and
-  optional volume label, optionally collapsed on the shelf). The server decides Up next for every client: in a started
-  series only the first member underway (or else the first one not done) shows, as its next episode or as the title to
-  start; the members behind it don't. Adding a catalog title whose source names its series files it there in volume
-  order: under the series that already holds its siblings or has the same name, or in a new series once two of its
-  titles are in the library.
+- **Typed library:** `internal/domain/items.go` describes every type of item once. The checks on each write, the HTTP
+  API's description, the types of the web and Android apps and the MCP tools' schemas are made from it, so a field that
+  is renamed there breaks the build of whatever still uses the old name (see
+  [Adding a property](development.md#adding-a-property-a-detail-or-a-type)). In the database, properties and details are
+  JSON, and a field this version doesn't know stays when the item is changed. Items can link to each other (`arza:<id>`)
+  and to stored files (for example, an EPUB linked to a book or a mod archive linked to a game). Same-type media titles
+  can be grouped into ordered series (`in_series` relations with position and optional volume label, optionally
+  collapsed on the shelf). The server decides Up next for every client: in a started series only the first member
+  underway (or else the first one not done) shows, as its next episode or as the title to start; the members behind it
+  don't. Adding a catalog title whose source names its series files it there in volume order: under the series that
+  already holds its siblings or has the same name, or in a new series once two of its titles are in the library.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it

@@ -62,7 +62,7 @@ func TestSignedInRequestsAreNotChangesWorthASnapshot(t *testing.T) {
 	if after != before {
 		t.Fatalf("signed-in requests count as changes to snapshot: %v, then %v", before, after)
 	}
-	if err := s.UpdateSetting(access.AsServer(ctx), "theme", "dark"); err != nil {
+	if err := s.UpdateSettings(access.AsServer(ctx), SettingsChange{Theme: new(ThemeDark)}); err != nil {
 		t.Fatal(err)
 	}
 	if changed, _ := s.library.Mark(ctx); changed == after {
@@ -87,7 +87,7 @@ func TestAChangeIsUnsavedWhateverHappensToTheConnection(t *testing.T) {
 	if err := s.MatchesBucket(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.UpdateSetting(access.AsServer(ctx), "theme", "dark"); err != nil {
+	if err := s.UpdateSettings(access.AsServer(ctx), SettingsChange{Theme: new(ThemeDark)}); err != nil {
 		t.Fatal(err)
 	}
 	reconnect()

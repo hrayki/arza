@@ -11,13 +11,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 type SeriesChange struct {
-	Replace    []SeriesEntryInput
+	Replace    []SeriesEntry
 	ReplaceAll bool
-	Add        []SeriesEntryInput
+	Add        []SeriesEntry
 	Move       []SeriesMove
 	Remove     []uuid.UUID
 }
@@ -54,7 +55,7 @@ func (s *Service) ChangeSeries(ctx context.Context, seriesID uuid.UUID, ch Serie
 	if err != nil {
 		return nil, err
 	}
-	s.publish("series", seriesID, nil, domain.ActionUpdated)
+	s.publish(domain.TypeSeries, seriesID, nil, live.Updated)
 	return res, nil
 }
 
@@ -68,7 +69,7 @@ func changeSeries(ctx context.Context, tx *store.Tx, seriesID uuid.UUID, ch Seri
 		return nil, domain.Invalid("id", "not a series")
 	}
 	res.Title = ser.Title
-	kind, _ := ser.Properties["kind"].(string)
+	kind := domain.Read[domain.SeriesProperties](ser.Properties).Kind
 
 	lookup := func(field string, id uuid.UUID) (*domain.Entity, error) {
 		item, err := tx.GetEntity(ctx, id, false)
@@ -77,7 +78,7 @@ func changeSeries(ctx context.Context, tx *store.Tx, seriesID uuid.UUID, ch Seri
 		} else if err != nil {
 			return nil, err
 		}
-		if item.Type != kind {
+		if string(item.Type) != string(kind) {
 			return nil, domain.Invalid(field, "%q is a %s, expected %s", item.Title, item.Type, kind)
 		}
 		return item, nil
@@ -116,7 +117,7 @@ func changeSeries(ctx context.Context, tx *store.Tx, seriesID uuid.UUID, ch Seri
 
 type seriesLookup func(field string, id uuid.UUID) (*domain.Entity, error)
 
-func replaceSeries(old []slot, entries []SeriesEntryInput, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]slot, error) {
+func replaceSeries(old []slot, entries []SeriesEntry, lookup seriesLookup, otherSeries func(uuid.UUID) (string, error), res *SeriesChangeResult) ([]slot, error) {
 	explicit := false
 	seen := map[uuid.UUID]bool{}
 	var vis []slot

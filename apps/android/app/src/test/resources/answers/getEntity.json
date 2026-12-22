@@ -1,0 +1,61 @@
+{
+  "entity": {
+    "created_at": "2026-12-22T05:29:38.302955594Z",
+    "id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+    "metadata": {},
+    "properties": {
+      "kind": "movie"
+    },
+    "title": "Alien saga",
+    "type": "series",
+    "updated_at": "2026-12-22T05:29:38.302955594Z",
+    "version": 1
+  },
+  "relations": [
+    {
+      "created_at": "2026-12-22T05:29:38.303932974Z",
+      "id": "01a29c3a-06ff-7e3b-86d6-5f92989d519a",
+      "label": "Part 1",
+      "position": 1,
+      "source_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "target_id": "01a29c3a-06f6-788a-9813-e6aedd8921d0",
+      "type": "in_series"
+    },
+    {
+      "created_at": "2026-12-22T05:29:38.304204784Z",
+      "id": "01a29c3a-0700-731e-bafe-1452528788da",
+      "label": "Zanzibar part",
+      "position": 2,
+      "source_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "target_id": "01a29c3a-06f7-71ff-b1d3-9a540b12075d",
+      "type": "in_series"
+    },
+    {
+      "created_at": "2026-12-22T05:29:38.304461724Z",
+      "id": "01a29c3a-0700-770a-a1ac-a8e3585fed0b",
+      "label": "Part 3",
+      "position": 3,
+      "source_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "target_id": "01a29c3a-06fb-71d7-ad41-719669008966",
+      "type": "in_series"
+    },
+    {
+      "created_at": "2026-12-22T05:29:38.304699024Z",
+      "id": "01a29c3a-0700-7aa9-9a1f-a8dc325c1826",
+      "label": "Part 4",
+      "position": 4,
+      "source_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "target_id": "01a29c3a-06fc-78f1-b71f-55a9d7041177",
+      "type": "in_series"
+    },
+    {
+      "created_at": "2026-12-22T05:29:38.306589545Z",
+      "id": "01a29c3a-0702-78fd-ab2c-0ff022e6a90b",
+      "label": "Part 5",
+      "position": 5,
+      "source_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "target_id": "01a29c3a-06fb-7eed-9c10-b2263392fb46",
+      "type": "in_series"
+    }
+  ]
+}

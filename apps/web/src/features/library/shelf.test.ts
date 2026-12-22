@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest"
+import type { SeriesView, TitleStatus } from "@/api/schema"
 import type { LibraryItem } from "./api"
-import type { SeriesView } from "./series-api"
 import { buildShelf, seriesOnShelf, type ShelfEntry } from "./shelf"
 
-const book = (title: string, status: string, more: { year?: number; added?: string } = {}): LibraryItem => ({
+const book = (title: string, status: TitleStatus, more: { year?: number; added?: string } = {}): LibraryItem => ({
   id: title,
   type: "book",
   title,
@@ -17,7 +17,15 @@ const book = (title: string, status: string, more: { year?: number; added?: stri
 })
 
 const series = (title: string, items: LibraryItem[], more: { collapse?: boolean; labels?: string[] } = {}): SeriesView => ({
-  series: { id: title, type: "series", title, properties: {}, updated_at: "2026-01-01T00:00:00Z", version: 1 },
+  series: {
+    id: title,
+    type: "series",
+    title,
+    properties: {},
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    version: 1,
+  },
   kind: "book",
   collapse: more.collapse ?? true,
   items: items.map((item, i) => ({ item, position: i + 1, label: more.labels?.[i] })),

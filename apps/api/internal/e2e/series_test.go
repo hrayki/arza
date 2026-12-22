@@ -48,12 +48,12 @@ func TestSeriesOrderingSameTypeValidationAndUndo(t *testing.T) {
 		t.Fatalf("create series: %v", err)
 	}
 
-	if _, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntryInput{{ID: m1.ID}}); err == nil {
+	if _, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntry{{ID: m1.ID}}); err == nil {
 		t.Fatal("expected movie inside book series to be rejected")
 	}
 
 	p1, p2 := 1.0, 2.0
-	detail, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntryInput{
+	detail, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntry{
 		{ID: b1.ID, Position: &p1, Label: "Book 1"},
 		{ID: b2.ID, Position: &p2, Label: "Book 2"},
 	})
@@ -72,7 +72,7 @@ func TestSeriesOrderingSameTypeValidationAndUndo(t *testing.T) {
 		t.Fatalf("unexpected prev/next: %+v", ctxs[0])
 	}
 
-	if _, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntryInput{{ID: b1.ID, Position: &p1, Label: "Vol. 1"}}); err != nil {
+	if _, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntry{{ID: b1.ID, Position: &p1, Label: "Vol. 1"}}); err != nil {
 		t.Fatal(err)
 	}
 	acts, err := h.svc.ListActivity(ctx, &ser.ID, "", 5, 0)
@@ -177,10 +177,10 @@ func TestSeriesEditsKeepMembersTheCallerCannotSee(t *testing.T) {
 		}
 		books = append(books, b.ID)
 	}
-	entries := func(ids ...uuid.UUID) []service.SeriesEntryInput {
-		out := make([]service.SeriesEntryInput, 0, len(ids))
+	entries := func(ids ...uuid.UUID) []service.SeriesEntry {
+		out := make([]service.SeriesEntry, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, service.SeriesEntryInput{ID: id})
+			out = append(out, service.SeriesEntry{ID: id})
 		}
 		return out
 	}

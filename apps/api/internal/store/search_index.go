@@ -17,9 +17,9 @@ func (q *Tx) syncSearch(ctx context.Context, id uuid.UUID) error {
 	}
 	var named []uuid.UUID
 	switch typ {
-	case "series":
+	case domain.TypeSeries:
 		named, err = scanIDs(q.db.QueryContext(ctx, `SELECT target_id FROM relations WHERE source_id = ? AND type = ?`, id.String(), domain.RelationInSeries))
-	case "artist", "album":
+	case domain.TypeArtist, domain.TypeAlbum:
 		named, err = scanIDs(q.db.QueryContext(ctx,
 			`SELECT id FROM entities WHERE type IN ('track', 'album') AND deleted_at IS NULL
 			 AND (json_extract(properties, '$.artist') = ?1 OR json_extract(properties, '$.album') = ?1)`, id.String()))
@@ -35,8 +35,9 @@ func (q *Tx) syncSearch(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (q *Tx) syncOne(ctx context.Context, id uuid.UUID, evenIfSame bool) (string, error) {
-	var typ, title, people, body, text string
+func (q *Tx) syncOne(ctx context.Context, id uuid.UUID, evenIfSame bool) (domain.Type, error) {
+	var typ domain.Type
+	var title, people, body, text string
 	var live bool
 	var row sql.NullInt64
 	err := q.db.QueryRowContext(ctx,

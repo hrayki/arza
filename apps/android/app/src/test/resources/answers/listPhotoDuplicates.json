@@ -1,0 +1,53 @@
+[
+  {
+    "photos": [
+      {
+        "album_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+        "favourite": true,
+        "height": 32,
+        "id": "01a29c3a-06ef-71c7-8b6a-db9300b3ad58",
+        "kind": "image",
+        "taken_at": "2025-12-22T05:29:38.780902193Z",
+        "thumb": true,
+        "title": "wave.png",
+        "version": "8c067393",
+        "width": 64
+      },
+      {
+        "album_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+        "favourite": true,
+        "height": 32,
+        "id": "01a29c3a-06f2-7a3b-b11d-721803b4024d",
+        "kind": "image",
+        "locked": true,
+        "taken_at": "2025-12-22T05:29:38.780996603Z",
+        "thumb": true,
+        "title": "Zanzibar sunset.png",
+        "version": "944f4176",
+        "width": 64
+      },
+      {
+        "album_id": "01a29c3a-06ee-72b3-9f65-12583ddb8126",
+        "height": 32,
+        "id": "01a29c3a-06f4-70f1-a893-eb9c2075e2ff",
+        "kind": "image",
+        "taken_at": "2023-12-22T05:29:38.781087843Z",
+        "thumb": true,
+        "title": "Zanzibar harbour.png",
+        "version": "d30e43d7",
+        "width": 64
+      },
+      {
+        "height": 32,
+        "id": "01a29c3a-06f1-7003-aa5c-e0f3358e5f8a",
+        "kind": "image",
+        "taken_at": "2026-12-22T05:29:38.289620588Z",
+        "thumb": true,
+        "title": "wave again.png",
+        "version": "3ec552de",
+        "width": 64
+      }
+    ],
+    "reason": "similar"
+  }
+]

@@ -58,8 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.arza.arza
-import app.arza.data.EntitySummary
 import app.arza.data.MusicStatsSummary
+import app.arza.data.PlaylistEntity
 import app.arza.data.userMessage
 import app.arza.music.MusicMedia
 import app.arza.music.Track
@@ -99,7 +99,7 @@ fun MusicTab(refreshSignal: Int) {
     val now by app.music.player.now.collectAsState()
 
     var section by rememberSaveable { mutableIntStateOf(0) }
-    var playlists by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
     var stats by remember { mutableStateOf<MusicStatsSummary?>(null) }
     var error by remember { mutableStateOf("") }
     var openCollection by remember { mutableStateOf<SheetPlaylist?>(null) }
@@ -111,8 +111,8 @@ fun MusicTab(refreshSignal: Int) {
                 app.music.store.downloadMissing()
             }
             .onFailure { if (music.tracks.isEmpty()) error = it.userMessage() }
-        runCatching { app.api.listAll("playlist") }.onSuccess { playlists = it }
-        runCatching { app.api.musicStats(30) }.onSuccess { stats = it }
+        runCatching { app.api.listAll<PlaylistEntity>() }.onSuccess { playlists = it }
+        runCatching { app.api.getMusicStats(days = 30) }.onSuccess { stats = it }
     }
 
     val albums =
@@ -247,7 +247,7 @@ fun MusicTab(refreshSignal: Int) {
                                 isOffline = music.isOffline(tr),
                                 isKept = music.kept(tr),
                                 keepAll = music.keepAll,
-                                coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.mediaUrl(it) },
+                                coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) },
                                 onPlay = { app.music.player.play(music.tracks, start = tr.id, parent = MusicMedia.SONGS) },
                                 onToggleKeep = { app.music.store.setKept(tr, !music.kept(tr)) },
                             )
@@ -272,7 +272,7 @@ fun MusicTab(refreshSignal: Int) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(albums, key = { it.id }) { alb ->
-                            val coverUrl = alb.cover.takeIf { it.isNotBlank() }?.let { app.api.mediaUrl(it) }
+                            val coverUrl = alb.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) }
                             ArzaCard(
                                 onClick = {
                                     openCollection =
@@ -329,7 +329,7 @@ fun MusicTab(refreshSignal: Int) {
                                     SheetPlaylist(
                                         title = artist.name,
                                         subtitle = "${artist.tracks.size} tracks · ${artist.albumCount} albums",
-                                        coverUrl = artist.tracks.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.mediaUrl(it) },
+                                        coverUrl = artist.tracks.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
                                         tracks = artist.tracks,
                                         parentId = "artist:${artist.id}",
                                     )
@@ -380,8 +380,7 @@ fun MusicTab(refreshSignal: Int) {
                                             SheetPlaylist(
                                                 title = pl.title,
                                                 subtitle = "${ordered.size} tracks",
-                                                coverUrl =
-                                                    ordered.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.mediaUrl(it) },
+                                                coverUrl = ordered.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
                                                 tracks = ordered,
                                             )
                                     }
@@ -450,7 +449,7 @@ fun MusicTab(refreshSignal: Int) {
                                 isOffline = true,
                                 isKept = music.kept(tr),
                                 keepAll = music.keepAll,
-                                coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.mediaUrl(it) },
+                                coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) },
                                 onPlay = { app.music.player.play(offlineTracks, start = tr.id) },
                                 onToggleKeep = { app.music.store.setKept(tr, false) },
                             )
@@ -521,7 +520,7 @@ fun MusicTab(refreshSignal: Int) {
                             isOffline = music.isOffline(tr),
                             isKept = music.kept(tr),
                             keepAll = music.keepAll,
-                            coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.mediaUrl(it) },
+                            coverUrl = tr.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) },
                             onPlay = { app.music.player.play(col.tracks, start = tr.id, parent = col.parentId) },
                             onToggleKeep = { app.music.store.setKept(tr, !music.kept(tr)) },
                         )

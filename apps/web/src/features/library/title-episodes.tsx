@@ -3,31 +3,22 @@ import { format, formatDistanceToNow, parseISO } from "date-fns"
 import { Check, ChevronRight } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type Entity } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { entityQuery } from "@/api/hooks"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn, plural } from "@/lib/utils"
-import { mediaMeta, today, useLogViewings, useRefreshPodcast, useRemoveViewing, useShowEpisodes, type EpisodeItem } from "./api"
+import { isOut, useLogViewings, useRefreshPodcast, useRemoveViewing, useShowEpisodes, type EpisodeItem } from "./api"
 import { Progress } from "./bits"
 
-const md = mediaMeta
+const isDone = (e: EpisodeItem) => e.properties.done === true
 
-const isDone = (e: EpisodeItem) => (e.properties as Record<string, unknown>).done === true
-
-const airedBy = (on: string) => (e: EpisodeItem) => {
-  const a = md(e, "aired") as string | undefined
-  return !!a && a <= on
-}
-
-export function Episodes({ show }: { show: Entity }) {
-  const { data: episodes = [], isLoading } = useShowEpisodes(show.id)
-  const isAired = airedBy(today())
+export function Episodes({ showId }: { showId: string }) {
+  const { data: episodes = [], isLoading } = useShowEpisodes(showId)
   const seasons = useMemo(() => {
     const map = new Map<number, EpisodeItem[]>()
     for (const e of episodes) map.set(e.season, [...(map.get(e.season) ?? []), e])
     return [...map.entries()]
   }, [episodes])
-  const regular = episodes.filter((e) => e.season > 0 && isAired(e))
+  const regular = episodes.filter((e) => e.season > 0 && isOut(e))
   const watchedCount = regular.filter(isDone).length
 
   if (isLoading) return null
@@ -46,7 +37,7 @@ export function Episodes({ show }: { show: Entity }) {
         ) : (
           <div className="space-y-2">
             {seasons.map(([season, eps]) => (
-              <Season key={season} season={season} episodes={eps} isAired={isAired} />
+              <Season key={season} season={season} episodes={eps} />
             ))}
           </div>
         )}
@@ -57,12 +48,11 @@ export function Episodes({ show }: { show: Entity }) {
 
 const olderStep = 50
 
-export function PodcastEpisodes({ podcast }: { podcast: Entity }) {
-  const { data: episodes = [], isLoading } = useShowEpisodes(podcast.id)
-  useRefreshPodcast(podcast.id)
+export function PodcastEpisodes({ podcastId }: { podcastId: string }) {
+  const { data: episodes = [], isLoading } = useShowEpisodes(podcastId)
+  useRefreshPodcast(podcastId)
   const [count, setCount] = useState(20)
   const newest = useMemo(() => [...episodes].reverse(), [episodes])
-  const isAired = airedBy(today())
   const heard = episodes.filter(isDone).length
 
   if (isLoading) return null
@@ -82,7 +72,7 @@ export function PodcastEpisodes({ podcast }: { podcast: Entity }) {
         <>
           <ul className="divide-y rounded-xl border">
             {newest.slice(0, count).map((e) => (
-              <EpisodeRow key={e.id} episode={e} aired={isAired(e)} podcast />
+              <EpisodeRow key={e.id} episode={e} aired={isOut(e)} podcast />
             ))}
           </ul>
           {newest.length > count && (
@@ -96,8 +86,8 @@ export function PodcastEpisodes({ podcast }: { podcast: Entity }) {
   )
 }
 
-function Season({ season, episodes, isAired }: { season: number; episodes: EpisodeItem[]; isAired: (e: EpisodeItem) => boolean }) {
-  const aired = episodes.filter(isAired)
+function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] }) {
+  const aired = episodes.filter(isOut)
   const seen = aired.filter(isDone).length
   const complete = aired.length > 0 && seen === aired.length
   const [open, setOpen] = useState(season > 0 && !complete)
@@ -135,7 +125,7 @@ function Season({ season, episodes, isAired }: { season: number; episodes: Episo
       {open && (
         <ul className="divide-y border-t">
           {episodes.map((e) => (
-            <EpisodeRow key={e.id} episode={e} aired={isAired(e)} />
+            <EpisodeRow key={e.id} episode={e} aired={isOut(e)} />
           ))}
         </ul>
       )}
@@ -147,15 +137,10 @@ function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aire
   const log = useLogViewings()
   const remove = useRemoveViewing()
   const [expanded, setExpanded] = useState(false)
-  const { data: full } = useQuery({
-    queryKey: keys.entity(e.id),
-    queryFn: async () => (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id: e.id } } }))).entity,
-    enabled: expanded,
-  })
-  const airedOn = md(e, "aired") as string | undefined
+  const { data: full } = useQuery({ ...entityQuery(e.id), enabled: expanded })
+  const { aired: airedOn, runtime } = e.metadata
   const watched = isDone(e)
-  const runtime = md(e, "runtime")
-  const overview = expanded ? String(full?.body || md(e, "overview") || "").trim() : ""
+  const overview = expanded ? full?.body?.trim() : ""
 
   const logOn = () => log.mutate({ ids: [e.id] })
 
@@ -198,7 +183,7 @@ function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aire
               ? format(parseISO(airedOn), "MMM d, yyyy")
               : `Airs ${formatDistanceToNow(parseISO(airedOn), { addSuffix: true })}`
             : "TBA"}
-          {podcast && typeof runtime === "number" && runtime > 0 && ` · ${runtime} min`}
+          {podcast && runtime ? ` · ${runtime} min` : null}
         </span>
       </div>
       {expanded && overview && (

@@ -85,7 +85,7 @@ func refID(v any) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
-func (q *Queries) hiddenRefs(ctx context.Context, items int, at func(i int) (string, map[string]any)) (func(i int) []string, error) {
+func (q *Queries) hiddenRefs(ctx context.Context, items int, at func(i int) (domain.Type, map[string]any)) (func(i int) []string, error) {
 	none := func(int) []string { return nil }
 	if q.who.SeesLocked() {
 		return none, nil
@@ -121,7 +121,7 @@ func (q *Queries) hiddenRefs(ctx context.Context, items int, at func(i int) (str
 }
 
 func (q *Queries) withoutHiddenRefs(ctx context.Context, items []domain.EntitySummary) ([]domain.EntitySummary, error) {
-	hidden, err := q.hiddenRefs(ctx, len(items), func(i int) (string, map[string]any) { return items[i].Type, items[i].Properties })
+	hidden, err := q.hiddenRefs(ctx, len(items), func(i int) (domain.Type, map[string]any) { return items[i].Type, items[i].Properties })
 	if err != nil {
 		return nil, err
 	}

@@ -37,17 +37,17 @@ func TestEveryAnswerFitsAndTheRestCanBeRead(t *testing.T) {
 	}
 	saga := create(t, svc, "series", "Saga", map[string]any{"kind": "book"})
 	list := create(t, svc, "playlist", "Evening", nil)
-	var members []service.SeriesEntryInput
+	var members []service.SeriesEntry
 	const many = 260
 	for i := range many {
 		book := create(t, svc, "book", fmt.Sprintf("Volume %d %s", i, strings.Repeat("very ", 30)), nil)
-		members = append(members, service.SeriesEntryInput{ID: book.ID, Label: fmt.Sprintf("Book %d", i)})
+		members = append(members, service.SeriesEntry{ID: book.ID, Label: fmt.Sprintf("Book %d", i)})
 		text := long(400)
 		if _, err := svc.CreateEntity(owner, service.CreateEntityInput{Type: "note", Title: fmt.Sprintf("Day %d %s", i, strings.Repeat("日", 100)), Body: &text, ParentID: &folder.ID, Properties: map[string]any{"pinned": i < 99}}); err != nil {
 			t.Fatal(err)
 		}
 		create(t, svc, "event", "Walk", map[string]any{"start": fmt.Sprintf("2026-05-%02dT10:00:00Z", 1+i%28), "location": long(500)})
-		if err := svc.LinkEntities(owner, diary.ID, book.ID, "", "read"); err != nil {
+		if err := svc.LinkEntities(owner, diary.ID, book.ID, "read"); err != nil {
 			t.Fatal(err)
 		}
 	}

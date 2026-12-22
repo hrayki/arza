@@ -3,9 +3,9 @@ import { useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Lock, MoreHorizontal, Plus } from "lucide-react"
 import { useEffect, useMemo, useState, type DragEvent } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type EntitySummary } from "@/api/client"
 import { SectionHeader, useSectionOpen } from "@/components/sidebar-section"
-import { keys, useAILock, useCreateEntity, useDeleteEntity, useTree, useUpdateEntity } from "@/api/hooks"
+import { restoreDeleted, useAILock, useCreateEntity, useDeleteEntity, useTree, useUpdateEntity } from "@/api/hooks"
+import type { FolderEntity, NoteEntity } from "@/api/schema"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
@@ -14,9 +14,10 @@ import { cn } from "@/lib/utils"
 import { usePersistentSet } from "@/lib/use-persistent"
 import { useNewNote } from "./new-note"
 
-type Node = EntitySummary & { children: Node[] }
+type TreeItem = NoteEntity | FolderEntity
+type Node = TreeItem & { children: Node[] }
 
-function buildTree(items: EntitySummary[]): Node[] {
+function buildTree(items: TreeItem[]): Node[] {
   const byId = new Map<string, Node>()
   for (const it of items) byId.set(it.id, { ...it, children: [] })
   const roots: Node[] = []
@@ -38,17 +39,11 @@ function buildTree(items: EntitySummary[]): Node[] {
 
 const DRAG_TYPE = "application/x-arza-entity"
 
-export async function restore(id: string) {
-  const done = (await unwrap(api.GET("/api/v1/activity", { params: { query: { entity_id: id, limit: 5 } } }))) ?? []
-  const last = done.find((a) => a.action === "deleted" && !a.undone_at)
-  if (last) await unwrap(api.POST("/api/v1/activity/{id}/undo", { params: { path: { id: last.id } } }))
-}
-
-export function folderPaths(items: EntitySummary[]) {
+export function folderPaths(items: TreeItem[]) {
   const byId = new Map(items.map((i) => [i.id, i]))
-  const pathOf = (i: EntitySummary) => {
+  const pathOf = (i: TreeItem) => {
     const out: string[] = []
-    let cur: EntitySummary | undefined = i
+    let cur: TreeItem | undefined = i
     while (cur && out.length < 10) {
       out.unshift(cur.title || "Untitled")
       cur = cur.parent_id ? byId.get(cur.parent_id) : undefined
@@ -109,8 +104,8 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [opened, setOpen] = useSectionOpen("notes")
   const open = panel || opened
-  const params = useParams({ strict: false }) as { noteId?: string }
-  const { folder: reveal } = useSearch({ strict: false }) as { folder?: string }
+  const params = useParams({ strict: false })
+  const { folder: reveal } = useSearch({ strict: false })
   useEffect(() => {
     if (!reveal) return
     const byId = new Map(items.map((i) => [i.id, i]))
@@ -153,10 +148,7 @@ export function NoteTree({ panel }: { panel?: boolean } = {}) {
         toast(`Deleted “${node.title || "Untitled"}”${n > 1 ? ` and ${n - 1} more` : ""}`, {
           action: {
             label: "Undo",
-            onClick: async () => {
-              await restore(node.id)
-              qc.invalidateQueries({ queryKey: keys.tree })
-            },
+            onClick: () => restoreDeleted(qc, node),
           },
         })
       },

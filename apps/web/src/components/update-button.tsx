@@ -3,11 +3,10 @@ import { ArrowUpRight, Check, CircleArrowUp, RefreshCw } from "lucide-react"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
+import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
-
-export const updateKey = ["system-update"] as const
 
 export const bare = (v?: string) => (v ?? "").trim().replace(/^v/, "")
 
@@ -39,12 +38,11 @@ export async function backAfterRestart(from: string) {
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 2000))
     try {
-      const res = await fetch("/api/v1/system/update", { cache: "no-store" })
-      if (!res.ok) {
+      const { data: info } = await api.GET("/api/v1/system/update", { cache: "no-store" })
+      if (!info) {
         away = true
         continue
       }
-      const info = (await res.json()) as { current_version?: string; last_status?: { status?: string } }
       if (away || info.current_version !== from || info.last_status?.status !== "updating") return true
     } catch {
       away = true
@@ -55,7 +53,7 @@ export async function backAfterRestart(from: string) {
 
 export function useUpdateInfo() {
   return useQuery({
-    queryKey: updateKey,
+    queryKey: keys.update,
     queryFn: () => unwrap(api.GET("/api/v1/system/update")),
     staleTime: 10 * 60_000,
     refetchInterval: 30 * 60_000,
@@ -96,7 +94,7 @@ export function UpdateButton({
         window.clearTimeout(quiet.current)
         quiet.current = window.setTimeout(() => setCurrent(false), 3000)
       }
-      qc.setQueryData(updateKey, res)
+      qc.setQueryData(keys.update, res)
     },
     onError: (err) => {
       toast.error(`Couldn't check for updates: ${err instanceof Error ? err.message : String(err)}`)
@@ -114,7 +112,7 @@ export function UpdateButton({
         return
       }
       setUpdateRestarting(false)
-      qc.invalidateQueries({ queryKey: updateKey })
+      qc.invalidateQueries({ queryKey: keys.update })
       const msg = "Arza hasn't come back yet. Reload the page in a minute."
       setError(msg)
       toast.error(msg)

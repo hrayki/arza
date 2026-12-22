@@ -13,7 +13,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Queries) SearchEntities(ctx context.Context, query string, types []string, limit int) ([]domain.EntitySummary, error) {
+func (q *Queries) SearchEntities(ctx context.Context, query string, types []domain.Type, limit int) ([]domain.EntitySummary, error) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -226,4 +226,20 @@ func editDistance(a, b []rune) int {
 		prev2, prev, cur = prev, cur, prev2
 	}
 	return prev[len(b)]
+}
+
+func sanitizeFTS(raw string) string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(fields))
+	for _, f := range fields {
+		clean := strings.ReplaceAll(f, `"`, "")
+		if clean == "" {
+			continue
+		}
+		parts = append(parts, "\""+clean+"\"*")
+	}
+	return strings.Join(parts, " ")
 }

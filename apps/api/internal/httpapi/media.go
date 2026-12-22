@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/google/uuid"
@@ -13,34 +12,34 @@ import (
 )
 
 func (s *Server) registerMedia() {
-	huma.Register(s.api, huma.Operation{OperationID: "searchCatalog", Method: http.MethodGet, Path: "/api/v1/catalog/search"},
+	huma.Register(s.api, op("searchCatalog", "GET /api/v1/catalog/search", "Search the public catalogs for a title"),
 		func(ctx context.Context, in *struct {
-			Kind string `query:"kind"`
-			Q    string `query:"q"`
+			Kind catalog.Kind `query:"kind" required:"true"`
+			Q    string       `query:"q" required:"true"`
 		}) (*out[[]catalog.Result], error) {
-			res, err := s.svc.SearchCatalog(ctx, catalog.Kind(in.Kind), in.Q)
+			res, err := s.svc.SearchCatalog(ctx, in.Kind, in.Q)
 			return answer(ctx, s, res, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "addTitle", Method: http.MethodPost, Path: "/api/v1/catalog/add"},
+	huma.Register(s.api, op("addTitle", "POST /api/v1/catalog/add", "Add a title from a catalog"),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Kind       string `json:"kind"`
-				ProviderID string `json:"provider_id"`
-				Status     string `json:"status,omitempty"`
+				Kind       catalog.Kind  `json:"kind"`
+				ProviderID string        `json:"provider_id" doc:"The id searchCatalog gave."`
+				Status     domain.Status `json:"status,omitempty" doc:"Missing means want."`
 			}
 		}) (*out[struct {
-			Entity  *domain.Entity `json:"entity"`
+			Entity  *domain.Entity `json:"entity" of:"title"`
 			Existed bool           `json:"existed"`
 		}], error) {
-			e, existed, err := s.svc.AddTitle(ctx, catalog.Kind(in.Body.Kind), in.Body.ProviderID, in.Body.Status)
+			e, existed, err := s.svc.AddTitle(ctx, in.Body.Kind, in.Body.ProviderID, in.Body.Status)
 			return answer(ctx, s, struct {
-				Entity  *domain.Entity `json:"entity"`
+				Entity  *domain.Entity `json:"entity" of:"title"`
 				Existed bool           `json:"existed"`
 			}{e, existed}, err)
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "refreshPodcast", Method: http.MethodPost, Path: "/api/v1/podcasts/{id}/refresh"},
+	huma.Register(s.api, op("refreshPodcast", "POST /api/v1/podcasts/{id}/refresh", "Look for new episodes of a podcast", "Does nothing when that was just done, unlike refreshTitle."),
 		readOne(s, func(ctx context.Context, id uuid.UUID) (found struct {
 			Added int `json:"added"`
 		}, err error) {
@@ -48,23 +47,23 @@ func (s *Server) registerMedia() {
 			return found, err
 		}))
 
-	huma.Register(s.api, huma.Operation{OperationID: "refreshMedia", Method: http.MethodPost, Path: "/api/v1/media/{id}/refresh"},
+	huma.Register(s.api, op("refreshTitle", "POST /api/v1/media/{id}/refresh", "Fetch a title's details and new episodes again"),
 		readOne(s, func(ctx context.Context, id uuid.UUID) (*service.RefreshResult, error) {
 			return s.svc.RefreshTitle(ctx, id, true)
 		}))
 
-	huma.Register(s.api, huma.Operation{OperationID: "toggleEpisode", Method: http.MethodPost, Path: "/api/v1/episodes/{id}/done"},
+	huma.Register(s.api, op("setEpisodeDone", "POST /api/v1/episodes/{id}/done", "Mark an episode watched or listened, or not"),
 		func(ctx context.Context, in *doneByID) (*out[*domain.Entity], error) {
 			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {
 				return s.svc.SetEpisodeDone(ctx, id, in.Body.Done)
 			})
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "mediaUpNext", Method: http.MethodGet, Path: "/api/v1/media/up-next"}, read(s, s.svc.UpNext))
-	huma.Register(s.api, huma.Operation{OperationID: "countShows", Method: http.MethodGet, Path: "/api/v1/media/progress"}, read(s, s.svc.CountShows))
-	huma.Register(s.api, huma.Operation{OperationID: "showProgress", Method: http.MethodGet, Path: "/api/v1/media/{id}/progress"}, readOne(s, s.svc.ShowProgress))
+	huma.Register(s.api, op("listUpNext", "GET /api/v1/media/up-next", "List the next episode of each show and podcast in progress"), read(s, s.svc.UpNext))
+	huma.Register(s.api, op("listShowCounts", "GET /api/v1/media/progress", "Count the episodes out and watched of each show and podcast"), read(s, s.svc.CountShows))
+	huma.Register(s.api, op("getShowProgress", "GET /api/v1/media/{id}/progress", "Read how far a show or podcast is, season by season"), readOne(s, s.svc.ShowProgress))
 
-	huma.Register(s.api, huma.Operation{OperationID: "getArticleCopy", Method: http.MethodGet, Path: "/api/v1/articles/{id}/copy"},
+	huma.Register(s.api, op("getArticleCopy", "GET /api/v1/articles/{id}/copy", "Read the kept copy of an article"),
 		readOne(s, func(ctx context.Context, id uuid.UUID) (found struct {
 			HTML string `json:"html"`
 		}, err error) {
@@ -72,9 +71,9 @@ func (s *Server) registerMedia() {
 			return found, err
 		}))
 
-	huma.Register(s.api, huma.Operation{OperationID: "listBookEditions", Method: http.MethodGet, Path: "/api/v1/books/{id}/editions"}, readOne(s, s.svc.ListBookEditions))
+	huma.Register(s.api, op("listBookEditions", "GET /api/v1/books/{id}/editions", "List a book's editions"), readOne(s, s.svc.ListBookEditions))
 
-	huma.Register(s.api, huma.Operation{OperationID: "setBookEdition", Method: http.MethodPost, Path: "/api/v1/books/{id}/edition"},
+	huma.Register(s.api, op("setBookEdition", "POST /api/v1/books/{id}/edition", "Choose a book's edition"),
 		func(ctx context.Context, in *struct {
 			ID   string `path:"id"`
 			Body struct {

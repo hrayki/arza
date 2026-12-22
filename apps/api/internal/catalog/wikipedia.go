@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -519,32 +520,11 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 			return nil, domain.Invalid("provider_id", "%s is not a film", id)
 		}
 	}
-	t := &Title{
-		Provider: w.Name(), ID: id, Kind: kind, Title: e.title(kind),
-		Attribution: wikipediaAttribution, Extra: map[string]any{},
-	}
-	t.Year, t.Released = e.released()
-	t.Series = w.series(ctx, []wdEntity{e})[e.ID]
-	t.Series.addTo(t.Extra)
-	if kind == KindMovie {
-		t.Runtime = e.minutes()
-		t.Genres = w.genres(ctx, e.items("P136"), " film")
-	} else {
-		t.Genres = w.genres(ctx, e.items("P136"), " game")
-		if devs := w.labels(ctx, e.items("P178"), 4); len(devs) > 0 {
-			t.Authors = devs
-			t.Extra["developers"] = devs
-		}
-		if pubs := w.labels(ctx, e.items("P123"), 4); len(pubs) > 0 {
-			t.Extra["publishers"] = pubs
-		}
-		if plats := w.labels(ctx, e.items("P400"), 8); len(plats) > 0 {
-			t.Extra["platforms"] = plats
-		}
-		if steamID := e.text("P1733"); steamID != "" {
-			t.Extra["steam_app_id"] = steamID
-		}
-	}
+	t := &Title{ID: id, Title: e.title(kind)}
+	about := domain.TitleMetadata{Attribution: wikipediaAttribution}
+	about.Year, about.Released = e.released()
+	w.series(ctx, []wdEntity{e})[e.ID].addTo(&about)
+	article := ""
 	if page := e.Sitelinks["enwiki"].Title; page != "" {
 		var out struct {
 			Query struct {
@@ -567,19 +547,24 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 		}
 		if len(out.Query.Pages) > 0 {
 			p := out.Query.Pages[0]
-			t.Overview, t.Poster = opening(p.Extract), p.Thumbnail.Source
-			if p.FullURL != "" {
-				t.Extra["wikipedia"] = p.FullURL
-			}
+			about.Overview, t.Poster, article = opening(p.Extract), p.Thumbnail.Source, p.FullURL
 		}
 	}
-	if t.Poster == "" && kind == KindGame {
-		if steamID, ok := t.Extra["steam_app_id"].(string); ok && steamID != "" {
-			t.Poster = w.steamArt(ctx, steamID)
+	about.Overview = cmp.Or(about.Overview, e.description())
+	if kind == KindMovie {
+		about.Genres = w.genres(ctx, e.items("P136"), " film")
+		t.Details = &domain.MovieMetadata{TitleMetadata: about, Runtime: e.minutes(), Wikipedia: article}
+	} else {
+		about.Genres = w.genres(ctx, e.items("P136"), " game")
+		about.Authors = w.labels(ctx, e.items("P178"), 4)
+		game := &domain.GameMetadata{
+			TitleMetadata: about, Developers: about.Authors, Publishers: w.labels(ctx, e.items("P123"), 4),
+			Platforms: w.labels(ctx, e.items("P400"), 8), SteamAppID: e.text("P1733"), Wikipedia: article,
 		}
-	}
-	if t.Overview == "" {
-		t.Overview = e.description()
+		if t.Poster == "" && game.SteamAppID != "" {
+			t.Poster = w.steamArt(ctx, game.SteamAppID)
+		}
+		t.Details = game
 	}
 	if t.Title == "" {
 		return nil, fmt.Errorf("wikipedia: %s has no title", id)

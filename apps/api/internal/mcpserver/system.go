@@ -22,18 +22,18 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	})
 
 	type changeSettingIn struct {
-		Key   string `json:"key" jsonschema:"time_zone or theme"`
-		Value any    `json:"value" jsonschema:"An IANA time zone, or light, dark or system"`
+		TimeZone *string        `json:"time_zone,omitempty" jsonschema:"IANA time zone"`
+		Theme    *service.Theme `json:"theme,omitempty"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "change_setting",
 		Description: "Change a setting.",
 		Annotations: replaces,
 	}, func(ctx context.Context, in changeSettingIn) (any, error) {
-		if err := svc.UpdateSetting(ctx, in.Key, in.Value); err != nil {
+		if err := svc.UpdateSettings(ctx, service.SettingsChange{TimeZone: in.TimeZone, Theme: in.Theme}); err != nil {
 			return nil, err
 		}
-		return map[string]any{"updated": in.Key}, nil
+		return svc.GetSettings(ctx)
 	})
 
 	add(s, svc, &mcp.Tool{

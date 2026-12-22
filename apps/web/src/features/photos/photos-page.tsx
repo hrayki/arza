@@ -12,7 +12,8 @@ import { pickedFromInput, thumbUrl } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
 import { clock } from "@/features/music/player-bar"
 import { cn } from "@/lib/utils"
-import { type Photo, type PhotoView, useAlbums, useNewAlbum, useOnThisDay, usePhotoDuplicates, usePhotos, usePhotosMeta } from "./api"
+import type { PhotoItem } from "@/api/schema"
+import { type PhotoView, useAlbums, useNewAlbum, useOnThisDay, usePhotoDuplicates, usePhotos, usePhotosMeta } from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoViewer } from "./viewer"
 
@@ -21,7 +22,7 @@ type Tab = "all" | "favourites" | "albums" | "duplicates"
 export function PhotosPage() {
   const [tab, setTab] = useState<Tab>("all")
   const meta = usePhotosMeta()
-  const folder = meta.data?.folder
+  const folder = meta.data?.root_id
   return (
     <Page>
       <PageHeader
@@ -63,7 +64,7 @@ export function PhotosPage() {
 }
 
 export function PhotoAlbumPage() {
-  const { id } = useParams({ strict: false }) as { id: string }
+  const { id } = useParams({ from: "/app/photos/albums/$id" })
   const entity = useEntity(id)
   const inner = useAlbums(id)
   return (
@@ -90,7 +91,7 @@ export function PhotoAlbumPage() {
           <AlbumGrid parent={id} />
         </div>
       )}
-      <Timeline view={{ album: id }} empty={<p className="text-sm text-muted-foreground">Nothing in this album yet.</p>} />
+      <Timeline view={{ album_id: id }} empty={<p className="text-sm text-muted-foreground">Nothing in this album yet.</p>} />
     </Page>
   )
 }
@@ -107,7 +108,7 @@ function Duplicates() {
   const { data: groups = [], isLoading } = usePhotoDuplicates(true)
   const remove = useDeleteEntity()
   const qc = useQueryClient()
-  const [viewer, setViewer] = useState<{ photos: Photo[]; index: number } | null>(null)
+  const [viewer, setViewer] = useState<{ photos: PhotoItem[]; index: number } | null>(null)
 
   if (isLoading) return <Loader2 className="size-5 animate-spin text-muted-foreground" />
   if (!groups.length)
@@ -117,7 +118,7 @@ function Duplicates() {
       </Teach>
     )
 
-  const trashRest = async (photos: Photo[]) => {
+  const trashRest = async (photos: PhotoItem[]) => {
     const rest = photos.slice(1)
     if (
       !(await confirmAction(`Move ${rest.length} duplicate ${rest.length === 1 ? "photo" : "photos"} to trash?`, {
@@ -261,7 +262,7 @@ function AlbumGrid({ parent, root, onLoose }: { parent?: string; root?: string; 
   if (isLoading) return null
   const loosePage = loose.data?.pages[0]
   const looseCount = onLoose ? (loosePage?.total ?? 0) : 0
-  const looseCover = loosePage?.items[0]
+  const looseCover = loosePage?.photos[0]
   const tile = "flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-muted-foreground"
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-5">
@@ -284,7 +285,7 @@ function AlbumGrid({ parent, root, onLoose }: { parent?: string; root?: string; 
         </Link>
       ))}
       {onLoose && (
-        <button onClick={() => ask(parent ?? root ?? data?.folder)} className="group min-w-0 text-left">
+        <button onClick={() => ask(parent ?? root ?? data?.root_id)} className="group min-w-0 text-left">
           <div className={cn(tile, "group-hover:bg-accent/40 group-hover:text-foreground")}>
             <Plus className="size-8" />
           </div>
@@ -365,7 +366,7 @@ function OnThisDay() {
       <h2 className="mb-2 text-sm font-semibold">On this day</h2>
       <div className="flex gap-3 overflow-x-auto pb-1">
         {memories.map((m) => {
-          const cover = (m.photos ?? [])[0]
+          const cover = m.photos[0]
           return (
             <button key={m.year} onClick={() => setOpen({ year: m.year, index: 0 })} className="group relative w-44 shrink-0 text-left">
               {cover && (
@@ -379,7 +380,7 @@ function OnThisDay() {
               <span className="absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/70 to-transparent p-3 pt-8 text-white">
                 <span className="block text-sm font-semibold">{m.years_ago === 1 ? "1 year ago" : `${m.years_ago} years ago`}</span>
                 <span className="text-xs opacity-90">
-                  {m.year} · {(m.photos ?? []).length} {(m.photos ?? []).length === 1 ? "photo" : "photos"}
+                  {m.year} · {m.photos.length} {m.photos.length === 1 ? "photo" : "photos"}
                 </span>
               </span>
             </button>
@@ -397,10 +398,10 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
   const [year, setYear] = useState<number | null>(null)
   const [selected, setSelected] = useState<Set<string> | null>(null)
   const meta = usePhotosMeta()
-  const years = base.album || base.loose || base.favourite ? [] : (meta.data?.years ?? [])
+  const years = base.album_id || base.loose || base.favourite ? [] : (meta.data?.years ?? [])
   const view = useMemo(() => (year ? { ...base, year } : base), [base, year])
   const first = usePhotos(base)
-  const none = first.isSuccess && !first.data?.pages.some((p) => p.items?.length)
+  const none = first.isSuccess && !first.data?.pages.some((p) => p.photos.length)
   const toggle = (id: string) =>
     setSelected((s) => {
       const n = new Set(s)
@@ -419,7 +420,7 @@ function Timeline({ view: base, empty }: { view: PhotoView; empty: React.ReactNo
               </span>
               <MoveToAlbum
                 ids={[...selected]}
-                current={base.loose ? null : base.album}
+                current={base.loose ? null : base.album_id}
                 onMoved={() => setSelected(null)}
                 trigger={
                   <Button size="sm" variant="outline" disabled={!selected.size}>
@@ -465,9 +466,9 @@ function Days({
   onToggle: (id: string) => void
 }) {
   const q = usePhotos(view)
-  const photos = useMemo(() => q.data?.pages.flatMap((p) => p.items ?? []) ?? [], [q.data])
+  const photos = useMemo(() => q.data?.pages.flatMap((p) => p.photos) ?? [], [q.data])
   const days = useMemo(() => {
-    const out: { label: string; items: { p: Photo; i: number }[] }[] = []
+    const out: { label: string; items: { p: PhotoItem; i: number }[] }[] = []
     photos.forEach((p, i) => {
       const label = dayLabel(new Date(p.taken_at))
       if (out.at(-1)?.label !== label) out.push({ label, items: [] })

@@ -3,50 +3,48 @@ import { Link, useNavigate } from "@tanstack/react-router"
 import { ChevronRight, Folder, Lock, MoreHorizontal } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type EntitySummary } from "@/api/client"
+import { api, unwrap } from "@/api/client"
 import { useAILock, useDeleteEntity, useUpdateEntity } from "@/api/hooks"
-import type { components } from "@/api/schema"
+import { listAll } from "@/api/items"
+import { keys, refresh } from "@/api/keys"
+import type { FileEntity, FileFolderEntity, FolderContents, Picture } from "@/api/schema"
 import { askValue, confirmAction } from "@/components/confirm"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
 import { cn } from "@/lib/utils"
-import { filesKey, listAll, thumbUrl } from "./api"
+import { thumbUrl } from "./api"
 
-const fileFoldersKey = ["file-folders"] as const
 const DRAG_FILE = "application/x-arza-file"
 
 export function useFileFolders() {
   return useQuery({
-    queryKey: fileFoldersKey,
-    queryFn: () => listAll({ type: "file_folder" }),
+    queryKey: keys.folders,
+    queryFn: () => listAll(["file_folder"]),
   })
 }
 
-export function folderPath(all: EntitySummary[], id?: string): EntitySummary[] {
+export function folderPath(all: FileFolderEntity[], id?: string): FileFolderEntity[] {
   const byId = new Map(all.map((f) => [f.id, f]))
-  const out: EntitySummary[] = []
+  const out: FileFolderEntity[] = []
   for (let f = id ? byId.get(id) : undefined; f && out.length < 50; f = f.parent_id ? byId.get(f.parent_id) : undefined) out.unshift(f)
   return out
 }
 
 export function useFolderActions() {
   const qc = useQueryClient()
-  const refresh = () => {
-    qc.invalidateQueries({ queryKey: filesKey })
-    qc.invalidateQueries({ queryKey: fileFoldersKey })
-  }
+  const moved = () => refresh(qc, "file")
   const create = useMutation({
     mutationFn: (body: { title: string; parent_id?: string }) =>
       unwrap(api.POST("/api/v1/entities", { body: { type: "file_folder", ...body } })),
-    onSuccess: refresh,
+    onSuccess: moved,
     onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't make the folder"),
   })
   // The refresh lives on the mutation, not the call: a menu that started the move may be gone by the time it's done.
   const moving = useMutation({
     mutationFn: ({ id, to }: { id: string; to: string | null }) =>
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: to ? { move_to: to } : { clear_parent: true } })),
-    onSuccess: refresh,
+    onSuccess: moved,
     onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't move it"),
   })
   const move = (id: string, to: string | null) => moving.mutate({ id, to })
@@ -54,7 +52,7 @@ export function useFolderActions() {
     const title = (await askValue("New folder", { label: "Name", action: "Create" }))?.trim()
     if (title) create.mutate({ title, parent_id: parent })
   }
-  return { move, newFolder, refresh }
+  return { move, newFolder }
 }
 
 function dropTarget(folder: string | null, move: (id: string, to: string | null) => void, setOver: (v: boolean) => void) {
@@ -78,7 +76,7 @@ function dropTarget(folder: string | null, move: (id: string, to: string | null)
   }
 }
 
-export function Breadcrumb({ path, onMove }: { path: EntitySummary[]; onMove: (id: string, to: string | null) => void }) {
+export function Breadcrumb({ path, onMove }: { path: FileFolderEntity[]; onMove: (id: string, to: string | null) => void }) {
   const steps: { id: string | null; title: string }[] = [{ id: null, title: "Files" }, ...path.map((f) => ({ id: f.id, title: f.title }))]
   return (
     <nav className="flex min-w-0 flex-wrap items-center gap-1">
@@ -122,20 +120,18 @@ function Step({
   )
 }
 
-type Contents = components["schemas"]["FolderContents"]
-
 export function useFoldersIn(parent: string | undefined, enabled: boolean) {
   return useQuery({
-    queryKey: [...filesKey, "folders", parent ?? "root"],
+    queryKey: [...keys.files, "folders", parent ?? "root"],
     enabled,
     queryFn: async () => {
       const found = await unwrap(api.GET("/api/v1/files/folders", { params: { query: { parent_id: parent } } }))
-      return new Map(found?.map((f) => [f.id, f]))
+      return new Map(found.map((f) => [f.id, f]))
     },
   })
 }
 
-export function FolderTile({ folder, all, inside }: { folder: EntitySummary; all: EntitySummary[]; inside?: Contents }) {
+export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; all: FileFolderEntity[]; inside?: FolderContents }) {
   const navigate = useNavigate()
   const { move } = useFolderActions()
   const [over, setOver] = useState(false)
@@ -148,7 +144,7 @@ export function FolderTile({ folder, all, inside }: { folder: EntitySummary; all
         <div
           role="button"
           tabIndex={0}
-          draggable={!folder.builtin}
+          draggable={!folder.metadata.builtin}
           onDragStart={(e) => {
             e.dataTransfer.setData(DRAG_FILE, folder.id)
             e.dataTransfer.effectAllowed = "move"
@@ -202,7 +198,7 @@ export function FolderTile({ folder, all, inside }: { folder: EntitySummary; all
   )
 }
 
-function Collage({ pictures }: { pictures: Contents["pictures"] & {} }) {
+function Collage({ pictures }: { pictures: Picture[] }) {
   if (pictures.length === 0)
     return (
       <div
@@ -228,36 +224,30 @@ function Collage({ pictures }: { pictures: Contents["pictures"] & {} }) {
   )
 }
 
-function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: EntitySummary; all: EntitySummary[] }) {
+function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: FileFolderEntity; all: FileFolderEntity[] }) {
   const { move, newFolder } = useFolderActions()
   const update = useUpdateEntity()
   const remove = useDeleteEntity()
   const aiLock = useAILock()
-  const qc = useQueryClient()
   return (
     <>
       <P.Item onSelect={() => newFolder(folder.id)}>New folder inside</P.Item>
-      {!folder.builtin && (
+      {!folder.metadata.builtin && (
         <P.Item
           onSelect={async () => {
             const title = (await askValue("Rename folder", { initial: folder.title, action: "Rename" }))?.trim()
-            if (title && title !== folder.title)
-              update.mutate({ id: folder.id, title }, { onSuccess: () => qc.invalidateQueries({ queryKey: fileFoldersKey }) })
+            if (title && title !== folder.title) update.mutate({ id: folder.id, title })
           }}
         >
           Rename
         </P.Item>
       )}
-      {!folder.builtin && <MoveTo parts={P} id={folder.id} current={folder.parent_id ?? null} all={all} onMove={move} />}
-      <P.Item
-        onSelect={() =>
-          aiLock.mutate({ id: folder.id, locked: !folder.locked }, { onSuccess: () => qc.invalidateQueries({ queryKey: fileFoldersKey }) })
-        }
-      >
+      {!folder.metadata.builtin && <MoveTo parts={P} id={folder.id} current={folder.parent_id ?? null} all={all} onMove={move} />}
+      <P.Item onSelect={() => aiLock.mutate({ id: folder.id, locked: !folder.locked })}>
         {folder.locked ? "Show to Arza" : "Hide folder from Arza"}
       </P.Item>
-      {!folder.builtin && <P.Separator />}
-      {!folder.builtin && (
+      {!folder.metadata.builtin && <P.Separator />}
+      {!folder.metadata.builtin && (
         <P.Item
           variant="destructive"
           onSelect={async () => {
@@ -266,13 +256,7 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: Entit
               action: "Delete",
               destructive: true,
             })
-            if (!ok) return
-            remove.mutate(folder, {
-              onSuccess: () => {
-                qc.invalidateQueries({ queryKey: fileFoldersKey })
-                qc.invalidateQueries({ queryKey: filesKey })
-              },
-            })
+            if (ok) remove.mutate(folder)
           }}
         >
           Delete
@@ -292,10 +276,10 @@ function MoveTo({
   parts: MenuParts
   id: string
   current: string | null
-  all: EntitySummary[]
+  all: FileFolderEntity[]
   onMove: (id: string, to: string | null) => void
 }) {
-  const inside = (f: EntitySummary) => folderPath(all, f.id).some((p) => p.id === id)
+  const inside = (f: FileFolderEntity) => folderPath(all, f.id).some((p) => p.id === id)
   const targets = all.filter((f) => f.id !== current && !inside(f)).sort((a, b) => label(all, a).localeCompare(label(all, b)))
   return (
     <P.Sub>
@@ -313,20 +297,12 @@ function MoveTo({
   )
 }
 
-const label = (all: EntitySummary[], f: EntitySummary) =>
+const label = (all: FileFolderEntity[], f: FileFolderEntity) =>
   folderPath(all, f.id)
     .map((p) => p.title || "Untitled")
     .join(" / ")
 
-export function FileTileMenu({
-  file,
-  all,
-  children,
-}: {
-  file: { id: string; title?: string; locked?: boolean; parent_id?: string | null }
-  all: EntitySummary[]
-  children: ReactNode
-}) {
+export function FileTileMenu({ file, all, children }: { file: FileEntity; all: FileFolderEntity[]; children: ReactNode }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -363,16 +339,8 @@ export function FileTileMenu({
   )
 }
 
-function FileMenu({
-  parts: P,
-  file,
-  all,
-}: {
-  parts: MenuParts
-  file: { id: string; title?: string; locked?: boolean; parent_id?: string | null }
-  all: EntitySummary[]
-}) {
-  const { move, refresh } = useFolderActions()
+function FileMenu({ parts: P, file, all }: { parts: MenuParts; file: FileEntity; all: FileFolderEntity[] }) {
+  const { move } = useFolderActions()
   const update = useUpdateEntity()
   const remove = useDeleteEntity()
   const aiLock = useAILock()
@@ -381,17 +349,17 @@ function FileMenu({
       <P.Item
         onSelect={async () => {
           const title = (await askValue("Rename file", { initial: file.title, label: "Name", action: "Rename" }))?.trim()
-          if (title && title !== file.title) update.mutate({ id: file.id, title }, { onSuccess: refresh })
+          if (title && title !== file.title) update.mutate({ id: file.id, title })
         }}
       >
         Rename
       </P.Item>
       <MoveTo parts={P} id={file.id} current={file.parent_id ?? null} all={all} onMove={move} />
-      <P.Item onSelect={() => aiLock.mutate({ id: file.id, locked: !file.locked }, { onSuccess: refresh })}>
+      <P.Item onSelect={() => aiLock.mutate({ id: file.id, locked: !file.locked })}>
         {file.locked ? "Show to Arza" : "Hide from Arza"}
       </P.Item>
       <P.Separator />
-      <P.Item variant="destructive" onSelect={() => remove.mutate({ id: file.id, type: "file" }, { onSuccess: refresh })}>
+      <P.Item variant="destructive" onSelect={() => remove.mutate(file)}>
         Delete
       </P.Item>
     </>

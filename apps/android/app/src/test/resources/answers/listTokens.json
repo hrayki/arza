@@ -1,0 +1,15 @@
+[
+  {
+    "created_at": "2026-12-22T05:29:38.254508463Z",
+    "id": "01a29c3a-06ce-77c1-b436-e2510c40c24e",
+    "last_used_at": "2026-12-22T05:29:38.254696423Z",
+    "name": "Claude",
+    "scope": "write"
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.254092733Z",
+    "id": "01a29c3a-06ce-7169-b5d9-7c5fe3399d20",
+    "name": "Claude",
+    "scope": "read"
+  }
+]

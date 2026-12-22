@@ -11,7 +11,7 @@ import (
 )
 
 type FileLink struct {
-	Kind      string
+	Kind      domain.LinkUse
 	EntityID  *uuid.UUID
 	Name      string
 	MaxBytes  int64
@@ -29,7 +29,7 @@ func (q *Admin) InsertFileLink(ctx context.Context, hash []byte, l FileLink) err
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO file_links (token_hash, kind, entity_id, name, max_bytes, actor_kind, actor_id, actor_label, created_at, expires_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		hash, l.Kind, eid, l.Name, l.MaxBytes, string(l.Actor.Kind), l.Actor.ID, l.Actor.Label,
+		hash, string(l.Kind), eid, l.Name, l.MaxBytes, string(l.Actor.Kind), l.Actor.ID, l.Actor.Label,
 		domain.Timestamp(l.CreatedAt), domain.Timestamp(l.ExpiresAt))
 	return err
 }
@@ -48,7 +48,7 @@ func (q *Admin) GetFileLink(ctx context.Context, hash []byte) (*FileLink, error)
 	if err != nil {
 		return nil, err
 	}
-	l.Kind, l.Name = kind, name
+	l.Kind, l.Name = domain.LinkUse(kind), name
 	l.Actor = domain.Actor{Kind: domain.ActorKind(actorKind), ID: actorID, Label: actorLabel}
 	l.CreatedAt, l.ExpiresAt, l.UsedAt = parseTime(created), parseTime(expires), parseOptTime(used)
 	l.EntityID = parseOptID(eid)

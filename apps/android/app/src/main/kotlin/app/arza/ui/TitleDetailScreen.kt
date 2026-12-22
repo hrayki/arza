@@ -82,23 +82,32 @@ import androidx.compose.ui.unit.sp
 import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.ApiException
+import app.arza.data.ArticleEntity
+import app.arza.data.BookEntity
 import app.arza.data.Edit
-import app.arza.data.EntityDetail
+import app.arza.data.Entity
 import app.arza.data.EntityLinks
-import app.arza.data.EntitySummary
+import app.arza.data.EpisodeEntity
+import app.arza.data.GameEntity
 import app.arza.data.ItemSeriesContext
+import app.arza.data.MovieEntity
+import app.arza.data.PodcastEntity
+import app.arza.data.ShowEntity
 import app.arza.data.SyncState
+import app.arza.data.TitleEntity
+import app.arza.data.TitleStatus
+import app.arza.data.UnknownTitleEntity
+import app.arza.data.bookChange
+import app.arza.data.titleChange
 import app.arza.data.userMessage
+import app.arza.data.with
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 private val en = Locale.ENGLISH
 
@@ -131,13 +140,9 @@ private fun mediumDate(iso: String): String = runCatching {
 }
     .getOrDefault(iso)
 
-private fun shownProperties(e: EntityDetail, pending: Edit?): JsonObject =
-    JsonObject((e.properties + pending?.properties.orEmpty()).filterValues { it != JsonNull })
-
-suspend fun markTitleDone(app: ArzaApp, e: EntityDetail): Boolean {
-    val status = e.properties.str("status")
-    if (status == "done" || status == "dropped") return true
-    return app.change(e.id, Edit(properties = buildJsonObject { put("status", "done") }))
+suspend fun markTitleDone(app: ArzaApp, title: TitleEntity): Boolean {
+    val status = title.properties.status
+    return status == TitleStatus.Done || status == TitleStatus.Dropped || setMediaStatus(app, title.id, TitleStatus.Done)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -146,7 +151,7 @@ fun TitleDetailScreen(
     entityId: String,
     onBack: () -> Unit,
     onOpenEntityId: (String) -> Unit,
-    onOpenEntitySummary: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
 ) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
@@ -156,7 +161,7 @@ fun TitleDetailScreen(
     val state by sync.state.collectAsState()
     val entity by sync.entity.collectAsState()
 
-    var episodes by remember(entityId) { mutableStateOf<List<EntitySummary>?>(null) }
+    var episodes by remember(entityId) { mutableStateOf<List<EpisodeEntity>?>(null) }
     var episodesError by remember(entityId) { mutableStateOf<String?>(null) }
     var links by remember(entityId) { mutableStateOf<EntityLinks?>(null) }
     var series by remember(entityId) { mutableStateOf<List<ItemSeriesContext>>(emptyList()) }
@@ -172,27 +177,22 @@ fun TitleDetailScreen(
     BackHandler(enabled = reading) { reading = false }
 
     LaunchedEffect(entityId, reloads) {
-        runCatching { app.api.getEntity(entityId) }
+        runCatching { app.api.getItem(entityId) }
             .onSuccess { e ->
                 sync.open(e)
                 loadError = null
-                if (e.type in setOf("book", "movie", "show", "game", "podcast")) {
-                    runCatching { app.api.entitySeries(e.id) }.onSuccess { series = it }
-                }
+                if (e is TitleEntity && e !is ArticleEntity) runCatching { app.api.listSeriesOf(e.id) }.onSuccess { series = it }
             }
             .onFailure { if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage() }
-        runCatching { app.api.entityLinks(entityId) }.onSuccess { links = it }
+        runCatching { app.api.getEntityLinks(entityId) }.onSuccess { links = it }
     }
 
-    val type = entity?.type.orEmpty()
-    LaunchedEffect(entityId, type, episodeReloads, reloads) {
-        if (type != "show" && type != "podcast") return@LaunchedEffect
-        runCatching { app.api.listAll("episode", parentId = entityId) }
+    val hasEpisodes = entity is ShowEntity || entity is PodcastEntity
+    LaunchedEffect(entityId, hasEpisodes, episodeReloads, reloads) {
+        if (!hasEpisodes) return@LaunchedEffect
+        runCatching { app.api.listAll<EpisodeEntity>(parentId = entityId) }
             .onSuccess { eps ->
-                episodes =
-                    eps.sortedWith(
-                        compareBy({ it.properties.intVal("season") }, { it.properties.intVal("number") }, { it.metadata.str("aired") })
-                    )
+                episodes = eps.sortedWith(compareBy({ it.properties.season }, { it.properties.number }, { it.metadata.aired }))
                 episodesError = null
             }
             .onFailure { if (episodes == null) episodesError = it.userMessage() else app.notify(it.userMessage()) }
@@ -235,8 +235,8 @@ fun TitleDetailScreen(
         }
     }
 
-    val e = entity
-    if (reading && e != null) {
+    val e = entity as? TitleEntity
+    if (reading && e is ArticleEntity) {
         ArticleReader(e, onBack = { reading = false }, onOpenEntityId = onOpenEntityId)
         return
     }
@@ -244,16 +244,16 @@ fun TitleDetailScreen(
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         DetailTopBar(
             title = e?.title.orEmpty(),
-            subtitle = if (e != null) kindLabel(e.type) else "",
+            subtitle = e?.kind?.let(::kindLabel).orEmpty(),
             onBack = onBack,
             actions = {
-                if (e != null && (e.type == "show" || e.type == "podcast")) {
+                if (e != null && hasEpisodes) {
                     IconButton(
                         enabled = !refreshing,
                         onClick = {
                             refreshing = true
                             scope.launch {
-                                runCatching { app.api.refreshMedia(e.id) }
+                                runCatching { app.api.refreshTitle(e.id) }
                                     .onSuccess { r ->
                                         app.notify(
                                             if (r.added > 0) "Added ${r.added} new ${if (r.added == 1) "episode" else "episodes"}"
@@ -296,7 +296,7 @@ fun TitleDetailScreen(
         HorizontalDivider(color = colors.border)
 
         when {
-            gone -> {
+            gone || (entity != null && e == null) -> {
                 Text(
                     "This title doesn’t exist (or was deleted).",
                     style = MaterialTheme.typography.bodyMedium,
@@ -314,45 +314,23 @@ fun TitleDetailScreen(
                 return@Column
             }
         }
-        val t = e!!
-        val p = shownProperties(t, sync.pending)
-        val status = p.str("status")
-        val isShow = t.type == "show"
-        val isPodcast = t.type == "podcast"
-        val isBook = t.type == "book"
-        val isGame = t.type == "game"
-        val list = { k: String -> t.metadata.strList(k).joinToString(", ") }
-        val pages = if (isBook) bookPagesFor(t.metadata) else 0
-        val facts =
-            listOfNotNull(
-                    when {
-                        isBook || isPodcast || t.type == "article" -> list("authors")
-                        isGame -> list("developers")
-                        else -> null
-                    },
-                    t.metadata.str("year").ifBlank { t.metadata.intVal("year").takeIf { it > 0 }?.toString() },
-                    if (pages > 0) "$pages pages" else null,
-                    t.metadata.intVal("runtime").takeIf { it > 0 }?.let { "$it min" },
-                    if (isShow) t.metadata.str("network") else null,
-                    if (isShow) t.metadata.str("air_status") else null,
-                    if (isPodcast) t.metadata.intVal("episode_count").takeIf { it > 0 }?.let { "$it episodes" } else null,
-                    if (isPodcast) t.metadata.str("latest_episode").takeIf { it.isNotBlank() }?.let { "latest ${mediumDate(it)}" }
-                    else null,
-                    if (t.type == "article") t.metadata.str("site") else null,
-                    if (t.type == "article") t.metadata.intVal("reading_minutes").takeIf { it > 0 }?.let { "$it min read" } else null,
-                )
-                .filter { it.isNotBlank() }
-        val genres = t.metadata.strList("genres")
-        val overview = remember(t.metadata) { plainText(t.metadata.str("overview")) }
-        val page = p.intVal("current_page")
-        val readingBook = isBook && status != "done" && (status == "in_progress" || page > 0)
-        val verb = doneVerb(t.type).lowercase()
+        val t = e.with(sync.pending?.properties)
+        val status = t.properties.status
+        val kind = t.kind
+        val facts = factsOf(t).filterNotNull().filter { it.isNotBlank() }
+        val genres = t.metadata.genres
+        val overview = remember(t.metadata) { plainText(t.metadata.overview.orEmpty()) }
+        val pages = (t as? BookEntity)?.metadata?.pages ?: 0
+        val page = (t as? BookEntity)?.properties?.currentPage ?: 0
+        val readingBook = t is BookEntity && status != TitleStatus.Done && (status == TitleStatus.InProgress || page > 0)
+        val verb = doneVerb(kind).lowercase()
 
         fun setPage(n: Int) {
             set(
-                buildJsonObject {
-                    put("current_page", n)
-                    if (n > 0 && (status == "want" || status == "dropped" || status.isBlank())) put("status", "in_progress")
+                bookChange {
+                    currentPage = n
+                    if (n > 0 && (status == null || status == TitleStatus.Want || status == TitleStatus.Dropped))
+                        this.status = TitleStatus.InProgress
                 }
             )
         }
@@ -378,18 +356,10 @@ fun TitleDetailScreen(
             item(key = "hero") {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
                     ArtworkBox(
-                        imageUrl = posterUrlFor(t.metadata, app.api, large = true),
+                        imageUrl = app.api.coverUrl(t.metadata, large = true),
                         title = t.title,
                         cornerRadius = 3.dp,
-                        modifier =
-                            Modifier.width(if (t.type == "article") 132.dp else 96.dp)
-                                .aspectRatio(
-                                    when (t.type) {
-                                        "podcast" -> 1f
-                                        "article" -> 1.91f
-                                        else -> 2f / 3f
-                                    }
-                                ),
+                        modifier = Modifier.width(if (t is ArticleEntity) 132.dp else 96.dp).aspectRatio(posterRatio(kind)),
                     )
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(t.title, style = MaterialTheme.typography.titleLarge.copy(fontStyle = FontStyle.Italic))
@@ -406,23 +376,23 @@ fun TitleDetailScreen(
 
             item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatusPicker(status, kindInfo(t.type).statuses) { set(buildJsonObject { put("status", it) }) }
-                    if (t.type == "article") {
+                    StatusPicker(status, kind?.let { kindInfo(it).statuses } ?: mixedStatuses) { set(titleChange { this.status = it }) }
+                    if (t is ArticleEntity) {
                         Button(onClick = { reading = true }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.AutoMirrored.Filled.MenuBook, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("Read it")
                         }
                     }
-                    if (!isShow && !isPodcast && status != "done") {
+                    if (!hasEpisodes && status != TitleStatus.Done) {
                         val mark = {
                             busy = true
                             scope.launch {
-                                if (sync.flush() && markTitleDone(app, sync.entity.value ?: t)) app.notify("Marked $verb")
+                                if (sync.flush() && markTitleDone(app, sync.entity.value as? TitleEntity ?: t)) app.notify("Marked $verb")
                                 busy = false
                             }
                         }
-                        if (t.type == "article") {
+                        if (t is ArticleEntity) {
                             OutlinedButton(enabled = !busy, onClick = { mark() }, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -454,14 +424,14 @@ fun TitleDetailScreen(
                 }
             }
 
-            if (isBook && (readingBook || status != "done")) {
+            if (t is BookEntity && (readingBook || status != TitleStatus.Done)) {
                 item(key = "page") { PageProgress(page = page, pages = pages, started = readingBook, onChange = ::setPage) }
             }
-            if (isGame && (list("publishers").isNotBlank() || list("platforms").isNotBlank())) {
+            if (t is GameEntity && t.metadata.publishers.size + t.metadata.platforms.size > 0) {
                 item(key = "game") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (list("publishers").isNotBlank()) Fact("Publisher", list("publishers"))
-                        if (list("platforms").isNotBlank()) Fact("Platforms", list("platforms"))
+                        if (t.metadata.publishers.isNotEmpty()) Fact("Publisher", t.metadata.publishers.joinToString(", "))
+                        if (t.metadata.platforms.isNotEmpty()) Fact("Platforms", t.metadata.platforms.joinToString(", "))
                     }
                 }
             }
@@ -469,7 +439,7 @@ fun TitleDetailScreen(
 
             items(series, key = { "series:${it.series.id}" }) { ctx -> SeriesBlock(ctx, t.id, onOpenEntityId) }
 
-            if (isShow) {
+            if (t is ShowEntity) {
                 item(key = "episodes") {
                     ShowEpisodes(
                         episodes,
@@ -480,7 +450,7 @@ fun TitleDetailScreen(
                     )
                 }
             }
-            if (isPodcast) {
+            if (t is PodcastEntity) {
                 item(key = "episodes") {
                     PodcastEpisodes(
                         episodes,
@@ -492,19 +462,47 @@ fun TitleDetailScreen(
                 }
             }
 
-            item(key = "links") { EntityLinksCard(links = links, onOpenEntity = onOpenEntitySummary) }
+            item(key = "links") { EntityLinksCard(links = links, onOpenEntity = onOpenEntity) }
         }
     }
 }
 
-private fun externalLinks(e: EntityDetail): List<Pair<String, String>> = buildList {
-    val m = e.metadata
-    if (e.type == "article" && m.str("url").isNotBlank()) add("Open article" to m.str("url"))
-    if ((e.type == "movie" || e.type == "game") && m.str("wikipedia").isNotBlank()) add("On Wikipedia" to m.str("wikipedia"))
-    if (e.type == "game" && m.str("steam_app_id").isNotBlank())
-        add("On Steam" to "https://store.steampowered.com/app/${m.str("steam_app_id")}")
-    if (e.type == "podcast" && m.str("website").isNotBlank()) add("Website" to m.str("website"))
+private fun factsOf(t: TitleEntity): List<String?> {
+    val m = t.metadata
+    val year = m.year?.toString()
+    val authors = m.authors.joinToString(", ")
+    fun minutes(n: Int?) = n?.let { "$it min" }
+    return when (t) {
+        is MovieEntity -> listOf(year, minutes(t.metadata.runtime))
+        is ShowEntity -> listOf(year, minutes(t.metadata.runtime), t.metadata.network, t.metadata.airStatus)
+        is BookEntity -> listOf(authors, year, t.metadata.pages?.let { "$it pages" })
+        is GameEntity -> listOf(t.metadata.developers.joinToString(", "), year)
+        is PodcastEntity ->
+            listOf(
+                authors,
+                year,
+                t.metadata.episodeCount?.let { "$it episodes" },
+                t.metadata.latestEpisode?.let { "latest ${mediumDate(it)}" },
+            )
+        is ArticleEntity -> listOf(authors, year, t.metadata.site, t.metadata.readingMinutes?.let { "$it min read" })
+        is UnknownTitleEntity -> listOf(authors, year)
+    }
 }
+
+private fun externalLinks(t: TitleEntity): List<Pair<String, String>> =
+    when (t) {
+        is ArticleEntity -> listOf("Open article" to t.metadata.url)
+        is MovieEntity -> listOf("On Wikipedia" to t.metadata.wikipedia)
+        is GameEntity ->
+            listOf(
+                "On Wikipedia" to t.metadata.wikipedia,
+                "On Steam" to t.metadata.steamAppId?.let { "https://store.steampowered.com/app/$it" },
+            )
+        is PodcastEntity -> listOf("Website" to t.metadata.website)
+        is ShowEntity,
+        is BookEntity,
+        is UnknownTitleEntity -> emptyList()
+    }.mapNotNull { (label, href) -> href?.let { label to it } }
 
 @Composable
 private fun Tag(text: String) {
@@ -552,7 +550,7 @@ private fun Clamp(text: String) {
 }
 
 @Composable
-fun StatusPicker(status: String, options: List<MediaStatus>, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+fun StatusPicker(status: TitleStatus?, options: List<MediaStatus>, modifier: Modifier = Modifier, onChange: (TitleStatus) -> Unit) {
     val colors = LocalArzaColors.current
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
@@ -579,7 +577,7 @@ fun StatusPicker(status: String, options: List<MediaStatus>, modifier: Modifier 
             options
                 .filter { !it.auto || it.id == status }
                 .forEach { s ->
-                    if (s.id == "dropped") HorizontalDivider(color = colors.border)
+                    if (s.id == TitleStatus.Dropped) HorizontalDivider(color = colors.border)
                     DropdownMenuItem(
                         text = { Text(s.label) },
                         leadingIcon = { StatusDot(s.id) },
@@ -687,7 +685,7 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            prev.label.ifBlank { prev.item.title },
+                            prev.label ?: prev.item.title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge,
@@ -701,7 +699,7 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
-                            next.label.ifBlank { next.item.title },
+                            next.label ?: next.item.title,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge,
@@ -725,7 +723,7 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    entry.label.ifBlank { "#${idx + 1}" },
+                    entry.label ?: "#${idx + 1}",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                     color = colors.mutedText,
                     maxLines = 1,
@@ -744,11 +742,9 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
     }
 }
 
-private fun aired(e: EntitySummary, on: String) = e.metadata.str("aired").let { it.isNotEmpty() && it <= on }
-
 @Composable
 private fun ShowEpisodes(
-    episodes: List<EntitySummary>?,
+    episodes: List<EpisodeEntity>?,
     error: String?,
     onRetry: () -> Unit,
     busy: Boolean,
@@ -760,9 +756,9 @@ private fun ShowEpisodes(
         if (error != null) ErrorState(error, onRetry = onRetry) else LoadingState()
         return
     }
-    val regular = episodes.filter { it.properties.intVal("season") > 0 && aired(it, on) }
-    val watched = regular.count { it.properties.bool("done") }
-    val seasons = remember(episodes) { episodes.groupBy { it.properties.intVal("season") }.toList() }
+    val regular = episodes.filter { seasonOf(it) > 0 && aired(it, on) }
+    val watched = regular.count { it.properties.done }
+    val seasons = remember(episodes) { episodes.groupBy(::seasonOf).toList() }
     val openSeasons = remember { mutableStateMapOf<Int, Boolean>() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -780,10 +776,10 @@ private fun ShowEpisodes(
         }
         seasons.forEach { (season, eps) ->
             val airedEps = eps.filter { aired(it, on) }
-            val seen = airedEps.count { it.properties.bool("done") }
+            val seen = airedEps.count { it.properties.done }
             val complete = airedEps.isNotEmpty() && seen == airedEps.size
             val open = openSeasons[season] ?: (season > 0 && !complete)
-            val unwatched = airedEps.filter { !it.properties.bool("done") }
+            val unwatched = airedEps.filter { !it.properties.done }
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
@@ -839,7 +835,7 @@ private fun ShowEpisodes(
 
 @Composable
 private fun PodcastEpisodes(
-    episodes: List<EntitySummary>?,
+    episodes: List<EpisodeEntity>?,
     error: String?,
     onRetry: () -> Unit,
     busy: Boolean,
@@ -853,7 +849,7 @@ private fun PodcastEpisodes(
         return
     }
     val newest = remember(episodes) { episodes.asReversed() }
-    val heard = episodes.count { it.properties.bool("done") }
+    val heard = episodes.count { it.properties.done }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Episodes", style = MaterialTheme.typography.titleSmall)
@@ -881,14 +877,17 @@ private fun PodcastEpisodes(
 }
 
 @Composable
-private fun EpisodeRow(ep: EntitySummary, aired: Boolean, podcast: Boolean, busy: Boolean, onMark: (Boolean) -> Unit) {
+private fun EpisodeRow(ep: EpisodeEntity, aired: Boolean, podcast: Boolean, busy: Boolean, onMark: (Boolean) -> Unit) {
     val colors = LocalArzaColors.current
-    val watched = ep.properties.bool("done")
-    val airedOn = ep.metadata.str("aired")
-    val runtime = ep.metadata.intVal("runtime")
+    val app = LocalContext.current.arza
+    val watched = ep.properties.done
+    val airedOn = ep.metadata.aired
     var menu by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
-    val overview = ep.metadata.str("overview").trim()
+    var overview by remember(ep.id) { mutableStateOf("") }
+    LaunchedEffect(ep.id, expanded) {
+        if (expanded) runCatching { app.api.getItem(ep.id) }.onSuccess { overview = it.body.orEmpty().trim() }
+    }
     val dim = if (aired || podcast) MaterialTheme.colorScheme.onBackground else colors.mutedText
     Column {
         Row(modifier = Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -933,13 +932,13 @@ private fun EpisodeRow(ep: EntitySummary, aired: Boolean, podcast: Boolean, busy
                 }
             }
             Row(
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clickable(enabled = overview.isNotBlank()) { expanded = !expanded },
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp).clickable { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (!podcast) {
                     Text(
-                        ep.properties.intVal("number").takeIf { it > 0 }?.toString().orEmpty(),
+                        ep.properties.number?.takeIf { it > 0 }?.toString().orEmpty(),
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                         color = colors.mutedText,
                         modifier = Modifier.width(24.dp),
@@ -957,12 +956,12 @@ private fun EpisodeRow(ep: EntitySummary, aired: Boolean, podcast: Boolean, busy
                     buildString {
                         append(
                             when {
-                                airedOn.isBlank() -> "TBA"
+                                airedOn == null -> "TBA"
                                 aired -> mediumDate(airedOn)
                                 else -> runCatching { airsIn(LocalDate.parse(airedOn.take(10)), LocalDate.now()) }.getOrDefault(airedOn)
                             }
                         )
-                        if (podcast && runtime > 0) append(" · $runtime min")
+                        if (podcast) ep.metadata.runtime?.let { append(" · $it min") }
                     },
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                     color = colors.mutedText,
@@ -984,7 +983,7 @@ private fun EpisodeRow(ep: EntitySummary, aired: Boolean, podcast: Boolean, busy
 }
 
 @Composable
-private fun ArticleReader(e: EntityDetail, onBack: () -> Unit, onOpenEntityId: (String) -> Unit) {
+private fun ArticleReader(e: ArticleEntity, onBack: () -> Unit, onOpenEntityId: (String) -> Unit) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
     val uri = LocalUriHandler.current
@@ -993,25 +992,22 @@ private fun ArticleReader(e: EntityDetail, onBack: () -> Unit, onOpenEntityId: (
     var tries by remember { mutableIntStateOf(0) }
     LaunchedEffect(e.id, tries) {
         missing = null
-        runCatching { app.api.articleCopy(e.id) }
-            .onSuccess { html -> blocks = MarkdownParser.htmlToBlocks(html) }
+        runCatching { app.api.getArticleCopy(e.id) }
+            .onSuccess { blocks = MarkdownParser.htmlToBlocks(it.html) }
             .onFailure { missing = if (it is ApiException && it.code == 404) "" else it.userMessage() }
     }
-    val url = e.metadata.str("url")
+    val url = e.metadata.url
     val facts =
-        listOf(
-                e.metadata.str("site"),
-                e.metadata.strList("authors").joinToString(", "),
-                e.metadata.intVal("reading_minutes").takeIf { it > 0 }?.let { "$it min read" }.orEmpty(),
-            )
-            .filter { it.isNotBlank() }
+        listOfNotNull(e.metadata.site, e.metadata.authors.joinToString(", "), e.metadata.readingMinutes?.let { "$it min read" }).filter {
+            it.isNotBlank()
+        }
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(
             title = e.title,
             subtitle = "Article",
             onBack = onBack,
             actions = {
-                if (url.isNotBlank()) {
+                if (url != null) {
                     IconButton(onClick = { runCatching { uri.openUri(url) } }) {
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open the original page")
                     }
@@ -1048,7 +1044,7 @@ private fun ArticleReader(e: EntityDetail, onBack: () -> Unit, onOpenEntityId: (
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.mutedText,
                         )
-                        if (url.isNotBlank()) TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text("Open the original") }
+                        if (url != null) TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text("Open the original") }
                     }
                 }
                 else ->

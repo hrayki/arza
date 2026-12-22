@@ -5,6 +5,8 @@ import android.os.Build
 import android.util.Log
 import app.arza.ArzaApp
 import app.arza.BuildConfig
+import app.arza.data.RegisterPushDeviceRequest
+import app.arza.data.UnregisterPushDeviceRequest
 import com.google.android.gms.tasks.Task
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
@@ -50,7 +52,7 @@ object Push {
     suspend fun send(app: ArzaApp, installationId: String) {
         if (!app.session.state.value.signedIn || installationId.isBlank()) return
         try {
-            app.api.registerPush(installationId, deviceName())
+            app.api.registerPushDevice(RegisterPushDeviceRequest(token = installationId, name = deviceName()))
         } catch (e: Exception) {
             Log.w(TAG, "register", e)
         }
@@ -59,7 +61,10 @@ object Push {
     suspend fun unregister(app: ArzaApp, serverUrl: String, sessionToken: String) {
         if (!ready) return
         try {
-            runCatching { app.api.unregisterPush(serverUrl, sessionToken, FirebaseInstallations.getInstance().id.await()) }
+            runCatching {
+                val id = FirebaseInstallations.getInstance().id.await()
+                app.api.at(serverUrl, sessionToken).unregisterPushDevice(UnregisterPushDeviceRequest(token = id))
+            }
             FirebaseMessaging.getInstance().unregister().await()
         } catch (e: Exception) {
             Log.w(TAG, "unregister", e)

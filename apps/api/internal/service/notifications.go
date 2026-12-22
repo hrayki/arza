@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/live"
 	"github.com/hrayki/arza/apps/api/internal/push"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -33,7 +34,7 @@ func (s *Service) MarkNotificationsRead(ctx context.Context, ids []uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	s.publish("notification", uuid.Nil, nil, "read")
+	s.announce(live.Notifications, uuid.Nil, nil, live.Read)
 	s.wakePhones(push.Read)
 	return nil
 }

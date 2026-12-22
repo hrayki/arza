@@ -1,32 +1,18 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { addDays, format, parseISO } from "date-fns"
 import { CalendarDays, Flag, MapPin, Plus, Repeat, Trash2, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import type { Entity } from "@/api/client"
-import { useCalendar, useEntity } from "@/api/hooks"
+import { restoreDeleted, useCalendar, useCreateEntity, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import type { Priority, TaskChange, TaskEntity } from "@/api/schema"
 import { PageHeader } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Select } from "@/components/ui/select"
-import { timeLabel, toCalEvent, type CalEvent } from "@/features/calendar/events"
+import { eventsIn, REPEATS, timeLabel, type CalEvent } from "@/features/calendar/events"
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { cn } from "@/lib/utils"
-import {
-  dueLabel,
-  isDone,
-  nextWeek,
-  parseQuickAdd,
-  repeatLabel,
-  tp,
-  useAddTask,
-  useDeleteTask,
-  useTasks,
-  useUpdateTask,
-  restoreDeleted,
-  ymd,
-  type TaskItem,
-  type TaskView,
-} from "./api"
+import { dueLabel, isDone, nextWeek, parseQuickAdd, repeatLabel, useTasks, ymd, type TaskItem, type TaskView } from "./api"
 import { TaskCheck, TaskRow } from "./task-row"
 
 const views: { id: TaskView; label: string }[] = [
@@ -36,14 +22,15 @@ const views: { id: TaskView; label: string }[] = [
 
 const AHEAD_DAYS = 30
 
+const priorities: (Priority | "")[] = ["", "low", "medium", "high"]
+
 type Entry = { at: string; task?: TaskItem; event?: CalEvent }
 
 function upcoming(tasks: TaskItem[], events: CalEvent[], today: string) {
   const groups = new Map<string, Entry[]>()
   const put = (key: string, entry: Entry) => groups.set(key, [...(groups.get(key) ?? []), entry])
   for (const task of tasks) {
-    const due = tp(task).due_date as string | undefined
-    const time = tp(task).due_time as string | undefined
+    const { due_date: due, due_time: time } = task.properties
     put(!due ? "~" : due < today ? "!" : due, { at: time ? `1${time}` : "2", task })
   }
   for (const event of events) {
@@ -78,14 +65,7 @@ export function TasksPanel({
   const { data: done = [] } = useTasks("done")
   const today = ymd(new Date())
   const { data: schedule = [] } = useCalendar(today, ymd(addDays(parseISO(today), AHEAD_DAYS)))
-  const events = useMemo(
-    () =>
-      schedule
-        .filter((i) => i.kind === "event")
-        .map(toCalEvent)
-        .filter((e): e is CalEvent => !!e),
-    [schedule],
-  )
+  const events = useMemo(() => eventsIn(schedule), [schedule])
   const groups = useMemo(() => upcoming(open, events, today), [open, events, today])
   const empty = view === "done" ? done.length === 0 : groups.length === 0
   const counts = { upcoming: open.length, done: 0 }
@@ -228,12 +208,12 @@ function EventRow({ event, day, onOpen }: { event: CalEvent; day: string; onOpen
 }
 
 function QuickAdd() {
-  const add = useAddTask()
+  const add = useCreateEntity()
   const [text, setText] = useState("")
   const parsed = text.trim() ? parseQuickAdd(text) : null
   const submit = () => {
     if (!parsed?.title) return
-    add.mutate(parsed, { onSuccess: () => setText("") })
+    add.mutate({ type: "task", ...parsed }, { onSuccess: () => setText("") })
   }
   const p = parsed?.properties ?? {}
   return (
@@ -251,19 +231,19 @@ function QuickAdd() {
       </div>
       {parsed && Boolean(p.due_date || p.priority || p.repeat) && (
         <div className="mt-1.5 flex flex-wrap gap-1.5 px-1 text-xs text-muted-foreground">
-          {typeof p.due_date === "string" && (
+          {p.due_date && (
             <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
               <CalendarDays className="size-3" />
               {dueLabel(p.due_date, p.due_time)}
             </span>
           )}
-          {typeof p.priority === "string" && (
+          {p.priority && (
             <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
               <Flag className="size-3" />
               {p.priority}
             </span>
           )}
-          {typeof p.repeat === "string" && (
+          {p.repeat && (
             <span className="flex items-center gap-1 rounded-[3px] bg-muted px-1.5 py-0.5">
               <Repeat className="size-3" />
               {repeatLabel(p)}
@@ -290,13 +270,14 @@ export function TaskDetail({ id, onClose }: { id: string; onClose: () => void })
   )
 }
 
-function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }) {
-  const update = useUpdateTask()
-  const del = useDeleteTask()
-  const p = task.properties as Record<string, unknown>
+function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => void }) {
+  const qc = useQueryClient()
+  const update = useUpdateEntity()
+  const del = useDeleteEntity()
+  const p = task.properties
   const [title, setTitle] = useState(task.title)
   useEffect(() => setTitle(task.title), [task.title])
-  const set = (properties: Record<string, unknown>) => update.mutate({ id: task.id, properties })
+  const set = (properties: TaskChange) => update.mutate({ id: task.id, properties })
 
   return (
     <aside className="flex flex-col">
@@ -306,13 +287,13 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
           <button
             title="Delete task"
             onClick={() =>
-              del.mutate(task.id, {
+              del.mutate(task, {
                 onSuccess: () => {
                   onClose()
                   toast(`Deleted “${task.title}”`, {
                     action: {
                       label: "Undo",
-                      onClick: () => restoreDeleted(task.id),
+                      onClick: () => void restoreDeleted(qc, task),
                     },
                   })
                 },
@@ -356,14 +337,14 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="date"
-              value={(p.due_date as string) ?? ""}
+              value={p.due_date ?? ""}
               onChange={(e) => set(e.target.value ? { due_date: e.target.value } : { due_date: null, due_time: null, repeat: null })}
               className="h-8 rounded-md border bg-transparent px-2 text-sm"
             />
-            {typeof p.due_date === "string" && (
+            {p.due_date && (
               <input
                 type="time"
-                value={(p.due_time as string) ?? ""}
+                value={p.due_time ?? ""}
                 onChange={(e) => set({ due_time: e.target.value || null })}
                 title="You're reminded at this time"
                 className="h-8 rounded-md border bg-transparent px-2 text-sm"
@@ -392,7 +373,7 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
 
           <span className="text-xs text-muted-foreground">Priority</span>
           <div className="flex gap-1">
-            {(["", "low", "medium", "high"] as const).map((pr) => (
+            {priorities.map((pr) => (
               <button
                 key={pr || "none"}
                 onClick={() => set({ priority: pr || null })}
@@ -410,38 +391,33 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
           <div className="flex flex-wrap items-center gap-2">
             {p.due_date ? (
               <Select
-                value={(p.repeat as string) ?? ""}
+                value={p.repeat ?? ""}
                 onChange={(v) => set({ repeat: v || null })}
                 size="sm"
                 placeholder="Never"
                 emptyIsChoice
                 clearLabel="Never"
                 aria-label="Repeat"
-                options={[
-                  { value: "daily", label: "Daily" },
-                  { value: "weekly", label: "Weekly" },
-                  { value: "monthly", label: "Monthly" },
-                  { value: "yearly", label: "Yearly" },
-                ]}
+                options={REPEATS}
               />
             ) : (
               <span className="text-xs text-muted-foreground">Set a due date first</span>
             )}
-            {typeof p.repeat === "string" && (
+            {p.repeat && (
               <>
                 <span className="text-xs text-muted-foreground">every</span>
                 <input
                   type="number"
                   min={1}
                   max={366}
-                  value={(p.repeat_every as number) ?? 1}
+                  value={p.repeat_every ?? 1}
                   onChange={(e) => Number(e.target.value) >= 1 && set({ repeat_every: Number(e.target.value) })}
                   className="h-8 w-16 rounded-md border bg-transparent px-2 text-sm"
                 />
                 <span className="text-xs text-muted-foreground">until</span>
                 <input
                   type="date"
-                  value={(p.repeat_until as string) ?? ""}
+                  value={p.repeat_until ?? ""}
                   onChange={(e) => set({ repeat_until: e.target.value || null })}
                   className="h-8 rounded-md border bg-transparent px-2 text-sm"
                 />
@@ -455,7 +431,7 @@ function TaskDetailBody({ task, onClose }: { task: Entity; onClose: () => void }
           <EntityNotes entity={task} placeholder="Details, links…" />
         </section>
 
-        {isDone(task) && typeof p.completed_at === "string" && (
+        {isDone(task) && p.completed_at && (
           <p className="text-xs text-muted-foreground">Completed {format(parseISO(p.completed_at), "PPp")}</p>
         )}
       </div>

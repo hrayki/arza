@@ -1,46 +1,22 @@
-import { api, ApiError, unwrap, type EntitySummary } from "@/api/client"
-
-export type FileItem = EntitySummary & { created_at: string }
-
-export const asFileItem = (e: EntitySummary): FileItem => ({
-  ...e,
-  created_at: new Date(parseInt(e.id.replace(/-/g, "").slice(0, 12), 16)).toISOString(),
-})
-
-export async function listAll(query: { type: string; parent_id?: string; root_only?: boolean }) {
-  const out: EntitySummary[] = []
-  for (let offset = 0; ; offset += 500) {
-    const page = (await unwrap(api.GET("/api/v1/entities", { params: { query: { ...query, limit: 500, offset } } }))) ?? []
-    out.push(...page)
-    if (page.length < 500) return out
-  }
-}
+import { ApiError, apiUrl } from "@/api/client"
+import type { FileKind } from "@/api/schema"
 
 export async function readText(id: string, bytes?: number) {
-  const res = await fetch(fileUrl(id), { credentials: "same-origin", headers: bytes ? { Range: `bytes=0-${bytes - 1}` } : {} })
+  const res = await fetch(contentUrl({ id }), { credentials: "same-origin", headers: bytes ? { Range: `bytes=0-${bytes - 1}` } : {} })
   if (!res.ok) throw new ApiError(res.status)
   return res.text()
 }
 
-export const filesKey = ["files"] as const
-
-export const fileUrl = (id: string, variant: "content" | "thumb" | "preview" = "content", download = false) =>
-  `/api/v1/files/${id}/${variant}${download ? "?download=1" : ""}`
-
-type Versioned = { id: string; version?: number | string }
+export const downloadUrl = (id: string) => apiUrl("/api/v1/files/{id}/content", { id }, { download: "1" })
 
 const versioned =
-  (variant: "content" | "thumb" | "preview") =>
-  ({ id, version }: Versioned) =>
-    fileUrl(id, variant) + (version ? `?v=${encodeURIComponent(version)}` : "")
+  (path: "/api/v1/files/{id}/content" | "/api/v1/files/{id}/preview" | "/api/v1/files/{id}/thumb") =>
+  ({ id, version }: { id: string; version?: number | string }) =>
+    apiUrl(path, { id }, version ? { v: String(version) } : {})
 
-export const contentUrl = versioned("content")
-export const previewUrl = versioned("preview")
-export const thumbUrl = versioned("thumb")
-
-export function fileMeta<T = unknown>(f: { metadata?: Record<string, unknown> }, key: string): T | undefined {
-  return f.metadata?.[key] as T | undefined
-}
+export const contentUrl = versioned("/api/v1/files/{id}/content")
+export const previewUrl = versioned("/api/v1/files/{id}/preview")
+export const thumbUrl = versioned("/api/v1/files/{id}/thumb")
 
 export function formatSize(bytes?: number) {
   if (!bytes) return ""
@@ -59,7 +35,7 @@ export function formatDuration(s?: number) {
     : `${m}:${String(sec).padStart(2, "0")}`
 }
 
-export const kindLabel: Record<string, string> = {
+export const kindLabel: Record<FileKind, string> = {
   image: "Photo",
   pdf: "PDF",
   document: "Document",

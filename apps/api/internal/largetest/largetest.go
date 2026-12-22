@@ -35,11 +35,11 @@ type filler struct {
 	now    time.Time
 	all    []uuid.UUID
 	notes  []uuid.UUID
-	titles map[string][]uuid.UUID
+	titles map[domain.Type][]uuid.UUID
 }
 
 func Fill(ctx context.Context, tx *store.Admin, size Size) error {
-	f := &filler{ctx: ctx, tx: tx, pick: rand.New(rand.NewPCG(1, 2)), now: time.Now().UTC().Truncate(time.Second), titles: map[string][]uuid.UUID{}}
+	f := &filler{ctx: ctx, tx: tx, pick: rand.New(rand.NewPCG(1, 2)), now: time.Now().UTC().Truncate(time.Second), titles: map[domain.Type][]uuid.UUID{}}
 	for _, part := range []func(Size) error{f.photos, f.files, f.writing, f.schedule, f.media, f.music, f.activity} {
 		if err := part(size); err != nil {
 			return err
@@ -72,12 +72,6 @@ func (f *filler) ago(most time.Duration) time.Time {
 
 func (f *filler) add(e domain.Entity) (uuid.UUID, error) {
 	e.ID = domain.NewID()
-	if e.Properties == nil {
-		e.Properties = map[string]any{}
-	}
-	if e.Metadata == nil {
-		e.Metadata = map[string]any{}
-	}
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = f.ago(1500 * day)
 	}
@@ -87,7 +81,7 @@ func (f *filler) add(e domain.Entity) (uuid.UUID, error) {
 	return e.ID, f.tx.InsertEntity(f.ctx, &e)
 }
 
-func (f *filler) folders(n int, typ string, root *uuid.UUID) ([]uuid.UUID, error) {
+func (f *filler) folders(n int, typ domain.Type, root *uuid.UUID) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	for range n {
 		parent := root
@@ -104,7 +98,7 @@ func (f *filler) folders(n int, typ string, root *uuid.UUID) ([]uuid.UUID, error
 	return ids, nil
 }
 
-func (f *filler) builtin(name string) (*uuid.UUID, error) {
+func (f *filler) builtin(name domain.BuiltinFolder) (*uuid.UUID, error) {
 	folder, err := f.tx.BuiltinFolder(f.ctx, name)
 	if err != nil {
 		return nil, err
@@ -112,23 +106,20 @@ func (f *filler) builtin(name string) (*uuid.UUID, error) {
 	return &folder.ID, nil
 }
 
-func (f *filler) file(parent uuid.UUID, title, mime string, md map[string]any) (uuid.UUID, error) {
+func (f *filler) file(parent uuid.UUID, title, mime string, about domain.FileMetadata) (uuid.UUID, error) {
 	empty, source := "", "upload"
 	id := domain.NewID()
 	ext := title[strings.LastIndexByte(title, '.'):]
-	for k, v := range map[string]any{
-		"mime": mime, "key": fmt.Sprintf("files/%s/original%s", id, ext), "original_name": title, "indexed": true,
-		"size": 1000 + f.pick.IntN(4_000_000), "sha256": fmt.Sprintf("%016x%016x%016x%016x", f.pick.Uint64(), f.pick.Uint64(), f.pick.Uint64(), f.pick.Uint64()),
-	} {
-		md[k] = v
-	}
-	if md["thumb"] == true {
-		md["thumb"] = fmt.Sprintf("files/%s/thumb.jpg", id)
+	about.Mime, about.OriginalName, about.Indexed, about.Key = mime, title, true, fmt.Sprintf("files/%s/original%s", id, ext)
+	about.Size = 1000 + f.pick.Int64N(4_000_000)
+	about.SHA256 = fmt.Sprintf("%016x%016x%016x%016x", f.pick.Uint64(), f.pick.Uint64(), f.pick.Uint64(), f.pick.Uint64())
+	if about.Width > 0 {
+		about.Thumb = fmt.Sprintf("files/%s/thumb.jpg", id)
 	}
 	at := f.ago(1500 * day)
 	f.all = append(f.all, id)
 	return id, f.tx.InsertEntity(f.ctx, &domain.Entity{
-		ID: id, Type: "file", Title: title, Body: &empty, ParentID: &parent, Properties: map[string]any{}, Metadata: md, MetadataSource: &source,
+		ID: id, Type: domain.TypeFile, Title: title, Body: &empty, ParentID: &parent, Metadata: domain.Fields(about), MetadataSource: &source,
 		CreatedAt: at, UpdatedAt: at, Locked: f.pick.IntN(100) == 0,
 	})
 }
@@ -137,11 +128,11 @@ func (f *filler) photos(size Size) error {
 	if size.Photos == 0 {
 		return nil
 	}
-	root, err := f.builtin("photos")
+	root, err := f.builtin(domain.BuiltinPhotos)
 	if err != nil {
 		return err
 	}
-	albums, err := f.folders(max(4, size.Photos/70), "file_folder", root)
+	albums, err := f.folders(max(4, size.Photos/70), domain.TypeFileFolder, root)
 	if err != nil {
 		return err
 	}
@@ -156,9 +147,9 @@ func (f *filler) photos(size Size) error {
 			hash = last ^ 0b1001
 		}
 		last = hash
-		md := map[string]any{"kind": "image", "width": 4000, "height": 3000, "dhash": fmt.Sprintf("%016x", hash),
-			"taken_at": domain.Timestamp(f.ago(3650 * day)), "thumb": true}
-		_, err := f.file(album, fmt.Sprintf("IMG_%05d.jpg", i), "image/jpeg", md)
+		_, err := f.file(album, fmt.Sprintf("IMG_%05d.jpg", i), "image/jpeg", domain.FileMetadata{
+			Kind: domain.FileImage, Width: 4000, Height: 3000, DHash: fmt.Sprintf("%016x", hash), TakenAt: domain.Moment(domain.Timestamp(f.ago(3650 * day))),
+		})
 		if err != nil {
 			return err
 		}
@@ -170,16 +161,16 @@ func (f *filler) files(size Size) error {
 	if size.Files == 0 {
 		return nil
 	}
-	folders, err := f.folders(max(4, size.Files/15), "file_folder", nil)
+	folders, err := f.folders(max(4, size.Files/15), domain.TypeFileFolder, nil)
 	if err != nil {
 		return err
 	}
 	for i := range size.Files {
-		kind, ext, mime := "pdf", ".pdf", "application/pdf"
+		kind, ext, mime := domain.FilePDF, ".pdf", "application/pdf"
 		if i%3 == 0 {
-			kind, ext, mime = "text", ".txt", "text/plain"
+			kind, ext, mime = domain.FileText, ".txt", "text/plain"
 		}
-		id, err := f.file(f.one(folders), f.title()+ext, mime, map[string]any{"kind": kind})
+		id, err := f.file(f.one(folders), f.title()+ext, mime, domain.FileMetadata{Kind: kind})
 		if err != nil {
 			return err
 		}
@@ -196,7 +187,7 @@ func (f *filler) writing(size Size) error {
 	if size.Notes == 0 {
 		return nil
 	}
-	folders, err := f.folders(max(4, size.Notes/25), "folder", nil)
+	folders, err := f.folders(max(4, size.Notes/25), domain.TypeFolder, nil)
 	if err != nil {
 		return err
 	}
@@ -205,12 +196,10 @@ func (f *filler) writing(size Size) error {
 		if len(f.notes) > 0 {
 			body += " [see](arza:" + f.one(f.notes).String() + ")"
 		}
-		props := map[string]any{}
-		if i%300 == 0 {
-			props["pinned"] = true
-		}
 		folder := f.one(folders)
-		id, err := f.add(domain.Entity{Type: "note", Title: f.title(), Body: &body, ParentID: &folder, Properties: props})
+		id, err := f.add(domain.Entity{
+			Type: domain.TypeNote, Title: f.title(), Body: &body, ParentID: &folder, Properties: domain.Fields(domain.NoteProperties{Pinned: i%300 == 0}),
+		})
 		if err != nil {
 			return err
 		}
@@ -220,20 +209,23 @@ func (f *filler) writing(size Size) error {
 }
 
 func (f *filler) schedule(size Size) error {
-	repeats := []string{"daily", "weekly", "monthly", "yearly"}
+	repeats := []domain.Repeat{domain.RepeatDaily, domain.RepeatWeekly, domain.RepeatMonthly, domain.RepeatYearly}
 	for i := range size.Scheduled {
 		at := f.ago(1500 * day).Add(60 * day)
-		body := ""
-		e := domain.Entity{Type: "event", Title: f.title(), Body: &body, Properties: map[string]any{
-			"start": at.Format(time.RFC3339), "end": at.Add(time.Hour).Format(time.RFC3339), "location": f.title(),
-		}}
+		body, instant := "", domain.Instant(at.Format(time.RFC3339))
+		e := domain.Entity{Title: f.title(), Body: &body}
 		if i%2 == 0 {
-			e.Type, e.Properties = "task", map[string]any{"due_date": at.Format(time.DateOnly), "due_time": at.Format("15:04")}
+			task := domain.TaskProperties{DueDate: domain.Date(at.Format(time.DateOnly)), DueTime: domain.TimeOfDay(at.Format("15:04"))}
 			if at.Before(f.now.Add(-2*day)) && i%50 > 0 {
-				e.Properties["done"], e.Properties["completed_at"] = true, at.Format(time.RFC3339)
+				task.Done, task.CompletedAt = true, instant
 			}
-		} else if i%10 == 1 {
-			e.Properties["repeat"], e.Properties["repeat_every"] = repeats[f.pick.IntN(len(repeats))], 1.0
+			e.Type, e.Properties = domain.TypeTask, domain.Fields(task)
+		} else {
+			event := domain.EventProperties{Start: instant, End: domain.Instant(at.Add(time.Hour).Format(time.RFC3339)), Location: f.title()}
+			if i%10 == 1 {
+				event.Repeat, event.RepeatEvery = repeats[f.pick.IntN(len(repeats))], 1
+			}
+			e.Type, e.Properties = domain.TypeEvent, domain.Fields(event)
 		}
 		if _, err := f.add(e); err != nil {
 			return err
@@ -243,16 +235,23 @@ func (f *filler) schedule(size Size) error {
 }
 
 func (f *filler) media(size Size) error {
-	kinds := []string{"show", "movie", "book", "game", "podcast", "show", "movie", "book", "book", "article"}
-	statuses := []string{"want", "in_progress", "done", "dropped", "done", "want"}
+	kinds := []domain.Type{
+		domain.TypeShow, domain.TypeMovie, domain.TypeBook, domain.TypeGame, domain.TypePodcast,
+		domain.TypeShow, domain.TypeMovie, domain.TypeBook, domain.TypeBook, domain.TypeArticle,
+	}
+	statuses := []domain.Status{
+		domain.StatusWant, domain.StatusInProgress, domain.StatusDone, domain.StatusDropped, domain.StatusDone, domain.StatusWant,
+	}
 	var parents []uuid.UUID
 	for i := range size.Titles {
 		kind, empty, source := kinds[i%len(kinds)], "", "seed"
 		key := fmt.Sprintf("%s-%d", kind, i)
 		id, err := f.add(domain.Entity{Type: kind, Title: f.title(), Body: &empty, MetadataSource: &source,
-			Properties: map[string]any{"status": statuses[f.pick.IntN(len(statuses))]},
-			Metadata: map[string]any{"provider": source, "provider_id": key, "year": 1950 + f.pick.IntN(75), "overview": f.text(60),
-				"authors": []string{f.title(), f.title()}, "genres": []string{"Drama"}, "air_status": "Ended"}})
+			Properties: domain.Fields(domain.TitleProperties{Status: statuses[f.pick.IntN(len(statuses))]}),
+			Metadata: domain.Fields(domain.TitleMetadata{
+				Provider: source, ProviderID: key, Year: 1950 + f.pick.IntN(75), Overview: f.text(60),
+				Authors: []string{f.title(), f.title()}, Genres: []string{"Drama"},
+			})})
 		if err != nil {
 			return err
 		}
@@ -260,28 +259,32 @@ func (f *filler) media(size Size) error {
 			return err
 		}
 		f.titles[kind] = append(f.titles[kind], id)
-		if kind == "show" || kind == "podcast" {
+		if kind == domain.TypeShow || kind == domain.TypePodcast {
 			parents = append(parents, id)
 		}
 	}
 	for i := range size.Episodes {
 		body, parent := f.text(30), parents[i%len(parents)]
 		n := i / len(parents)
-		if _, err := f.add(domain.Entity{Type: "episode", Title: f.title(), Body: &body, ParentID: &parent,
-			Properties: map[string]any{"season": float64(1 + n/12), "number": float64(1 + n%12), "done": f.pick.IntN(3) > 0},
-			Metadata:   map[string]any{"provider_id": fmt.Sprint(i), "aired": f.ago(3000 * day).Format(time.DateOnly), "runtime": 45}}); err != nil {
+		if _, err := f.add(domain.Entity{Type: domain.TypeEpisode, Title: f.title(), Body: &body, ParentID: &parent,
+			Properties: domain.Fields(domain.EpisodeProperties{Season: 1 + n/12, Number: 1 + n%12, Done: f.pick.IntN(3) > 0}),
+			Metadata: domain.Fields(domain.EpisodeMetadata{
+				ProviderID: fmt.Sprint(i), Aired: domain.Date(f.ago(3000 * day).Format(time.DateOnly)), Runtime: 45,
+			})}); err != nil {
 			return err
 		}
 	}
 	for i := range size.Titles / 8 {
-		kind := []string{"book", "movie", "show"}[i%3]
-		series, err := f.add(domain.Entity{Type: "series", Title: f.title(), Properties: map[string]any{"kind": kind}})
+		kind := []domain.SeriesKind{domain.SeriesOfBooks, domain.SeriesOfMovies, domain.SeriesOfShows}[i%3]
+		series, err := f.add(domain.Entity{
+			Type: domain.TypeSeries, Title: f.title(), Properties: domain.Fields(domain.SeriesProperties{Kind: kind}),
+		})
 		if err != nil {
 			return err
 		}
 		for at := range 5 {
 			pos := float64(at + 1)
-			if err := f.tx.UpsertRelation(f.ctx, series, f.one(f.titles[kind]), domain.RelationInSeries, fmt.Sprint(at+1), &pos); err != nil {
+			if err := f.tx.UpsertRelation(f.ctx, series, f.one(f.titles[domain.Type(kind)]), domain.RelationInSeries, fmt.Sprint(at+1), &pos); err != nil {
 				return err
 			}
 		}
@@ -293,20 +296,22 @@ func (f *filler) music(size Size) error {
 	if size.Tracks == 0 {
 		return nil
 	}
-	root, err := f.builtin("music")
+	root, err := f.builtin(domain.BuiltinMusic)
 	if err != nil {
 		return err
 	}
 	artists, albums := []uuid.UUID{}, []uuid.UUID{}
 	for i := range max(1, size.Tracks/10) {
 		if i%2 == 0 {
-			artist, err := f.add(domain.Entity{Type: "artist", Title: f.title()})
+			artist, err := f.add(domain.Entity{Type: domain.TypeArtist, Title: f.title()})
 			if err != nil {
 				return err
 			}
 			artists = append(artists, artist)
 		}
-		album, err := f.add(domain.Entity{Type: "album", Title: f.title(), Properties: map[string]any{"artist": f.one(artists).String()}})
+		album, err := f.add(domain.Entity{
+			Type: domain.TypeAlbum, Title: f.title(), Properties: domain.Fields(domain.AlbumProperties{Artist: domain.Ref(f.one(artists).String())}),
+		})
 		if err != nil {
 			return err
 		}
@@ -315,19 +320,21 @@ func (f *filler) music(size Size) error {
 	var tracks []uuid.UUID
 	for i := range size.Tracks {
 		title := f.title()
-		file, err := f.file(*root, title+".mp3", "audio/mpeg", map[string]any{"kind": "audio", "duration": 200})
+		file, err := f.file(*root, title+".mp3", "audio/mpeg", domain.FileMetadata{Kind: domain.FileAudio, Duration: 200})
 		if err != nil {
 			return err
 		}
-		track, err := f.add(domain.Entity{Type: "track", Title: title, Properties: map[string]any{"file": file.String(), "duration": 200.0,
-			"artist": f.one(artists).String(), "album": albums[i/10%len(albums)].String(), "track_number": float64(1 + i%10)}})
+		track, err := f.add(domain.Entity{Type: domain.TypeTrack, Title: title, Properties: domain.Fields(domain.TrackProperties{
+			File: domain.Ref(file.String()), Duration: 200, Artist: domain.Ref(f.one(artists).String()),
+			Album: domain.Ref(albums[i/10%len(albums)].String()), TrackNumber: 1 + i%10,
+		})})
 		if err != nil {
 			return err
 		}
 		tracks = append(tracks, track)
 	}
 	for range size.Tracks / 150 {
-		list, err := f.add(domain.Entity{Type: "playlist", Title: f.title()})
+		list, err := f.add(domain.Entity{Type: domain.TypePlaylist, Title: f.title()})
 		if err != nil {
 			return err
 		}
@@ -352,11 +359,11 @@ func (f *filler) activity(size Size) error {
 	}
 	for i := range size.Activity {
 		id := f.one(f.all)
-		changes := map[string]any{"type": "note", "title": f.title()}
+		changes := domain.Changes{Type: domain.Subject(domain.TypeNote), Title: f.title()}
 		action := domain.ActionCreated
 		if i%2 == 0 {
 			action = domain.ActionUpdated
-			changes["before"] = map[string]any{"title": f.title(), "body": f.text(100), "properties": map[string]any{}, "locked": false}
+			changes.Before = map[string]any{"title": f.title(), "body": f.text(100), "properties": map[string]any{}, "locked": false}
 		}
 		if err := f.tx.Record(f.ctx, &id, action, changes); err != nil {
 			return err
@@ -364,7 +371,7 @@ func (f *filler) activity(size Size) error {
 	}
 	for range size.Activity / 250 {
 		id := f.one(f.all)
-		if err := f.tx.InsertNotification(f.ctx, domain.Notification{ID: domain.NewID(), CreatedAt: f.ago(90 * day), Kind: "reminder", Title: f.title(), Body: "Due today", EntityID: &id}); err != nil {
+		if err := f.tx.InsertNotification(f.ctx, domain.Notification{ID: domain.NewID(), CreatedAt: f.ago(90 * day), Kind: domain.NotifyReminder, Title: f.title(), Body: "Due today", EntityID: &id}); err != nil {
 			return err
 		}
 	}

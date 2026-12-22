@@ -66,7 +66,7 @@ func (s *Service) exportBlobs(ctx context.Context, zw *zip.Writer, lib *store.Wh
 			if err != nil {
 				return err
 			}
-			if !found && key == e.Metadata["key"] {
+			if !found && key == fileOf(e.Metadata).Key {
 				missing = append(missing, e.Title)
 			}
 		}
@@ -136,7 +136,7 @@ func writeManifest(ctx context.Context, w io.Writer, lib *store.Whole) error {
 		return err
 	}
 	for key := range settings {
-		if !allowedSettings[key] {
+		if _, known := knownSettings[key]; !known {
 			delete(settings, key)
 		}
 	}
