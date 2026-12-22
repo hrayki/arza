@@ -3,12 +3,14 @@ import { useParams } from "@tanstack/react-router"
 import { ExternalLink, Highlighter, Loader2, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { keys, useEntity } from "@/api/hooks"
+import { api, ApiError, unwrap } from "@/api/client"
+import { getItem } from "@/api/items"
+import type { ArticleEntity } from "@/api/schema"
+import { useEntity } from "@/api/hooks"
+import { keys } from "@/api/keys"
 import { BackLink, barButton, TopBar } from "@/components/page"
 import { useBelongsTo } from "@/components/places"
 import { Button } from "@/components/ui/button"
-import { mediaMeta as md } from "./api"
 
 const copyKey = (id: string) => ["article-copy", id] as const
 
@@ -19,11 +21,11 @@ export function ArticleReader() {
   if (error instanceof ApiError && error.status === 404) {
     return <div className="p-10 text-sm text-muted-foreground">This article doesn’t exist (or was deleted).</div>
   }
-  if (!entity) return null
+  if (entity?.type !== "article") return null
   return <Reader key={entity.id} entity={entity} />
 }
 
-function Reader({ entity }: { entity: Entity }) {
+function Reader({ entity }: { entity: ArticleEntity }) {
   const copy = useQuery({
     queryKey: copyKey(entity.id),
     queryFn: () =>
@@ -34,12 +36,8 @@ function Reader({ entity }: { entity: Entity }) {
     retry: false,
   })
 
-  const url = md(entity, "url") as string | undefined
-  const facts = [
-    md(entity, "site") as string | undefined,
-    ((md(entity, "authors") as string[] | undefined) ?? []).join(", "),
-    md(entity, "reading_minutes") ? `${md(entity, "reading_minutes")} min read` : "",
-  ].filter(Boolean)
+  const { url, site, authors, reading_minutes } = entity.metadata
+  const facts = [site, authors?.join(", "), reading_minutes && `${reading_minutes} min read`].filter(Boolean)
 
   const bar = (
     <TopBar back={<BackLink to="/library/$id" params={{ id: entity.id }} label="Article" />}>
@@ -59,7 +57,7 @@ function Reader({ entity }: { entity: Entity }) {
           <h1 className="font-reading text-[32px] leading-tight font-semibold tracking-tight max-md:text-2xl">{entity.title}</h1>
           {facts.length > 0 && <p className="mt-2 text-sm text-muted-foreground">{facts.join(" · ")}</p>}
           {copy.data ? (
-            <Copy entity={entity} html={copy.data.html ?? ""} />
+            <Copy entity={entity} html={copy.data.html} />
           ) : copy.isLoading ? (
             <p className="mt-10 flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Making a readable copy of the article…
@@ -185,7 +183,7 @@ function prepare(html: string) {
   return html.replace(/<img\s/gi, '<img loading="lazy" referrerpolicy="no-referrer" ').replace(/\ssrc="http:\/\//gi, ' src="https://')
 }
 
-function Copy({ entity, html }: { entity: Entity; html: string }) {
+function Copy({ entity, html }: { entity: ArticleEntity; html: string }) {
   const qc = useQueryClient()
   const root = useRef<HTMLDivElement>(null)
   const body = entity.body ?? ""
@@ -200,7 +198,7 @@ function Copy({ entity, html }: { entity: Entity; html: string }) {
 
   const save = useMutation({
     mutationFn: async (next: (body: string) => string) => {
-      const cur = (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id: entity.id } } }))).entity
+      const cur = await getItem(entity.id)
       return unwrap(
         api.PATCH("/api/v1/entities/{id}", {
           params: { path: { id: entity.id } },

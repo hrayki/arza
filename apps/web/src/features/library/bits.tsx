@@ -8,10 +8,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { cn } from "@/lib/utils"
+import type { TitleKind, TitleStatus } from "@/api/schema"
 import { STATUSES, statusLabel } from "./api"
-import { kindInfo } from "./kinds"
-
-type StatusOption = { readonly id: string; readonly label: string; readonly auto?: boolean }
+import { kindInfo, type StatusOption } from "./kinds"
 
 const soft = ["madder", "azurite", "earth", "ochre", "tyrian", "rubric"]
 
@@ -39,16 +38,17 @@ export function Poster({
   className,
   style,
 }: {
-  src?: unknown
+  src?: string
   title: string
-  kind: string
+  kind: TitleKind
   site?: string
   className?: string
   style?: React.CSSProperties
 }) {
   const [failed, setFailed] = useState(false)
   const { shape } = kindInfo(kind)
-  if (site && !(typeof src === "string" && src && !failed)) {
+  const pic = !!src && !failed
+  if (site && !pic) {
     return (
       <div
         className={cn("relative flex items-center justify-center overflow-hidden rounded-md p-3 text-center", shape, className)}
@@ -58,7 +58,6 @@ export function Poster({
       </div>
     )
   }
-  const pic = typeof src === "string" && src && !failed
   const made = madeCover(title)
   return (
     <div
@@ -99,15 +98,15 @@ export function Poster({
   )
 }
 
-const statusColor: Record<string, string> = {
+const statusColor: Record<TitleStatus, string> = {
   want: "bg-azurite",
   in_progress: "bg-ochre",
   done: "bg-earth",
   dropped: "bg-faint",
 }
 
-export function StatusDot({ status }: { status: unknown }) {
-  return <span className={cn("inline-block size-2 shrink-0 rounded-full", statusColor[status as string] ?? "bg-border")} />
+export function StatusDot({ status }: { status?: TitleStatus }) {
+  return <span className={cn("inline-block size-2 shrink-0 rounded-full", status ? statusColor[status] : "bg-border")} />
 }
 
 export function StatusPicker({
@@ -116,8 +115,8 @@ export function StatusPicker({
   options = STATUSES,
   className,
 }: {
-  value: unknown
-  onChange: (status: string) => void
+  value?: TitleStatus
+  onChange: (status: TitleStatus) => void
   options?: readonly StatusOption[]
   className?: string
 }) {
@@ -168,7 +167,7 @@ function Ext({ href, children }: { href: string; children: React.ReactNode }) {
   )
 }
 
-export function Attribution({ className, source, kind }: { className?: string; source?: string | null; kind?: string }) {
+export function Attribution({ className, source, kind }: { className?: string; source?: string | null; kind?: TitleKind }) {
   const cls = cn("text-xs text-muted-foreground", className)
   switch (source) {
     case "openlibrary":

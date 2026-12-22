@@ -3,18 +3,16 @@ import { format, parseISO } from "date-fns"
 import { ArrowLeft, ArrowRight, Layers, Plus } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { type Entity } from "@/api/client"
+import type { TitleEntity } from "@/api/schema"
 import { Fact } from "@/components/detail"
 import { inlineField } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 import { Poster, Progress } from "./bits"
-import { mediaMeta, useLibrary, type MediaKind } from "./api"
-import { useEntitySeries, useSeriesList, useSetSeriesItems, type SeriesKind } from "./series-api"
+import { coverOf, useLibrary } from "./api"
+import { useEntitySeries, useSeriesList, useSetSeriesItems } from "./series-api"
 import { CreateSeriesDialog } from "./series-page"
-
-const md = mediaMeta
 
 const marc: Record<string, string> = {
   fre: "fr",
@@ -49,9 +47,15 @@ function languageName(code?: string) {
 
 const factField = cn(inlineField, "-mx-2 h-6 w-[calc(100%+1rem)] font-medium placeholder:font-normal max-md:text-sm")
 
-export function PageProgress({ page, pages, onChange }: { page: unknown; pages: unknown; onChange: (page: number) => void }) {
-  const current = typeof page === "number" ? page : 0
-  const total = typeof pages === "number" ? pages : 0
+export function PageProgress({
+  page: current,
+  pages: total = 0,
+  onChange,
+}: {
+  page: number
+  pages?: number
+  onChange: (page: number) => void
+}) {
   const [draft, setDraft] = useState(String(current || ""))
   const commit = () => {
     const n = Math.max(0, Math.round(Number(draft) || 0))
@@ -86,10 +90,10 @@ export function PageProgress({ page, pages, onChange }: { page: unknown; pages: 
   )
 }
 
-export function PageCell({ pages, onChange }: { pages: unknown; onChange: (page: number) => void }) {
+export function PageCell({ pages, onChange }: { pages?: number; onChange: (page: number) => void }) {
   const [draft, setDraft] = useState("")
   return (
-    <Fact label={typeof pages === "number" && pages > 0 ? `Page, of ${pages}` : "Page"}>
+    <Fact label={pages ? `Page, of ${pages}` : "Page"}>
       <input
         type="number"
         inputMode="numeric"
@@ -118,30 +122,59 @@ export function plainText(text: string) {
     .trim()
 }
 
-export function kindFacts(e: Entity): (string | null)[] {
-  const m = (k: string) => md(e, k)
+const minutes = (n?: number) => n && `${n} min`
+
+function detailsOf(e: TitleEntity): (string | number | undefined)[] {
   switch (e.type) {
-    case "podcast":
+    case "movie":
+      return [e.metadata.year, minutes(e.metadata.runtime)]
+    case "show":
+      return [e.metadata.year, minutes(e.metadata.runtime), e.metadata.network, e.metadata.air_status]
+    case "book":
+      return [e.metadata.authors?.join(", "), e.metadata.year, e.metadata.pages && `${e.metadata.pages} pages`]
+    case "game":
+      return [e.metadata.developers?.join(", "), e.metadata.year]
+    case "podcast": {
+      const { authors, year, episode_count, language, latest_episode } = e.metadata
       return [
-        m("episode_count") ? `${m("episode_count")} episodes` : null,
-        m("language") ? languageName(String(m("language")).slice(0, 2)) : null,
-        m("latest_episode") ? `latest ${format(parseISO(String(m("latest_episode"))), "MMM d, yyyy")}` : null,
+        authors?.join(", "),
+        year,
+        episode_count && `${episode_count} episodes`,
+        languageName(language?.slice(0, 2)),
+        latest_episode && `latest ${format(parseISO(latest_episode), "MMM d, yyyy")}`,
       ]
-    case "article":
-      return [(m("site") as string) || null, m("reading_minutes") ? `${m("reading_minutes")} min read` : null]
+    }
+    case "article": {
+      const { authors, year, site, reading_minutes } = e.metadata
+      return [authors?.join(", "), year, site, reading_minutes && `${reading_minutes} min read`]
+    }
   }
-  return []
 }
 
-export function ExternalLinks({ entity }: { entity: Entity }) {
-  const links: [string, string][] = []
-  const m = (k: string) => md(entity, k)
-  if (entity.type === "article" && typeof m("url") === "string") links.push(["Open article", m("url") as string])
-  if ((entity.type === "movie" || entity.type === "game") && typeof m("wikipedia") === "string" && m("wikipedia"))
-    links.push(["On Wikipedia", m("wikipedia") as string])
-  if (entity.type === "game" && typeof m("steam_app_id") === "string" && m("steam_app_id"))
-    links.push(["On Steam", `https://store.steampowered.com/app/${m("steam_app_id")}`])
-  if (entity.type === "podcast" && typeof m("website") === "string" && m("website")) links.push(["Website", m("website") as string])
+export const factsOf = (e: TitleEntity) => detailsOf(e).filter(Boolean)
+
+function linksOf(e: TitleEntity): [string, string | undefined][] {
+  switch (e.type) {
+    case "article":
+      return [["Open article", e.metadata.url]]
+    case "movie":
+      return [["On Wikipedia", e.metadata.wikipedia]]
+    case "game": {
+      const { wikipedia, steam_app_id } = e.metadata
+      return [
+        ["On Wikipedia", wikipedia],
+        ["On Steam", steam_app_id && `https://store.steampowered.com/app/${steam_app_id}`],
+      ]
+    }
+    case "podcast":
+      return [["Website", e.metadata.website]]
+    default:
+      return []
+  }
+}
+
+export function ExternalLinks({ entity }: { entity: TitleEntity }) {
+  const links = linksOf(entity).filter(([, href]) => href)
   if (!links.length) return null
   return (
     <div className="flex flex-wrap gap-2">
@@ -160,30 +193,24 @@ export function ExternalLinks({ entity }: { entity: Entity }) {
   )
 }
 
-const releasedOn = (e: { metadata?: unknown }) => String(md(e, "released") || md(e, "year") || "")
+const releasedOn = ({ metadata }: TitleEntity) => metadata.released || String(metadata.year ?? "")
 
-const seriesEligible = new Set<string>(["book", "movie", "show", "game", "podcast"])
-
-export function SeriesLine({ entity }: { entity: Entity }) {
-  const eligible = seriesEligible.has(entity.type)
-  const kind = (eligible ? entity.type : "book") as SeriesKind
-  const catalogSeries = typeof md(entity, "series") === "string" ? String(md(entity, "series")) : ""
-  const catalogSeriesId = md(entity, "series_id")
-  const { data: memberships = [] } = useEntitySeries(entity.id, eligible)
-  const { data: sameKindSeries = [] } = useSeriesList(kind, eligible)
-  const { data: items = [] } = useLibrary(entity.type as MediaKind)
+export function SeriesLine({ entity }: { entity: Exclude<TitleEntity, { type: "article" }> }) {
+  const kind = entity.type
+  const { series: catalogSeries = "", series_id: catalogSeriesId } = entity.metadata
+  const { data: memberships = [] } = useEntitySeries(entity.id)
+  const { data: sameKindSeries = [] } = useSeriesList(kind)
+  const { data: items = [] } = useLibrary(kind)
   const setSeriesItems = useSetSeriesItems()
   const [picking, setPicking] = useState(false)
   const [creating, setCreating] = useState(false)
-
-  if (!eligible) return null
 
   const memberSeriesIds = new Set(memberships.map((m) => m.series.id))
   const joinable = sameKindSeries.filter((s) => !memberSeriesIds.has(s.series.id))
   const catalogSiblings =
     memberships.length === 0 && catalogSeries && catalogSeriesId
       ? items
-          .filter((it) => it.id !== entity.id && md(it, "series_id") === catalogSeriesId)
+          .filter((it) => it.id !== entity.id && it.metadata.series_id === catalogSeriesId)
           .sort((a, b) => releasedOn(a).localeCompare(releasedOn(b)))
       : []
 
@@ -251,7 +278,7 @@ export function SeriesLine({ entity }: { entity: Entity }) {
                     params={{ id: entry.item.id }}
                     className={cn("flex min-w-0 items-center gap-1.5 hover:underline", current && "text-foreground")}
                   >
-                    <Poster src={md(entry.item, "thumb")} title={entry.item.title} kind={entry.item.type} className="w-4 shrink-0" />
+                    <Poster src={coverOf(entry.item)} title={entry.item.title} kind={entry.item.type} className="w-4 shrink-0" />
                     <span className="truncate">{entry.item.title}</span>
                   </Link>
                 </li>
@@ -273,10 +300,10 @@ export function SeriesLine({ entity }: { entity: Entity }) {
             {catalogSiblings.map((it) => (
               <li key={it.id} className="flex items-center gap-2 text-sm">
                 <Link to="/library/$id" params={{ id: it.id }} className="flex min-w-0 items-center gap-1.5 font-medium hover:underline">
-                  <Poster src={md(it, "thumb")} title={it.title} kind={it.type} className="w-4 shrink-0" />
+                  <Poster src={coverOf(it)} title={it.title} kind={it.type} className="w-4 shrink-0" />
                   <span className="truncate">{it.title}</span>
                 </Link>
-                {Boolean(md(it, "year")) && <span className="shrink-0 text-xs text-muted-foreground">{String(md(it, "year"))}</span>}
+                {it.metadata.year && <span className="shrink-0 text-xs text-muted-foreground">{it.metadata.year}</span>}
               </li>
             ))}
           </ul>

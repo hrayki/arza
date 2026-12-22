@@ -23,7 +23,7 @@ export function AddTitleDialog({
   const [debounced, setDebounced] = useState("")
   const { data: results = [], isFetching, error } = useCatalogSearch(debounced, kind)
   const { data: kept = [] } = useLibrary(kind)
-  const inLibrary = (id: string) => kept.find((e) => (e.metadata as Record<string, unknown> | undefined)?.provider_id === id)?.id
+  const inLibrary = (id: string) => kept.find((e) => e.metadata.provider_id === id)?.id
   const add = useAddTitle()
   const [adding, setAdding] = useState<string | null>(null)
   const navigate = useNavigate()

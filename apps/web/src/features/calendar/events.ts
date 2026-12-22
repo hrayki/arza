@@ -1,4 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO, startOfDay } from "date-fns"
+import type { EventEntity, Repeat, ScheduleItem } from "@/api/schema"
 
 export const WEEK_STARTS_ON = 1 as const
 
@@ -16,42 +17,33 @@ export type CalEvent = {
 
 export const dayKey = (d: Date) => format(d, "yyyy-MM-dd")
 
-type Timed = {
-  id: string
-  title: string
-  properties: Record<string, unknown>
-  date?: string
-  start?: string
-  end?: string
-  repeat?: string
+type EventLike = Pick<EventEntity, "id" | "title" | "properties">
+
+export function toCalEvent({ id, title, properties: p }: EventLike, at: Omit<ScheduleItem, "item"> = {}): CalEvent | null {
+  const recurring = !!p.repeat
+  const base = { key: recurring && at.date ? `${id}:${at.date}` : id, id, recurring, title, location: p.location }
+  if (p.all_day && p.start_date) {
+    const first = parseISO(p.start_date)
+    const last = p.end_date ? parseISO(p.end_date) : first
+    const start = at.date ? parseISO(at.date) : first
+    return { ...base, allDay: true, start, end: addDays(start, differenceInCalendarDays(last, first) + 1) }
+  }
+  const from = at.start ?? p.start
+  if (!from) return null
+  return { ...base, allDay: false, start: new Date(from), end: new Date(at.end ?? p.end ?? from) }
 }
 
-export function toCalEvent(e: Timed): CalEvent | null {
-  const p = e.properties
-  const recurring = !!e.repeat
-  const base = { key: recurring && e.date ? `${e.id}:${e.date}` : e.id, id: e.id, recurring }
-  if (p.all_day === true && typeof p.start_date === "string") {
-    const first = parseISO(p.start_date)
-    const last = typeof p.end_date === "string" ? parseISO(p.end_date) : first
-    const start = e.date ? parseISO(e.date) : first
-    return {
-      ...base,
-      title: e.title,
-      allDay: true,
-      start,
-      end: addDays(start, differenceInCalendarDays(last, first) + 1),
-      location: p.location as string,
-    }
-  }
-  const from = e.start ?? p.start
-  if (typeof from === "string") {
-    const start = new Date(from)
-    const to = e.end ?? p.end
-    const end = typeof to === "string" ? new Date(to) : start
-    return { ...base, title: e.title, allDay: false, start, end, location: p.location as string }
-  }
-  return null
-}
+export const eventsIn = (schedule: ScheduleItem[]) =>
+  schedule.flatMap(({ item, ...at }) => (item.type === "event" ? (toCalEvent(item, at) ?? []) : []))
+
+export const REPEATS: { value: Repeat; label: string }[] = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "monthly", label: "Monthly" },
+  { value: "yearly", label: "Yearly" },
+]
+
+export const repeatUnit: Record<Repeat, string> = { daily: "day", weekly: "week", monthly: "month", yearly: "year" }
 
 export function onDay(e: CalEvent, d: Date) {
   const dayStart = startOfDay(d)

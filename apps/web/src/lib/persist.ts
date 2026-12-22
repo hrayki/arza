@@ -1,22 +1,26 @@
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query"
+import { keys } from "@/api/keys"
+import type { AuthStatus } from "@/api/schema"
 
 // What the main views show is kept in the browser, so opening Arza again draws them at once while they refresh. Only these
-// kinds of data are kept, never the locked folder, the account or the server's settings.
-const kept = new Set([
-  "me",
-  "tree",
-  "entity",
-  "library",
-  "series",
-  "tasks",
-  "calendar",
-  "music",
-  "photos",
-  "notifications",
-  "notes",
-  "files",
-  "file-folders",
-])
+// kinds of data are kept, never the account or the server's settings.
+const kept = new Set<unknown>(
+  [
+    keys.me,
+    keys.tree,
+    keys.entities,
+    keys.library,
+    keys.series,
+    keys.tasks,
+    keys.calendar,
+    keys.music,
+    keys.photos,
+    keys.notifications,
+    keys.notes,
+    keys.files,
+    keys.folders,
+  ].map(([head]) => head),
+)
 
 type Saved = { build: string; user: string; at: number; state: DehydratedState }
 
@@ -47,29 +51,10 @@ export async function forgetCache() {
   }
 }
 
-function lockedFolders(qc: QueryClient) {
-  const folders = qc.getQueryData(["file-folders"]) as { id: string; parent_id?: string | null; builtin?: string }[] | undefined
-  const out = new Set((folders ?? []).filter((f) => f.builtin === "locked").map((f) => f.id))
-  for (let grew = true; grew;) {
-    grew = false
-    for (const f of folders ?? [])
-      if (f.parent_id && out.has(f.parent_id) && !out.has(f.id)) {
-        out.add(f.id)
-        grew = true
-      }
-  }
-  return out
-}
-
-function keep(q: Query, locked: Set<string>) {
-  const head = q.queryKey[0]
-  if (q.state.status !== "success" || q.state.data === undefined || typeof head !== "string" || !kept.has(head)) return false
-  if (head === "files" && (q.queryKey[1] === "text" || (q.queryKey.length === 4 && q.queryKey[2]))) return false
-  if (head === "entity") {
-    const e = q.state.data as { id?: string; parent_id?: string }
-    if ((e.parent_id && locked.has(e.parent_id)) || (e.id && locked.has(e.id))) return false
-  }
-  return true
+function keep(q: Query) {
+  const [head, view, words] = q.queryKey
+  if (q.state.status !== "success" || q.state.data === undefined || !kept.has(head)) return false
+  return !(head === keys.files[0] && (view === "text" || (q.queryKey.length === 4 && words)))
 }
 
 /** Draws what was kept, at once, and says whose it was: the caller asks the server whether that person is still signed in. */
@@ -93,10 +78,9 @@ export function keepCache(qc: QueryClient) {
   const save = async () => {
     window.clearTimeout(timer)
     timer = undefined
-    const user = (qc.getQueryData(["me"]) as { username?: string } | undefined)?.username
+    const user = qc.getQueryData<AuthStatus>(keys.me)?.username
     if (!user) return
-    const locked = lockedFolders(qc)
-    const state = dehydrate(qc, { shouldDehydrateQuery: (q) => keep(q, locked) })
+    const state = dehydrate(qc, { shouldDehydrateQuery: keep })
     try {
       await request((await store("readwrite")).put({ build, user, at: Date.now(), state } satisfies Saved, "queries"))
     } catch {

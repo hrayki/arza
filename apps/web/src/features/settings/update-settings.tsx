@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
+import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -11,13 +12,11 @@ import {
   cantUpdate,
   named,
   setUpdateRestarting,
-  updateKey,
   useUpdateInfo,
   useUpdateRestarting,
 } from "@/components/update-button"
+import { useChangeSettings, useSettings } from "@/lib/settings"
 import { Line, Section } from "./account-settings"
-
-const settingsKey = ["settings"] as const
 
 export function UpdateSettings() {
   const qc = useQueryClient()
@@ -27,7 +26,7 @@ export function UpdateSettings() {
   const check = useMutation({
     mutationFn: () => unwrap(api.GET("/api/v1/system/update", { params: { query: { refresh: true } } })),
     onSuccess: (res) => {
-      qc.setQueryData(updateKey, res)
+      qc.setQueryData(keys.update, res)
       setCheckedAt(new Date())
     },
   })
@@ -40,16 +39,12 @@ export function UpdateSettings() {
         return
       }
       setUpdateRestarting(false)
-      qc.invalidateQueries({ queryKey: updateKey })
+      qc.invalidateQueries({ queryKey: keys.update })
       toast.error("Arza hasn't come back yet. Reload the page in a minute.")
     },
   })
-  const { data: settings } = useQuery({ queryKey: settingsKey, queryFn: () => unwrap(api.GET("/api/v1/settings")) })
-  const allowAI = useMutation({
-    mutationFn: (on: boolean) => unwrap(api.PATCH("/api/v1/settings", { body: { key: "allow_ai_updates", value: on } })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: settingsKey }),
-    onError: (err) => toast.error(err instanceof Error ? err.message : "Couldn't change that"),
-  })
+  const { data: settings } = useSettings()
+  const change = useChangeSettings()
   if (!info) return null
 
   const last = info.last_status
@@ -125,8 +120,8 @@ export function UpdateSettings() {
               <Switch
                 aria-label="AI clients can install updates"
                 checked={settings?.allow_ai_updates === true}
-                disabled={!settings || allowAI.isPending}
-                onCheckedChange={(on) => allowAI.mutate(on)}
+                disabled={!settings || change.isPending}
+                onCheckedChange={(on) => change.mutate({ allow_ai_updates: on })}
               />
             }
           />

@@ -104,7 +104,7 @@ const calendarRoute = createRoute({
     date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
     event: typeof s.event === "string" ? s.event : undefined,
     create: s.create === true || s.create === "true" ? true : undefined,
-    tasks: s.tasks === "done" ? "done" : ["today", "upcoming", "someday"].includes(s.tasks as string) ? "upcoming" : undefined,
+    tasks: s.tasks === "done" ? "done" : s.tasks === "today" || s.tasks === "upcoming" || s.tasks === "someday" ? "upcoming" : undefined,
     task: typeof s.task === "string" ? s.task : undefined,
   }),
 })
@@ -114,7 +114,7 @@ const settingsRoute = createRoute({
   path: "/settings",
   component: lazyRouteComponent(() => import("@/features/settings/settings-page"), "SettingsPage"),
   validateSearch: (s: Record<string, unknown>): { tab?: SettingsTab } => ({
-    tab: ["account", "ai", "updates"].includes(s.tab as string) ? (s.tab as SettingsTab) : undefined,
+    tab: s.tab === "account" || s.tab === "ai" || s.tab === "updates" ? s.tab : undefined,
   }),
 })
 

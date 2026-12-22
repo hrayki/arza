@@ -1,36 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { ArrowDown, ArrowUp, ListPlus, Play, Shuffle, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { api, unwrap } from "@/api/client"
+import { getItem } from "@/api/items"
+import { keys, refresh } from "@/api/keys"
+import type { EntityType } from "@/api/schema"
 import { confirmAction } from "@/components/confirm"
 import { BackLink, Page, Tag, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { clock } from "./player-bar"
-import {
-  albumCover,
-  AlbumGrid,
-  Cover,
-  loadMusic,
-  musicKey,
-  playlistOrder,
-  PlaylistCover,
-  TrackList,
-  useMusic,
-  type Album,
-} from "./music-page"
+import { AlbumGrid, Cover, loadMusic, playlistOrder, PlaylistCover, TrackList, useMusic, type Album } from "./music-page"
 import { playList, type Track } from "./player"
+import { coverOf } from "@/features/library/api"
 import { useDocumentTitle } from "@/lib/document-title"
+import { lookOf } from "@/lib/type-icon"
 
-const itemKey = (id: string) => ["music", id] as const
+const itemKey = (id: string) => [...keys.music, id] as const
 
-type MissingTrack = { number: string; title: string; duration?: number }
+type MissingTrack = { number?: string; title: string; duration?: number }
 
 type MusicList = {
-  id: string
-  type: string
+  type: EntityType
   title: string
   artist?: string
   artist_id?: string
@@ -45,39 +38,27 @@ type MusicList = {
   attribution?: string
 }
 
-const str = (v: unknown) => (typeof v === "string" ? v : "")
-
 const songKey = (t: string) => t.toLowerCase().replace(/[^a-z0-9\u0080-\uffff]/g, "")
 
-async function musicItem(id: string, qc: ReturnType<typeof useQueryClient>): Promise<MusicList> {
-  const [{ entity: e }, lib] = await Promise.all([
-    unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } })),
-    qc.fetchQuery({ queryKey: musicKey, queryFn: loadMusic, staleTime: 5_000 }),
-  ])
-  const m = (e.metadata ?? {}) as Record<string, unknown>
-  const out: MusicList = { id: e.id, type: e.type, title: e.title, tracks: [] }
-  if (e.type === "album") {
-    const card = lib.albums.find((a) => a.id === id)
-    Object.assign(out, {
-      cover: albumCover(e),
-      year: (typeof m.year === "number" && m.year) || card?.year,
-      kind: str(m.album_type),
-      label: str(m.label),
-      attribution: str(m.attribution),
-      genres: Array.isArray(m.genres) ? m.genres.filter((g) => typeof g === "string" && g) : undefined,
-    })
-    const by = lib.related.get(str(e.properties.artist))
-    if (by) Object.assign(out, { artist: by.title, artist_id: by.id })
+async function musicItem(id: string, qc: QueryClient): Promise<MusicList> {
+  const [item, lib] = await Promise.all([getItem(id), qc.fetchQuery({ queryKey: keys.music, queryFn: loadMusic, staleTime: 5_000 })])
+  const out: MusicList = { type: item.type, title: item.title, tracks: [] }
+  if (item.type === "album") {
+    const { album_type, label, attribution, genres, year, tracks = [] } = item.metadata
+    const by = item.properties.artist
+    const artist = by && lib.artistNames.get(by)
+    Object.assign(out, { kind: album_type, label, attribution, genres, cover: coverOf(item) } satisfies Partial<MusicList>)
+    out.year = year || lib.albums.find((a) => a.id === id)?.year
+    if (artist) Object.assign(out, { artist, artist_id: by } satisfies Partial<MusicList>)
     out.tracks = lib.tracks
       .filter((t) => t.album_id === id)
       .sort((a, b) => (a.disc_number ?? 0) - (b.disc_number ?? 0) || (a.track_number ?? 0) - (b.track_number ?? 0))
     const have = new Set(out.tracks.map((t) => songKey(t.title)))
-    if (Array.isArray(m.tracks) && out.tracks.length > 0) {
-      out.missing = (m.tracks as Record<string, unknown>[])
-        .filter((t) => str(t.title) && !have.has(songKey(str(t.title))))
-        .map((t) => ({ number: str(t.n), title: str(t.title), duration: typeof t.ms === "number" ? t.ms / 1000 : undefined }))
-    }
-  } else if (e.type === "artist") {
+    if (out.tracks.length > 0)
+      out.missing = tracks.flatMap(({ n, title, ms }) =>
+        title && !have.has(songKey(title)) ? [{ number: n, title, duration: ms && ms / 1000 }] : [],
+      )
+  } else if (item.type === "artist") {
     const albums = new Map<string, Album>()
     for (const t of lib.tracks) {
       if (t.artist_id !== id) continue
@@ -85,15 +66,14 @@ async function musicItem(id: string, qc: ReturnType<typeof useQueryClient>): Pro
       if (!t.album_id) continue
       let a = albums.get(t.album_id)
       if (!a) {
-        a = { id: t.album_id, title: t.album ?? "", artist: t.artist, artist_id: t.artist_id, cover: t.cover, tracks: 0 }
         const year = lib.albums.find((x) => x.id === t.album_id)?.year
-        if (year) a.year = year
+        a = { id: t.album_id, title: t.album ?? "", artist: t.artist, artist_id: t.artist_id, cover: t.cover, year, tracks: 0 }
         albums.set(t.album_id, a)
       }
       a.tracks++
     }
     out.albums = [...albums.values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
-  } else if (e.type === "playlist") {
+  } else if (item.type === "playlist") {
     const byId = new Map(lib.tracks.map((t) => [t.id, t]))
     out.tracks = (await playlistOrder(id)).flatMap((t) => byId.get(t) ?? [])
   }
@@ -103,8 +83,8 @@ async function musicItem(id: string, qc: ReturnType<typeof useQueryClient>): Pro
 
 /** An album, artist or playlist of the user's own music, with its tracks. */
 export function MusicItemPage() {
-  const { id } = useParams({ strict: false }) as { id: string }
-  const { track } = useSearch({ strict: false }) as { track?: string }
+  const { id } = useParams({ from: "/app/music/$id" })
+  const { track } = useSearch({ from: "/app/music/$id" })
   const qc = useQueryClient()
   const { data } = useQuery({
     queryKey: itemKey(id),
@@ -113,29 +93,24 @@ export function MusicItemPage() {
   const setTracks = useMutation({
     mutationFn: (tracks: string[]) =>
       unwrap(api.PUT("/api/v1/playlists/{id}/tracks", { params: { path: { id } }, body: { track_ids: tracks } })),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: musicKey })
-    },
+    onSuccess: () => refresh(qc, "playlist"),
     onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't change it"),
   })
   const navigate = useNavigate()
   const rename = useMutation({
     mutationFn: (title: string) => unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { title } })),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: itemKey(id) })
-      qc.invalidateQueries({ queryKey: musicKey })
-    },
+    onSuccess: () => refresh(qc, "playlist"),
   })
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id } } })),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: musicKey })
+      refresh(qc, "playlist")
       void navigate({ to: "/music" })
     },
   })
   useDocumentTitle(data?.title)
   if (!data) return null
-  const tracks = data.tracks ?? []
+  const { tracks } = data
   const playlist = data.type === "playlist"
   const ids = tracks.map((t) => t.id)
   const move = (i: number, by: number) => {
@@ -144,10 +119,7 @@ export function MusicItemPage() {
     next.splice(i + by, 0, t)
     setTracks.mutate(next)
   }
-  const label =
-    data.type === "album"
-      ? data.kind || "Album"
-      : ({ album: "Album", artist: "Artist", playlist: "Playlist", track: "Song" } as Record<string, string>)[data.type]
+  const label = data.kind || lookOf(data.type).name
   const minutes = Math.round(tracks.reduce((n, t) => n + (t.duration ?? 0), 0) / 60)
   const missing = data.missing ?? []
   const albums = data.albums ?? []
@@ -275,7 +247,7 @@ export function MusicItemPage() {
             <h2 className="mb-1 text-xs font-medium text-muted-foreground">Also on this album, not in your music</h2>
             <div className="-mx-2">
               {missing.map((m) => (
-                <div key={m.number + m.title} className="flex items-center gap-3 px-2 py-1.5 text-sm text-muted-foreground/70">
+                <div key={`${m.number} ${m.title}`} className="flex items-center gap-3 px-2 py-1.5 text-sm text-muted-foreground/70">
                   <span className="w-6 shrink-0 text-right text-xs tabular-nums">{m.number}</span>
                   <span className="min-w-0 flex-1 truncate">{m.title}</span>
                   <span className="w-10 shrink-0 text-right text-xs tabular-nums">{m.duration ? clock(m.duration) : ""}</span>
@@ -329,7 +301,7 @@ function AddToPlaylist({ track }: { track: Track }) {
       return playlists.find((p) => p.id === playlist)
     },
     onSuccess: (r) => {
-      qc.invalidateQueries({ queryKey: musicKey })
+      refresh(qc, "playlist")
       toast.success(`Added to ${r?.title ?? "the playlist"}`)
     },
   })

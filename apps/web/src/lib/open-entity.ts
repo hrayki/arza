@@ -1,25 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, type NavigateOptions } from "@tanstack/react-router"
+import { format } from "date-fns"
 import { useCallback } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type EntitySummary } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { entityQuery } from "@/api/hooks"
+import type { Entity } from "@/api/schema"
 
-type Openable = Pick<EntitySummary, "id" | "type" | "properties"> & { parent_id?: string }
-
-const text = (v: unknown) => (typeof v === "string" && v ? v : undefined)
-
-function eventDate(props: Record<string, unknown>): string | undefined {
-  if (typeof props.start_date === "string") return props.start_date
-  if (typeof props.start === "string") {
-    const d = new Date(props.start)
-    const pad = (n: number) => String(n).padStart(2, "0")
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-  }
-}
-
-function entityPlace(e: Openable): NavigateOptions | undefined {
-  const p = e.properties ?? {}
+function placeOf(e: Entity): NavigateOptions {
   switch (e.type) {
     case "note":
       return { to: "/notes/$noteId", params: { noteId: e.id } }
@@ -41,13 +28,15 @@ function entityPlace(e: Openable): NavigateOptions | undefined {
     case "playlist":
       return { to: "/music/$id", params: { id: e.id } }
     case "track": {
-      const home = text(p.album) ?? text(p.artist)
+      const home = e.properties.album || e.properties.artist
       return home ? { to: "/music/$id", params: { id: home }, search: { track: e.id } } : { to: "/music", search: {} }
     }
     case "task":
       return { to: "/calendar", search: { task: e.id } }
-    case "event":
-      return { to: "/calendar", search: { date: eventDate(p), event: e.id } }
+    case "event": {
+      const { start_date, start } = e.properties
+      return { to: "/calendar", search: { date: start_date ?? (start && format(new Date(start), "yyyy-MM-dd")), event: e.id } }
+    }
     case "file":
       return { to: "/files/$id", params: { id: e.id } }
     case "file_folder":
@@ -59,27 +48,19 @@ export function useOpenEntity() {
   const navigate = useNavigate()
   const qc = useQueryClient()
   return useCallback(
-    async (target: string | Openable, opts?: { replace?: boolean }) => {
-      let e: Openable
-      if (typeof target === "string") {
-        try {
-          e = await qc.fetchQuery({
-            queryKey: keys.entity(target),
-            queryFn: async () => (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id: target } } }))).entity,
-          })
-        } catch {
-          toast.error("That item no longer exists")
-          return false
-        }
-      } else {
-        e = target
+    async (target: string | Entity, opts?: { replace?: boolean }) => {
+      let place: NavigateOptions | undefined
+      try {
+        place = placeOf(typeof target === "string" ? await qc.fetchQuery(entityQuery(target)) : target)
+      } catch {
+        toast.error("That item no longer exists")
+        return false
       }
-      const place = entityPlace(e)
       if (!place) {
         toast("This has no page of its own to open")
         return false
       }
-      await navigate({ ...place, replace: opts?.replace } as NavigateOptions)
+      await navigate({ ...place, replace: opts?.replace })
       return true
     },
     [navigate, qc],

@@ -2,18 +2,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { BarChart3, Disc3, ListMusic, Play, Plus, Shuffle, Upload, Volume2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { api, unwrap, type EntitySummary } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import { listAll } from "@/api/items"
+import { keys, refresh } from "@/api/keys"
+import type { FileFolderEntity } from "@/api/schema"
 import { FilterChips, Page, PageHeader, PageTools, Section } from "@/components/page"
 import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { pickedFromInput } from "@/features/files/api"
+import { pickedFromInput, thumbUrl } from "@/features/files/api"
 import { useUpload } from "@/features/files/uploads"
-import { listAll, mediaMeta } from "@/features/library/api"
+import { coverOf } from "@/features/library/api"
 import { cn } from "@/lib/utils"
 import { clock } from "./player-bar"
 import { playList, usePlayer, type Track } from "./player"
-
-export const musicKey = ["music"] as const
 
 export type Album = { id: string; title: string; artist: string; artist_id?: string; year?: number; cover?: string; tracks: number }
 type Artist = { id: string; name: string; tracks: number; albums: number }
@@ -25,23 +26,19 @@ type MusicLibrary = {
   artists: Artist[]
   playlists: Playlist[]
   folder?: string
-  related: Map<string, EntitySummary>
+  artistNames: Map<string, string>
 }
 
-const str = (v: unknown) => (typeof v === "string" ? v : "")
-const num = (v: unknown) => (typeof v === "number" ? v : 0)
 const lower = (s: string | undefined) => (s ?? "").toLowerCase()
 
-export const albumCover = (e?: { metadata?: unknown }) => (e ? str(mediaMeta(e, "thumb")) || undefined : undefined)
-
 export const playlistOrder = async (id: string) =>
-  ((await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))).relations ?? [])
+  (await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))).relations
     .filter((r) => r.type === "in_playlist" && r.source_id === id)
     .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
     .map((r) => r.target_id)
 
-async function musicFiles(folders: EntitySummary[]) {
-  const root = folders.find((f) => f.builtin === "music" || (f.metadata as Record<string, unknown> | undefined)?.builtin === "music")
+async function musicFiles(folders: FileFolderEntity[]) {
+  const root = folders.find((f) => f.metadata.builtin === "music")
   if (!root) return { folder: undefined, files: new Set<string>() }
   const under = new Set([root.id])
   for (let grew = true; grew;) {
@@ -52,31 +49,41 @@ async function musicFiles(folders: EntitySummary[]) {
         grew = true
       }
   }
-  const lists = await Promise.all([...under].map((id) => listAll("file", { parent_id: id })))
+  const lists = await Promise.all([...under].map((id) => listAll(["file"], { parent_id: id })))
   return { folder: root.id, files: new Set(lists.flat().map((f) => f.id)) }
 }
 
 export async function loadMusic(): Promise<MusicLibrary> {
-  const [all, albumList, artistList, playlistList, folders] = await Promise.all(
-    ["track", "album", "artist", "playlist", "file_folder"].map((t) => listAll(t)),
-  )
+  const [all, albumList, artistList, playlistList, folders] = await Promise.all([
+    listAll(["track"]),
+    listAll(["album"]),
+    listAll(["artist"]),
+    listAll(["playlist"]),
+    listAll(["file_folder"]),
+  ])
   const { folder, files } = await musicFiles(folders)
-  const related = new Map([...albumList, ...artistList].map((e) => [e.id, e]))
-  const tracks: Track[] = all
-    .filter((t) => files.has(str(t.properties.file)))
-    .map((t) => {
-      const p = t.properties
-      const file = str(p.file)
-      const artist = related.get(str(p.artist))
-      const album = related.get(str(p.album))
-      const tr: Track = { id: t.id, title: t.title, artist: "", file_id: file }
-      if (num(p.track_number)) tr.track_number = num(p.track_number)
-      if (num(p.disc_number)) tr.disc_number = num(p.disc_number)
-      if (num(p.duration)) tr.duration = num(p.duration)
-      if (artist) Object.assign(tr, { artist: artist.title, artist_id: artist.id })
-      if (album) Object.assign(tr, { album: album.title, album_id: album.id, cover: albumCover(album) })
-      if (!tr.cover && file && str((t.metadata as Record<string, unknown> | undefined)?.thumb)) tr.cover = `/api/v1/files/${file}/thumb`
-      return tr
+  const artistNames = new Map(artistList.map((a) => [a.id, a.title]))
+  const albumOf = new Map(albumList.map((a) => [a.id, a]))
+  const tracks = all
+    .flatMap(({ id, title, properties: p, metadata }): Track[] => {
+      if (!p.file || !files.has(p.file)) return []
+      const artist = p.artist && artistNames.get(p.artist)
+      const album = p.album && albumOf.get(p.album)
+      return [
+        {
+          id,
+          title,
+          file_id: p.file,
+          artist: artist || "",
+          artist_id: artist ? p.artist : undefined,
+          album: album ? album.title : undefined,
+          album_id: album ? album.id : undefined,
+          track_number: p.track_number,
+          disc_number: p.disc_number,
+          duration: p.duration,
+          cover: (album && coverOf(album)) || (metadata.thumb && thumbUrl({ id: p.file })) || undefined,
+        },
+      ]
     })
     .sort(
       (a, b) =>
@@ -87,20 +94,25 @@ export async function loadMusic(): Promise<MusicLibrary> {
         lower(a.title).localeCompare(lower(b.title)),
     )
   const years = new Map<string, number>()
-  for (const t of all)
-    if (num(t.properties.year) && !years.has(str(t.properties.album))) years.set(str(t.properties.album), num(t.properties.year))
+  for (const { properties: p } of all) if (p.album && p.year && !years.has(p.album)) years.set(p.album, p.year)
   const albums = new Map<string, Album>()
   const artists = new Map<string, Artist & { ids: Set<string> }>()
   for (const t of tracks) {
     if (t.album_id) {
       let a = albums.get(t.album_id)
       if (!a) {
-        const e = related.get(t.album_id)
-        a = { id: t.album_id, title: t.album ?? "", cover: t.cover, artist: t.artist, artist_id: t.artist_id, tracks: 0 }
-        const by = e && related.get(str(e.properties.artist))
-        if (by) Object.assign(a, { artist: by.title, artist_id: by.id })
-        const year = num((e?.metadata as Record<string, unknown> | undefined)?.year) || years.get(t.album_id)
-        if (year) a.year = year
+        const item = albumOf.get(t.album_id)
+        const by = item?.properties.artist
+        const name = by && artistNames.get(by)
+        a = {
+          id: t.album_id,
+          title: t.album ?? "",
+          cover: t.cover,
+          artist: name || t.artist,
+          artist_id: name ? by : t.artist_id,
+          year: item?.metadata.year || years.get(t.album_id),
+          tracks: 0,
+        }
         albums.set(t.album_id, a)
       }
       a.tracks++
@@ -124,15 +136,15 @@ export async function loadMusic(): Promise<MusicLibrary> {
       .sort((a, b) => lower(a.name).localeCompare(lower(b.name))),
     playlists: playlistList.map((pl, i) => ({ id: pl.id, title: pl.title, tracks: sizes[i] })),
     folder,
-    related,
+    artistNames,
   }
 }
 
-export const useMusic = () => useQuery({ queryKey: musicKey, queryFn: loadMusic })
+export const useMusic = () => useQuery({ queryKey: keys.music, queryFn: loadMusic })
 
 const useMusicStats = (days = 0) =>
   useQuery({
-    queryKey: [...musicKey, "stats", days],
+    queryKey: [...keys.music, "stats", days],
     queryFn: () => unwrap(api.GET("/api/v1/music/stats", { params: { query: { days } } })),
   })
 
@@ -149,7 +161,7 @@ const tabs = [
 /** The person's own music, to listen to: what they uploaded, by album, artist, song or playlist. */
 export function MusicPage() {
   const { data, isLoading } = useMusic()
-  const search = useSearch({ strict: false }) as MusicSearch
+  const search = useSearch({ from: "/app/music" })
   const navigate = useNavigate()
   const tab = search.tab ?? "songs"
   const tracks = data?.tracks ?? []
@@ -378,7 +390,7 @@ function Playlists() {
   const create = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/entities", { body: { type: "playlist", title: "New playlist" } })),
     onSuccess: (e) => {
-      qc.invalidateQueries({ queryKey: musicKey })
+      refresh(qc, "playlist")
       void navigate({ to: "/music/$id", params: { id: e.id } })
     },
   })
@@ -467,7 +479,7 @@ function MusicStats({ tracks }: { tracks: Track[] }) {
           <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
             <Section title="Top songs" className="mt-0">
               <div className="divide-y rounded-xl border">
-                {(data.top_tracks ?? []).slice(0, 10).map((st, i) => {
+                {data.top_tracks.slice(0, 10).map((st, i) => {
                   const playable = byId.get(st.track_id)
                   return (
                     <button
@@ -488,10 +500,10 @@ function MusicStats({ tracks }: { tracks: Track[] }) {
               </div>
             </Section>
             <div className="space-y-8">
-              {(data.top_artists ?? []).length > 0 && (
+              {data.top_artists.length > 0 && (
                 <Section title="Top artists" className="mt-0">
                   <div className="divide-y rounded-xl border">
-                    {(data.top_artists ?? []).slice(0, 8).map((a, i) => (
+                    {data.top_artists.slice(0, 8).map((a, i) => (
                       <div key={a.artist_id || a.name} className="flex items-center gap-3 px-3 py-2 text-sm">
                         <span className="w-5 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{i + 1}</span>
                         {a.artist_id ? (
@@ -511,10 +523,10 @@ function MusicStats({ tracks }: { tracks: Track[] }) {
                   </div>
                 </Section>
               )}
-              {(data.recent ?? []).length > 0 && (
+              {data.recent.length > 0 && (
                 <Section title="Recently played" className="mt-0">
                   <div className="divide-y rounded-xl border">
-                    {(data.recent ?? []).slice(0, 8).map((r, i) => {
+                    {data.recent.slice(0, 8).map((r, i) => {
                       const playable = byId.get(r.track_id)
                       return (
                         <button

@@ -4,7 +4,7 @@ import { Check, ChevronRight, Copy, RefreshCw, UserRound, Waypoints, type Lucide
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "@/components/confirm"
 import { api, unwrap } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { keys } from "@/api/keys"
 import { BackLink, Page, PageHeader, TopBar } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -23,7 +23,7 @@ function ConnectAI() {
   const qc = useQueryClient()
   const { data: tokens = [] } = useQuery({
     queryKey: keys.tokens,
-    queryFn: async () => (await unwrap(api.GET("/api/v1/account/tokens"))) ?? [],
+    queryFn: () => unwrap(api.GET("/api/v1/account/tokens")),
   })
   const [name, setName] = useState("token")
   const [write, setWrite] = useState(true)
@@ -41,12 +41,12 @@ function ConnectAI() {
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.tokens }),
   })
   const { data: apps = [] } = useQuery({
-    queryKey: ["oauth-grants"],
-    queryFn: async () => (await unwrap(api.GET("/api/v1/account/oauth-grants"))) ?? [],
+    queryKey: keys.grants,
+    queryFn: () => unwrap(api.GET("/api/v1/account/oauth-grants")),
   })
   const signOut = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/oauth-grants/{id}", { params: { path: { id } } })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["oauth-grants"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.grants }),
   })
 
   return (

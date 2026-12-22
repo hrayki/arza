@@ -1,7 +1,7 @@
 {
   "Go results ignored with _": 45,
   "time.Sleep in Go tests": 0,
-  "TypeScript casts to any, never or through unknown": 11,
+  "TypeScript casts to any, never or through unknown": 0,
   "localStorage and sessionStorage outside apps/web/src/lib": 9,
   "Kotlin !!": 46,
   "Go comments": 28,

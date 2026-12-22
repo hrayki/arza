@@ -1,13 +1,15 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { differenceInCalendarDays, formatDistanceToNow, isToday, isYesterday } from "date-fns"
-import { History, RotateCcw, Settings } from "lucide-react"
+import { History, RotateCcw } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type Activity } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import { keys } from "@/api/keys"
+import type { Action, Activity } from "@/api/schema"
 import { Card, IconChip, Page, PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { useOpenEntity } from "@/lib/open-entity"
-import { typeColor, typeIcon, typeName } from "@/lib/type-icon"
+import { lookOf } from "@/lib/type-icon"
 import { cn } from "@/lib/utils"
 
 const pageSize = 50
@@ -19,30 +21,32 @@ const shows = [
   ["deleted", "Deleted"],
 ] as const
 
-const did: Record<string, string> = {
+const did: Record<Action, string> = {
   created: "added",
   updated: "changed",
   deleted: "deleted",
   linked: "linked",
   unlinked: "unlinked",
   fetched: "fetched",
+  shared: "shared",
+  requested: "requested",
+  downloaded: "downloaded",
+  started: "started",
 }
-
-const text = (v: unknown) => (typeof v === "string" ? v : "")
 
 export function ActivityPage() {
   const qc = useQueryClient()
   const open = useOpenEntity()
   const [show, setShow] = useState<Show>("all")
   const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
-    queryKey: ["activity", "recent", show],
+    queryKey: [...keys.activity, "recent", show],
     initialPageParam: 0,
-    queryFn: async ({ pageParam }) =>
-      (await unwrap(
+    queryFn: ({ pageParam }) =>
+      unwrap(
         api.GET("/api/v1/activity", {
-          params: { query: { limit: pageSize, offset: pageParam, ...(show === "deleted" ? { action: "deleted" as const } : {}) } },
+          params: { query: { limit: pageSize, offset: pageParam, action: show === "deleted" ? show : undefined } },
         }),
-      )) ?? [],
+      ),
     getNextPageParam: (last, pages) => (last.length < pageSize ? undefined : pages.length * pageSize),
   })
   const items = data?.pages.flat() ?? []
@@ -76,23 +80,21 @@ export function ActivityPage() {
           <Card key={label} title={label}>
             <ul className="-mx-2 -my-1">
               {list.map((a) => {
-                const type = text(a.changes.type)
-                const title = text(a.changes.title) || "Untitled"
+                const { name, icon, color } = lookOf(a.changes.type)
+                const title = a.changes.title || "Untitled"
                 const who = a.actor_kind === "user" ? "You" : a.actor_label || "An app"
                 const gone = a.action === "deleted" ? !a.undone_at : a.action === "created" && !!a.undone_at
-                const setting = type === "settings"
+                const setting = a.changes.type === "settings"
                 const fetched = a.action === "fetched"
                 const undoable = !!a.entity_id || setting
                 const body = (
                   <>
-                    <IconChip icon={setting ? Settings : typeIcon(type)} color={typeColor(type)} className="size-8 rounded-md" />
+                    <IconChip icon={icon} color={color} className="size-8 rounded-md" />
                     <div className="min-w-0 flex-1">
                       <div className={cn("text-sm font-medium", fetched ? "break-all" : "truncate")}>{title}</div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {setting
-                          ? `${who} changed this setting`
-                          : `${who} ${did[a.action] ?? a.action} this ${typeName(type).toLowerCase()}`}{" "}
-                        · {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
+                        {setting ? `${who} changed this setting` : `${who} ${did[a.action]} this ${name.toLowerCase()}`} ·{" "}
+                        {formatDistanceToNow(new Date(a.created_at), { addSuffix: true })}
                       </div>
                     </div>
                   </>

@@ -2,8 +2,8 @@ import { addDays, addHours, format, formatISO, parseISO } from "date-fns"
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { keys, useCreateEntity, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
-import type { Entity } from "@/api/client"
+import { restoreDeleted, useCreateEntity, useDeleteEntity, useEntity, useUpdateEntity } from "@/api/hooks"
+import type { EventEntity, EventProperties, Repeat } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
@@ -11,8 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { Select } from "@/components/ui/select"
-import { restoreDeleted } from "@/features/tasks/api"
-import { toCalEvent } from "./events"
+import { REPEATS, repeatUnit, toCalEvent } from "./events"
 
 export type EventTarget = { kind: "new"; day: Date; start?: Date } | { kind: "edit"; id: string }
 
@@ -25,12 +24,10 @@ type Form = {
   endTime: string
   location: string
   notes: string
-  repeat: "" | "daily" | "weekly" | "monthly" | "yearly"
+  repeat: Repeat | ""
   repeatEvery: number
   repeatUntil: string
 }
-
-const unit = { daily: "day", weekly: "week", monthly: "month", yearly: "year" } as const
 
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")
@@ -53,8 +50,9 @@ function blankForm(day: Date, start?: Date): Form {
   }
 }
 
-function formFromEntity(entity: Entity): Form {
-  const ev = toCalEvent({ ...entity, properties: entity.properties })
+function formFromEntity(entity: EventEntity): Form {
+  const p = entity.properties
+  const ev = toCalEvent(entity)
   const start = ev?.start ?? new Date()
   const end = ev ? (ev.allDay ? addDays(ev.end, -1) : ev.end) : addHours(start, 1)
   return {
@@ -64,32 +62,26 @@ function formFromEntity(entity: Entity): Form {
     startTime: ev?.allDay ? "09:00" : t(start),
     endDate: d(end),
     endTime: ev?.allDay ? "10:00" : t(end),
-    location: (entity.properties.location as string) ?? "",
+    location: p.location ?? "",
     notes: entity.body ?? "",
-    repeat: (entity.properties.repeat as Form["repeat"]) ?? "",
-    repeatEvery: (entity.properties.repeat_every as number) ?? 1,
-    repeatUntil: (entity.properties.repeat_until as string) ?? "",
+    repeat: p.repeat ?? "",
+    repeatEvery: p.repeat_every ?? 1,
+    repeatUntil: p.repeat_until ?? "",
   }
 }
 
-function toProperties(f: Form): Record<string, unknown> {
-  const location = f.location.trim() || null
-  const repeat = f.repeat
-    ? { repeat: f.repeat, repeat_every: Math.max(1, Math.round(f.repeatEvery || 1)), repeat_until: f.repeatUntil || null }
-    : { repeat: null }
-  if (f.allDay) {
-    return {
-      all_day: true,
-      start_date: f.startDate,
-      end_date: f.endDate < f.startDate ? f.startDate : f.endDate,
-      location,
-      ...repeat,
-    }
+function toProperties(f: Form): EventProperties {
+  const location = f.location.trim()
+  const details: EventProperties = {
+    ...(location && { location }),
+    ...(f.repeat && { repeat: f.repeat, repeat_every: Math.max(1, Math.round(f.repeatEvery || 1)) }),
+    ...(f.repeat && f.repeatUntil && { repeat_until: f.repeatUntil }),
   }
+  if (f.allDay) return { all_day: true, start_date: f.startDate, end_date: f.endDate < f.startDate ? f.startDate : f.endDate, ...details }
   const start = parseISO(`${f.startDate}T${f.startTime}`)
   let end = parseISO(`${f.endDate}T${f.endTime}`)
   if (end < start) end = addHours(start, 1)
-  return { all_day: false, start: formatISO(start), end: formatISO(end), location, ...repeat }
+  return { all_day: false, start: formatISO(start), end: formatISO(end), ...details }
 }
 
 export function EventDialog({ target, onClose }: { target: EventTarget | null; onClose: () => void }) {
@@ -113,11 +105,11 @@ export function EventDialog({ target, onClose }: { target: EventTarget | null; o
 function EditEvent({ id, onClose }: { id: string; onClose: () => void }) {
   const { data, error } = useEntity(id)
   if (error) return <p className="text-sm text-muted-foreground">This event no longer exists.</p>
-  if (!data) return <div className="h-64" />
+  if (data?.type !== "event") return <div className="h-64" />
   return <EventForm entity={data} initial={formFromEntity(data)} onClose={onClose} />
 }
 
-function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: Form; onClose: () => void }) {
+function EventForm({ entity, initial, onClose }: { entity?: EventEntity; initial: Form; onClose: () => void }) {
   const [f, setF] = useState(initial)
   const [error, setError] = useState<string | null>(null)
   const create = useCreateEntity()
@@ -131,14 +123,10 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
     try {
       const properties = toProperties(f)
       if (entity) {
-        await update.mutateAsync({ id: entity.id, title: f.title, body: f.notes, properties })
+        const emptied = { location: null, repeat: null, repeat_until: null }
+        await update.mutateAsync({ id: entity.id, title: f.title, body: f.notes, properties: { ...emptied, ...properties } })
       } else {
-        await create.mutateAsync({
-          type: "event",
-          title: f.title,
-          body: f.notes,
-          properties: Object.fromEntries(Object.entries(properties).filter(([, v]) => v !== null)),
-        })
+        await create.mutateAsync({ type: "event", title: f.title, body: f.notes, properties })
       }
       onClose()
     } catch (err) {
@@ -196,16 +184,11 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
         <span className="w-12 text-muted-foreground">Repeat</span>
         <Select
           value={f.repeat}
-          onChange={(v) => set("repeat", v as Form["repeat"])}
+          onChange={(v) => set("repeat", v)}
           placeholder="Does not repeat"
           emptyIsChoice
           clearLabel="Does not repeat"
-          options={[
-            { value: "daily", label: "Daily" },
-            { value: "weekly", label: "Weekly" },
-            { value: "monthly", label: "Monthly" },
-            { value: "yearly", label: "Yearly" },
-          ]}
+          options={REPEATS}
           aria-label="Repeat"
         />
         {f.repeat && (
@@ -220,7 +203,7 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
               onChange={(e) => set("repeatEvery", Number(e.target.value))}
             />
             <span className="text-muted-foreground">
-              {unit[f.repeat]}
+              {repeatUnit[f.repeat]}
               {f.repeatEvery === 1 ? "" : "s"}
             </span>
             <span className="text-muted-foreground">until</span>
@@ -256,10 +239,7 @@ function EventForm({ entity, initial, onClose }: { entity?: Entity; initial: For
               toast(`Deleted “${entity.title || "Untitled"}”`, {
                 action: {
                   label: "Undo",
-                  onClick: async () => {
-                    await restoreDeleted(entity.id)
-                    qc.invalidateQueries({ queryKey: keys.calendarAll })
-                  },
+                  onClick: () => void restoreDeleted(qc, entity),
                 },
               })
             }}

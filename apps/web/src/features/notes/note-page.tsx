@@ -3,8 +3,11 @@ import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
 import { Check, ChevronRight, FolderInput, Lock, MoreHorizontal, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, unwrap, type Entity } from "@/api/client"
-import { keys, useAILock, useDeleteEntity, useEntity, useTree, useUpdateEntity } from "@/api/hooks"
+import { api, ApiError, unwrap } from "@/api/client"
+import { restoreDeleted, useAILock, useDeleteEntity, useEntity, useTree, useUpdateEntity } from "@/api/hooks"
+import { getItem } from "@/api/items"
+import { keys } from "@/api/keys"
+import type { Entity } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -20,7 +23,7 @@ import { cn } from "@/lib/utils"
 import { BackLink, barButton } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { typedInto } from "./new-note"
-import { folderPaths, restore } from "./note-tree"
+import { folderPaths } from "./note-tree"
 import { useDocumentTitle } from "@/lib/document-title"
 
 export function NotePage() {
@@ -75,8 +78,7 @@ function NoteEditor({ note }: { note: Entity }) {
       } catch (err) {
         pending.current = { ...changes, ...pending.current }
         if (err instanceof ApiError && err.isConflict) {
-          const latest = await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id: note.id } } }))
-          setConflict(latest.entity)
+          setConflict(await getItem(note.id))
         }
         setSaveState("error")
       } finally {
@@ -235,10 +237,7 @@ function NoteActions({ note }: { note: Entity }) {
         toast(`Deleted “${note.title || "Untitled"}”`, {
           action: {
             label: "Undo",
-            onClick: async () => {
-              await restore(note.id)
-              qc.invalidateQueries({ queryKey: keys.tree })
-            },
+            onClick: () => restoreDeleted(qc, note),
           },
         })
       },

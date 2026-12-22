@@ -1,5 +1,5 @@
+import type { SeriesView, TitleStatus } from "@/api/schema"
 import type { LibraryItem } from "./api"
-import type { SeriesView } from "./series-api"
 
 export type Sort = "added" | "title" | "year"
 
@@ -15,7 +15,7 @@ export type ShelfSeries = {
 
 export type ShelfEntry = { type: "title"; item: LibraryItem } | { type: "series"; series: ShelfSeries }
 
-export const statusOf = (it: { properties?: unknown }) => String(((it.properties ?? {}) as Record<string, unknown>).status ?? "")
+const statusOf = (it: LibraryItem) => it.properties.status
 
 const finished = (it: LibraryItem) => statusOf(it) === "done" || statusOf(it) === "dropped"
 
@@ -35,10 +35,7 @@ function currentOf(members: Member[], active: (it: LibraryItem) => boolean = und
   return members.find((m) => active(m.item)) ?? members.find((m) => !finished(m.item))
 }
 
-const year = (it: LibraryItem) => {
-  const y = ((it.metadata ?? {}) as Record<string, unknown>).year
-  return typeof y === "number" ? y : -1
-}
+const year = (it: LibraryItem) => it.metadata.year ?? -1
 
 function sortKey(e: ShelfEntry, sort: Sort): string | number {
   const items = e.type === "title" ? [e.item] : e.series.matching.map((m) => m.item)
@@ -52,7 +49,7 @@ function sortKey(e: ShelfEntry, sort: Sort): string | number {
   }
 }
 
-export function buildShelf(items: LibraryItem[], series: SeriesView[], status: string, sort: Sort): ShelfEntry[] {
+export function buildShelf(items: LibraryItem[], series: SeriesView[], status: TitleStatus | "all", sort: Sort): ShelfEntry[] {
   const byId = new Map(items.map((it) => [it.id, it]))
   const matches = (it: LibraryItem) => status === "all" || statusOf(it) === status
   const grouped = new Set<string>()

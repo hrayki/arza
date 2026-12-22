@@ -5,7 +5,8 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { encode } from "uqr"
 import { api, unwrap } from "@/api/client"
-import { keys, meQuery } from "@/api/hooks"
+import { meQuery } from "@/api/hooks"
+import { keys } from "@/api/keys"
 import { confirmAction } from "@/components/confirm"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
@@ -13,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { SegmentedControl, Select } from "@/components/ui/select"
 import { setTheme, themeChoices, useTheme } from "@/lib/theme"
-import { deviceTimeZone, useSetTimeZone, useSettings } from "@/lib/time-zone"
+import { deviceTimeZone, useChangeSettings, useSettings } from "@/lib/settings"
 import { cn } from "@/lib/utils"
 import { ImportExport } from "./import-settings"
 
@@ -129,10 +130,10 @@ function deviceName(ua: string) {
 function Sessions() {
   const qc = useQueryClient()
   const { data } = useQuery({
-    queryKey: ["account", "sessions"],
+    queryKey: keys.sessions,
     queryFn: () => unwrap(api.GET("/api/v1/account/sessions")),
   })
-  const refresh = () => qc.invalidateQueries({ queryKey: ["account", "sessions"] })
+  const refresh = () => qc.invalidateQueries({ queryKey: keys.sessions })
   const revoke = useMutation({
     mutationFn: (id: string) => unwrap(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id } } })),
     onSettled: refresh,
@@ -214,8 +215,8 @@ const zoneName = (z: string) => z.replace(/_/g, " ").replace(/\//g, " / ")
 
 function TimeZone() {
   const { data } = useSettings()
-  const set = useSetTimeZone()
-  const zone = typeof data?.time_zone === "string" ? data.time_zone : ""
+  const set = useChangeSettings()
+  const zone = data?.time_zone ?? ""
   return (
     <Line
       label="Time zone"
@@ -223,7 +224,7 @@ function TimeZone() {
         zone && zone !== deviceTimeZone ? (
           <>
             Tasks remind you at their time here. This device is in {zoneName(deviceTimeZone)}.{" "}
-            <button className="text-foreground underline underline-offset-2" onClick={() => set.mutate(deviceTimeZone)}>
+            <button className="text-foreground underline underline-offset-2" onClick={() => set.mutate({ time_zone: deviceTimeZone })}>
               Use it
             </button>
           </>
@@ -235,7 +236,7 @@ function TimeZone() {
         <Select
           key={zone ? "set" : "unset"}
           value={zone}
-          onChange={(z) => z && set.mutate(z)}
+          onChange={(z) => z && set.mutate({ time_zone: z })}
           options={zones.map((z) => ({ value: z, label: zoneName(z) }))}
           placeholder="Not set"
           size="sm"

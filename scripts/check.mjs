@@ -28,7 +28,11 @@ const groups = {
     types: { in: web, run: "tsc" },
     design: { in: web, run: "node scripts/check-design.mjs" },
     knip: { in: web, run: "knip" },
-    schema: { in: root, run: "openapi-typescript apps/web/src/api/openapi.json -o apps/web/src/api/schema.d.ts --check", fix: fixApi },
+    schema: {
+      in: root,
+      run: "openapi-typescript apps/web/src/api/openapi.json --root-types --root-types-no-schema-prefix -o apps/web/src/api/schema.d.ts --check",
+      fix: fixApi,
+    },
     test: { in: web, run: "vitest run" },
     build: { in: web, run: `vite build --outDir "${root}/.local/check/web"` },
   },

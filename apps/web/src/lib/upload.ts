@@ -1,7 +1,5 @@
-import { api, ApiError, unwrap } from "@/api/client"
-import type { components } from "@/api/schema"
-
-export type Uploaded = components["schemas"]["FinishUploadResponse"]
+import { api, ApiError, apiUrl, unwrap } from "@/api/client"
+import type { Uploaded } from "@/api/schema"
 
 const parallel = 3
 const tries = 6
@@ -55,7 +53,7 @@ export async function uploadFile(
     new Promise<{ status: number; problem?: unknown }>((resolve, reject) => {
       const xhr = new XMLHttpRequest()
       const stop = () => xhr.abort()
-      xhr.open("PUT", `/api/v1/uploads/${up.id}/parts/${n}`)
+      xhr.open("PUT", apiUrl("/api/v1/uploads/{id}/parts/{part}", { id: up.id, part: n }))
       xhr.upload.onprogress = (e) => {
         partial.set(n, e.loaded)
         report()
@@ -81,7 +79,7 @@ export async function uploadFile(
       const body = file.slice((n - 1) * up.chunk_size, n * up.chunk_size)
       try {
         const res = await send(n, body)
-        if (res.status >= 300) throw new ApiError(res.status, res.problem as ConstructorParameters<typeof ApiError>[1])
+        if (res.status >= 300) throw new ApiError(res.status, res.problem)
         sent += body.size
       } finally {
         partial.delete(n)

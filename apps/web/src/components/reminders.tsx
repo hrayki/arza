@@ -6,16 +6,13 @@ import { api, unwrap } from "@/api/client"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
-import type { components } from "@/api/schema"
+import { keys, refresh } from "@/api/keys"
+import type { Notification } from "@/api/schema"
 
-export type Notification = components["schemas"]["Notification"]
-
-export const notificationsKey = ["notifications"] as const
-
-export const fetchNotifications = async () => (await unwrap(api.GET("/api/v1/notifications"))) ?? []
+export const fetchNotifications = () => unwrap(api.GET("/api/v1/notifications"))
 
 function useNotifications() {
-  return useQuery({ queryKey: notificationsKey, queryFn: fetchNotifications, refetchInterval: 5 * 60_000 })
+  return useQuery({ queryKey: keys.notifications, queryFn: fetchNotifications, refetchInterval: 5 * 60_000 })
 }
 
 export function dueLine(n: Notification) {
@@ -44,7 +41,7 @@ export function Reminders({
   const unread = data.filter((n) => !n.read_at)
   const read = useMutation({
     mutationFn: () => unwrap(api.POST("/api/v1/notifications/read", { body: {} })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: notificationsKey }),
+    onSuccess: () => refresh(qc, "notification"),
     meta: { quiet: true },
   })
   const label = unread.length ? `Reminders, ${unread.length} new` : "Reminders"

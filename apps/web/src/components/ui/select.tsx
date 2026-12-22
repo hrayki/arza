@@ -3,9 +3,9 @@ import { Check, ChevronDown } from "lucide-react"
 import { Select as SelectPrimitive } from "radix-ui"
 import { cn } from "@/lib/utils"
 
-export type SelectOption = { value: string; label: React.ReactNode }
+type SelectOption<V extends string> = { value: V; label: React.ReactNode }
 
-export function Select({
+export function Select<V extends string>({
   value,
   onChange,
   options,
@@ -18,9 +18,9 @@ export function Select({
   align = "start",
   "aria-label": ariaLabel,
 }: {
-  value: string
-  onChange: (value: string) => void
-  options: SelectOption[]
+  value: V | ""
+  onChange: (value: V | "") => void
+  options: SelectOption<V>[]
   placeholder?: string
   clearLabel?: string
   emptyIsChoice?: boolean
@@ -33,7 +33,10 @@ export function Select({
   // Radix keeps "" for "nothing chosen", so the clearing option needs a value of its own.
   const none = "\u0000none"
   return (
-    <SelectPrimitive.Root value={value === "" ? undefined : value} onValueChange={(v) => onChange(v === none ? "" : v)}>
+    <SelectPrimitive.Root
+      value={value === "" ? undefined : value}
+      onValueChange={(v) => onChange(options.find((o) => o.value === v)?.value ?? "")}
+    >
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}
         className={cn(

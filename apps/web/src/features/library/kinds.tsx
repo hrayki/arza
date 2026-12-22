@@ -1,25 +1,27 @@
+import type { TitleKind, TitleStatus } from "@/api/schema"
+import type { PagePath } from "@/components/places"
 import { BookOpen, Clapperboard, Gamepad2, Mic, Newspaper, Tv, type LucideIcon } from "lucide-react"
 
-export type MediaKind = "movie" | "show" | "book" | "game" | "podcast" | "article"
+export type MediaKind = TitleKind
 
-type Status = { readonly id: string; readonly label: string; readonly auto?: boolean }
+export type StatusOption = { readonly id: TitleStatus; readonly label: string; readonly auto?: boolean }
 
 export type KindInfo = {
   label: string
   plural: string
   noun: string
-  path: string
+  path: PagePath
   source: string
   sourceName: string
   search: string
   icon: LucideIcon
-  statuses: readonly Status[]
+  statuses: readonly StatusOption[]
   logLabel: string
   doneVerb: string
   shape: string
 }
 
-const watch = (done: string): Status[] => [
+const watch = (done: string): StatusOption[] => [
   { id: "want", label: "Want to watch" },
   { id: "in_progress", label: "Watching", auto: true },
   { id: "done", label: done },
@@ -133,6 +135,6 @@ export const KINDS: Record<MediaKind, KindInfo> = {
   },
 }
 
-export const kindInfo = (k: string): KindInfo => KINDS[k as MediaKind] ?? KINDS.movie
+export const kindInfo = (k: MediaKind): KindInfo => KINDS[k]
 
 export const MEDIA_KINDS = Object.keys(KINDS) as MediaKind[]

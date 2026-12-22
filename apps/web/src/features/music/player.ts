@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import { api } from "@/api/client"
+import { contentUrl } from "@/features/files/api"
 
 export type Track = {
   id: string
@@ -51,7 +52,7 @@ function set(next: Partial<State>) {
 
 const current = () => (state.index >= 0 ? state.queue[state.index] : undefined)
 
-const src = (t: Track) => `/api/v1/files/${t.file_id}/content`
+const src = (t: Track) => contentUrl({ id: t.file_id })
 
 function element(): HTMLAudioElement {
   if (audio) return audio

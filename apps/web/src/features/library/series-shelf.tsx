@@ -2,10 +2,11 @@ import { Link } from "@tanstack/react-router"
 import { ChevronDown, ChevronRight, X } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
-import { mediaMeta, statusLabel } from "./api"
+import type { TitleStatus } from "@/api/schema"
+import { coverOf, statusLabel } from "./api"
 import { Poster, Progress, StatusDot } from "./bits"
 import { kindInfo } from "./kinds"
-import { statusOf, underway, type ShelfSeries } from "./shelf"
+import { underway, type ShelfSeries } from "./shelf"
 
 const cardId = (id: string) => `series-${id}`
 const panelId = (id: string) => `series-${id}-members`
@@ -20,10 +21,10 @@ function countLine(s: ShelfSeries, filtered: boolean) {
 function NextLine({ s }: { s: ShelfSeries }) {
   const kind = s.view.kind
   const cur = s.current
-  const [status, text] = cur
+  const [status, text]: [TitleStatus | undefined, string] = cur
     ? underway(cur.item)
       ? ["in_progress", `${statusLabel("in_progress", kind)}: ${cur.item.title}`]
-      : [statusOf(cur.item), `Next: ${cur.item.title}`]
+      : [cur.item.properties.status, `Next: ${cur.item.title}`]
     : s.done === s.members.length
       ? ["done", `All ${statusLabel("done", kind).toLowerCase()}`]
       : ["dropped", statusLabel("dropped", kind)]
@@ -69,7 +70,7 @@ export function SeriesCard({
           .map((m, i) => (
             <Poster
               key={m.item.id}
-              src={mediaMeta(m.item, "thumb")}
+              src={coverOf(m.item)}
               title={m.item.title}
               kind={s.view.kind}
               className={cn("absolute shadow-sm brightness-90", i === 0 ? "inset-x-1.5 -top-1.5" : "inset-x-3 -top-3 brightness-75")}
@@ -77,7 +78,7 @@ export function SeriesCard({
           ))
           .reverse()}
         <Poster
-          src={mediaMeta(cover.item, "thumb")}
+          src={coverOf(cover.item)}
           title={cover.item.title}
           kind={s.view.kind}
           className={cn(
@@ -175,13 +176,13 @@ export function SeriesPanel({ series: s, filtered, onClose }: { series: ShelfSer
       </div>
       <ol className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-3 gap-y-4 max-sm:grid-cols-3">
         {s.members.map((m) => {
-          const status = statusOf(m.item)
+          const { status } = m.item.properties
           const dim = filtered && !s.matching.includes(m)
           return (
             <li key={m.item.id} className={cn("min-w-0", dim && "opacity-50 hover:opacity-100 focus-within:opacity-100")}>
               <Link to="/library/$id" params={{ id: m.item.id }} className="group flex flex-col gap-1.5">
                 <Poster
-                  src={mediaMeta(m.item, "thumb")}
+                  src={coverOf(m.item)}
                   title={m.item.title}
                   kind={m.item.type}
                   className="shadow-sm transition-transform group-hover:-translate-y-0.5 group-hover:shadow-md"
@@ -193,7 +194,7 @@ export function SeriesPanel({ series: s, filtered, onClose }: { series: ShelfSer
                   </span>
                   <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                     <StatusDot status={status} />
-                    <span className="truncate">{status ? statusLabel(status, m.item.type) : "No status"}</span>
+                    <span className="truncate">{statusLabel(status, m.item.type)}</span>
                   </span>
                 </span>
               </Link>

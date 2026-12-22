@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
-import { api, unwrap, type Me } from "@/api/client"
-import { keys } from "@/api/hooks"
+import { api, unwrap } from "@/api/client"
+import type { AuthStatus } from "@/api/schema"
+import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -20,7 +21,7 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [challenge, setChallenge] = useState<string | null>(null)
 
-  const signedIn = (me: Me) => {
+  const signedIn = (me: AuthStatus) => {
     qc.clear()
     qc.setQueryData(keys.me, me)
     const to = safeNext(next)

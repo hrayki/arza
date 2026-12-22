@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { api, ApiError, unwrap } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import type { Scope } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/select"
 import { AuthLayout } from "./auth-layout"
@@ -24,20 +25,11 @@ export function ConnectPage() {
     queryFn: () => unwrap(api.GET("/api/v1/oauth/clients/{id}", { params: { path: { id: ask.client_id } } })),
     retry: false,
   })
-  const [access, setAccess] = useState<"write" | "read" | null>(null)
+  const [access, setAccess] = useState<Scope | null>(null)
   const level = access ?? (readOnly ? "read" : "write")
   const answer = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/oauth/authorize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...ask, scope: level }),
-      })
-      const body = await res.json().catch(() => undefined)
-      if (!res.ok || !body?.redirect) throw new ApiError(res.status, body)
-      return String(body.redirect)
-    },
-    onSuccess: (redirect) => {
+    mutationFn: () => unwrap(api.POST("/oauth/authorize", { body: { ...ask, scope: level } })),
+    onSuccess: ({ redirect }) => {
       if (!safeRedirect(redirect)) throw new Error("This app asked to return to an address Arza won't open.")
       window.location.assign(redirect)
     },

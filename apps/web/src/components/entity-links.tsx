@@ -2,16 +2,19 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUpRight, Link2, Plus, Search, Unlink } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { api, unwrap, type EntitySummary } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import { keys } from "@/api/keys"
+import type { EntityType } from "@/api/schema"
+import { searchItems } from "@/api/items"
 import { Section } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useOpenEntity } from "@/lib/open-entity"
 
-const linksKey = (id: string) => ["entity-links", id] as const
+const linksKey = (id: string) => [...keys.links, id]
 
-const typeLabel: Record<string, string> = {
+const typeLabel: Partial<Record<EntityType, string>> = {
   note: "Note",
   file: "File",
   book: "Book",
@@ -37,8 +40,8 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
   })
 
   const unlink = useMutation({
-    mutationFn: ({ sourceId, targetId, type }: { sourceId: string; targetId: string; type: string }) =>
-      unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: sourceId, target_id: targetId, type } } })),
+    mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) =>
+      unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: sourceId, target_id: targetId } } })),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: linksKey(entityId) })
       toast.success("Unlinked")
@@ -66,7 +69,7 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
               const sourceId = r.direction === "out" ? entityId : r.item.id
               const targetId = r.direction === "out" ? r.item.id : entityId
               return (
-                <li key={`${r.relation_type}-${r.direction}-${r.item.id}`} className="group flex items-center gap-2 px-3 py-2 text-sm">
+                <li key={`${r.direction}-${r.item.id}`} className="group flex items-center gap-2 px-3 py-2 text-sm">
                   <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
                   <button onClick={() => void open(r.item)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left hover:underline">
                     <span className="truncate font-medium">{r.item.title || "Untitled"}</span>
@@ -77,7 +80,7 @@ export function EntityLinksSection({ entityId, className = "mt-8" }: { entityId:
                     aria-label={`Unlink ${r.item.title}`}
                     title="Unlink"
                     disabled={unlink.isPending}
-                    onClick={() => unlink.mutate({ sourceId, targetId, type: r.relation_type })}
+                    onClick={() => unlink.mutate({ sourceId, targetId })}
                     className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-accent hover:text-destructive max-md:opacity-100"
                   >
                     <Unlink className="size-3.5" />
@@ -118,12 +121,8 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
   const hits = useQuery({
     queryKey: ["link-search", q],
     enabled: open,
-    queryFn: async (): Promise<EntitySummary[]> => {
-      if (q.trim().length >= 2) {
-        return (await unwrap(api.GET("/api/v1/search", { params: { query: { q: q.trim(), limit: 20 } } }))) ?? []
-      }
-      return (await unwrap(api.GET("/api/v1/entities", { params: { query: { limit: 20 } } }))) ?? []
-    },
+    queryFn: () =>
+      q.trim().length >= 2 ? searchItems(q.trim()) : unwrap(api.GET("/api/v1/entities", { params: { query: { limit: 20 } } })),
   })
 
   const link = useMutation({

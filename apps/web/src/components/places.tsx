@@ -18,9 +18,25 @@ import { useEffect, useSyncExternalStore } from "react"
 
 export type PlaceId = "calendar" | "notes" | "articles" | "media" | "music" | "files" | "photos"
 
-export type Door = { label: string; to: string; exact?: boolean; icon: LucideIcon; color: string }
+export type PagePath =
+  | "/calendar"
+  | "/notes"
+  | "/library"
+  | "/library/movies"
+  | "/library/shows"
+  | "/library/books"
+  | "/library/games"
+  | "/library/podcasts"
+  | "/library/articles"
+  | "/music"
+  | "/files"
+  | "/photos"
+  | "/settings"
+  | "/activity"
 
-export type Place = { id: PlaceId; label: string; to: string; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
+export type Door = { label: string; to: PagePath; exact?: boolean; icon: LucideIcon; color: string }
+
+export type Place = { id: PlaceId; label: string; to: PagePath; icon: LucideIcon; color: string; roots: string[]; doors: Door[] }
 
 const TIME = "var(--event)"
 const NOTES = "var(--chart-3)"

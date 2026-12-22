@@ -1,10 +1,11 @@
 import { useState } from "react"
-import { api, unwrap, type Me } from "@/api/client"
+import { api, unwrap } from "@/api/client"
+import type { AuthStatus } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
-export function CodeStep({ challenge, onSignedIn }: { challenge: string; onSignedIn: (me: Me) => void }) {
+export function CodeStep({ challenge, onSignedIn }: { challenge: string; onSignedIn: (me: AuthStatus) => void }) {
   const [code, setCode] = useState("")
   const [recovery, setRecovery] = useState(false)
   const [error, setError] = useState<string | null>(null)
