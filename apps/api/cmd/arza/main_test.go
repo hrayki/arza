@@ -141,6 +141,21 @@ func TestAKilledServersBucketIsTakenOver(t *testing.T) {
 	next.Stop()
 }
 
+func TestAnOpenPageDoesntDelayADeploy(t *testing.T) {
+	t.Parallel()
+	server := newHost(t).start()
+	server.CreateAccount()
+	stream := server.Open("/api/v1/events")
+	defer stream.Close()
+	if _, err := stream.Read(make([]byte, 1)); err != nil {
+		t.Fatal(err)
+	}
+	server.Stop()
+	if strings.Contains(server.Log(), "cut off") {
+		t.Fatal("the server waited for the open page until its time was up")
+	}
+}
+
 func TestAServerThatCantListenLeavesTheBucketAlone(t *testing.T) {
 	t.Parallel()
 	bucket := s3test.New(t)

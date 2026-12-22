@@ -42,6 +42,8 @@ type Service struct {
 	codeMu          sync.Mutex
 	codeTries       map[string]int
 	sessionsChanged bell
+	streams         context.Context
+	endStreams      context.CancelFunc
 	background      sync.WaitGroup
 	saveMu          sync.Mutex
 	saved           *store.Mark
@@ -65,6 +67,7 @@ func New(cfg config.Config, st *store.Store, mgr *storage.Manager, hub *live.Hub
 		codeTries:  map[string]int{},
 		httpClient: httpClient,
 	}
+	s.streams, s.endStreams = context.WithCancel(context.Background())
 	if cfg.PushRelay != "" && cfg.PushRelay != "off" {
 		s.push = &push.Relay{URL: cfg.PushRelay}
 	}

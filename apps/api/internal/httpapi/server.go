@@ -151,6 +151,11 @@ func (s *Server) registerMCP() {
 			s.fail(w, r, domain.ErrUnauthorized)
 			return
 		}
+		if r.Method == http.MethodGet {
+			ctx, stop := s.svc.Streaming(r.Context())
+			defer stop()
+			r = r.WithContext(ctx)
+		}
 		r.Body = upload(w, r, mcpserver.MaxRequest)
 		mcp.ServeHTTP(w, r)
 	})

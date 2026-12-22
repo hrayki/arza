@@ -114,6 +114,7 @@ func serveUntil(ctx context.Context) (code int, err error) {
 	if err := printSetupLink(running, cfg, svc); err != nil {
 		slog.Error("prepare the first account", "err", err)
 	}
+	srv.RegisterOnShutdown(svc.EndStreams)
 	svc.StartBackground(running)
 	handler.set(httpapi.New(svc))
 	if err := lock.Say(datadir.Serving); err != nil {

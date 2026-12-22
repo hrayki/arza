@@ -39,12 +39,23 @@ func (b *bell) ring() {
 	}
 }
 
+func (s *Service) EndStreams() { s.endStreams() }
+
+func (s *Service) Streaming(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.streams, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
 func (s *Service) Events(ctx context.Context) (<-chan live.Event, <-chan struct{}, func(), error) {
 	who, err := access.Owner(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := s.Streaming(ctx)
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
