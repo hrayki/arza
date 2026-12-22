@@ -1,9 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { api, unwrap } from "@/api/client"
+import { api, ApiError, unwrap } from "@/api/client"
 import type { Scope } from "@/api/schema"
 import { Button } from "@/components/ui/button"
-import { SegmentedControl } from "@/components/ui/select"
 import { AuthLayout } from "./auth-layout"
 
 export function ConnectPage() {
@@ -35,55 +34,63 @@ export function ConnectPage() {
     },
   })
 
-  if (declined) {
-    return (
-      <AuthLayout title="Not connected" footer={null}>
-        <p className="text-center text-sm text-muted-foreground">
-          {client?.name ?? "The app"} can't use your library. You can close this tab.
-        </p>
-      </AuthLayout>
-    )
-  }
+  if (declined)
+    return <AuthLayout title="Not connected" footer={`${client?.name ?? "The app"} can't use your library. You can close this tab.`} />
 
   const error = answer.error ?? unknown
-  if (error) {
+  if (error)
     return (
-      <AuthLayout title="This sign-in link doesn't work" footer={null}>
-        <p className="text-center text-sm text-muted-foreground">
-          {error instanceof Error ? error.message : "Try connecting again from the app."}
-        </p>
-      </AuthLayout>
+      <AuthLayout
+        title="This sign-in link doesn't work"
+        footer={unknown instanceof ApiError ? "Arza doesn't know the app that sent you here. Connect again from the app." : error.message}
+      />
     )
-  }
   if (!client) return null
   return (
-    <AuthLayout title={`Connect ${client.name} to Arza`} footer={`You can sign it out any time in Settings → Connect your AI.`}>
-      <div className="flex flex-col gap-4 rounded-xl border bg-background p-5 text-sm">
-        <p>
-          <span className="font-medium">{client.name}</span> will be able to use your library through Arza's tools. You'll go back to{" "}
-          <span className="font-medium">{returnsTo}</span>.
-        </p>
-        <SegmentedControl
-          className="w-full"
-          value={level}
-          onChange={setAccess}
-          options={[
-            { value: "write", label: "Read and change" },
-            { value: "read", label: "Read only" },
-          ]}
-        />
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" disabled={answer.isPending} onClick={() => setDeclined(true)}>
-            Don't allow
-          </Button>
-          <Button className="flex-1" disabled={answer.isPending} onClick={() => answer.mutate()}>
-            Allow
-          </Button>
-        </div>
+    <AuthLayout
+      title={`Connect ${client.name} to Arza`}
+      footer="You can sign it out any time in Settings, and undo what it changed in Recent activity."
+    >
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-3 text-center text-sm text-muted-foreground">What may it do with your library?</legend>
+        {choices.map(({ scope, title, about }) => (
+          <label
+            key={scope}
+            className="flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4 has-checked:border-foreground has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50"
+          >
+            <input
+              type="radio"
+              name="access"
+              checked={level === scope}
+              onChange={() => setAccess(scope)}
+              className="mt-0.5 size-4 shrink-0 accent-foreground"
+            />
+            <span className="min-w-0">
+              <span className="block text-[15px] leading-5 font-medium">{title}</span>
+              <span className="mt-0.5 block text-[13px] text-pretty text-muted-foreground">{about}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <p className="text-center text-[13px] text-pretty text-muted-foreground">
+        It never sees what you hid from AI. You go back to <span className="font-medium text-foreground">{returnsTo}</span>.
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1 max-md:h-11" disabled={answer.isPending} onClick={() => setDeclined(true)}>
+          Don't allow
+        </Button>
+        <Button className="flex-1 max-md:h-11" disabled={answer.isPending} onClick={() => answer.mutate()}>
+          {answer.isPending ? "Connecting…" : "Allow"}
+        </Button>
       </div>
     </AuthLayout>
   )
 }
+
+const choices: { scope: Scope; title: string; about: string }[] = [
+  { scope: "write", title: "Read and change", about: "Find and read what's here, and add, change and delete." },
+  { scope: "read", title: "Only read", about: "Find and read what's here, and change nothing." },
+]
 
 const blockedSchemes = new Set(["javascript:", "data:", "vbscript:", "file:", "blob:", "about:", "filesystem:"])
 

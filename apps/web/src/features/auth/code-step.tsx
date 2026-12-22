@@ -1,60 +1,49 @@
 import { useState } from "react"
 import { api, unwrap } from "@/api/client"
-import type { AuthStatus } from "@/api/schema"
-import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { footerLink, Sending } from "./auth-form"
 
-export function CodeStep({ challenge, onSignedIn }: { challenge: string; onSignedIn: (me: AuthStatus) => void }) {
+export function CodeStep({ challenge, onSignedIn }: { challenge: string; onSignedIn: () => Promise<void> }) {
   const [code, setCode] = useState("")
   const [recovery, setRecovery] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      await unwrap(api.POST("/api/v1/auth/login/totp", { body: { challenge_token: challenge, code } }))
-      onSignedIn(await unwrap(api.GET("/api/v1/auth/status")))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not sign in")
-      setBusy(false)
-    }
-  }
-
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="code">{recovery ? "Recovery code" : "Code from your authenticator app"}</Label>
-        <Input
-          id="code"
-          key={recovery ? "recovery" : "totp"}
-          autoComplete="one-time-code"
-          inputMode={recovery ? "text" : "numeric"}
-          placeholder={recovery ? "xxxxx-xxxxx" : "123456"}
-          autoFocus
-          required
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={busy || !code} className="h-9">
-        {busy ? "Checking…" : "Continue"}
-      </Button>
-      <button
-        type="button"
-        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        onClick={() => {
-          setRecovery(!recovery)
-          setCode("")
-          setError(null)
+    <div className="flex flex-col gap-4">
+      <Sending
+        key={recovery ? "recovery" : "totp"}
+        action="Continue"
+        busyLabel="Checking…"
+        onSend={async () => {
+          await unwrap(api.POST("/api/v1/auth/login/totp", { body: { challenge_token: challenge, code } }))
+          await onSignedIn()
         }}
       >
-        {recovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
-      </button>
-    </form>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="code">{recovery ? "Recovery code" : "Code from your authenticator app"}</Label>
+          <Input
+            id="code"
+            autoComplete="one-time-code"
+            inputMode={recovery ? "text" : "numeric"}
+            placeholder={recovery ? "xxxxx-xxxxx" : "123456"}
+            autoFocus
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+        </div>
+      </Sending>
+      <p className="text-center text-sm">
+        <button
+          type="button"
+          className={footerLink}
+          onClick={() => {
+            setRecovery(!recovery)
+            setCode("")
+          }}
+        >
+          {recovery ? "Use the authenticator app instead" : "Lost your phone? Use a recovery code"}
+        </button>
+      </p>
+    </div>
   )
 }

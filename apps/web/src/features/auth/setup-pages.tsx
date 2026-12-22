@@ -1,122 +1,41 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Link, useNavigate, useParams } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useNavigate, useParams } from "@tanstack/react-router"
 import { api, unwrap } from "@/api/client"
-import type { AuthStatus } from "@/api/schema"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { signedIn as rememberSignedIn } from "@/lib/session"
-import { AuthLayout } from "./auth-layout"
+import { signedIn } from "@/lib/session"
+import { AuthForm } from "./auth-form"
+import { LinkPage } from "./link-page"
 import { startPage } from "./use-auth-config"
-
-const toSignIn = (
-  <Link to="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
-    Go to sign in
-  </Link>
-)
-
-function PasswordForm({
-  submitLabel,
-  onSubmit,
-}: {
-  submitLabel: string
-  onSubmit: (password: string, username: string) => Promise<AuthStatus>
-}) {
-  const navigate = useNavigate()
-  const qc = useQueryClient()
-  const [username, setUsername] = useState("")
-  const [password, setPassword] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const minLength = 8
-
-  const signedIn = (me: AuthStatus) => {
-    rememberSignedIn(qc, me)
-    void navigate({ to: startPage })
-  }
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      signedIn(await onSubmit(password, username))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong")
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="username">Username</Label>
-        <Input
-          id="username"
-          autoComplete="username"
-          autoCapitalize="none"
-          autoCorrect="off"
-          autoFocus
-          required
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="password">Password</Label>
-        <Input
-          id="password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={minLength}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        <p className="text-xs text-muted-foreground">At least {minLength} characters.</p>
-      </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={busy} className="h-9">
-        {busy ? "Saving…" : submitLabel}
-      </Button>
-    </form>
-  )
-}
 
 export function SetupPage() {
   const { token } = useParams({ from: "/join/$token" })
-  const [valid, setValid] = useState(false)
-  const [linkError, setLinkError] = useState<string | null>(null)
-
-  useEffect(() => {
-    unwrap(api.GET("/api/v1/auth/invite/{token}", { params: { path: { token } } }))
-      .then(() => setValid(true))
-      .catch((err) => setLinkError(err instanceof Error ? err.message : "This link is not valid"))
-  }, [token])
-
-  if (linkError) {
-    return (
-      <AuthLayout title="Link not valid" footer={toSignIn}>
-        <p className="text-center text-sm text-muted-foreground">
-          {linkError.replace(/\.$/, "")}. If Arza isn't set up yet, run <code className="font-mono text-xs">arza invite</code> on the server
-          for a new link.
-        </p>
-      </AuthLayout>
-    )
-  }
-
+  const navigate = useNavigate()
+  const qc = useQueryClient()
   return (
-    <AuthLayout title="Set up Arza">
-      {valid && (
-        <PasswordForm
-          submitLabel="Finish setup"
-          onSubmit={async (password, username) => {
-            await unwrap(api.POST("/api/v1/auth/invite/accept", { body: { token: token!, username, password } }))
-            return unwrap(api.GET("/api/v1/auth/status"))
-          }}
-        />
-      )}
-    </AuthLayout>
+    <LinkPage
+      title="Set up Arza"
+      link={["setup-link", token]}
+      check={() => unwrap(api.GET("/api/v1/auth/invite/{token}", { params: { path: { token } } }))}
+      renew={
+        <>
+          If Arza isn't set up yet, run <code className="font-mono text-xs whitespace-nowrap">arza invite</code> on the server for a new
+          one.
+        </>
+      }
+    >
+      <p className="-mt-3 text-center text-sm text-pretty text-muted-foreground">
+        Choose the name and password you'll sign in with. Arza is for one person: this account is the only one.
+      </p>
+      <AuthForm
+        action="Finish setup"
+        busyLabel="Setting up…"
+        asksName
+        chooses
+        onSend={async ({ username, password }) => {
+          await unwrap(api.POST("/api/v1/auth/invite/accept", { body: { token, username, password } }))
+          signedIn(qc, await unwrap(api.GET("/api/v1/auth/status")))
+          void navigate({ to: startPage })
+        }}
+      />
+    </LinkPage>
   )
 }
