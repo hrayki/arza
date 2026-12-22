@@ -84,8 +84,9 @@ go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
 The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
-The web and Android apps each read a typed task ("Pay rent every month 9am") with their own code. Both test suites read
-the examples in `testdata/quick-add.json`, so add one there when you change what is understood.
+The web and Android apps each read a typed task ("Pay rent every month 9am") and work out what Home says about a day with
+their own code. Both test suites read the examples in `testdata/quick-add.json` and `testdata/day.json`, so add one there
+when you change what is understood or said.
 
 `apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
 
@@ -157,6 +158,10 @@ nothing.
 - On Android, an editor gets its text and state from `app.editing` (`ui/Saving.kt`) and never saves by itself, and what
   runs for the signed-in account runs inside `account.run`, so signing out stops it. Ask the server inside
   `attempt { }`: `runCatching` also catches a cancelled coroutine and goes on.
+- On Android, a screen shows the answer to a question from `data/Questions.kt` with `rememberAnswer`. The question names
+  what live updates it is about and whether its answer is kept on the phone. `NotYet` shows loading and failing, and
+  `OutOfDate` says that what is shown is old. After a change the app made itself, call `app.answers.changed(item)`. A
+  list whose first row can change starts with `top`, or what arrives above that row stays out of sight.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
   needs `apps/android/app/google-services.json`; without it the app builds and runs without push.

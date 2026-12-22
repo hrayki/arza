@@ -1,24 +1,41 @@
 # Design
 
 How Arza's web app is laid out, so every page is built the same way. The look itself (paper and ink, the two
-typefaces, the fresco's colours) is in `apps/web/src/index.css`. The Android app has its own screens, but search,
-deleting and saving work the same there and use the same words.
+typefaces, the fresco's colours) is in `apps/web/src/index.css`. The Android app has its own screens, but Home, the way
+around, search, deleting and saving work the same there and use the same words.
 
 ## The frame
 
-- On a wide screen, a list sits beside the page: Calendar, Notes, Articles, Media, Music, Files and Photos, with
+- On a wide screen, a list sits beside the page: Home, Calendar, Notes, Articles, Media, Music, Files and Photos, with
   Settings and Recent activity at its foot. Every page is in it, one click from anywhere. Each row is an icon in its
   thing's colour and a name. The list folds to icons, and stays folded below 1024 px and beside Settings.
 - Things browsed with the same question share one page with tabs: movies, shows, books, games and podcasts are the
   tabs of Media, and its title shows them all together.
-- On a phone, the bar at the bottom holds Calendar, Notes, Media and Files. The top bar names the page, and tapping
-  the name opens a sheet of every page. A sideways swipe moves between a page's tabs.
-- A new page goes in `components/places.tsx`. That one list feeds the list beside the page, the phone's sheet and
-  search.
+- On a phone, on the web and in the Android app, the bar at the bottom holds Home, Notes, Photos, Media and Music. The
+  top bar names the page, and tapping the name opens a sheet of every page. It also holds +, search and the reminders;
+  nothing floats over a page. Tapping the page you are on goes to its top. On the web, a sideways swipe moves between a
+  page's tabs.
+- On Android, Back returns the way you came, and to Home before it leaves the app (`ui/Screens.kt`).
+- A new page goes in `components/places.tsx`, and in `ui/Places.kt` for Android. That one list feeds the list beside the
+  page, the phone's sheet and search.
+
+## Home
+
+- Home answers "what now?" and lets you act on it there. Nothing on it is only a link when it could be done in place.
+- It opens with the weekday, in the big size (`Masthead`). Then come the day, what is overdue, coming up, up next, to
+  read, notes, files and on this day, always in this order, on a wide page in two columns. A part with nothing in it
+  isn't shown, and each heading opens its page.
+- The day is one list by time, all-day first. Now and next stand out, on two lines at most. What is over is muted, and
+  what is late has its time in vermilion. A day shows 20 lines and 5 overdue tasks, then "Show more".
+- While the page is open, a task of today that is ticked keeps its row and Up next keeps its order, so nothing moves
+  under a finger.
+- What you do shows at once, offers Undo, and is put back with the reason when the server refuses (`useAct`, `Acts` on
+  Android).
+- A new library's Home is a welcome with ways to begin. It goes away by itself once there is something to show.
 
 ## A page
 
-Every page starts with `PageHeader` from `components/page.tsx`:
+Every page but Home starts with `PageHeader` from `components/page.tsx`:
 
 - its title, in the serif, in the same place on every page;
 - its views as tabs beside the title (Movies, Shows, Books);
@@ -90,7 +107,7 @@ Controls and rows 6 px (`rounded-md`), cards and tiles 12 px (`rounded-xl`), she
 
 | For | Use |
 | --- | --- |
-| A page's title, tabs and buttons | `PageHeader` |
+| A page's title, tabs and buttons | `PageHeader`, `Masthead` on Home |
 | Filters and tools under it | `PageTools`, `FilterChips`, `Stepper` |
 | A small switch inside a page (Read and change, Read only) | `SegmentedControl` |
 | A part of a page with a title | `Card`, `Section` |
