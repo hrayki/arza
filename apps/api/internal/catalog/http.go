@@ -56,10 +56,17 @@ func fetchBody(ctx context.Context, client *http.Client, link string, header htt
 		if !retryable(res.StatusCode) || attempt >= retries || !ok {
 			return nil, statusError(res.StatusCode)
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(wait):
+		if err := pause(ctx, wait); err != nil {
+			return nil, err
 		}
+	}
+}
+
+func pause(ctx context.Context, wait time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(wait):
+		return nil
 	}
 }
