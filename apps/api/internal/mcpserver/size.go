@@ -106,7 +106,7 @@ func clipped(v any, chars, entries int) any {
 		return clip(v, chars)
 	case []any:
 		shown, more := upTo(v, entries)
-		out := make([]any, 0, len(shown)+1)
+		out := make([]any, 0, len(shown))
 		for _, it := range shown {
 			out = append(out, clipped(it, chars, entries))
 		}

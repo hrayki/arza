@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -51,10 +52,8 @@ func LookupType(name Type) (*EntityType, error) {
 func (t *EntityType) AllowsParent(parent Type) bool { return slices.Contains(t.ParentTypes, parent) }
 
 func (t *EntityType) ApplyProperties(current, patch map[string]any) (map[string]any, error) {
-	merged := make(map[string]any, len(current)+len(patch))
-	for k, v := range current {
-		merged[k] = v
-	}
+	merged := map[string]any{}
+	maps.Copy(merged, current)
 	for _, k := range sortedKeys(patch) {
 		f, ok := t.Properties.Field(k)
 		if !ok {
