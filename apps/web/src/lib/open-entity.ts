@@ -34,8 +34,9 @@ function placeOf(e: Entity): NavigateOptions {
     case "task":
       return { to: "/calendar", search: { task: e.id } }
     case "event": {
-      const { start_date, start } = e.properties
-      return { to: "/calendar", search: { date: start_date ?? (start && format(new Date(start), "yyyy-MM-dd")), event: e.id } }
+      const { start_date, start, repeat } = e.properties
+      const first = start_date ?? (start && format(new Date(start), "yyyy-MM-dd"))
+      return { to: "/calendar", search: { date: repeat ? undefined : first, event: e.id } }
     }
     case "file":
       return { to: "/files/$id", params: { id: e.id } }

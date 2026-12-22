@@ -20,6 +20,50 @@ export type EventTarget = { kind: "new"; day: Date; start?: Date; typed?: Partia
 const d = (x: Date) => format(x, "yyyy-MM-dd")
 const t = (x: Date) => format(x, "HH:mm")
 
+const reminders = {
+  timed: {
+    usual: 30,
+    choices: new Map([
+      [0, "At the start"],
+      [10, "10 minutes before"],
+      [30, "30 minutes before"],
+      [60, "1 hour before"],
+      [1440, "1 day before"],
+    ]),
+  },
+  allDay: {
+    usual: 0,
+    choices: new Map([
+      [0, "On the day at 09:00"],
+      [1440, "The day before at 09:00"],
+    ]),
+  },
+}
+
+const remindersOf = (allDay: boolean) => (allDay ? reminders.allDay : reminders.timed)
+
+function movedReminder(remind: number | null, allDay: boolean) {
+  const from = remindersOf(!allDay)
+  const to = remindersOf(allDay)
+  if (remind === null) return null
+  if (remind === from.usual) return to.usual
+  return from.choices.has(remind) && !to.choices.has(remind) ? to.usual : remind
+}
+
+function howLongBefore(minutes: number) {
+  const [count, unit] = minutes % 1440 === 0 ? [minutes / 1440, "day"] : minutes % 60 === 0 ? [minutes / 60, "hour"] : [minutes, "minute"]
+  return `${count} ${unit}${count === 1 ? "" : "s"} before`
+}
+
+const ownReminder = (minutes: number | null) =>
+  minutes !== null && !reminders.timed.choices.has(minutes) && !reminders.allDay.choices.has(minutes)
+
+function reminderOptions(allDay: boolean, chosen: number | null, saved: number | null) {
+  const { choices } = remindersOf(allDay)
+  const offered = new Set([...choices.keys(), ...[chosen, ownReminder(saved) ? saved : null].filter((m) => m !== null)])
+  return [...offered].sort((a, b) => a - b).map((m) => ({ value: String(m), label: choices.get(m) ?? howLongBefore(m) }))
+}
+
 function blankForm(day: Date, start?: Date): Form {
   const s = start ?? new Date(day.getFullYear(), day.getMonth(), day.getDate(), 9)
   const e = addHours(s, 1)
@@ -35,6 +79,7 @@ function blankForm(day: Date, start?: Date): Form {
     repeat: "",
     repeatEvery: 1,
     repeatUntil: "",
+    remind: remindersOf(!start).usual,
   }
 }
 
@@ -55,6 +100,7 @@ function formFromEntity(entity: EventEntity): Form {
     repeat: p.repeat ?? "",
     repeatEvery: p.repeat_every ?? 1,
     repeatUntil: p.repeat_until ?? "",
+    remind: p.remind_minutes_before ?? null,
   }
 }
 
@@ -66,6 +112,7 @@ function toProperties(f: Form): EventProperties {
     ...(location && { location }),
     ...(f.repeat && { repeat: f.repeat, repeat_every: Math.max(1, Math.round(f.repeatEvery || 1)) }),
     ...(f.repeat && f.repeatUntil && { repeat_until: f.repeatUntil }),
+    ...(f.remind !== null && { remind_minutes_before: f.remind }),
   }
   if (f.allDay) return { all_day: true, start_date: f.startDate, end_date: f.endDate < f.startDate ? f.startDate : f.endDate, ...details }
   const start = parseISO(`${f.startDate}T${f.startTime}`)
@@ -74,7 +121,7 @@ function toProperties(f: Form): EventProperties {
   return { all_day: false, start: iso(start), end: iso(end), ...details }
 }
 
-const cleared: EventChange = { location: null, repeat: null, repeat_every: null, repeat_until: null }
+const cleared: EventChange = { location: null, repeat: null, repeat_every: null, repeat_until: null, remind_minutes_before: null }
 
 function changesTo(before: Form, after: Form) {
   const was: Record<string, unknown> = { ...cleared, ...toProperties(before) }
@@ -157,7 +204,8 @@ type FormProps = {
 
 function NewEvent({ id, target, ...form }: { id: string; target: Extract<EventTarget, { kind: "new" }> } & FormProps) {
   const [blank] = useState(() => blankForm(isValid(target.day) ? target.day : new Date(), target.start))
-  return <EventForm newKey={id} before={blank} typed={{ ...target.typed }} {...form} />
+  const remind = remindersOf(target.typed?.allDay ?? blank.allDay).usual
+  return <EventForm newKey={id} before={blank} typed={{ remind, ...target.typed }} {...form} />
 }
 
 function EditEvent({ id, ...form }: { id: string } & FormProps) {
@@ -229,13 +277,17 @@ function EventForm({
       </DialogHeader>
 
       <div className="flex items-center gap-2">
-        <Switch id="all-day" checked={f.allDay} onCheckedChange={(v) => set("allDay", v)} />
+        <Switch
+          id="all-day"
+          checked={f.allDay}
+          onCheckedChange={(v) => setF((p) => ({ ...p, allDay: v, remind: movedReminder(p.remind, v) }))}
+        />
         <Label htmlFor="all-day" className="font-normal">
           All day
         </Label>
       </div>
 
-      <div className="grid grid-cols-[3rem_1fr_auto] items-center gap-2 text-sm">
+      <div className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-2 text-sm">
         <span className="text-muted-foreground">From</span>
         <Input
           type="date"
@@ -282,8 +334,21 @@ function EventForm({
         )}
       </div>
 
+      <div className="flex items-center gap-2 text-sm">
+        <span className="w-18 shrink-0 text-muted-foreground">Remind me</span>
+        <Select
+          value={f.remind === null ? "" : String(f.remind)}
+          onChange={(v) => set("remind", v === "" ? null : Number(v))}
+          placeholder="No reminder"
+          emptyIsChoice
+          clearLabel="No reminder"
+          options={reminderOptions(f.allDay, f.remind, before.remind)}
+          aria-label="Remind me"
+        />
+      </div>
+
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="w-12 text-muted-foreground">Repeat</span>
+        <span className="w-18 text-muted-foreground">Repeat</span>
         <Select
           value={f.repeat}
           onChange={(v) => set("repeat", v)}

@@ -393,7 +393,7 @@ func (b *builder) schedule() {
 			id    uuid.UUID
 			title string
 		}{{task, "Dentist"}, {quietTask, "Zanzibar appointment"}, {event, "Party"}, {quietEvent, "Zanzibar party"}} {
-			if err := tx.InsertNotification(context.Background(), domain.Notification{ID: domain.NewID(), CreatedAt: time.Now(), Kind: "reminder", Title: n.title, Body: "Due", EntityID: &n.id}); err != nil {
+			if _, err := tx.InsertNotification(context.Background(), store.Notification{Notification: domain.Notification{ID: domain.NewID(), CreatedAt: time.Now(), Kind: "reminder", Title: n.title, Body: "Due", EntityID: &n.id}}); err != nil {
 				return err
 			}
 		}

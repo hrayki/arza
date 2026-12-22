@@ -14,6 +14,8 @@ type EventProperties struct {
 	Repeat      Repeat  `json:"repeat,omitempty" doc:"How often it repeats."`
 	RepeatEvery int     `json:"repeat_every,omitempty" min:"1" max:"366" doc:"Interval for repeat. Defaults to 1."`
 	RepeatUntil Date    `json:"repeat_until,omitempty" doc:"Last occurrence date (inclusive)."`
+
+	RemindMinutesBefore *int `json:"remind_minutes_before,omitempty" min:"0" max:"40320" doc:"Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00."`
 }
 
 type TaskProperties struct {
@@ -231,7 +233,7 @@ var registry = []*EntityType{
 	}),
 	describe[EventProperties, none](EntityType{
 		Name:        TypeEvent,
-		Description: "Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date.",
+		Description: "Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. Set remind_minutes_before to send a reminder; without it there is none.",
 		HasBody:     true,
 	}),
 	describe[TaskProperties, TaskMetadata](EntityType{

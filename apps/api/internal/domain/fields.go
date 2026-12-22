@@ -133,6 +133,10 @@ func kindOf(t reflect.Type) FieldKind {
 		return KindEnum
 	}
 	switch t.Kind() {
+	case reflect.Pointer:
+		if kind := kindOf(t.Elem()); kind == KindInteger || kind == KindNumber {
+			return kind
+		}
 	case reflect.String:
 		return KindText
 	case reflect.Bool:

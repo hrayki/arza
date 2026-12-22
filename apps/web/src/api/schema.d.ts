@@ -1900,6 +1900,11 @@ export interface components {
             end_date?: string | null;
             /** @description Where it happens. */
             location?: string | null;
+            /**
+             * Format: int32
+             * @description Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00.
+             */
+            remind_minutes_before?: number | null;
             /** @description How often it repeats. */
             repeat?: components["schemas"]["Repeat"] | null;
             /**
@@ -1923,7 +1928,7 @@ export interface components {
              */
             start_date?: string | null;
         };
-        /** @description Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. */
+        /** @description Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. Set remind_minutes_before to send a reminder; without it there is none. */
         EventEntity: components["schemas"]["EntityFields"] & {
             properties: components["schemas"]["EventProperties"];
             /** @enum {string} */
@@ -1950,6 +1955,11 @@ export interface components {
             end_date?: string;
             /** @description Where it happens. */
             location?: string;
+            /**
+             * Format: int32
+             * @description Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00.
+             */
+            remind_minutes_before?: number;
             /** @description How often it repeats. */
             repeat?: components["schemas"]["Repeat"];
             /**

@@ -223,7 +223,7 @@ func (p *importPlan) restore(ctx context.Context, tx *store.Admin) error {
 			return tx.RestoreActivity(ctx, a)
 		},
 		"notifications": func(raw json.RawMessage) error {
-			var n domain.Notification
+			var n store.Notification
 			if json.Unmarshal(raw, &n) != nil || n.ID == uuid.Nil || n.CreatedAt.IsZero() {
 				p.leave(leftHistory, 1)
 				return nil
@@ -231,7 +231,8 @@ func (p *importPlan) restore(ctx context.Context, tx *store.Admin) error {
 			if n.EntityID != nil && !p.brings(*n.EntityID) {
 				return nil
 			}
-			return tx.InsertNotification(ctx, n)
+			_, err := tx.InsertNotification(ctx, n)
+			return err
 		},
 	}); err != nil {
 		return err
@@ -240,6 +241,9 @@ func (p *importPlan) restore(ctx context.Context, tx *store.Admin) error {
 		if err := tx.SetExternalID(ctx, id, from[0], from[1]); err != nil {
 			return err
 		}
+	}
+	if err := tx.FillOccasions(ctx); err != nil {
+		return err
 	}
 	for _, id := range p.imported {
 		delete(named, id)

@@ -133,7 +133,7 @@ func (w *Whole) EachActivity(ctx context.Context, use func(domain.Activity) erro
 	return each(ctx, w, use, scanActivity, activityColumns+` FROM activity a ORDER BY a.id`)
 }
 
-func (w *Whole) EachNotification(ctx context.Context, use func(domain.Notification) error) error {
+func (w *Whole) EachNotification(ctx context.Context, use func(Notification) error) error {
 	return each(ctx, w, use, scanNotification, notificationColumns+` FROM notifications`)
 }
 

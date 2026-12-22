@@ -124,6 +124,9 @@ func expandEvent(it domain.EntitySummary, fromT, toT time.Time, loc *time.Locati
 		si := ScheduleItem{Item: it, Date: domain.Date(d.Format(time.DateOnly)), Occurrence: repeated}
 		if !ev.AllDay {
 			start := time.Date(d.Year(), d.Month(), d.Day(), clock.Hour(), clock.Minute(), clock.Second(), 0, loc)
+			if d.Equal(baseDate) {
+				start = clock
+			}
 			si.Start = domain.Instant(start.UTC().Format(time.RFC3339))
 			si.End = domain.Instant(start.Add(dur).UTC().Format(time.RFC3339))
 		}

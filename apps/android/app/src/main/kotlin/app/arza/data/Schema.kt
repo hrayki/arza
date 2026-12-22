@@ -726,6 +726,8 @@ class EventChange : Change() {
     var endDate: String? by field("end_date", String.serializer())
     /** Where it happens. */
     var location: String? by field("location", String.serializer())
+    /** Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00. */
+    var remindMinutesBefore: Int? by field("remind_minutes_before", Int.serializer())
     /** How often it repeats. */
     var repeat: Repeat? by field("repeat", Repeat.serializer())
     /** Interval for repeat. Defaults to 1. */
@@ -741,7 +743,7 @@ class EventChange : Change() {
 /** The properties set here change; null clears one. */
 fun eventChange(edit: EventChange.() -> Unit): JsonObject = EventChange().apply(edit).toJson()
 
-/** Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. */
+/** Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. Set remind_minutes_before to send a reminder; without it there is none. */
 @Serializable
 data class EventEntity(
     /** Markdown. Only in an answer about one item, not in lists. */
@@ -773,6 +775,8 @@ data class EventProperties(
     @SerialName("end_date") val endDate: String? = null,
     /** Where it happens. */
     val location: String? = null,
+    /** Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00. */
+    @SerialName("remind_minutes_before") val remindMinutesBefore: Int? = null,
     /** How often it repeats. */
     val repeat: Repeat? = null,
     /** Interval for repeat. Defaults to 1. */

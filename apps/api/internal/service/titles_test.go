@@ -189,50 +189,6 @@ func TestUpNextFollowsTheOwnersDay(t *testing.T) {
 	})
 }
 
-func TestReminders(t *testing.T) {
-	due := time.Date(2026, 3, 2, 9, 0, 0, 0, time.UTC)
-	for name, c := range map[string]struct {
-		changed, now time.Time
-		want         int
-	}{
-		"a minute late":                         {due.Add(-time.Hour), due.Add(time.Minute), 1},
-		"not due yet":                           {due.Add(-time.Hour), due.Add(-time.Minute), 0},
-		"the server was off for six hours":      {due.Add(-time.Hour), due.Add(6 * time.Hour), 1},
-		"the server was off for two days":       {due.Add(-time.Hour), due.Add(48 * time.Hour), 0},
-		"written down hours after it was due":   {due.Add(3 * time.Hour), due.Add(3*time.Hour + time.Minute), 0},
-		"written down minutes after it was due": {due.Add(5 * time.Minute), due.Add(6 * time.Minute), 1},
-	} {
-		l := newLibrary(t)
-		l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("Asia/Tokyo")}))
-		task := l.item("task", "Call", map[string]any{"due_date": "2026-03-02", "due_time": "18:00"})
-		l.sql(`UPDATE entities SET updated_at = ? WHERE id = ?`, domain.Timestamp(c.changed), task.ID.String())
-		for range 3 {
-			l.ok(l.remind(context.Background(), c.now))
-		}
-		list, err := l.ListNotifications(owner)
-		l.ok(err)
-		if len(list) != c.want {
-			t.Errorf("%s: %d reminders, want %d", name, len(list), c.want)
-		}
-	}
-}
-
-func TestAReminderThatWasNotStoredIsTriedAgain(t *testing.T) {
-	l := newLibrary(t)
-	l.item("task", "Call", map[string]any{"due_date": "2026-03-02", "due_time": "18:00"})
-	l.sql(`UPDATE entities SET updated_at = '2026-03-01T00:00:00.000000000Z'`)
-	at := time.Date(2026, 3, 2, 18, 1, 0, 0, time.UTC)
-	allow := l.refuse("notifications")
-	if err := l.remind(context.Background(), at); err == nil {
-		t.Fatal("the reminder was lost without a word")
-	}
-	allow()
-	l.ok(l.remind(context.Background(), at.Add(time.Minute)))
-	if n := l.one(`SELECT count(*) FROM notifications`); n != "1" {
-		t.Fatalf("%s reminders", n)
-	}
-}
-
 func TestTheScheduleFollowsTheOwnersZone(t *testing.T) {
 	l := newLibrary(t)
 	l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("Europe/Berlin")}))

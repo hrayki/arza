@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"strings"
@@ -119,8 +120,37 @@ func (c *icsWriter) event(e domain.Entity, zone *time.Location) error {
 	if ev.Location != "" {
 		c.line("LOCATION:%s", escapeICS(ev.Location))
 	}
+	if ev.RemindMinutesBefore != nil {
+		c.alarm(e.Title, ev.AllDay, *ev.RemindMinutesBefore)
+	}
 	c.end("VEVENT")
 	return c.err
+}
+
+func (c *icsWriter) alarm(title string, allDay bool, minutes int) {
+	from := -minutes
+	if allDay {
+		from += allDayStartsAt * 60
+	}
+	c.begin("VALARM", "ACTION:DISPLAY")
+	c.line("DESCRIPTION:%s", escapeICS(cmp.Or(title, "Reminder")))
+	c.line("TRIGGER:%s", icsDuration(from))
+	c.end("VALARM")
+}
+
+func icsDuration(minutes int) string {
+	sign := ""
+	if minutes < 0 {
+		sign, minutes = "-", -minutes
+	}
+	switch hours, rest := minutes/60, minutes%60; {
+	case hours == 0:
+		return fmt.Sprintf("%sPT%dM", sign, rest)
+	case rest == 0:
+		return fmt.Sprintf("%sPT%dH", sign, hours)
+	default:
+		return fmt.Sprintf("%sPT%dH%dM", sign, hours, rest)
+	}
 }
 
 func (c *icsWriter) task(e domain.Entity, owners *time.Location) error {

@@ -6,7 +6,7 @@ import { apiUrl } from "@/api/client"
 import { meQuery } from "@/api/hooks"
 import { keys, refreshChanged, refreshEverything } from "@/api/keys"
 import type { LiveEvent } from "@/api/schema"
-import { dueLine, fetchNotifications } from "@/components/reminders"
+import { fetchNotifications } from "@/components/reminders"
 import { useOpenEntity } from "@/lib/open-entity"
 import { confirmSession } from "@/lib/session"
 
@@ -19,8 +19,8 @@ async function remind(qc: QueryClient, open: (id: string) => void) {
   const fresh = list.filter((n) => !n.read_at && !toasted.has(n.id) && Date.now() - new Date(n.created_at).getTime() < 15 * 60_000)
   for (const n of fresh.slice(0, 3)) {
     toasted.add(n.id)
-    toast(n.title || "Untitled task", {
-      description: dueLine(n),
+    toast(n.title || "Untitled", {
+      description: n.body,
       duration: 30_000,
       action: n.entity_id ? { label: "Open", onClick: () => open(n.entity_id!) } : undefined,
     })

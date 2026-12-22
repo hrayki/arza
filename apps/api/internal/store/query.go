@@ -112,6 +112,14 @@ func (q *Queries) OpenTasksDueSince(ctx context.Context, since string) ([]domain
 	})
 }
 
+func (q *Queries) EventsWithReminders(ctx context.Context, since string) ([]domain.EntitySummary, error) {
+	return q.scanSummaries(ctx, `SELECT `+summaryColumns+` FROM entities e INDEXED BY idx_entities_reminding
+		WHERE e.type = 'event' AND e.deleted_at IS NULL AND json_extract(e.properties, '$.remind_minutes_before') IS NOT NULL
+		AND CASE WHEN json_extract(e.properties, '$.repeat') IS NULL THEN COALESCE(json_extract(e.properties, '$.start'), json_extract(e.properties, '$.start_date'))
+			ELSE COALESCE(json_extract(e.properties, '$.repeat_until'), '9999') END >= ?
+		AND `+q.sees("e"), since)
+}
+
 const openTaskOrder = `COALESCE(json_extract(e.properties, '$.due_date'), '') = '', COALESCE(json_extract(e.properties, '$.due_date'), ''),
 	COALESCE(json_extract(e.properties, '$.due_time'), '') = '', COALESCE(json_extract(e.properties, '$.due_time'), ''),
 	CASE json_extract(e.properties, '$.priority') WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,

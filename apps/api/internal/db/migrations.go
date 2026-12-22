@@ -34,7 +34,7 @@ var migrations = map[int]func(*sql.Tx) error{9: fromRelease050}
 
 func fromRelease050(tx *sql.Tx) error {
 	for _, part := range []func(*sql.Tx) error{
-		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), splitAlbums, run(rebuildSearch),
+		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), run(FillOccasions), splitAlbums, run(rebuildSearch),
 	} {
 		if err := part(tx); err != nil {
 			return err
@@ -161,6 +161,15 @@ CREATE INDEX idx_entities_favourites ON entities(COALESCE(NULLIF(json_extract(me
 	WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video') AND json_extract(properties, '$.favourite') = 1;
 CREATE INDEX idx_entities_file_unread ON entities(json_extract(metadata, '$.index_after'))
 	WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL;
+CREATE INDEX idx_entities_reminding ON entities(id)
+	WHERE type = 'event' AND deleted_at IS NULL AND json_extract(properties, '$.remind_minutes_before') IS NOT NULL;
+ALTER TABLE notifications ADD COLUMN occasion TEXT;
+CREATE UNIQUE INDEX idx_notifications_occasion ON notifications(entity_id, occasion) WHERE occasion IS NOT NULL;
+`
+
+const FillOccasions = `
+UPDATE OR IGNORE notifications SET occasion = substr(body, 5)
+WHERE occasion IS NULL AND kind = 'reminder' AND body GLOB 'Due ????-??-?? ??:??';
 `
 
 const readFilesAgain = `

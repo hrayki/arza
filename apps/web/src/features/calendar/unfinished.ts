@@ -15,6 +15,7 @@ export type Form = {
   repeat: Repeat | ""
   repeatEvery: number
   repeatUntil: string
+  remind: number | null
 }
 
 export type Unfinished = { event?: string; before: Form; form: Form }
