@@ -8,7 +8,7 @@
     "dev:web": "pnpm --filter web dev",
     "dev:reset": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev reset",
     "dev:seed": "go -C apps/api build -o ../../.local/bin/dev ./cmd/dev && .local/bin/dev seed",
-    "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && openapi-typescript apps/web/src/api/openapi.json --root-types --root-types-no-schema-prefix -o apps/web/src/api/schema.d.ts",
+    "gen:api": "go -C apps/api run ./cmd/arza openapi > apps/web/src/api/openapi.json && openapi-typescript apps/web/src/api/openapi.json --root-types --root-types-no-schema-prefix -o apps/web/src/api/schema.d.ts && node scripts/gen-kotlin.mjs",
     "check": "node scripts/check.mjs",
     "check:server": "node scripts/check.mjs server",
     "test:e2e": "cd apps/api && go test -count=1 -v ./internal/e2e/",

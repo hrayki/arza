@@ -1,0 +1,192 @@
+[
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.314540928Z",
+      "id": "01a29c3a-070a-77fd-b42e-48f8c56d0d0a",
+      "locked": true,
+      "metadata": {
+        "feed_url": "http://127.0.0.1:46347/feed"
+      },
+      "properties": {
+        "status": "in_progress"
+      },
+      "title": "Zanzibar weekly",
+      "type": "podcast",
+      "updated_at": "2026-12-22T05:29:38.789810356Z",
+      "version": 2
+    },
+    "next_episode": {
+      "created_at": "2026-12-22T05:29:38.315167759Z",
+      "id": "01a29c3a-070b-71ba-be51-faa755995dcd",
+      "metadata": {},
+      "parent_id": "01a29c3a-070a-77fd-b42e-48f8c56d0d0a",
+      "properties": {
+        "done": false,
+        "number": 1,
+        "season": 1
+      },
+      "title": "Zanzibar waggle",
+      "type": "episode",
+      "updated_at": "2026-12-22T05:29:38.315167759Z",
+      "version": 1
+    },
+    "remaining": 1,
+    "total": 1,
+    "watched": 0
+  },
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.312377097Z",
+      "id": "01a29c3a-0708-75b2-9f24-c98d3f5bdc17",
+      "locked": true,
+      "metadata": {},
+      "properties": {
+        "status": "in_progress"
+      },
+      "title": "Zanzibar drama",
+      "type": "show",
+      "updated_at": "2026-12-22T05:29:38.789263156Z",
+      "version": 2
+    },
+    "next_episode": {
+      "created_at": "2026-12-22T05:29:38.312954868Z",
+      "id": "01a29c3a-0708-7df4-8c1e-45213fc539bb",
+      "metadata": {},
+      "parent_id": "01a29c3a-0708-75b2-9f24-c98d3f5bdc17",
+      "properties": {
+        "done": false,
+        "number": 1,
+        "season": 1
+      },
+      "title": "Zanzibar pilot",
+      "type": "episode",
+      "updated_at": "2026-12-22T05:29:38.312954868Z",
+      "version": 1
+    },
+    "remaining": 1,
+    "total": 1,
+    "watched": 0
+  },
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.29513465Z",
+      "id": "01a29c3a-06f7-71ff-b1d3-9a540b12075d",
+      "locked": true,
+      "metadata": {
+        "poster": {
+          "l": "abababababababababababababababababababab-s.jpg",
+          "s": "abababababababababababababababababababab-s.jpg"
+        }
+      },
+      "properties": {
+        "status": "want"
+      },
+      "title": "Zanzibar II",
+      "type": "movie",
+      "updated_at": "2026-12-22T05:29:38.784923364Z",
+      "version": 2
+    },
+    "remaining": 0,
+    "series": {
+      "done": 1,
+      "id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+      "label": "Zanzibar part",
+      "position": 2,
+      "title": "Alien saga",
+      "total": 5
+    },
+    "total": 0,
+    "watched": 0
+  },
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.313553448Z",
+      "id": "01a29c3a-0709-779e-aa03-31e93b1101ef",
+      "metadata": {
+        "feed_url": "http://127.0.0.1:46347/feed"
+      },
+      "properties": {
+        "status": "in_progress"
+      },
+      "title": "Bees weekly",
+      "type": "podcast",
+      "updated_at": "2026-12-22T05:29:38.313553448Z",
+      "version": 1
+    },
+    "next_episode": {
+      "created_at": "2026-12-22T05:29:38.313978908Z",
+      "id": "01a29c3a-0709-7e27-9114-eee4e9e7541a",
+      "metadata": {},
+      "parent_id": "01a29c3a-0709-779e-aa03-31e93b1101ef",
+      "properties": {
+        "done": false,
+        "number": 1,
+        "season": 1
+      },
+      "title": "Waggle",
+      "type": "episode",
+      "updated_at": "2026-12-22T05:29:38.313978908Z",
+      "version": 1
+    },
+    "remaining": 1,
+    "total": 1,
+    "watched": 0
+  },
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.309872026Z",
+      "id": "01a29c3a-0705-7d40-8a18-2de476f79a25",
+      "metadata": {},
+      "properties": {
+        "status": "in_progress"
+      },
+      "title": "Severance",
+      "type": "show",
+      "updated_at": "2026-12-22T05:29:38.309872026Z",
+      "version": 1
+    },
+    "next_episode": {
+      "created_at": "2026-12-22T05:29:38.311088247Z",
+      "id": "01a29c3a-0707-70b9-a5ef-f7e765cc238c",
+      "locked": true,
+      "metadata": {},
+      "parent_id": "01a29c3a-0705-7d40-8a18-2de476f79a25",
+      "properties": {
+        "done": false,
+        "number": 2,
+        "season": 1
+      },
+      "title": "Zanzibar loop",
+      "type": "episode",
+      "updated_at": "2026-12-22T05:29:38.788728576Z",
+      "version": 2
+    },
+    "remaining": 2,
+    "total": 3,
+    "watched": 1
+  },
+  {
+    "item": {
+      "created_at": "2026-12-22T05:29:38.299127782Z",
+      "id": "01a29c3a-06fb-71d7-ad41-719669008966",
+      "metadata": {},
+      "properties": {
+        "status": "want"
+      },
+      "title": "Alien 3",
+      "type": "movie",
+      "updated_at": "2026-12-22T05:29:38.299127782Z",
+      "version": 1
+    },
+    "remaining": 0,
+    "series": {
+      "done": 1,
+      "id": "01a29c3a-0703-767b-a161-222dd9142ed5",
+      "position": 2,
+      "title": "Zanzibar saga",
+      "total": 2
+    },
+    "total": 0,
+    "watched": 0
+  }
+]

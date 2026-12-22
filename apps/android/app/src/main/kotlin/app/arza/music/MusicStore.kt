@@ -2,8 +2,13 @@ package app.arza.music
 
 import android.content.Context
 import androidx.core.content.edit
+import app.arza.data.AlbumEntity
 import app.arza.data.Api
-import app.arza.data.EntitySummary
+import app.arza.data.ArtistEntity
+import app.arza.data.Paths
+import app.arza.data.TrackEntity
+import app.arza.data.coverAddress
+import app.arza.data.wire
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,11 +20,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
 
 @Serializable
 data class Track(
@@ -63,7 +63,7 @@ class MusicStore(private val context: Context, private val api: Api) {
     val server: String
         get() = readLibrary()?.server.orEmpty()
 
-    private fun readLibrary(): SavedLibrary? = runCatching { api.json.decodeFromString<SavedLibrary>(libraryFile.readText()) }.getOrNull()
+    private fun readLibrary(): SavedLibrary? = runCatching { wire.decodeFromString<SavedLibrary>(libraryFile.readText()) }.getOrNull()
 
     private fun load(): MusicState =
         MusicState(
@@ -85,17 +85,17 @@ class MusicStore(private val context: Context, private val api: Api) {
     private val refreshing = Mutex()
 
     suspend fun refresh(): List<Track> = refreshing.withLock {
-        val server = api.url("")
-        val tracks = api.listAll("track")
-        val albums = api.listAll("album")
-        val artists = api.listAll("artist")
+        val server = api.server
+        val tracks = api.listAll<TrackEntity>()
+        val albums = api.listAll<AlbumEntity>()
+        val artists = api.listAll<ArtistEntity>()
         val names = (albums + artists).associate { it.id to it.title }
-        val albumCovers = albums.mapNotNull { a -> extractThumb(a.metadata)?.let { a.id to it } }.toMap()
+        val albumCovers = albums.mapNotNull { a -> a.metadata.coverAddress()?.let { a.id to it } }.toMap()
         val list = tracks.map { fromEntity(it, names, albumCovers) }.filter { it.fileId.isNotBlank() }.sortedWith(order)
         withContext(Dispatchers.IO) {
             dir.mkdirs()
             val tmp = File(dir, "library.json.part")
-            tmp.writeText(api.json.encodeToString(SavedLibrary(server, list)))
+            tmp.writeText(wire.encodeToString(SavedLibrary(server, list)))
             tmp.renameTo(libraryFile)
         }
         _state.update { it.copy(tracks = list) }
@@ -156,45 +156,21 @@ class MusicStore(private val context: Context, private val api: Api) {
                 { it.title.lowercase() },
             )
 
-        private fun extractThumb(metadata: JsonObject): String? {
-            val poster = metadata["poster"]
-            if (poster is JsonObject) {
-                val s = (poster["s"] as? JsonPrimitive)?.contentOrNull ?: (poster["l"] as? JsonPrimitive)?.contentOrNull
-                if (!s.isNullOrBlank()) return "/media/$s"
-            }
-            if (poster is JsonPrimitive && !poster.contentOrNull.isNullOrBlank()) {
-                val src = poster.contentOrNull!!
-                val cache = metadata["poster_cache"] as? JsonObject
-                if (cache != null && (cache["src"] as? JsonPrimitive)?.contentOrNull == src) {
-                    val cached = (cache["s"] as? JsonPrimitive)?.contentOrNull ?: (cache["l"] as? JsonPrimitive)?.contentOrNull
-                    if (!cached.isNullOrBlank()) return cached
-                }
-                return src
-            }
-            return (metadata["poster_url"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
-        }
-
-        fun fromEntity(e: EntitySummary, names: Map<String, String>, albumCovers: Map<String, String> = emptyMap()): Track {
-            fun str(k: String) = (e.properties[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
-            val artistId = str("artist")
-            val albumId = str("album")
-            val fileId = str("file")
-            val trackThumb = (e.metadata["thumb"] as? JsonPrimitive)?.contentOrNull
-            val cover =
-                albumCovers[albumId] ?: if (fileId.isNotBlank() && !trackThumb.isNullOrBlank()) "/api/v1/files/$fileId/thumb" else ""
+        fun fromEntity(e: TrackEntity, names: Map<String, String>, albumCovers: Map<String, String> = emptyMap()): Track {
+            val p = e.properties
             return Track(
                 id = e.id,
                 title = e.title,
-                artist = names[artistId].orEmpty(),
-                artistId = artistId,
-                album = names[albumId].orEmpty(),
-                albumId = albumId,
-                trackNumber = (e.properties["track_number"] as? JsonPrimitive)?.intOrNull ?: 0,
-                discNumber = (e.properties["disc_number"] as? JsonPrimitive)?.intOrNull ?: 0,
-                duration = (e.properties["duration"] as? JsonPrimitive)?.doubleOrNull ?: 0.0,
-                year = (e.properties["year"] as? JsonPrimitive)?.intOrNull ?: 0,
-                fileId = fileId,
-                cover = cover,
+                artist = names[p.artist].orEmpty(),
+                artistId = p.artist.orEmpty(),
+                album = names[p.album].orEmpty(),
+                albumId = p.album.orEmpty(),
+                trackNumber = p.trackNumber ?: 0,
+                discNumber = p.discNumber ?: 0,
+                duration = p.duration ?: 0.0,
+                year = p.year ?: 0,
+                fileId = p.file.orEmpty(),
+                cover = albumCovers[p.album] ?: p.file?.takeIf { e.metadata.thumb != null }?.let { Paths.getFileThumb(it) }.orEmpty(),
             )
         }
     }

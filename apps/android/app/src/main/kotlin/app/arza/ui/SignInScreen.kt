@@ -28,6 +28,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.arza.arza
 import app.arza.data.ApiException
+import app.arza.data.SignInRequest
+import app.arza.data.VerifyTOTPRequest
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -131,19 +133,17 @@ fun SignInScreen() {
                     error = ""
                     scope.launch {
                         runCatching {
+                            val server = app.api.at(serverUrl)
                             if (challenge.isBlank()) {
-                                app.api.login(serverUrl, username, password)
+                                val res = server.signIn(SignInRequest(username = username.trim(), password = password))
+                                val token = res.token
+                                if (token != null) app.signedIn(serverUrl, token, res.username.orEmpty())
+                                else challenge = res.challengeToken.orEmpty()
                             } else {
-                                app.api.verifyTotp(serverUrl, challenge, code)
+                                val res = server.verifyTOTP(VerifyTOTPRequest(challengeToken = challenge, code = code.trim()))
+                                app.signedIn(serverUrl, res.token, res.username)
                             }
                         }
-                            .onSuccess { res ->
-                                if (res.twoFactor && res.challengeToken.isNotBlank()) {
-                                    challenge = res.challengeToken
-                                } else if (res.token.isNotBlank()) {
-                                    app.signedIn(serverUrl, res.token, res.username)
-                                }
-                            }
                             .onFailure { error = signInError(it) }
                         busy = false
                     }

@@ -1,0 +1,593 @@
+[
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "properties": {},
+        "title": "Zanzibar memo.txt"
+      },
+      "locked": true,
+      "title": "Zanzibar memo.txt",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.808073054Z",
+    "entity_id": "01a29c3a-08f4-771d-86be-31ec04cdf0be",
+    "id": "01a29c3a-08f8-711c-bf31-073294ff5e60"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "properties": {},
+        "title": "Zanzibar drop"
+      },
+      "locked": true,
+      "title": "Zanzibar drop",
+      "type": "file_folder"
+    },
+    "created_at": "2026-12-22T05:29:38.807524704Z",
+    "entity_id": "01a29c3a-08f1-76fe-95be-489328465474",
+    "id": "01a29c3a-08f7-7800-8bae-74d6b9b3b8a9"
+  },
+  {
+    "action": "requested",
+    "actor_id": "01a29c3a-06ce-77c1-b436-e2510c40c24e",
+    "actor_kind": "client",
+    "actor_label": "Claude",
+    "changes": {
+      "expires_at": "2026-12-22T05:39:38Z",
+      "link": "upload",
+      "target": "01a29c3a-08f1-76fe-95be-489328465474",
+      "title": "sent.txt",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.807034794Z",
+    "id": "01a29c3a-08f7-7087-b5cc-91c0fc6787a3"
+  },
+  {
+    "action": "created",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "title": "Zanzibar memo.txt",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.805163443Z",
+    "entity_id": "01a29c3a-08f4-771d-86be-31ec04cdf0be",
+    "id": "01a29c3a-08f5-727d-a516-e3af4dcd3874"
+  },
+  {
+    "action": "updated",
+    "actor_id": "01a29c3a-06ce-77c1-b436-e2510c40c24e",
+    "actor_kind": "client",
+    "actor_label": "Claude",
+    "changes": {
+      "before": {
+        "body": "Budget in full",
+        "locked": false,
+        "properties": {},
+        "title": "Budget"
+      },
+      "title": "Budget for the year",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.79830946Z",
+    "entity_id": "01a29c3a-06d3-7e1e-bc3f-8f5ae0844c8d",
+    "id": "01a29c3a-08ee-74b8-8ffe-84406ed292c1"
+  },
+  {
+    "action": "created",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "locked": true,
+      "title": "Zanzibar plans",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.796333199Z",
+    "entity_id": "01a29c3a-08ec-70b3-96af-977b115601c4",
+    "id": "01a29c3a-08ec-7514-927d-bf1b8efaa696"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "Zanzibar party in full",
+        "locked": false,
+        "properties": {
+          "all_day": true,
+          "end_date": "2026-12-22",
+          "repeat": "weekly",
+          "repeat_every": 1,
+          "start_date": "2026-12-22"
+        },
+        "title": "Zanzibar party"
+      },
+      "locked": true,
+      "title": "Zanzibar party",
+      "type": "event"
+    },
+    "created_at": "2026-12-22T05:29:38.795840739Z",
+    "entity_id": "01a29c3a-0720-7997-b44b-5d41fd9f9491",
+    "id": "01a29c3a-08eb-7cd3-a940-3edbca9412b5"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "Zanzibar appointment in full",
+        "locked": false,
+        "properties": {
+          "due_date": "2026-12-22",
+          "due_time": "09:00",
+          "repeat": "daily",
+          "repeat_every": 1
+        },
+        "title": "Zanzibar appointment"
+      },
+      "locked": true,
+      "title": "Zanzibar appointment",
+      "type": "task"
+    },
+    "created_at": "2026-12-22T05:29:38.795324349Z",
+    "entity_id": "01a29c3a-0720-704d-b1e1-a009cdc95143",
+    "id": "01a29c3a-08eb-74f2-81ca-0def2e20caac"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "properties": {
+          "album": "01a29c3a-0714-77f4-9849-6e721f2468d1",
+          "artist": "01a29c3a-0713-7521-8e0d-167e4238fdc9",
+          "duration": 100
+        },
+        "title": "Zanzibar song"
+      },
+      "locked": true,
+      "title": "Zanzibar song",
+      "type": "track"
+    },
+    "created_at": "2026-12-22T05:29:38.794282298Z",
+    "entity_id": "01a29c3a-0716-7934-a675-0c985d6e2137",
+    "id": "01a29c3a-08ea-744d-be49-799c383f082f"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "properties": {
+          "artist": "01a29c3a-0713-7e31-a87c-5dfefb86ee11"
+        },
+        "title": "Zanzibar nights"
+      },
+      "locked": true,
+      "title": "Zanzibar nights",
+      "type": "album"
+    },
+    "created_at": "2026-12-22T05:29:38.793658788Z",
+    "entity_id": "01a29c3a-0714-77f4-9849-6e721f2468d1",
+    "id": "01a29c3a-08e9-7a0c-bcb2-13c0a56a385f"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "properties": {
+          "status": "want"
+        },
+        "title": "Zanzibar wasps"
+      },
+      "locked": true,
+      "title": "Zanzibar wasps",
+      "type": "article"
+    },
+    "created_at": "2026-12-22T05:29:38.791107977Z",
+    "entity_id": "01a29c3a-0711-7656-ae98-9ead03ef20cf",
+    "id": "01a29c3a-08e7-71a5-b109-488f19e8dd9c"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "properties": {
+          "status": "in_progress"
+        },
+        "title": "Zanzibar novel"
+      },
+      "locked": true,
+      "title": "Zanzibar novel",
+      "type": "book"
+    },
+    "created_at": "2026-12-22T05:29:38.790598527Z",
+    "entity_id": "01a29c3a-070c-74ca-81bf-e52ba28808a6",
+    "id": "01a29c3a-08e6-7921-8584-aea8a2352973"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "Zanzibar loop in full",
+        "locked": false,
+        "parent_id": "01a29c3a-0705-7d40-8a18-2de476f79a25",
+        "properties": {
+          "done": false,
+          "number": 2,
+          "season": 1
+        },
+        "title": "Zanzibar loop"
+      },
+      "locked": true,
+      "title": "Zanzibar loop",
+      "type": "episode"
+    },
+    "created_at": "2026-12-22T05:29:38.789004756Z",
+    "entity_id": "01a29c3a-0707-70b9-a5ef-f7e765cc238c",
+    "id": "01a29c3a-08e5-7011-a46e-d004a50ec84d"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "properties": {
+          "kind": "game"
+        },
+        "title": "Zanzibar shelf"
+      },
+      "locked": true,
+      "title": "Zanzibar shelf",
+      "type": "series"
+    },
+    "created_at": "2026-12-22T05:29:38.788463126Z",
+    "entity_id": "01a29c3a-0705-73cf-82ce-8e0156c60a2e",
+    "id": "01a29c3a-08e4-7710-9635-5918b7afead4"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "parent_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+        "properties": {
+          "favourite": true
+        },
+        "title": "Zanzibar sunset.png"
+      },
+      "locked": true,
+      "title": "Zanzibar sunset.png",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.784684144Z",
+    "entity_id": "01a29c3a-06f2-7a3b-b11d-721803b4024d",
+    "id": "01a29c3a-08e0-7a6f-9d0b-216e552bdd22"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "locked": false,
+        "parent_id": "01a29c3a-06cd-7155-aaec-849429a03632",
+        "properties": {},
+        "title": "Zanzibar album"
+      },
+      "locked": true,
+      "title": "Zanzibar album",
+      "type": "file_folder"
+    },
+    "created_at": "2026-12-22T05:29:38.784130944Z",
+    "entity_id": "01a29c3a-06ee-72b3-9f65-12583ddb8126",
+    "id": "01a29c3a-08e0-71fe-9202-054b8c572307"
+  },
+  {
+    "action": "updated",
+    "actor_id": "owner",
+    "actor_kind": "user",
+    "actor_label": "owner",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "parent_id": "01a29c3a-06d7-701c-b16f-8672f4ab64ed",
+        "properties": {},
+        "title": "Zanzibar passport.txt"
+      },
+      "locked": true,
+      "title": "Zanzibar passport.txt",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.783613324Z",
+    "entity_id": "01a29c3a-06e3-760d-b979-03d025ae8a4c",
+    "id": "01a29c3a-08df-795b-b41b-fdeb8879d811"
+  },
+  {
+    "action": "deleted",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "cascade": [
+        "01a29c3a-072b-7059-a934-c0fc4d0250cf"
+      ],
+      "title": "Shed",
+      "type": "folder"
+    },
+    "created_at": "2026-12-22T05:29:38.348322872Z",
+    "entity_id": "01a29c3a-072a-775d-b48b-470e84be9b77",
+    "id": "01a29c3a-072c-74ec-8973-57fa0155e39a"
+  },
+  {
+    "action": "deleted",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "cascade": [
+        "01a29c3a-0727-7785-85d3-586db78dbed3"
+      ],
+      "locked": true,
+      "title": "Zanzibar cellar",
+      "type": "folder"
+    },
+    "created_at": "2026-12-22T05:29:38.344857081Z",
+    "entity_id": "01a29c3a-0726-7d74-a72d-be951c8bb8e4",
+    "id": "01a29c3a-0728-7d13-8b90-a7062ee44ad5"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "title": "Zanzibar mix",
+      "tracks_before": [],
+      "type": "playlist"
+    },
+    "created_at": "2026-12-22T05:29:38.329950265Z",
+    "entity_id": "01a29c3a-0719-7229-8bfe-713390ddb59b",
+    "id": "01a29c3a-0719-7e7f-b48d-ee0887b17a9c"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "title": "Mix",
+      "tracks_before": [
+        {
+          "id": "01a29c3a-0715-7608-b243-9207d6fbb831",
+          "position": 1
+        },
+        {
+          "id": "01a29c3a-0716-7934-a675-0c985d6e2137",
+          "position": 2
+        },
+        {
+          "id": "01a29c3a-0715-7c4b-b3a1-5fca95bcecac",
+          "position": 3
+        }
+      ],
+      "type": "playlist"
+    },
+    "created_at": "2026-12-22T05:29:38.328900994Z",
+    "entity_id": "01a29c3a-0717-7797-bc57-9b688031236b",
+    "id": "01a29c3a-0718-7dbf-803f-09d20b75a292"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "properties": {
+          "status": "want"
+        },
+        "title": "On wasps"
+      },
+      "title": "Zanzibar wasps",
+      "type": "article"
+    },
+    "created_at": "2026-12-22T05:29:38.322940982Z",
+    "entity_id": "01a29c3a-0711-7656-ae98-9ead03ef20cf",
+    "id": "01a29c3a-0712-7e5a-bbb6-2b4dec76875f"
+  },
+  {
+    "action": "linked",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "label": "zanzibar list",
+      "relation": "attached_to",
+      "target": "01a29c3a-06cf-71a0-a175-b991dd306cb2",
+      "target_title": "Zanzibar diary",
+      "title": "Packing list",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.31858398Z",
+    "entity_id": "01a29c3a-06d2-7c54-9d7a-672a66df1700",
+    "id": "01a29c3a-070e-78e8-a6ce-9040cfbe894d"
+  },
+  {
+    "action": "linked",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "label": "zanzibar note",
+      "locked": true,
+      "relation": "attached_to",
+      "target": "01a29c3a-06d2-7c54-9d7a-672a66df1700",
+      "target_title": "Packing list",
+      "title": "Zanzibar diary",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.31830544Z",
+    "entity_id": "01a29c3a-06cf-71a0-a175-b991dd306cb2",
+    "id": "01a29c3a-070e-74a8-a85a-f3b3f4c12471"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "series_before": [],
+      "title": "Zanzibar saga",
+      "type": "series"
+    },
+    "created_at": "2026-12-22T05:29:38.308840116Z",
+    "entity_id": "01a29c3a-0703-767b-a161-222dd9142ed5",
+    "id": "01a29c3a-0704-7cd1-9975-c427c89abfd3"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "series_before": [
+        {
+          "id": "01a29c3a-06f6-788a-9813-e6aedd8921d0",
+          "label": "Part 1",
+          "position": 1
+        },
+        {
+          "id": "01a29c3a-06f7-71ff-b1d3-9a540b12075d",
+          "label": "Zanzibar part",
+          "position": 2
+        },
+        {
+          "id": "01a29c3a-06fb-71d7-ad41-719669008966",
+          "label": "Part 3",
+          "position": 3
+        },
+        {
+          "id": "01a29c3a-06fc-78f1-b71f-55a9d7041177",
+          "label": "Part 4",
+          "position": 4
+        }
+      ],
+      "title": "Alien saga",
+      "type": "series"
+    },
+    "created_at": "2026-12-22T05:29:38.306870155Z",
+    "entity_id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+    "id": "01a29c3a-0702-7d46-a11c-d68d15402766"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": false,
+        "parent_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+        "properties": {},
+        "title": "wave.png"
+      },
+      "title": "wave.png",
+      "type": "file"
+    },
+    "created_at": "2026-12-22T05:29:38.294313Z",
+    "entity_id": "01a29c3a-06ef-71c7-8b6a-db9300b3ad58",
+    "id": "01a29c3a-06f6-74c5-a260-4b8a2f137ce5"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "before": {
+        "body": "Packing list in full",
+        "locked": false,
+        "parent_id": "01a29c3a-06d1-79ea-bdec-65c2db2b94de",
+        "properties": {
+          "pinned": true
+        },
+        "title": "Packing list"
+      },
+      "title": "Packing list",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.261580316Z",
+    "entity_id": "01a29c3a-06d2-7c54-9d7a-672a66df1700",
+    "id": "01a29c3a-06d5-78da-acda-e7e32553916b"
+  },
+  {
+    "action": "updated",
+    "actor_id": "dev",
+    "actor_kind": "user",
+    "actor_label": "dev",
+    "changes": {
+      "before": {
+        "body": "",
+        "locked": true,
+        "properties": {
+          "pinned": true
+        },
+        "title": "Zanzibar diary"
+      },
+      "locked": true,
+      "title": "Zanzibar diary",
+      "type": "note"
+    },
+    "created_at": "2026-12-22T05:29:38.260878616Z",
+    "entity_id": "01a29c3a-06cf-71a0-a175-b991dd306cb2",
+    "id": "01a29c3a-06d4-7d67-a045-e4e097e27b8d"
+  }
+]

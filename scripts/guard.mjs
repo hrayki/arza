@@ -122,6 +122,11 @@ export const patterns = {
     find: (f) => [...f.text.matchAll(/"[^"\n]*\/internal\/store"/g)].map((m) => m.index),
     instead: "call internal/service, and put a type both need in internal/domain",
   },
+  "Server addresses written by hand in the Android app": {
+    in: (path) => /^apps\/android\/app\/src\/main\/.*\.kt$/.test(path),
+    find: (f) => [...f.text.matchAll(/"\/(api|media)\//g)].map((m) => m.index),
+    instead: "call the function in data/Schema.kt, or take the address from Paths; pnpm gen:api writes both from the server's description",
+  },
   "Kotlin comments": { in: (path) => kotlin.test(path), find: prose, instead: "say it in the code, or in docs/" },
 }
 

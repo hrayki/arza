@@ -1,0 +1,1013 @@
+[
+  {
+    "created_at": "2026-12-22T05:29:38.848133971Z",
+    "id": "01a29c3a-0920-71cf-ad7f-4871d1a28366",
+    "metadata": {},
+    "properties": {},
+    "title": "A full playlist",
+    "type": "playlist",
+    "updated_at": "2026-12-22T05:29:38.848133971Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.84722238Z",
+    "id": "01a29c3a-091f-7306-8350-d2e2797a3d32",
+    "metadata": {
+      "thumb": "Some text"
+    },
+    "properties": {
+      "album": "01a29c3a-091f-72f8-bb22-4ef1a3559d54",
+      "artist": "01a29c3a-091f-72f5-964e-d42639f87c29",
+      "disc_number": 3,
+      "duration": 1.5,
+      "file": "01a29c3a-091f-72ff-8bed-7c119c9c00a3",
+      "genre": "Some text",
+      "track_number": 3,
+      "year": 3
+    },
+    "title": "A full track",
+    "type": "track",
+    "updated_at": "2026-12-22T05:29:38.84722238Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.84668876Z",
+    "id": "01a29c3a-091e-79f6-b913-8a75234531ae",
+    "metadata": {
+      "album_type": "Some text",
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "genres": [
+        "Some text"
+      ],
+      "label": "Some text",
+      "overview": "Some text",
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "released": "Some text",
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "tracks": [
+        {
+          "ms": 3,
+          "n": "Some text",
+          "title": "Some text"
+        }
+      ],
+      "year": 3
+    },
+    "properties": {
+      "artist": "01a29c3a-091e-79d3-ac0c-c69fd8f88a8c"
+    },
+    "title": "A full album",
+    "type": "album",
+    "updated_at": "2026-12-22T05:29:38.84668876Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.84623147Z",
+    "id": "01a29c3a-091e-732d-bc15-7098c8c297c5",
+    "metadata": {},
+    "properties": {
+      "collapse": true,
+      "kind": "book"
+    },
+    "title": "A full series",
+    "type": "series",
+    "updated_at": "2026-12-22T05:29:38.84623147Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.84581821Z",
+    "id": "01a29c3a-091d-7c1b-bfe4-7823ddf2bfcc",
+    "metadata": {
+      "aired": "2026-03-02",
+      "image": "Some text",
+      "provider_id": "Some text",
+      "runtime": 3
+    },
+    "properties": {
+      "done": true,
+      "number": 3,
+      "season": 3
+    },
+    "title": "A full episode",
+    "type": "episode",
+    "updated_at": "2026-12-22T05:29:38.84581821Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.845360259Z",
+    "id": "01a29c3a-091d-7512-aa7f-1fb14804ebd5",
+    "metadata": {
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "genres": [
+        "Some text"
+      ],
+      "overview": "Some text",
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "reading_minutes": 3,
+      "released": "Some text",
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "site": "Some text",
+      "url": "Some text",
+      "words": 3,
+      "year": 3
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "A full article",
+    "type": "article",
+    "updated_at": "2026-12-22T05:29:38.845360259Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.844902659Z",
+    "id": "01a29c3a-091c-7d4e-b746-2d46989795d8",
+    "metadata": {
+      "apple_url": "Some text",
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "episode_count": 3,
+      "feed_url": "Some text",
+      "genres": [
+        "Some text"
+      ],
+      "language": "Some text",
+      "latest_episode": "2026-03-02",
+      "overview": "Some text",
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "released": "Some text",
+      "removed_episodes": [
+        "Some text"
+      ],
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "website": "Some text",
+      "year": 3
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "A full podcast",
+    "type": "podcast",
+    "updated_at": "2026-12-22T05:29:38.844902659Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.844444329Z",
+    "id": "01a29c3a-091c-7651-9941-7e4456fd723a",
+    "metadata": {
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "developers": [
+        "Some text"
+      ],
+      "genres": [
+        "Some text"
+      ],
+      "overview": "Some text",
+      "platforms": [
+        "Some text"
+      ],
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "publishers": [
+        "Some text"
+      ],
+      "released": "Some text",
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "steam_app_id": "Some text",
+      "wikipedia": "Some text",
+      "year": 3
+    },
+    "properties": {
+      "platform": "Some text",
+      "status": "want"
+    },
+    "title": "A full game",
+    "type": "game",
+    "updated_at": "2026-12-22T05:29:38.844444329Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.843823429Z",
+    "id": "01a29c3a-091b-7c19-a4ee-01a40e846ea6",
+    "metadata": {
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "edition_format": "Some text",
+      "edition_title": "Some text",
+      "genres": [
+        "Some text"
+      ],
+      "isbn": "Some text",
+      "overview": "Some text",
+      "pages": 3,
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "published": "Some text",
+      "publisher": "Some text",
+      "released": "Some text",
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "year": 3
+    },
+    "properties": {
+      "current_page": 3,
+      "edition_id": "Some text",
+      "status": "want"
+    },
+    "title": "A full book",
+    "type": "book",
+    "updated_at": "2026-12-22T05:29:38.843823429Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.843352289Z",
+    "id": "01a29c3a-091b-74ef-8da5-90866e18a96f",
+    "metadata": {
+      "air_status": "Some text",
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "genres": [
+        "Some text"
+      ],
+      "network": "Some text",
+      "overview": "Some text",
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "released": "Some text",
+      "removed_episodes": [
+        "Some text"
+      ],
+      "runtime": 3,
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "year": 3
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "A full show",
+    "type": "show",
+    "updated_at": "2026-12-22T05:29:38.843352289Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.842889338Z",
+    "id": "01a29c3a-091a-7d01-9575-0b415a65f78b",
+    "metadata": {
+      "attribution": "Some text",
+      "authors": [
+        "Some text"
+      ],
+      "genres": [
+        "Some text"
+      ],
+      "overview": "Some text",
+      "poster": {
+        "l": "Some text",
+        "s": "Some text"
+      },
+      "poster_url": "Some text",
+      "provider": "Some text",
+      "provider_id": "Some text",
+      "released": "Some text",
+      "runtime": 3,
+      "series": "Some text",
+      "series_id": "Some text",
+      "series_position": "Some text",
+      "wikipedia": "Some text",
+      "year": 3
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "A full movie",
+    "type": "movie",
+    "updated_at": "2026-12-22T05:29:38.842889338Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.841818128Z",
+    "id": "01a29c3a-0919-7bce-89a0-c2159e15ac9c",
+    "metadata": {
+      "dhash": "Some text",
+      "duration": 1.5,
+      "height": 3,
+      "index_after": "2026-03-02T18:00:00.000000000Z",
+      "index_failed": true,
+      "index_tries": 3,
+      "indexed": true,
+      "key": "Some text",
+      "kind": "image",
+      "mime": "Some text",
+      "original_name": "Some text",
+      "pages": 3,
+      "preview": "Some text",
+      "sha256": "Some text",
+      "size": 3,
+      "tags": {
+        "Some text": "Some text"
+      },
+      "taken_at": "2026-03-02T18:00:00.000000000Z",
+      "thumb": "Some text",
+      "turned": {
+        "degrees": 3,
+        "mime": "Some text"
+      },
+      "versions": [
+        "Some text"
+      ],
+      "width": 3
+    },
+    "properties": {
+      "favourite": true
+    },
+    "title": "A full file",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.841818128Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.841328668Z",
+    "id": "01a29c3a-0919-746c-80c7-636cd9cfdd64",
+    "metadata": {
+      "repeat_day": 3
+    },
+    "properties": {
+      "completed_at": "2026-03-02T18:00:00Z",
+      "done": true,
+      "due_date": "2026-03-02",
+      "due_time": "18:00",
+      "priority": "low",
+      "repeat": "daily",
+      "repeat_every": 3,
+      "repeat_until": "2026-03-02",
+      "time_zone": "Some text"
+    },
+    "title": "A full task",
+    "type": "task",
+    "updated_at": "2026-12-22T05:29:38.841328668Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.840716028Z",
+    "id": "01a29c3a-0918-7a77-8b63-b6f63c59d89d",
+    "metadata": {},
+    "properties": {
+      "all_day": true,
+      "end": "2026-03-02T18:00:00Z",
+      "end_date": "2026-03-02",
+      "location": "Some text",
+      "repeat": "daily",
+      "repeat_every": 3,
+      "repeat_until": "2026-03-02",
+      "start": "2026-03-02T18:00:00Z",
+      "start_date": "2026-03-02"
+    },
+    "title": "A full event",
+    "type": "event",
+    "updated_at": "2026-12-22T05:29:38.840716028Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.840197517Z",
+    "id": "01a29c3a-0918-72a3-817c-24abf8dd189d",
+    "metadata": {},
+    "properties": {
+      "pinned": true
+    },
+    "title": "A full note",
+    "type": "note",
+    "updated_at": "2026-12-22T05:29:38.840197517Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.804856163Z",
+    "id": "01a29c3a-08f4-771d-86be-31ec04cdf0be",
+    "locked": true,
+    "metadata": {
+      "key": "files/01a29c3a-08f4-771d-86be-31ec04cdf0be/original.txt",
+      "kind": "text",
+      "mime": "text/plain",
+      "original_name": "Zanzibar memo.txt",
+      "sha256": "c4f565cba536e7c07e6982c40f8de939d5b5b341f5db68487a1cc9b7a77fc749",
+      "size": 16
+    },
+    "properties": {},
+    "title": "Zanzibar memo.txt",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.807771734Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.801461771Z",
+    "id": "01a29c3a-08f1-76fe-95be-489328465474",
+    "locked": true,
+    "metadata": {},
+    "properties": {},
+    "title": "Zanzibar drop",
+    "type": "file_folder",
+    "updated_at": "2026-12-22T05:29:38.807206444Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.336634468Z",
+    "id": "01a29c3a-0720-7997-b44b-5d41fd9f9491",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "all_day": true,
+      "end_date": "2026-12-22",
+      "repeat": "weekly",
+      "repeat_every": 1,
+      "start_date": "2026-12-22"
+    },
+    "title": "Zanzibar party",
+    "type": "event",
+    "updated_at": "2026-12-22T05:29:38.795569529Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.336025747Z",
+    "id": "01a29c3a-0720-704d-b1e1-a009cdc95143",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "due_date": "2026-12-22",
+      "due_time": "09:00",
+      "repeat": "daily",
+      "repeat_every": 1
+    },
+    "title": "Zanzibar appointment",
+    "type": "task",
+    "updated_at": "2026-12-22T05:29:38.795042669Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.326626143Z",
+    "id": "01a29c3a-0716-7934-a675-0c985d6e2137",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "album": "01a29c3a-0714-77f4-9849-6e721f2468d1",
+      "artist": "01a29c3a-0713-7521-8e0d-167e4238fdc9",
+      "duration": 100
+    },
+    "title": "Zanzibar song",
+    "type": "track",
+    "updated_at": "2026-12-22T05:29:38.793989758Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.324538673Z",
+    "id": "01a29c3a-0714-77f4-9849-6e721f2468d1",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "artist": "01a29c3a-0713-7e31-a87c-5dfefb86ee11"
+    },
+    "title": "Zanzibar nights",
+    "type": "album",
+    "updated_at": "2026-12-22T05:29:38.792832068Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.321502371Z",
+    "id": "01a29c3a-0711-7656-ae98-9ead03ef20cf",
+    "locked": true,
+    "metadata": {
+      "attribution": "Saved from 127.0.0.1.",
+      "provider": "web",
+      "provider_id": "http://127.0.0.1:46347/hidden",
+      "reading_minutes": 2,
+      "site": "127.0.0.1",
+      "url": "http://127.0.0.1:46347/hidden",
+      "words": 360
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "Zanzibar wasps",
+    "type": "article",
+    "updated_at": "2026-12-22T05:29:38.790837667Z",
+    "version": 3
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.316317739Z",
+    "id": "01a29c3a-070c-74ca-81bf-e52ba28808a6",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "status": "in_progress"
+    },
+    "title": "Zanzibar novel",
+    "type": "book",
+    "updated_at": "2026-12-22T05:29:38.790334487Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.314540928Z",
+    "id": "01a29c3a-070a-77fd-b42e-48f8c56d0d0a",
+    "locked": true,
+    "metadata": {
+      "feed_url": "http://127.0.0.1:46347/feed"
+    },
+    "properties": {
+      "status": "in_progress"
+    },
+    "title": "Zanzibar weekly",
+    "type": "podcast",
+    "updated_at": "2026-12-22T05:29:38.789810356Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.311088247Z",
+    "id": "01a29c3a-0707-70b9-a5ef-f7e765cc238c",
+    "locked": true,
+    "metadata": {},
+    "parent_id": "01a29c3a-0705-7d40-8a18-2de476f79a25",
+    "properties": {
+      "done": false,
+      "number": 2,
+      "season": 1
+    },
+    "title": "Zanzibar loop",
+    "type": "episode",
+    "updated_at": "2026-12-22T05:29:38.788728576Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.309257626Z",
+    "id": "01a29c3a-0705-73cf-82ce-8e0156c60a2e",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "kind": "game"
+    },
+    "title": "Zanzibar shelf",
+    "type": "series",
+    "updated_at": "2026-12-22T05:29:38.788152656Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.301714683Z",
+    "id": "01a29c3a-06fd-7ada-b53e-83604803a80b",
+    "locked": true,
+    "metadata": {
+      "poster": {
+        "l": "abababababababababababababababababababab-s.jpg",
+        "s": "abababababababababababababababababababab-s.jpg"
+      }
+    },
+    "properties": {
+      "status": "in_progress"
+    },
+    "title": "Zanzibar film",
+    "type": "movie",
+    "updated_at": "2026-12-22T05:29:38.785977745Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.291187249Z",
+    "id": "01a29c3a-06f2-7a3b-b11d-721803b4024d",
+    "locked": true,
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29c3a-06f2-7a3b-b11d-721803b4024d/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "Zanzibar sunset.png",
+      "sha256": "5ee1d5dfdba8d85e7cdbe8f6ce55af501614a5480dbd433de8256df3f0c8b6e7",
+      "size": 146,
+      "taken_at": "2025-12-22T05:29:38.780996603Z",
+      "thumb": "files/01a29c3a-06f2-7a3b-b11d-721803b4024d/thumb-a3c1acd5.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+    "properties": {
+      "favourite": true
+    },
+    "title": "Zanzibar sunset.png",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.784386614Z",
+    "version": 3
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.286221377Z",
+    "id": "01a29c3a-06ee-72b3-9f65-12583ddb8126",
+    "locked": true,
+    "metadata": {},
+    "parent_id": "01a29c3a-06cd-7155-aaec-849429a03632",
+    "properties": {},
+    "title": "Zanzibar album",
+    "type": "file_folder",
+    "updated_at": "2026-12-22T05:29:38.783852474Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.275832232Z",
+    "id": "01a29c3a-06e3-760d-b979-03d025ae8a4c",
+    "locked": true,
+    "metadata": {
+      "indexed": true,
+      "key": "files/01a29c3a-06e3-760d-b979-03d025ae8a4c/original.txt",
+      "kind": "text",
+      "mime": "text/plain",
+      "original_name": "Zanzibar passport.txt",
+      "sha256": "6c629f395162a575921fa724bd561becf178fbc26c494fda247dea950ca4233d",
+      "size": 29
+    },
+    "parent_id": "01a29c3a-06d7-701c-b16f-8672f4ab64ed",
+    "properties": {},
+    "title": "Zanzibar passport.txt",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.783294374Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.335239387Z",
+    "id": "01a29c3a-071f-738b-b5b3-c96067970f3a",
+    "metadata": {},
+    "properties": {
+      "all_day": true,
+      "end_date": "2026-12-22",
+      "repeat": "weekly",
+      "repeat_every": 1,
+      "start_date": "2026-12-22"
+    },
+    "title": "Party",
+    "type": "event",
+    "updated_at": "2026-12-22T05:29:38.335239387Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.332303816Z",
+    "id": "01a29c3a-071c-7470-adec-619846bca66d",
+    "metadata": {},
+    "properties": {
+      "due_date": "2026-12-22",
+      "due_time": "09:00",
+      "repeat": "daily",
+      "repeat_every": 1
+    },
+    "title": "Dentist",
+    "type": "task",
+    "updated_at": "2026-12-22T05:29:38.332303816Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.327093924Z",
+    "id": "01a29c3a-0717-7114-9d7d-591347d1d92b",
+    "metadata": {},
+    "properties": {
+      "album": "01a29c3a-0714-7e98-876e-c176c219a503",
+      "artist": "01a29c3a-0713-7e31-a87c-5dfefb86ee11",
+      "duration": 100,
+      "file": "01a29c3a-06e9-7891-8c19-6149f18f423e"
+    },
+    "title": "Zanzibar tape",
+    "type": "track",
+    "updated_at": "2026-12-22T05:29:38.327093924Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.326223993Z",
+    "id": "01a29c3a-0716-7326-b07f-9d15cdca223b",
+    "metadata": {},
+    "properties": {
+      "album": "01a29c3a-0714-7e98-876e-c176c219a503",
+      "artist": "01a29c3a-0713-7e31-a87c-5dfefb86ee11",
+      "duration": 100
+    },
+    "title": "Chest Fever",
+    "type": "track",
+    "updated_at": "2026-12-22T05:29:38.326223993Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.324973823Z",
+    "id": "01a29c3a-0714-7e98-876e-c176c219a503",
+    "metadata": {},
+    "properties": {
+      "artist": "01a29c3a-0713-7521-8e0d-167e4238fdc9"
+    },
+    "title": "Big Pink",
+    "type": "album",
+    "updated_at": "2026-12-22T05:29:38.324973823Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.319802091Z",
+    "id": "01a29c3a-070f-7afe-9df5-3f188a5d072f",
+    "metadata": {
+      "attribution": "Saved from 127.0.0.1.",
+      "provider": "web",
+      "provider_id": "http://127.0.0.1:46347/bees",
+      "reading_minutes": 2,
+      "site": "127.0.0.1",
+      "url": "http://127.0.0.1:46347/bees",
+      "words": 360
+    },
+    "properties": {
+      "status": "want"
+    },
+    "title": "On bees",
+    "type": "article",
+    "updated_at": "2026-12-22T05:29:38.319802091Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.315775509Z",
+    "id": "01a29c3a-070b-7bc7-88b4-7e51924aa3a9",
+    "metadata": {},
+    "properties": {
+      "status": "want"
+    },
+    "title": "Mort",
+    "type": "book",
+    "updated_at": "2026-12-22T05:29:38.315775509Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.315167759Z",
+    "id": "01a29c3a-070b-71ba-be51-faa755995dcd",
+    "metadata": {},
+    "parent_id": "01a29c3a-070a-77fd-b42e-48f8c56d0d0a",
+    "properties": {
+      "done": false,
+      "number": 1,
+      "season": 1
+    },
+    "title": "Zanzibar waggle",
+    "type": "episode",
+    "updated_at": "2026-12-22T05:29:38.315167759Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.313553448Z",
+    "id": "01a29c3a-0709-779e-aa03-31e93b1101ef",
+    "metadata": {
+      "feed_url": "http://127.0.0.1:46347/feed"
+    },
+    "properties": {
+      "status": "in_progress"
+    },
+    "title": "Bees weekly",
+    "type": "podcast",
+    "updated_at": "2026-12-22T05:29:38.313553448Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.302955594Z",
+    "id": "01a29c3a-06fe-7e86-aea8-5457b26fa98d",
+    "metadata": {},
+    "properties": {
+      "kind": "movie"
+    },
+    "title": "Alien saga",
+    "type": "series",
+    "updated_at": "2026-12-22T05:29:38.302955594Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.288199457Z",
+    "id": "01a29c3a-06ef-71c7-8b6a-db9300b3ad58",
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29c3a-06ef-71c7-8b6a-db9300b3ad58/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "wave.png",
+      "sha256": "48003cea42e4c99c0f57d3f579b812b5d76518f1f38c38fc5515f3c942f04391",
+      "size": 144,
+      "taken_at": "2025-12-22T05:29:38.780902193Z",
+      "thumb": "files/01a29c3a-06ef-71c7-8b6a-db9300b3ad58/thumb-18c01664.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+    "properties": {
+      "favourite": true
+    },
+    "title": "wave.png",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.29399941Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.292512739Z",
+    "id": "01a29c3a-06f4-70f1-a893-eb9c2075e2ff",
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29c3a-06f4-70f1-a893-eb9c2075e2ff/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "Zanzibar harbour.png",
+      "sha256": "27308dbb13dea1bd97ab8427a51b96304e0b5af9faa662e9caff327ab35910b4",
+      "size": 147,
+      "taken_at": "2023-12-22T05:29:38.781087843Z",
+      "thumb": "files/01a29c3a-06f4-70f1-a893-eb9c2075e2ff/thumb-5cad2a36.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29c3a-06ee-72b3-9f65-12583ddb8126",
+    "properties": {},
+    "title": "Zanzibar harbour.png",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.292512739Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.289620588Z",
+    "id": "01a29c3a-06f1-7003-aa5c-e0f3358e5f8a",
+    "metadata": {
+      "dhash": "0000000000000000",
+      "height": 32,
+      "indexed": true,
+      "key": "files/01a29c3a-06f1-7003-aa5c-e0f3358e5f8a/original.png",
+      "kind": "image",
+      "mime": "image/png",
+      "original_name": "wave again.png",
+      "sha256": "1f3b6aff58aeb3ee1787d6d5bedec6edf56b31543696d3f1de5e75f26b0a92a2",
+      "size": 145,
+      "thumb": "files/01a29c3a-06f1-7003-aa5c-e0f3358e5f8a/thumb-7cc16624.jpg",
+      "width": 64
+    },
+    "parent_id": "01a29c3a-06cd-7155-aaec-849429a03632",
+    "properties": {},
+    "title": "wave again.png",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.289620588Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.285605656Z",
+    "id": "01a29c3a-06ed-78b1-9074-e16bc86ec949",
+    "metadata": {},
+    "parent_id": "01a29c3a-06cd-7155-aaec-849429a03632",
+    "properties": {},
+    "title": "Beach",
+    "type": "file_folder",
+    "updated_at": "2026-12-22T05:29:38.285605656Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.284744296Z",
+    "id": "01a29c3a-06ec-7528-913e-63caecd51a75",
+    "metadata": {
+      "indexed": true,
+      "key": "files/01a29c3a-06ec-7528-913e-63caecd51a75/original.svg",
+      "kind": "image",
+      "mime": "image/svg+xml",
+      "original_name": "Zanzibar plan.svg",
+      "sha256": "7d5a1d4f3da67b539544f7c658a347088983ccd9965318555c2ff73ab5664d33",
+      "size": 67
+    },
+    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
+    "properties": {},
+    "title": "Zanzibar plan.svg",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.284744296Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.281989485Z",
+    "id": "01a29c3a-06e9-7891-8c19-6149f18f423e",
+    "metadata": {
+      "duration": 0.4,
+      "indexed": true,
+      "key": "files/01a29c3a-06e9-7891-8c19-6149f18f423e/original.wav",
+      "kind": "audio",
+      "mime": "audio/wav",
+      "original_name": "Zanzibar tape.wav",
+      "sha256": "d123b56f89c27fc2f58a3c1b729d799c92870b66f4f57139b03ffe967deea7e4",
+      "size": 6444
+    },
+    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
+    "properties": {},
+    "title": "Zanzibar tape.wav",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.281989485Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.279516704Z",
+    "id": "01a29c3a-06e7-70d7-be5d-1b64cb1c021d",
+    "metadata": {
+      "indexed": true,
+      "key": "files/01a29c3a-06e7-70d7-be5d-1b64cb1c021d/original.pdf",
+      "kind": "pdf",
+      "mime": "application/pdf",
+      "original_name": "Zanzibar deed.pdf",
+      "pages": 2,
+      "sha256": "9342ca7add5161e8e4c88f17b9cf97366b17956229b2fe112293f07328aa7864",
+      "size": 860,
+      "thumb": "files/01a29c3a-06e7-70d7-be5d-1b64cb1c021d/thumb-93c7ca1b.jpg"
+    },
+    "parent_id": "01a29c3a-06d7-7888-a598-6a2c5ce02ba6",
+    "properties": {},
+    "title": "Zanzibar deed.pdf",
+    "type": "file",
+    "updated_at": "2026-12-22T05:29:38.279516704Z",
+    "version": 1
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.258846145Z",
+    "id": "01a29c3a-06d2-7c54-9d7a-672a66df1700",
+    "metadata": {},
+    "parent_id": "01a29c3a-06d1-79ea-bdec-65c2db2b94de",
+    "properties": {
+      "pinned": true
+    },
+    "title": "Packing list",
+    "type": "note",
+    "updated_at": "2026-12-22T05:29:38.261220066Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.255110774Z",
+    "id": "01a29c3a-06cf-71a0-a175-b991dd306cb2",
+    "locked": true,
+    "metadata": {},
+    "properties": {
+      "pinned": true
+    },
+    "title": "Zanzibar diary",
+    "type": "note",
+    "updated_at": "2026-12-22T05:29:38.260521716Z",
+    "version": 2
+  },
+  {
+    "created_at": "2026-12-22T05:29:38.253092543Z",
+    "id": "01a29c3a-06cd-7155-aaec-849429a03632",
+    "metadata": {
+      "builtin": "photos"
+    },
+    "properties": {},
+    "title": "Photos",
+    "type": "file_folder",
+    "updated_at": "2026-12-22T05:29:38.253092543Z",
+    "version": 1
+  }
+]

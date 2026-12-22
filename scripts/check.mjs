@@ -37,6 +37,7 @@ const groups = {
     build: { in: web, run: `vite build --outDir "${root}/.local/check/web"` },
   },
   android: {
+    schema: { in: root, run: "node scripts/gen-kotlin.mjs --check", fix: fixApi },
     gradle: { in: android, run: "./gradlew --console=plain ktfmtCheck :app:assembleDebug :app:lintDebug :app:testDebugUnitTest" },
   },
 }

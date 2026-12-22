@@ -75,11 +75,17 @@ import androidx.compose.ui.unit.dp
 import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.ApiException
+import app.arza.data.CompleteTaskRequest
 import app.arza.data.Edit
-import app.arza.data.EntityDetail
-import app.arza.data.EntitySummary
+import app.arza.data.EventEntity
+import app.arza.data.NewEvent
+import app.arza.data.Priority
+import app.arza.data.Repeat
 import app.arza.data.SyncState
+import app.arza.data.TaskEntity
+import app.arza.data.taskChange
 import app.arza.data.userMessage
+import app.arza.data.with
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -88,19 +94,16 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 private val en = Locale.ENGLISH
 
-suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean, due: String = ""): EntityDetail? = runCatching {
-    app.api.completeTask(id, done, due)
+suspend fun completeTaskAndTell(app: ArzaApp, id: String, done: Boolean, due: String? = null): TaskEntity? = runCatching {
+    app.api.completeTask(id, CompleteTaskRequest(done = done, dueDate = due))
 }
     .onSuccess { e ->
-        val next = e.properties.str("due_date")
-        if (done && !e.properties.bool("done") && next.isNotBlank()) app.notify("Done. Next: ${dueLabel(next)}")
+        val next = e.properties.dueDate
+        if (done && !e.properties.done && next != null) app.notify("Done. Next: ${dueLabel(next)}")
     }
     .onFailure { app.notify(it.userMessage()) }
     .getOrNull()
@@ -114,7 +117,7 @@ fun ScheduleTab(refreshSignal: Int) {
     val today = remember(refreshSignal) { LocalDate.now() }
     val weekDays = remember(today) { List(7) { today.plusDays(it.toLong()) } }
 
-    var tasks by remember { mutableStateOf<List<EntitySummary>?>(null) }
+    var tasks by remember { mutableStateOf<List<TaskEntity>?>(null) }
     var events by remember { mutableStateOf<List<CalEvent>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var view by rememberSaveable { mutableStateOf("upcoming") }
@@ -127,9 +130,9 @@ fun ScheduleTab(refreshSignal: Int) {
     LaunchedEffect(refreshSignal, reloads) {
         val tz = ZoneId.systemDefault()
         runCatching {
-            val t = app.api.listAll("task")
-            val s = app.api.schedule(today.toString(), today.plusDays(30).toString(), tz.id)
-            t to s.filter { it.kind == "event" }.mapNotNull { toCalEvent(it, tz) }
+            val t = app.api.listAll<TaskEntity>()
+            val s = app.api.listSchedule(from = today.toString(), to = today.plusDays(30).toString(), tz = tz.id)
+            t to s.mapNotNull { at -> (at.item as? EventEntity)?.let { toCalEvent(it, at, tz) } }
         }
             .onSuccess { (t, e) ->
                 tasks = t
@@ -157,9 +160,9 @@ fun ScheduleTab(refreshSignal: Int) {
             weekDays.associateWith { d -> events.count { onDay(it, d) } + openTasks.mapNotNull(::taskEvent).count { onDay(it, d) } }
         }
 
-    fun toggle(t: EntitySummary, done: Boolean) {
+    fun toggle(t: TaskEntity, done: Boolean) {
         scope.launch {
-            completeTaskAndTell(app, t.id, done, t.properties.str("due_date"))
+            completeTaskAndTell(app, t.id, done, t.properties.dueDate)
             reloads++
         }
     }
@@ -407,13 +410,7 @@ private fun QuickAddTask(onAdded: () -> Unit) {
         if (p.title.isBlank() || busy) return
         busy = true
         scope.launch {
-            val props =
-                JsonObject(
-                    p.properties +
-                        if (p.properties.str("due_time").isNotBlank()) buildJsonObject { put("time_zone", ZoneId.systemDefault().id) }
-                        else JsonObject(emptyMap())
-                )
-            runCatching { app.api.createEntity("task", p.title, properties = props) }
+            runCatching { app.api.createEntity(p) }
                 .onSuccess {
                     text = ""
                     onAdded()
@@ -436,19 +433,15 @@ private fun QuickAddTask(onAdded: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
         )
         val p = parsed?.properties
-        if (
-            parsed != null &&
-                p != null &&
-                (p.str("due_date").isNotBlank() || p.str("priority").isNotBlank() || p.str("repeat").isNotBlank())
-        ) {
+        if (p != null && (p.dueDate != null || p.priority != null)) {
             Row(
                 modifier = Modifier.padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (p.str("due_date").isNotBlank()) Hint(Icons.Default.CalendarToday, dueLabel(p.str("due_date"), p.str("due_time")))
-                if (p.str("priority").isNotBlank()) Hint(Icons.Default.Flag, p.str("priority"))
-                if (p.str("repeat").isNotBlank()) Hint(Icons.Default.Repeat, repeatLabel(p))
+                p.dueDate?.let { Hint(Icons.Default.CalendarToday, dueLabel(it, p.dueTime)) }
+                p.priority?.let { Hint(Icons.Default.Flag, it.value) }
+                if (p.repeat != null) Hint(Icons.Default.Repeat, repeatLabel(p.repeat, p.repeatEvery))
                 Text(
                     "→ “${parsed.title}”",
                     style = MaterialTheme.typography.labelSmall,
@@ -475,15 +468,14 @@ private fun Hint(icon: androidx.compose.ui.graphics.vector.ImageVector, text: St
 }
 
 @Composable
-fun TaskCheck(done: Boolean, priority: String, repeating: Boolean, onToggle: () -> Unit) {
+fun TaskCheck(done: Boolean, priority: Priority?, repeating: Boolean, onToggle: () -> Unit) {
     val colors = LocalArzaColors.current
     val ring =
-        when {
-            done -> colors.mutedText
-            priority == "high" -> colors.rubric
-            priority == "medium" -> colors.ochre
-            priority == "low" -> colors.azurite
-            else -> colors.mutedText
+        when (priority.takeUnless { done }) {
+            Priority.High -> colors.rubric
+            Priority.Medium -> colors.ochre
+            Priority.Low -> colors.azurite
+            null -> colors.mutedText
         }
     Box(
         modifier =
@@ -506,17 +498,16 @@ fun TaskCheck(done: Boolean, priority: String, repeating: Boolean, onToggle: () 
 }
 
 @Composable
-private fun TaskRow(task: EntitySummary, today: LocalDate, showDue: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
+private fun TaskRow(task: TaskEntity, today: LocalDate, showDue: Boolean, onToggle: () -> Unit, onOpen: () -> Unit) {
     val colors = LocalArzaColors.current
     val p = task.properties
-    val done = p.bool("done")
-    val due = p.str("due_date")
-    val overdue = !done && due.isNotBlank() && due < today.toString()
+    val done = p.done
+    val overdue = !done && p.dueDate != null && p.dueDate < today.toString()
     Row(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen).padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TaskCheck(done = done, priority = p.str("priority"), repeating = p.str("repeat").isNotBlank(), onToggle = onToggle)
+        TaskCheck(done = done, priority = p.priority, repeating = p.repeat != null, onToggle = onToggle)
         Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(
                 task.title.ifBlank { "Untitled task" },
@@ -529,12 +520,11 @@ private fun TaskRow(task: EntitySummary, today: LocalDate, showDue: Boolean, onT
                 overflow = TextOverflow.Ellipsis,
             )
             val meta = buildList {
-                if (showDue && due.isNotBlank()) add(dueLabel(due, p.str("due_time"), today) to overdue)
-                if (!showDue && p.str("due_time").isNotBlank()) add(p.str("due_time") to false)
-                if (done && p.str("completed_at").isNotBlank())
-                    add("Done ${dueLabel(localDay(p.str("completed_at")), today = today)}" to false)
+                if (showDue && p.dueDate != null) add(dueLabel(p.dueDate, p.dueTime, today) to overdue)
+                if (!showDue && p.dueTime != null) add(p.dueTime to false)
+                if (done && p.completedAt != null) add("Done ${dueLabel(localDay(p.completedAt), today = today)}" to false)
             }
-            val repeat = repeatLabel(p)
+            val repeat = repeatLabel(p.repeat, p.repeatEvery)
             if (meta.isNotEmpty() || repeat.isNotBlank()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     meta.forEach { (t, red) ->
@@ -679,7 +669,7 @@ private fun TaskSheet(id: String, onClose: () -> Unit) {
     var reloads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(id, reloads) {
-        runCatching { app.api.getEntity(id) }
+        runCatching { app.api.getItem(id) }
             .onSuccess { e ->
                 sync.open(e)
                 title = sync.pending?.title ?: e.title
@@ -715,7 +705,7 @@ private fun TaskSheet(id: String, onClose: () -> Unit) {
         app.scope.launch { sync.flush() }
     }
 
-    val t = task
+    val t = task as? TaskEntity
     Column(
         modifier =
             Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -756,13 +746,10 @@ private fun TaskSheet(id: String, onClose: () -> Unit) {
             )
         }
         (state as? SyncState.Failed)?.let { f -> InlineNotice("Not saved: ${f.message}") { app.scope.launch { sync.flush() } } }
-        val p =
-            JsonObject(t.properties + sync.pending?.properties.orEmpty()).let { merged ->
-                JsonObject(merged.filterValues { it != JsonNull })
-            }
-        val done = p.bool("done")
+        val p = t.with(sync.pending?.properties).properties
+        val done = p.done
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TaskCheck(done = done, priority = p.str("priority"), repeating = p.str("repeat").isNotBlank()) {
+            TaskCheck(done = done, priority = p.priority, repeating = p.repeat != null) {
                 app.scope.launch { if (sync.flush()) completeTaskAndTell(app, t.id, !done)?.let(sync::adopt) }
             }
             OutlinedTextField(
@@ -785,72 +772,67 @@ private fun TaskSheet(id: String, onClose: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             DateField(
                 label = "Date",
-                value = p.str("due_date"),
+                value = p.dueDate,
                 placeholder = "No date",
-                clearable = true,
-                onChange = { v ->
+                onChange = { set(taskChange { dueDate = it }) },
+                onClear = {
                     set(
-                        if (v.isBlank())
-                            buildJsonObject {
-                                put("due_date", JsonNull)
-                                put("due_time", JsonNull)
-                                put("repeat", JsonNull)
-                            }
-                        else buildJsonObject { put("due_date", v) }
+                        taskChange {
+                            dueDate = null
+                            dueTime = null
+                            repeat = null
+                        }
                     )
                 },
                 modifier = Modifier.weight(1f),
             )
-            if (p.str("due_date").isNotBlank()) {
+            if (p.dueDate != null) {
                 TimeField(
                     label = "Remind at",
-                    value = p.str("due_time"),
+                    value = p.dueTime,
                     placeholder = "No time",
-                    clearable = true,
-                    onChange = { v ->
+                    onChange = {
                         set(
-                            buildJsonObject {
-                                if (v.isBlank()) put("due_time", JsonNull)
-                                else {
-                                    put("due_time", v)
-                                    put("time_zone", ZoneId.systemDefault().id)
-                                }
+                            taskChange {
+                                dueTime = it
+                                timeZone = ZoneId.systemDefault().id
                             }
                         )
                     },
+                    onClear = { set(taskChange { dueTime = null }) },
                     modifier = Modifier.weight(1f),
                 )
             }
         }
-        if (p.str("due_date").isBlank()) {
+        if (p.dueDate == null) {
             val now = LocalDate.now()
             ChoiceRow(
                 options =
                     listOf(now.toString() to "Today", now.plusDays(1).toString() to "Tomorrow", nextWeek(now).toString() to "Next week"),
-                selected = "",
-                onSelect = { set(buildJsonObject { put("due_date", it) }) },
+                selected = null,
+                onSelect = { set(taskChange { dueDate = it }) },
             )
         }
 
         FieldLabel("Priority")
         ChoiceRow(
-            options = listOf("" to "None", "low" to "Low", "medium" to "Medium", "high" to "High"),
-            selected = p.str("priority"),
-            onSelect = { v -> set(buildJsonObject { if (v.isBlank()) put("priority", JsonNull) else put("priority", v) }) },
+            options = listOf(null to "None", Priority.Low to "Low", Priority.Medium to "Medium", Priority.High to "High"),
+            selected = p.priority,
+            onSelect = { v -> set(taskChange { priority = v }) },
         )
 
         FieldLabel("Repeat")
-        if (p.str("due_date").isBlank()) {
+        if (p.dueDate == null) {
             Text("Set a due date first", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
         } else {
             RepeatEditor(
-                repeat = p.str("repeat"),
-                every = p.intVal("repeat_every").takeIf { it > 0 } ?: 1,
-                until = p.str("repeat_until"),
+                repeat = p.repeat,
+                every = p.repeatEvery ?: 1,
+                until = p.repeatUntil,
                 never = "Never",
-                onRepeat = { v -> set(buildJsonObject { if (v.isBlank()) put("repeat", JsonNull) else put("repeat", v) }) },
-                onEvery = { n -> set(buildJsonObject { put("repeat_every", n) }) },
-                onUntil = { v -> set(buildJsonObject { if (v.isBlank()) put("repeat_until", JsonNull) else put("repeat_until", v) }) },
+                onRepeat = { v -> set(taskChange { repeat = v }) },
+                onEvery = { n -> set(taskChange { repeatEvery = n }) },
+                onUntil = { v -> set(taskChange { repeatUntil = v }) },
             )
         }
 
@@ -865,8 +847,8 @@ private fun TaskSheet(id: String, onClose: () -> Unit) {
             minLines = 3,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (done && p.str("completed_at").isNotBlank()) {
-            val at = runCatching { OffsetDateTime.parse(p.str("completed_at")).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
+        if (done && p.completedAt != null) {
+            val at = runCatching { OffsetDateTime.parse(p.completedAt).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull()
             if (at != null) {
                 Text(
                     "Completed ${at.format(DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", en))}",
@@ -885,41 +867,40 @@ private fun FieldLabel(text: String) {
 
 @Composable
 private fun RepeatEditor(
-    repeat: String,
+    repeat: Repeat?,
     every: Int,
-    until: String,
+    until: String?,
     never: String,
-    onRepeat: (String) -> Unit,
+    onRepeat: (Repeat?) -> Unit,
     onEvery: (Int) -> Unit,
-    onUntil: (String) -> Unit,
+    onUntil: (String?) -> Unit,
 ) {
     val colors = LocalArzaColors.current
-    val units = mapOf("daily" to "day", "weekly" to "week", "monthly" to "month", "yearly" to "year")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
                 ChoiceRow(
-                    options = listOf("" to never, "daily" to "Daily", "weekly" to "Weekly", "monthly" to "Monthly", "yearly" to "Yearly"),
+                    options = listOf(null to never) + Repeat.entries.map { it to it.name },
                     selected = repeat,
                     onSelect = onRepeat,
                 )
             }
         }
-        if (repeat.isNotBlank()) {
+        if (repeat != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Every", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
                 IconButton(enabled = every > 1, onClick = { onEvery(every - 1) }) {
                     Icon(Icons.Default.Remove, contentDescription = "Fewer")
                 }
-                Text("$every ${units[repeat]}${if (every == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium)
+                Text("$every ${repeat.unit}${if (every == 1) "" else "s"}", style = MaterialTheme.typography.bodyMedium)
                 IconButton(enabled = every < 366, onClick = { onEvery(every + 1) }) { Icon(Icons.Default.Add, contentDescription = "More") }
             }
             DateField(
                 label = "Until",
                 value = until,
                 placeholder = "Forever",
-                clearable = true,
                 onChange = onUntil,
+                onClear = { onUntil(null) },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -936,16 +917,17 @@ private fun EventSheet(id: String?, day: LocalDate, onDirty: (Boolean) -> Unit, 
     var form by rememberSaveable(id, stateSaver = eventFormSaver) { mutableStateOf(if (id == null) EventForm.blank(day) else null) }
     var initial by rememberSaveable(id, stateSaver = eventFormSaver) { mutableStateOf(form) }
     LaunchedEffect(form, initial) { onDirty(form != null && form != initial) }
-    var entity by remember { mutableStateOf<EntityDetail?>(null) }
+    var entity by remember { mutableStateOf<EventEntity?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reloads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(id, reloads) {
         if (id == null || sync == null) return@LaunchedEffect
-        runCatching { app.api.getEntity(id) }
+        runCatching { app.api.getItem(id) }
             .onSuccess { e ->
                 sync.open(e)
+                if (e !is EventEntity) return@onSuccess
                 entity = e
                 if (form == null) {
                     form = EventForm.from(e)
@@ -970,10 +952,10 @@ private fun EventSheet(id: String?, day: LocalDate, onDirty: (Boolean) -> Unit, 
         scope.launch {
             runCatching {
                 if (sync == null) {
-                    app.api.createEntity("event", f.title.trim(), f.notes, properties = f.properties(forCreate = true))
+                    app.api.createEntity(NewEvent(title = f.title.trim(), body = f.notes, properties = f.properties()))
                     true
                 } else {
-                    sync.edit(Edit(title = f.title.trim(), body = f.notes, properties = f.properties()))
+                    sync.edit(Edit(title = f.title.trim(), body = f.notes, properties = f.change()))
                     sync.flush()
                 }
             }
@@ -998,7 +980,7 @@ private fun EventSheet(id: String?, day: LocalDate, onDirty: (Boolean) -> Unit, 
                 "This event was changed somewhere else while you were editing.",
                 onUseTheirs = {
                     sync?.useTheirs(c.theirs)
-                    form = EventForm.from(c.theirs)
+                    form = (c.theirs as? EventEntity)?.let { EventForm.from(it) } ?: form
                     initial = form
                 },
                 onKeepMine = { scope.launch { if (sync?.keepMine(c.theirs) == true) onClose() } },
@@ -1051,7 +1033,7 @@ private fun EventSheet(id: String?, day: LocalDate, onDirty: (Boolean) -> Unit, 
             onEvery = { form = f.copy(repeatEvery = it) },
             onUntil = { form = f.copy(repeatUntil = it) },
         )
-        if (id != null && f.repeat.isNotBlank()) {
+        if (id != null && f.repeat != null) {
             Text(
                 "This is a repeating event; changes apply to every occurrence.",
                 style = MaterialTheme.typography.bodySmall,

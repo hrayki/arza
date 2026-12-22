@@ -60,10 +60,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.arza.ArzaApp
-import app.arza.data.Api
+import app.arza.data.Entity
 import app.arza.data.EntityLinks
-import app.arza.data.EntitySummary
 import app.arza.data.SyncState
+import app.arza.data.TitleStatus
 import coil3.compose.AsyncImage
 import java.io.File
 import java.time.Instant
@@ -74,13 +74,6 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
 
 @Composable
 fun ArzaCard(
@@ -278,7 +271,7 @@ fun ArtworkBox(
 @Composable
 fun EntityLinksCard(
     links: EntityLinks?,
-    onOpenEntity: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (links == null || (links.relations.isEmpty() && links.backlinks.isEmpty())) return
@@ -303,7 +296,7 @@ fun EntityLinksCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                listOf(rel.item.type.replace('_', ' '), rel.label).filter { it.isNotBlank() }.joinToString(" · "),
+                                listOfNotNull(typeWords(rel.item), rel.label).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.mutedText,
                             )
@@ -332,7 +325,7 @@ fun EntityLinksCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(item.type.replace('_', ' '), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+                            Text(typeWords(item), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
                         }
                         Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = colors.subtleText, modifier = Modifier.size(16.dp))
                     }
@@ -345,51 +338,7 @@ fun EntityLinksCard(
     }
 }
 
-fun JsonObject.str(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
-
-fun JsonObject.bool(key: String): Boolean = (this[key] as? JsonPrimitive)?.booleanOrNull ?: false
-
-fun JsonObject.intVal(key: String): Int = (this[key] as? JsonPrimitive)?.intOrNull ?: 0
-
-fun JsonObject.longVal(key: String): Long = (this[key] as? JsonPrimitive)?.longOrNull ?: 0L
-
-fun JsonObject.strList(key: String): List<String> =
-    (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.filter { it.isNotBlank() }.orEmpty()
-
-fun posterUrlFor(metadata: JsonObject, api: Api, large: Boolean = false): String? {
-    val size = if (large) "l" else "s"
-    val alt = if (large) "s" else "l"
-    fun pickCached(src: String?, cache: JsonObject?): String? {
-        if (src.isNullOrBlank()) return null
-        if (cache != null && cache.str("src") == src) {
-            val hit = cache.str(size).ifBlank { cache.str(alt) }
-            if (hit.isNotBlank()) return api.mediaUrl(hit)
-        }
-        return api.mediaUrl(src)
-    }
-    val ed = metadata["edition"] as? JsonObject
-    if (ed != null && ed.str("cover").isNotBlank()) {
-        return pickCached(ed.str("cover"), ed["cover_cache"] as? JsonObject)
-    }
-    val poster = metadata["poster"]
-    if (poster is JsonObject) {
-        val k = poster.str(size).ifBlank { poster.str(alt) }
-        if (k.isNotBlank()) return api.mediaUrl("/media/$k")
-    }
-    if (poster is JsonPrimitive) {
-        pickCached(poster.contentOrNull, metadata["poster_cache"] as? JsonObject)?.let {
-            return it
-        }
-    }
-    val fallback = metadata.str("poster_url").ifBlank { metadata.str("image") }
-    return fallback.takeIf { it.isNotBlank() }?.let { api.mediaUrl(it) }
-}
-
-fun bookPagesFor(metadata: JsonObject): Int {
-    val ed = metadata["edition"] as? JsonObject
-    val edPages = ed?.intVal("pages") ?: 0
-    return if (edPages > 0) edPages else metadata.intVal("pages")
-}
+private fun typeWords(item: Entity): String = item.type?.value.orEmpty().replace('_', ' ')
 
 fun formatDuration(seconds: Double): String {
     val total = seconds.toLong().coerceAtLeast(0L)
@@ -444,14 +393,14 @@ fun formatRelativeTime(iso: String): String {
 }
 
 @Composable
-fun mediaStatusColor(status: String): Color {
+fun mediaStatusColor(status: TitleStatus?): Color {
     val c = LocalArzaColors.current
     return when (status) {
-        "want" -> c.azurite
-        "in_progress" -> c.ochre
-        "done" -> c.earth
-        "dropped" -> c.subtleText
-        else -> c.border
+        TitleStatus.Want -> c.azurite
+        TitleStatus.InProgress -> c.ochre
+        TitleStatus.Done -> c.earth
+        TitleStatus.Dropped -> c.subtleText
+        null -> c.border
     }
 }
 
@@ -461,13 +410,13 @@ suspend fun downloadAndShareFile(
     fileId: String,
     fileName: String,
     mime: String,
-    version: String = "",
+    version: String? = null,
     viewOnly: Boolean = false,
 ) {
     val safeName = fileName.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").ifBlank { "file" }
     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
     val out = File(dir, safeName)
-    app.api.downloadTo(app.api.fileUrl(fileId, "content", version), out)
+    app.api.downloadTo(app.api.contentUrl(fileId, version), out)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", out)
     val safeMime = mime.ifBlank { "*/*" }
     val intent =
@@ -558,19 +507,19 @@ fun InlineNotice(text: String, modifier: Modifier = Modifier, onRetry: (() -> Un
 @Composable
 fun DateField(
     label: String,
-    value: String,
+    value: String?,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    clearable: Boolean = false,
     placeholder: String = "",
+    onClear: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     PickerField(
         label = label,
-        text = value.takeIf { it.isNotBlank() }?.let(::formatLongDate) ?: placeholder,
-        empty = value.isBlank(),
+        text = value?.let(::formatLongDate) ?: placeholder,
+        empty = value == null,
         onOpen = { open = true },
-        onClear = if (clearable && value.isNotBlank()) ({ onChange("") }) else null,
+        onClear = onClear.takeIf { value != null },
         modifier = modifier,
     )
     if (open) {
@@ -599,23 +548,23 @@ fun DateField(
 @Composable
 fun TimeField(
     label: String,
-    value: String,
+    value: String?,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    clearable: Boolean = false,
     placeholder: String = "",
+    onClear: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     PickerField(
         label = label,
-        text = value.ifBlank { placeholder },
-        empty = value.isBlank(),
+        text = value ?: placeholder,
+        empty = value == null,
         onOpen = { open = true },
-        onClear = if (clearable && value.isNotBlank()) ({ onChange("") }) else null,
+        onClear = onClear.takeIf { value != null },
         modifier = modifier,
     )
     if (open) {
-        val parts = value.split(":")
+        val parts = value.orEmpty().split(":")
         val state =
             rememberTimePickerState(
                 initialHour = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: 9,
@@ -679,7 +628,7 @@ fun formatLongDate(iso: String): String = runCatching {
     .getOrDefault(iso)
 
 @Composable
-fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
+fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalArzaColors.current
     val shape = RoundedCornerShape(6.dp)
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

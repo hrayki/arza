@@ -79,9 +79,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.backup.PhotoBackup
-import app.arza.data.EntityDetail
+import app.arza.data.Entity
 import app.arza.data.EntityLinks
-import app.arza.data.EntitySummary
+import app.arza.data.EntityType
+import app.arza.data.FileEntity
+import app.arza.data.FileFolderEntity
+import app.arza.data.FileKind
+import app.arza.data.NewFileFolder
 import app.arza.data.PhotoAlbum
 import app.arza.data.PhotoItem
 import app.arza.data.userMessage
@@ -95,7 +99,7 @@ fun VaultTab(
     refreshSignal: Int,
     onOpenSettings: () -> Unit,
     onOpenViewer: (List<PhotoItem>, Int) -> Unit,
-    onOpenEntitySummary: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.arza
@@ -109,15 +113,15 @@ fun VaultTab(
     var albums by remember { mutableStateOf<List<PhotoAlbum>>(emptyList()) }
     var years by remember { mutableStateOf<List<Int>>(emptyList()) }
     var onThisDay by remember { mutableStateOf<List<PhotoItem>>(emptyList()) }
-    var nextCursor by remember { mutableStateOf("") }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
     var favouritesOnly by rememberSaveable { mutableStateOf(false) }
     var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
     var openAlbum by remember { mutableStateOf<PhotoAlbum?>(null) }
     var loadingPhotos by remember { mutableStateOf(true) }
     var uploading by remember { mutableStateOf(false) }
 
-    var fileFolders by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
-    var files by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var fileFolders by remember { mutableStateOf<List<FileFolderEntity>>(emptyList()) }
+    var files by remember { mutableStateOf<List<FileEntity>>(emptyList()) }
     var currentFolderId by rememberSaveable { mutableStateOf<String?>(null) }
     var photosError by remember { mutableStateOf<String?>(null) }
     var filesError by remember { mutableStateOf<String?>(null) }
@@ -131,11 +135,11 @@ fun VaultTab(
         scope.launch {
             if (reset) loadingPhotos = true
             runCatching {
-                app.api.photos(
+                app.api.listPhotos(
                     albumId = openAlbum?.id,
                     favourite = favouritesOnly,
                     year = selectedYear,
-                    cursor = if (reset) null else nextCursor.ifBlank { null },
+                    cursor = if (reset) null else nextCursor,
                     limit = 90,
                 )
             }
@@ -151,7 +155,7 @@ fun VaultTab(
                 }
                 .onFailure { photosError = it.userMessage() }
             if (reset && openAlbum == null && !favouritesOnly && selectedYear == null) {
-                runCatching { app.api.photosOnThisDay(ZoneId.systemDefault().id) }.onSuccess { onThisDay = it }
+                runCatching { app.api.listPhotosOnThisDay(ZoneId.systemDefault().id) }.onSuccess { onThisDay = it }
             }
             loadingPhotos = false
         }
@@ -160,8 +164,14 @@ fun VaultTab(
     fun loadFiles() {
         scope.launch {
             runCatching {
-                val folders = app.api.listAll("file_folder")
-                folders to app.api.listEntities("file", parentId = currentFolderId, rootOnly = currentFolderId == null, limit = 250)
+                val list =
+                    app.api.listEntities(
+                        type = listOf(EntityType.File),
+                        parentId = currentFolderId,
+                        rootOnly = currentFolderId == null,
+                        limit = 250,
+                    )
+                app.api.listAll<FileFolderEntity>() to list.filterIsInstance<FileEntity>()
             }
                 .onSuccess { (f, list) ->
                     fileFolders = f
@@ -354,7 +364,7 @@ fun VaultTab(
                                                         }
                                             ) {
                                                 AsyncImage(
-                                                    model = app.api.fileUrl(mem.id, "thumb", mem.version),
+                                                    model = app.api.thumbUrl(mem.id, mem.version),
                                                     contentDescription = mem.title,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize(),
@@ -406,7 +416,7 @@ fun VaultTab(
                         }
                     } else {
                         itemsIndexed(photos, key = { _, p -> p.id }) { idx, photo ->
-                            if (idx >= photos.size - 12 && nextCursor.isNotBlank()) {
+                            if (idx >= photos.size - 12 && nextCursor != null) {
                                 LaunchedEffect(nextCursor) { loadPhotos(reset = false) }
                             }
                             Box(
@@ -418,7 +428,7 @@ fun VaultTab(
                                         .clickable { onOpenViewer(photos, idx) }
                             ) {
                                 AsyncImage(
-                                    model = app.api.fileUrl(photo.id, "thumb", photo.version),
+                                    model = app.api.thumbUrl(photo.id, photo.version),
                                     contentDescription = photo.title,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
@@ -431,7 +441,7 @@ fun VaultTab(
                                         modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp),
                                     )
                                 }
-                                if (photo.kind == "video") {
+                                if (photo.kind == FileKind.Video) {
                                     Row(
                                         modifier =
                                             Modifier.align(Alignment.BottomEnd)
@@ -442,9 +452,9 @@ fun VaultTab(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
-                                        if (photo.duration > 0) {
+                                        photo.duration?.let {
                                             Text(
-                                                formatDuration(photo.duration),
+                                                formatDuration(it),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                                 color = Color.White,
                                             )
@@ -498,7 +508,7 @@ fun VaultTab(
                                 onClick = { openAlbum = album },
                                 padding = PaddingValues(0.dp),
                             ) {
-                                val cover = album.coverId?.let { app.api.fileUrl(it, "thumb", album.coverVersion) }
+                                val cover = album.coverId?.let { app.api.thumbUrl(it, album.coverVersion) }
                                 ArtworkBox(
                                     imageUrl = cover,
                                     title = album.title,
@@ -589,7 +599,7 @@ fun VaultTab(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (folder.builtin.isNotBlank()) {
+                                        if (folder.metadata.builtin != null) {
                                             Text("Built-in", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
                                         }
                                     }
@@ -601,14 +611,13 @@ fun VaultTab(
                     if (files.isNotEmpty()) {
                         item(key = "hdr-files") { SectionLabel("Files") }
                         items(files, key = { it.id }) { f ->
-                            val mime = f.metadata.str("mime")
-                            val size = f.metadata.longVal("size")
+                            val mime = f.metadata.mime.orEmpty()
                             val isImg = mime.startsWith("image/")
                             ArzaCard(onClick = { selectedFileId = f.id }, padding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     if (isImg) {
                                         AsyncImage(
-                                            model = app.api.fileUrl(f.id, "thumb", f.version.toString()),
+                                            model = app.api.thumbUrl(f.id, f.version.toString()),
                                             contentDescription = f.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
@@ -640,7 +649,7 @@ fun VaultTab(
                                         val details =
                                             listOfNotNull(
                                                 mime.substringAfter('/').takeIf { it.isNotBlank() }?.uppercase(),
-                                                size.takeIf { it > 0 }?.let(::formatBytes),
+                                                f.metadata.size?.takeIf { it > 0 }?.let(::formatBytes),
                                                 formatRelativeTime(f.updatedAt).takeIf { it.isNotBlank() },
                                             )
                                         Text(
@@ -705,7 +714,7 @@ fun VaultTab(
                         showNewFolderDialog = false
                         scope.launch {
                             val parent = if (isAlbum) photosRootId.ifBlank { null } else currentFolderId
-                            runCatching { app.api.createEntity("file_folder", name, parentId = parent) }
+                            runCatching { app.api.createEntity(NewFileFolder(title = name, parentId = parent)) }
                                 .onSuccess { if (isAlbum) loadPhotos(reset = true) else loadFiles() }
                                 .onFailure { app.notify(it.userMessage()) }
                         }
@@ -734,7 +743,7 @@ fun VaultTab(
                 },
                 onOpenEntity = {
                     selectedFileId = null
-                    onOpenEntitySummary(it)
+                    onOpenEntity(it)
                 },
             )
         }
@@ -746,21 +755,21 @@ fun FileDetailSheet(
     fileId: String,
     onDismiss: () -> Unit,
     onChanged: () -> Unit,
-    onOpenEntity: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var file by remember { mutableStateOf<EntityDetail?>(null) }
+    var file by remember { mutableStateOf<FileEntity?>(null) }
     var links by remember { mutableStateOf<EntityLinks?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
 
     LaunchedEffect(fileId) {
-        runCatching { app.api.getEntity(fileId) }.onSuccess { file = it }
-        runCatching { app.api.entityLinks(fileId) }.onSuccess { links = it }
+        runCatching { app.api.getItem(fileId) }.onSuccess { file = it as? FileEntity }
+        runCatching { app.api.getEntityLinks(fileId) }.onSuccess { links = it }
     }
 
     val f = file
@@ -774,18 +783,17 @@ fun FileDetailSheet(
             }
             return
         }
-        val mime = f.metadata.str("mime")
-        val size = f.metadata.longVal("size")
+        val mime = f.metadata.mime.orEmpty()
         val isImg = mime.startsWith("image/")
         Text(f.title, style = MaterialTheme.typography.titleLarge)
         Text(
-            listOfNotNull(mime.takeIf { it.isNotBlank() }, size.takeIf { it > 0 }?.let(::formatBytes)).joinToString(" · "),
+            listOfNotNull(f.metadata.mime, f.metadata.size?.takeIf { it > 0 }?.let(::formatBytes)).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = colors.mutedText,
         )
         if (isImg) {
             AsyncImage(
-                model = app.api.fileUrl(f.id, "preview", f.version.toString()),
+                model = app.api.previewUrl(f.id, f.version.toString()),
                 contentDescription = f.title,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceRaised),

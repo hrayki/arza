@@ -1,0 +1,52 @@
+{
+  "backlinks": [],
+  "relations": [
+    {
+      "direction": "in",
+      "item": {
+        "created_at": "2026-12-22T05:29:38.267350509Z",
+        "id": "01a29c3a-06da-78fe-8dff-7dccb23edc25",
+        "metadata": {
+          "indexed": true,
+          "key": "files/01a29c3a-06da-78fe-8dff-7dccb23edc25/original.txt",
+          "kind": "text",
+          "mime": "text/plain",
+          "original_name": "map.txt",
+          "sha256": "4c8fef6e07891fc3ae53e6f6c25d34aa31cb9ac7fd76c0a3c1947f1eceb5c887",
+          "size": 31
+        },
+        "parent_id": "01a29c3a-06d7-701c-b16f-8672f4ab64ed",
+        "properties": {},
+        "title": "map.txt",
+        "type": "file",
+        "updated_at": "2026-12-22T05:29:38.267350509Z",
+        "version": 1
+      },
+      "label": "reading map"
+    },
+    {
+      "direction": "in",
+      "item": {
+        "created_at": "2026-12-22T05:29:38.275832232Z",
+        "id": "01a29c3a-06e3-760d-b979-03d025ae8a4c",
+        "locked": true,
+        "metadata": {
+          "indexed": true,
+          "key": "files/01a29c3a-06e3-760d-b979-03d025ae8a4c/original.txt",
+          "kind": "text",
+          "mime": "text/plain",
+          "original_name": "Zanzibar passport.txt",
+          "sha256": "6c629f395162a575921fa724bd561becf178fbc26c494fda247dea950ca4233d",
+          "size": 29
+        },
+        "parent_id": "01a29c3a-06d7-701c-b16f-8672f4ab64ed",
+        "properties": {},
+        "title": "Zanzibar passport.txt",
+        "type": "file",
+        "updated_at": "2026-12-22T05:29:38.783294374Z",
+        "version": 2
+      },
+      "label": "zanzibar proof"
+    }
+  ]
+}

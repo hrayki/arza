@@ -66,38 +66,56 @@ import androidx.compose.ui.unit.dp
 import app.arza.BuildConfig
 import app.arza.arza
 import app.arza.backup.PhotoBackup
-import app.arza.data.ActivityEntry
-import app.arza.data.AppNotification
-import app.arza.data.EntitySummary
+import app.arza.data.Action
+import app.arza.data.Activity
+import app.arza.data.ActorKind
+import app.arza.data.AddTitleRequest
+import app.arza.data.Entity
+import app.arza.data.EntityType
+import app.arza.data.NewNote
+import app.arza.data.NewTask
+import app.arza.data.Notification
+import app.arza.data.ReadNotificationsRequest
 import app.arza.data.SessionInfo
 import app.arza.data.SharedContent
+import app.arza.data.Subject
+import app.arza.data.TaskProperties
+import app.arza.data.TitleKind
+import app.arza.data.asA
 import app.arza.data.userMessage
 import app.arza.push.Shade
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
-private val activityVerbs =
-    mapOf(
-        "created" to "added",
-        "updated" to "changed",
-        "deleted" to "deleted",
-        "linked" to "linked",
-        "unlinked" to "unlinked",
-        "fetched" to "fetched",
-    )
+private fun activityVerb(action: Action?): String =
+    when (action) {
+        Action.Created -> "added"
+        Action.Updated,
+        null -> "changed"
+        Action.Deleted -> "deleted"
+        Action.Linked -> "linked"
+        Action.Unlinked -> "unlinked"
+        Action.Fetched -> "fetched"
+        Action.Shared -> "shared"
+        Action.Requested -> "requested"
+        Action.Downloaded -> "downloaded"
+        Action.Started -> "started"
+    }
+
+private fun subjectName(subject: Subject?): String =
+    when (subject) {
+        Subject.Settings -> "setting"
+        Subject.Address -> "address"
+        Subject.Update -> "update"
+        else -> typeName(subject?.asA<EntityType>()).lowercase()
+    }
 
 @Composable
 fun SearchAndActivityScreen(
     onBack: () -> Unit,
-    onOpenEntitySummary: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
     onOpenEntityId: (String) -> Unit,
 ) {
     val app = LocalContext.current.arza
@@ -105,15 +123,15 @@ fun SearchAndActivityScreen(
     val colors = LocalArzaColors.current
 
     var query by rememberSaveable { mutableStateOf("") }
-    var typeFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var hits by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var typeFilter by rememberSaveable { mutableStateOf<EntityType?>(null) }
+    var hits by remember { mutableStateOf<List<Entity>>(emptyList()) }
     var searched by remember { mutableStateOf<String?>(null) }
     var searchError by remember { mutableStateOf<String?>(null) }
     var searches by remember { mutableIntStateOf(0) }
-    var activity by remember { mutableStateOf<List<ActivityEntry>>(emptyList()) }
+    var activity by remember { mutableStateOf<List<Activity>>(emptyList()) }
 
     fun reloadActivity() {
-        scope.launch { runCatching { app.api.activity() }.onSuccess { activity = it } }
+        scope.launch { runCatching { app.api.listActivity() }.onSuccess { activity = it } }
     }
 
     LaunchedEffect(Unit) { reloadActivity() }
@@ -127,7 +145,7 @@ fun SearchAndActivityScreen(
             return@LaunchedEffect
         }
         delay(220)
-        runCatching { app.api.search(q, type = typeFilter) }
+        runCatching { app.api.searchEntities(q = q, type = typeFilter?.let(::listOf), limit = 30) }
             .onSuccess {
                 hits = it
                 searched = "$q|$typeFilter"
@@ -154,12 +172,12 @@ fun SearchAndActivityScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                             null to "All",
-                            "note" to "Notes",
-                            "task" to "Tasks",
-                            "book" to "Books",
-                            "movie" to "Movies",
-                            "show" to "Shows",
-                            "file" to "Files",
+                            EntityType.Note to "Notes",
+                            EntityType.Task to "Tasks",
+                            EntityType.Book to "Books",
+                            EntityType.Movie to "Movies",
+                            EntityType.Show to "Shows",
+                            EntityType.File to "Files",
                         )
                         .forEach { (t, lbl) ->
                             item(key = lbl) { FilterChip(selected = typeFilter == t, onClick = { typeFilter = t }, label = { Text(lbl) }) }
@@ -185,7 +203,7 @@ fun SearchAndActivityScreen(
                         }
                     } else {
                         items(hits, key = { it.id }) { h ->
-                            ArzaCard(onClick = { onOpenEntitySummary(h) }) {
+                            ArzaCard(onClick = { onOpenEntity(h) }) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -198,9 +216,9 @@ fun SearchAndActivityScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        if (h.snippet.isNotBlank()) {
+                                        h.snippet?.let { snippet ->
                                             Text(
-                                                h.snippet.replace('\n', ' '),
+                                                snippet.replace("**", "").replace('\n', ' '),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = colors.mutedText,
                                                 maxLines = 2,
@@ -217,15 +235,11 @@ fun SearchAndActivityScreen(
                 } else {
                     item { SectionLabel("Recent activity") }
                     items(activity, key = { it.id }) { a ->
-                        val type = a.changes["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val title = a.changes["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Untitled"
-                        val who = if (a.actorKind == "user") "You" else a.actorLabel.ifBlank { "An app" }
-                        val gone = if (a.action == "deleted") a.undoneAt == null else a.action == "created" && a.undoneAt != null
-                        val setting = type == "settings"
-                        val undoable = a.entityId != null || setting
-                        val line =
-                            if (setting) "$who changed this setting"
-                            else "$who ${activityVerbs[a.action] ?: a.action} this ${typeName(type).lowercase()}"
+                        val title = a.changes.title?.takeIf { it.isNotBlank() } ?: "Untitled"
+                        val who = if (a.actorKind == ActorKind.User) "You" else a.actorLabel.ifBlank { "An app" }
+                        val gone = if (a.action == Action.Deleted) a.undoneAt == null else a.action == Action.Created && a.undoneAt != null
+                        val undoable = a.entityId != null || a.changes.type == Subject.Settings
+                        val line = "$who ${activityVerb(a.action)} this ${subjectName(a.changes.type)}"
                         ArzaCard(
                             onClick = a.entityId?.takeIf { !gone }?.let { id -> { onOpenEntityId(id) } },
                             padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
@@ -235,7 +249,7 @@ fun SearchAndActivityScreen(
                                     Text(
                                         title,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = if (a.action == "fetched") Int.MAX_VALUE else 2,
+                                        maxLines = if (a.action == Action.Fetched) Int.MAX_VALUE else 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
@@ -256,7 +270,7 @@ fun SearchAndActivityScreen(
                                             onClick = {
                                                 scope.launch {
                                                     runCatching { app.api.undoActivity(a.id) }
-                                                        .onSuccess { app.notify(if (a.action == "deleted") "Restored" else "Undone") }
+                                                        .onSuccess { app.notify(if (a.action == Action.Deleted) "Restored" else "Undone") }
                                                         .onFailure { app.notify(it.userMessage()) }
                                                     reloadActivity()
                                                 }
@@ -265,7 +279,7 @@ fun SearchAndActivityScreen(
                                             Icon(Icons.AutoMirrored.Filled.Undo, null, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text(
-                                                if (a.action == "deleted") "Restore" else "Undo",
+                                                if (a.action == Action.Deleted) "Restore" else "Undo",
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
                                         }
@@ -281,9 +295,9 @@ fun SearchAndActivityScreen(
 
 @Composable
 fun NotificationsSheet(
-    notifications: List<AppNotification>,
+    notifications: List<Notification>,
     onMarkAllRead: () -> Unit,
-    onTapNotification: (AppNotification) -> Unit,
+    onTapNotification: (Notification) -> Unit,
 ) {
     val colors = LocalArzaColors.current
     val unreadCount = notifications.count { it.readAt == null }
@@ -366,7 +380,7 @@ fun QuickCaptureSheet(
             if (uris.isEmpty()) return@rememberLauncherForActivityResult
             busy = true
             scope.launch {
-                val photosFolder = runCatching { app.api.photos(limit = 1).rootId }.getOrNull()?.takeIf { it.isNotBlank() }
+                val photosFolder = runCatching { app.api.listPhotos(limit = 1).rootId }.getOrNull()?.takeIf { it.isNotBlank() }
                 val failed = uris.count { u -> runCatching { app.api.uploadUri(context, u, photosFolder) }.isFailure }
                 busy = false
                 if (failed > 0) app.notify("$failed of ${uris.size} couldn't be uploaded")
@@ -439,7 +453,7 @@ fun QuickCaptureSheet(
                         busy = true
                         scope.launch {
                             runCatching {
-                                app.api.createEntity("note", text.trim().ifBlank { "Quick note" }, secondary)
+                                app.api.createEntity(NewNote(title = text.trim().ifBlank { "Quick note" }, body = secondary))
                             }
                                 .onSuccess { onCreatedNote(it.id) }
                                 .onFailure { error = it.userMessage() }
@@ -462,9 +476,9 @@ fun QuickCaptureSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 val p = parsed?.properties
-                if (p != null && p.str("due_date").isNotBlank()) {
+                if (p?.dueDate != null) {
                     Text(
-                        listOf(dueLabel(p.str("due_date"), p.str("due_time")), repeatLabel(p))
+                        listOf(dueLabel(p.dueDate, p.dueTime), repeatLabel(p.repeat, p.repeatEvery))
                             .filter { it.isNotBlank() }
                             .joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
@@ -479,12 +493,7 @@ fun QuickCaptureSheet(
                         val task = parsed ?: return@Button
                         busy = true
                         scope.launch {
-                            val props =
-                                if (task.properties.str("due_time").isBlank()) task.properties
-                                else JsonObject(task.properties + ("time_zone" to JsonPrimitive(ZoneId.systemDefault().id)))
-                            runCatching { app.api.createEntity("task", task.title, properties = props) }
-                                .onSuccess { onDone() }
-                                .onFailure { error = it.userMessage() }
+                            runCatching { app.api.createEntity(task) }.onSuccess { onDone() }.onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -509,7 +518,7 @@ fun QuickCaptureSheet(
                     onClick = {
                         busy = true
                         scope.launch {
-                            runCatching { app.api.addTitle("article", text.trim()) }
+                            runCatching { app.api.addTitle(AddTitleRequest(kind = TitleKind.Article, providerId = text.trim())) }
                                 .onSuccess { onDone() }
                                 .onFailure { error = it.userMessage() }
                             busy = false
@@ -574,7 +583,7 @@ fun ShareIntakeSheet(
                             busy = true
                             scope.launch {
                                 runCatching {
-                                    val photosId = app.api.photos(limit = 1).rootId.takeIf { it.isNotBlank() }
+                                    val photosId = app.api.listPhotos(limit = 1).rootId.takeIf { it.isNotBlank() }
                                     for (u in shared.uris) app.api.uploadUri(context, u, photosId)
                                 }
                                     .onSuccess { onDone() }
@@ -632,7 +641,7 @@ fun ShareIntakeSheet(
                     onClick = {
                         busy = true
                         scope.launch {
-                            runCatching { app.api.addTitle("article", shared.url) }
+                            runCatching { app.api.addTitle(AddTitleRequest(kind = TitleKind.Article, providerId = shared.url)) }
                                 .onSuccess { onDone() }
                                 .onFailure { error = it.userMessage() }
                             busy = false
@@ -650,7 +659,7 @@ fun ShareIntakeSheet(
                         busy = true
                         scope.launch {
                             val body = listOfNotNull(shared.url, shared.text.takeIf { it.isNotBlank() }).joinToString("\n\n")
-                            runCatching { app.api.createEntity("note", title.trim().ifBlank { "Note" }, body) }
+                            runCatching { app.api.createEntity(NewNote(title = title.trim().ifBlank { "Note" }, body = body)) }
                                 .onSuccess { onDone() }
                                 .onFailure { error = it.userMessage() }
                             busy = false
@@ -665,15 +674,9 @@ fun ShareIntakeSheet(
                     onClick = {
                         busy = true
                         scope.launch {
-                            val props = buildJsonObject {
-                                put("due_date", LocalDate.now().toString())
-                                put("time_zone", ZoneId.systemDefault().id)
-                            }
-                            runCatching {
-                                app.api.createEntity("task", title.trim().ifBlank { "Task" }, shared.url, properties = props)
-                            }
-                                .onSuccess { onDone() }
-                                .onFailure { error = it.userMessage() }
+                            val today = TaskProperties(dueDate = LocalDate.now().toString(), timeZone = ZoneId.systemDefault().id)
+                            val task = NewTask(title = title.trim().ifBlank { "Task" }, body = shared.url, properties = today)
+                            runCatching { app.api.createEntity(task) }.onSuccess { onDone() }.onFailure { error = it.userMessage() }
                             busy = false
                         }
                     },
@@ -870,6 +873,6 @@ fun SettingsScreen(onBack: () -> Unit) {
 }
 
 suspend fun markAllReadAndSync(app: app.arza.ArzaApp) {
-    runCatching { app.api.markNotificationsRead() }
+    runCatching { app.api.readNotifications(ReadNotificationsRequest()) }
     runCatching { Shade.sync(app, post = false) }
 }

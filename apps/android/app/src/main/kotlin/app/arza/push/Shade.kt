@@ -14,7 +14,8 @@ import androidx.core.content.edit
 import app.arza.ArzaApp
 import app.arza.MainActivity
 import app.arza.R
-import app.arza.data.AppNotification
+import app.arza.data.Notification
+import app.arza.data.NotificationKind
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -36,7 +37,7 @@ object Shade {
     }
 
     suspend fun sync(app: ArzaApp, post: Boolean = true) {
-        val list = app.api.notifications()
+        val list = app.api.listNotifications()
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val shown = prefs.getStringSet("shown", emptySet())!!.toMutableSet()
         val unread = toShow(list, Instant.now())
@@ -55,7 +56,7 @@ object Shade {
         prefs.edit { putStringSet("shown", shown) }
     }
 
-    fun toShow(list: List<AppNotification>, now: Instant): List<AppNotification> = list.filter { n ->
+    fun toShow(list: List<Notification>, now: Instant): List<Notification> = list.filter { n ->
         val at = parseInstant(n.createdAt)
         n.readAt == null && at != null && Duration.between(at, now) < Duration.ofDays(1)
     }
@@ -69,9 +70,9 @@ object Shade {
         prefs.edit { clear() }
     }
 
-    private fun post(app: ArzaApp, n: AppNotification) {
+    private fun post(app: ArzaApp, n: Notification) {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val reminder = n.kind == "reminder"
+        val reminder = n.kind == NotificationKind.Reminder
         val open =
             Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

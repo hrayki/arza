@@ -22,7 +22,7 @@ object MusicMedia {
             .setTrackNumber(t.trackNumber.takeIf { it > 0 })
             .setDiscNumber(t.discNumber.takeIf { it > 0 })
             .setDurationMs((t.duration * 1000).toLong().takeIf { it > 0 })
-            .apply { if (api != null && t.cover.isNotBlank()) setArtworkUri(api.mediaUrl(t.cover).toUri()) }
+            .apply { if (api != null && t.cover.isNotBlank()) setArtworkUri(api.url(t.cover).toUri()) }
             .setIsPlayable(playable)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -39,7 +39,7 @@ object MusicMedia {
 
     fun playable(t: Track, store: MusicStore, api: Api, parent: String? = null): MediaItem {
         val local = store.localFile(t.fileId)
-        val uri = if (local.isFile) Uri.fromFile(local) else api.fileUrl(t.fileId).toUri()
+        val uri = if (local.isFile) Uri.fromFile(local) else api.contentUrl(t.fileId).toUri()
         return request(t, parent, api).buildUpon().setUri(uri).build()
     }
 

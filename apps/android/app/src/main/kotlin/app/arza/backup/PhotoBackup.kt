@@ -126,10 +126,8 @@ object PhotoBackup {
             val uploaded = prefs.getStringSet("uploaded", emptySet())!!.toMutableSet()
             val skipped = prefs.getStringSet("skipped", emptySet())!!.toMutableSet()
             try {
-                val photosFolderId =
-                    app.api.listEntities("file_folder").firstOrNull { it.builtin == "photos" }?.id
-                        ?: app.api.photos(limit = 1).rootId.takeIf { it.isNotBlank() }
-                if (photosFolderId.isNullOrBlank()) {
+                val photosFolderId = app.api.listPhotos(limit = 1).rootId
+                if (photosFolderId.isBlank()) {
                     val msg = "Photos folder not found"
                     recordResult(app, uploaded.size, msg)
                     return@withContext msg

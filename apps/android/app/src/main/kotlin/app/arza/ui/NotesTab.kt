@@ -78,20 +78,22 @@ import androidx.core.content.edit
 import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.Edit
-import app.arza.data.EntityDetail
+import app.arza.data.Entity
 import app.arza.data.EntityLinks
-import app.arza.data.EntitySummary
+import app.arza.data.FolderEntity
+import app.arza.data.NewFolder
+import app.arza.data.NewNote
+import app.arza.data.NoteEntity
 import app.arza.data.SyncState
+import app.arza.data.noteChange
 import app.arza.data.userMessage
+import app.arza.data.with
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
-private data class TreeRow(val item: EntitySummary, val depth: Int)
+private data class TreeRow(val item: Entity, val depth: Int)
 
-private val titleOrder =
-    Comparator<EntitySummary> { a, b -> naturalCompare(a.title.ifBlank { "Untitled" }, b.title.ifBlank { "Untitled" }) }
+private val titleOrder = Comparator<Entity> { a, b -> naturalCompare(a.title.ifBlank { "Untitled" }, b.title.ifBlank { "Untitled" }) }
 
 fun naturalCompare(a: String, b: String): Int {
     val re = Regex("""\d+|\D+""")
@@ -112,7 +114,7 @@ fun naturalCompare(a: String, b: String): Int {
     return x.size.compareTo(y.size)
 }
 
-fun folderPath(id: String?, byId: Map<String, EntitySummary>): String {
+fun folderPath(id: String?, byId: Map<String, Entity>): String {
     val out = mutableListOf<String>()
     var cur = id?.let { byId[it] }
     while (cur != null && out.size < 10) {
@@ -149,15 +151,15 @@ fun NotesTab(
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var items by remember { mutableStateOf<List<EntitySummary>?>(null) }
+    var items by remember { mutableStateOf<List<Entity>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var expanded by remember { mutableStateOf(expandedFolders(context)) }
-    var naming by remember { mutableStateOf<Pair<String?, EntitySummary?>?>(null) }
+    var naming by remember { mutableStateOf<Pair<String?, FolderEntity?>?>(null) }
     var reloads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshSignal, reloads) {
-        runCatching { app.api.listAll("folder") + app.api.listAll("note") }
+        runCatching { app.api.listAll<FolderEntity>() + app.api.listAll<NoteEntity>() }
             .onSuccess {
                 items = it
                 error = null
@@ -173,7 +175,7 @@ fun NotesTab(
 
     fun newNote(parentId: String?) {
         scope.launch {
-            runCatching { app.api.createEntity("note", "", "", parentId = parentId) }
+            runCatching { app.api.createEntity(NewNote(title = "", body = "", parentId = parentId)) }
                 .onSuccess { created ->
                     if (parentId != null) toggle(parentId, open = true)
                     onOpenNote(created.id)
@@ -186,15 +188,15 @@ fun NotesTab(
     val byId = remember(all) { all.associateBy { it.id } }
     val rows =
         remember(all, expanded) {
-            val children = all.groupBy { it.parentId?.takeIf { p -> byId[p]?.type == "folder" } }
+            val children = all.groupBy { it.parentId?.takeIf { p -> byId[p] is FolderEntity } }
             val out = mutableListOf<TreeRow>()
             fun walk(parent: String?, depth: Int) {
                 val kids = children[parent].orEmpty()
                 val sorted =
-                    kids.filter { it.type == "folder" }.sortedWith(titleOrder) + kids.filter { it.type != "folder" }.sortedWith(titleOrder)
+                    kids.filter { it is FolderEntity }.sortedWith(titleOrder) + kids.filter { it !is FolderEntity }.sortedWith(titleOrder)
                 for (k in sorted) {
                     out += TreeRow(k, depth)
-                    if (k.type == "folder" && k.id in expanded) walk(k.id, depth + 1)
+                    if (k is FolderEntity && k.id in expanded) walk(k.id, depth + 1)
                 }
             }
             walk(null, 0)
@@ -204,9 +206,7 @@ fun NotesTab(
         remember(all, query) {
             val q = query.trim()
             if (q.isBlank()) emptyList()
-            else
-                all.filter { it.type == "note" && (it.title.contains(q, ignoreCase = true) || it.snippet.contains(q, ignoreCase = true)) }
-                    .sortedWith(titleOrder)
+            else all.filterIsInstance<NoteEntity>().filter { it.title.contains(q, ignoreCase = true) }.sortedWith(titleOrder)
         }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -259,29 +259,29 @@ fun NotesTab(
                         }
                     } else {
                         items(rows, key = { it.item.id }) { row ->
-                            if (row.item.type == "folder") {
+                            val item = row.item
+                            if (item is NoteEntity) {
+                                NoteLine(note = item, depth = row.depth, path = "", onClick = { onOpenNote(item.id) })
+                            } else if (item is FolderEntity) {
                                 FolderLine(
-                                    folder = row.item,
+                                    folder = item,
                                     depth = row.depth,
-                                    open = row.item.id in expanded,
-                                    onToggle = { toggle(row.item.id) },
-                                    onNewNote = { newNote(row.item.id) },
-                                    onNewFolder = { naming = row.item.id to null },
-                                    onRename = { naming = row.item.parentId to row.item },
+                                    open = item.id in expanded,
+                                    onToggle = { toggle(item.id) },
+                                    onNewNote = { newNote(item.id) },
+                                    onNewFolder = { naming = item.id to null },
+                                    onRename = { naming = item.parentId to item },
                                     onMoveTop =
-                                        if (row.item.parentId != null) {
-                                            { scope.launch { if (app.change(row.item.id, Edit(clearParent = true))) reloads++ } }
+                                        if (item.parentId != null) {
+                                            { scope.launch { if (app.change(item.id, Edit(clearParent = true))) reloads++ } }
                                         } else null,
                                     onDelete = {
                                         scope.launch {
                                             fun within(id: String): Int = all.filter { it.parentId == id }.sumOf { 1 + within(it.id) }
-                                            if (deleteWithUndo(app, row.item.id, row.item.title, within(row.item.id)) { reloads++ })
-                                                reloads++
+                                            if (deleteWithUndo(app, item.id, item.title, within(item.id)) { reloads++ }) reloads++
                                         }
                                     },
                                 )
-                            } else {
-                                NoteLine(note = row.item, depth = row.depth, path = "", onClick = { onOpenNote(row.item.id) })
                             }
                         }
                     }
@@ -301,7 +301,7 @@ fun NotesTab(
                     val ok =
                         if (renaming != null) app.change(renaming.id, Edit(title = name))
                         else
-                            runCatching { app.api.createEntity("folder", name, parentId = parentId) }
+                            runCatching { app.api.createEntity(NewFolder(title = name, parentId = parentId)) }
                                 .onFailure { app.notify(it.userMessage()) }
                                 .isSuccess
                     if (ok) {
@@ -338,7 +338,7 @@ fun NameDialog(title: String, initial: String, action: String, onDismiss: () -> 
 
 @Composable
 private fun FolderLine(
-    folder: EntitySummary,
+    folder: FolderEntity,
     depth: Int,
     open: Boolean,
     onToggle: () -> Unit,
@@ -427,7 +427,7 @@ private fun FolderLine(
 }
 
 @Composable
-private fun NoteLine(note: EntitySummary, depth: Int, path: String, onClick: () -> Unit) {
+private fun NoteLine(note: NoteEntity, depth: Int, path: String, onClick: () -> Unit) {
     val colors = LocalArzaColors.current
     Row(
         modifier =
@@ -450,7 +450,7 @@ private fun NoteLine(note: EntitySummary, depth: Int, path: String, onClick: () 
             )
             if (path.isNotBlank()) Text(path, style = MaterialTheme.typography.labelSmall, color = colors.subtleText, maxLines = 1)
         }
-        if (note.properties.bool("pinned"))
+        if (note.properties.pinned)
             Icon(Icons.Default.PushPin, contentDescription = "Pinned", tint = colors.subtleText, modifier = Modifier.size(14.dp))
         if (note.locked)
             Icon(Icons.Default.Lock, contentDescription = "Hidden from Arza", tint = colors.subtleText, modifier = Modifier.size(14.dp))
@@ -462,7 +462,7 @@ fun NoteDetailScreen(
     noteId: String,
     onBack: () -> Unit,
     onOpenEntityId: (String) -> Unit,
-    onOpenEntitySummary: (EntitySummary) -> Unit,
+    onOpenEntity: (Entity) -> Unit,
 ) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
@@ -472,7 +472,7 @@ fun NoteDetailScreen(
     val note by sync.entity.collectAsState()
 
     var links by remember { mutableStateOf<EntityLinks?>(null) }
-    var folders by remember { mutableStateOf<List<EntitySummary>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<FolderEntity>>(emptyList()) }
     var title by rememberSaveable(noteId, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
     var body by remember(noteId) { mutableStateOf(TextFieldValue(sync.latest()?.body ?: sync.entity.value?.body.orEmpty())) }
     var editing by rememberSaveable(noteId) { mutableStateOf<Boolean?>(null) }
@@ -483,7 +483,7 @@ fun NoteDetailScreen(
     var menu by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
 
-    fun show(e: EntityDetail) {
+    fun show(e: Entity) {
         val p = sync.pending
         val t = p?.title ?: e.title
         val b = p?.body ?: e.body.orEmpty()
@@ -493,7 +493,7 @@ fun NoteDetailScreen(
     }
 
     LaunchedEffect(noteId, reloads) {
-        runCatching { app.api.getEntity(noteId) }
+        runCatching { app.api.getItem(noteId) }
             .onSuccess { e ->
                 sync.open(e)
                 show(e)
@@ -504,8 +504,8 @@ fun NoteDetailScreen(
                 if (it is app.arza.data.ApiException && it.code == 404) gone = true else loadError = it.userMessage()
                 sync.entity.value?.let(::show)
             }
-        runCatching { app.api.entityLinks(noteId) }.onSuccess { links = it }
-        runCatching { app.api.listAll("folder") }.onSuccess { folders = it }
+        runCatching { app.api.getEntityLinks(noteId) }.onSuccess { links = it }
+        runCatching { app.api.listAll<FolderEntity>() }.onSuccess { folders = it }
     }
 
     LaunchedEffect(state, title.text, body.text) {
@@ -589,16 +589,13 @@ fun NoteDetailScreen(
                 val n = note
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (n != null) {
-                        val pinned =
-                            sync.pending?.properties?.get("pinned")?.let {
-                                (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-                            } ?: n.properties.bool("pinned")
+                        val pinned = (n as? NoteEntity)?.with(sync.pending?.properties)?.properties?.pinned ?: false
                         DropdownMenuItem(
                             text = { Text(if (pinned) "Unpin" else "Pin") },
                             leadingIcon = { Icon(Icons.Default.PushPin, null) },
                             onClick = {
                                 menu = false
-                                sync.edit(Edit(properties = buildJsonObject { put("pinned", !pinned) }))
+                                sync.edit(Edit(properties = noteChange { this.pinned = !pinned }))
                                 app.scope.launch { sync.flush() }
                             },
                         )
@@ -705,7 +702,7 @@ fun NoteDetailScreen(
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        EntityLinksCard(links = links, onOpenEntity = onOpenEntitySummary)
+                        EntityLinksCard(links = links, onOpenEntity = onOpenEntity)
                         Spacer(Modifier.height(48.dp))
                     }
                 }

@@ -50,7 +50,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.arza.arza
+import app.arza.data.EntityChange
+import app.arza.data.FileKind
 import app.arza.data.PhotoItem
+import app.arza.data.RotatePhotoRequest
+import app.arza.data.fileChange
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -112,9 +116,10 @@ fun PhotoViewerOverlay(
                         },
                 contentAlignment = Alignment.Center,
             ) {
-                val variant = if (photo.kind == "video") "thumb" else "preview"
                 AsyncImage(
-                    model = app.api.fileUrl(photo.id, variant, photo.version),
+                    model =
+                        if (photo.kind == FileKind.Video) app.api.thumbUrl(photo.id, photo.version)
+                        else app.api.previewUrl(photo.id, photo.version),
                     contentDescription = photo.title,
                     contentScale = ContentScale.Fit,
                     modifier =
@@ -151,8 +156,8 @@ fun PhotoViewerOverlay(
                     )
                     val meta = buildList {
                         if (current.takenAt.isNotBlank()) add(formatShortDate(localDay(current.takenAt)))
-                        if (current.width > 0 && current.height > 0) add("${current.width} × ${current.height}")
-                        if (current.kind == "video" && current.duration > 0) add(formatDuration(current.duration))
+                        if (current.width != null && current.height != null) add("${current.width} × ${current.height}")
+                        if (current.kind == FileKind.Video) current.duration?.let { add(formatDuration(it)) }
                     }
                     if (meta.isNotEmpty()) {
                         Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5AA98))
@@ -184,10 +189,12 @@ fun PhotoViewerOverlay(
                     onClick = {
                         val next = !current.favourite
                         onUpdated(current.copy(favourite = next))
-                        scope.launch { runCatching { app.api.togglePhotoFavourite(current.id, next) } }
+                        scope.launch {
+                            runCatching { app.api.updateEntity(current.id, EntityChange(properties = fileChange { favourite = next })) }
+                        }
                     },
                 )
-                if (current.kind == "image") {
+                if (current.kind == FileKind.Image) {
                     ViewerAction(
                         icon = Icons.AutoMirrored.Filled.RotateRight,
                         label = "Rotate",
@@ -196,7 +203,8 @@ fun PhotoViewerOverlay(
                         onClick = {
                             busy = true
                             scope.launch {
-                                runCatching { app.api.rotatePhoto(current.id, 90) }.onSuccess { updated -> onUpdated(updated) }
+                                runCatching { app.api.rotatePhoto(current.id, RotatePhotoRequest(degrees = 90)) }
+                                    .onSuccess { updated -> onUpdated(updated) }
                                 busy = false
                             }
                         },
@@ -204,13 +212,13 @@ fun PhotoViewerOverlay(
                 }
                 ViewerAction(
                     icon = Icons.Default.Share,
-                    label = if (current.kind == "video") "Open" else "Share",
+                    label = if (current.kind == FileKind.Video) "Open" else "Share",
                     tint = Color(0xFFF1E8D8),
                     enabled = !busy,
                     onClick = {
                         busy = true
                         scope.launch {
-                            val mime = if (current.kind == "video") "video/*" else "image/*"
+                            val mime = if (current.kind == FileKind.Video) "video/*" else "image/*"
                             runCatching {
                                 downloadAndShareFile(
                                     context = context,
@@ -219,7 +227,7 @@ fun PhotoViewerOverlay(
                                     fileName = current.title.ifBlank { "photo.jpg" },
                                     mime = mime,
                                     version = current.version,
-                                    viewOnly = current.kind == "video",
+                                    viewOnly = current.kind == FileKind.Video,
                                 )
                             }
                             busy = false
