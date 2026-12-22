@@ -1,14 +1,14 @@
 import { useNavigate } from "@tanstack/react-router"
 import { Check, Loader2, RotateCw, TriangleAlert, X } from "lucide-react"
 import { useOpenEntity } from "@/lib/open-entity"
-import { cn } from "@/lib/utils"
+import { cn, counted, plural } from "@/lib/utils"
 import { formatSize } from "./api"
 import { clearUploads, retryUploads, stopUploads, useUploads, type UploadItem } from "./uploads"
 
 const names = (items: UploadItem[]) =>
-  items.length <= 2 ? items.map((i) => i.name).join(", ") : `${items[0].name} and ${items.length - 1} more`
+  items.length <= 2 ? items.map((i) => i.name).join(", ") : `${items[0].name} and ${counted(items.length - 1)} more`
 
-const files = (n: number) => (n === 1 ? "1 file" : `${n} files`)
+const files = (n: number) => plural(n, "file")
 
 export function UploadBar({ compact }: { compact?: boolean }) {
   const { items, reading, active } = useUploads()
@@ -40,7 +40,10 @@ export function UploadBar({ compact }: { compact?: boolean }) {
   if (active && items.length === 0) {
     title = "Reading what you dropped…"
   } else if (active) {
-    title = items.length === 1 ? `Uploading ${items[0].name}` : `Uploading ${Math.min(finished + 1, items.length)} of ${items.length}`
+    title =
+      items.length === 1
+        ? `Uploading ${items[0].name}`
+        : `Uploading ${counted(Math.min(finished + 1, items.length))} of ${counted(items.length)}`
     detail =
       items.length === 1
         ? `${formatSize(sent) || "0 KB"} of ${formatSize(size) || "0 KB"}`
@@ -52,7 +55,9 @@ export function UploadBar({ compact }: { compact?: boolean }) {
   } else if (left > 0) {
     title = stopped.length > 0 ? "Upload stopped" : `${files(failed.length)} didn't upload`
     detail = [
-      stopped.length > 0 ? `${done.length + known.length} of ${items.length} uploaded` : `${names(failed)}: ${failed[0].error}`,
+      stopped.length > 0
+        ? `${counted(done.length + known.length)} of ${counted(items.length)} uploaded`
+        : `${names(failed)}: ${failed[0].error}`,
       stopped.length > 0 && failed.length > 0 ? `${failed.length} failed` : "",
     ]
       .filter(Boolean)
@@ -62,7 +67,8 @@ export function UploadBar({ compact }: { compact?: boolean }) {
     detail = names(known)
   } else {
     title = done.length === 1 ? `Uploaded ${done[0].name}` : `Uploaded ${files(done.length)}`
-    detail = known.length > 0 ? `${known.length === 1 ? known[0].name + " was" : known.length + " were"} already in your files` : ""
+    detail =
+      known.length > 0 ? `${known.length === 1 ? known[0].name + " was" : counted(known.length) + " were"} already in your files` : ""
   }
 
   const button = cn(
