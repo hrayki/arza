@@ -20,11 +20,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import app.arza.arza
+import app.arza.data.LiveTopic
 import app.arza.data.Notification
 import app.arza.data.ReadNotificationsRequest
 import app.arza.data.attempt
@@ -49,33 +48,21 @@ import kotlinx.coroutines.launch
 fun NotificationsSheet(onOpenId: (String) -> Unit) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
-    var notifications by remember { mutableStateOf<List<Notification>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val answer = rememberAnswer(app.questions.notifications)
+    val now by answer.now.collectAsState()
 
-    val changes by app.changes.collectAsState()
-    val unread by Shade.unread.collectAsState()
-    LaunchedEffect(reloads, changes, unread) {
-        attempt { app.api.listNotifications() }
-            .onSuccess {
-                notifications = it
-                error = null
-            }
-            .onFailure { error = it.userMessage() }
-    }
-
-    fun read(ids: List<String>?, then: () -> Unit = {}) {
+    fun read(ids: List<String>?) {
         app.scope.launch {
             attempt {
                 app.api.readNotifications(ReadNotificationsRequest(ids = ids))
                 Shade.sync(app, post = false)
             }
-                .onSuccess { then() }
+                .onSuccess { app.answers.changed(LiveTopic.Notification) }
                 .onFailure { app.notify(it.userMessage()) }
         }
     }
 
-    val list = notifications
+    val list = now.value
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -83,12 +70,12 @@ fun NotificationsSheet(onOpenId: (String) -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Reminders", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (list.orEmpty().any { it.readAt == null }) {
-                TextButton(onClick = { read(null) { reloads++ } }) { Text("Mark all read") }
+                TextButton(onClick = { read(null) }) { Text("Mark all read") }
             }
         }
         NotificationsOff()
         when {
-            list == null -> error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+            list == null -> NotYet(answer, now)
             list.isEmpty() ->
                 Text(
                     "Nothing yet. A task with a due time or an event with a reminder shows up here when it's time.",

@@ -59,6 +59,7 @@ import androidx.core.view.WindowCompat
 import app.arza.arza
 import app.arza.data.EntityChange
 import app.arza.data.FileKind
+import app.arza.data.LiveTopic
 import app.arza.data.PhotoItem
 import app.arza.data.RotatePhotoRequest
 import app.arza.data.attempt
@@ -197,7 +198,6 @@ fun PhotoViewerOverlay(
                         onUpdated(before.copy(favourite = next))
                         app.scope.launch {
                             if (app.change(before.id, EntityChange(properties = fileChange { favourite = next })) == null) onUpdated(before)
-                            else app.touched()
                         }
                     },
                 )
@@ -213,7 +213,7 @@ fun PhotoViewerOverlay(
                                 attempt { app.api.rotatePhoto(current.id, RotatePhotoRequest(degrees = 90)) }
                                     .onSuccess { updated ->
                                         onUpdated(updated)
-                                        app.touched()
+                                        app.answers.changed(LiveTopic.File)
                                     }
                                     .onFailure { app.notify("The photo wasn't rotated: ${it.userMessage()}") }
                                 busy = false

@@ -85,19 +85,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
-import app.arza.ArzaApp
 import app.arza.arza
+import app.arza.data.Answer
+import app.arza.data.Answered
 import app.arza.data.ApiException
 import app.arza.data.ArticleEntity
 import app.arza.data.BookEntity
 import app.arza.data.Edit
 import app.arza.data.Entity
-import app.arza.data.EntityLinks
 import app.arza.data.EpisodeEntity
 import app.arza.data.GameEntity
 import app.arza.data.ItemSeriesContext
+import app.arza.data.LiveEvent
+import app.arza.data.LiveTopic
 import app.arza.data.MovieEntity
 import app.arza.data.PodcastEntity
+import app.arza.data.SetEpisodeDoneRequest
 import app.arza.data.ShowEntity
 import app.arza.data.TitleEntity
 import app.arza.data.TitleStatus
@@ -146,15 +149,11 @@ private fun mediumDate(iso: String): String = runCatching {
 }
     .getOrDefault(iso)
 
-suspend fun markTitleDone(app: ArzaApp, title: TitleEntity): Boolean {
-    val status = title.properties.status
-    return status == TitleStatus.Done || status == TitleStatus.Dropped || setMediaStatus(app, title.id, TitleStatus.Done)
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TitleDetailScreen(
     entityId: String,
+    startsReading: Boolean,
     today: LocalDate,
     onBack: () -> Unit,
     onOpenId: (String) -> Unit,
@@ -168,41 +167,26 @@ fun TitleDetailScreen(
     val now by edits.now.collectAsState()
     val entity = now.item
 
-    var episodes by remember(entityId) { mutableStateOf<List<EpisodeEntity>?>(null) }
-    var episodesError by remember(entityId) { mutableStateOf<String?>(null) }
-    var links by remember(entityId) { mutableStateOf<EntityLinks?>(null) }
-    var series by remember(entityId) { mutableStateOf<List<ItemSeriesContext>>(emptyList()) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val answer = rememberAnswer(app.questions.item(entityId))
+    val there by answer.now.collectAsState()
+    val gone = there.problem?.gone == true
+    val links by rememberAnswer(app.questions.links(entityId)).now.collectAsState()
+    val hasEpisodes = entity is ShowEntity || entity is PodcastEntity
+    val seriesNow by
+        rememberAnswer(app.questions.seriesOf(entityId), asks = entity is TitleEntity && entity !is ArticleEntity).now.collectAsState()
+    val series = seriesNow.value.orEmpty()
+    val episodesAnswer = rememberAnswer(app.questions.episodes(entityId), asks = hasEpisodes)
+    val episodes by episodesAnswer.now.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
-    var reading by rememberSaveable(entityId) { mutableStateOf(false) }
+    var reading by rememberSaveable(entityId) { mutableStateOf(startsReading) }
     var menu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = reading) { reading = false }
+    fun stopReading() = if (startsReading) onBack() else reading = false
 
-    LaunchedEffect(entityId, reloads) {
-        attempt { app.api.getItem(entityId) }
-            .onSuccess { e ->
-                edits.seen(e)
-                loadError = null
-                if (e is TitleEntity && e !is ArticleEntity) attempt { app.api.listSeriesOf(e.id) }.onSuccess { series = it }
-            }
-            .onFailure { if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage() }
-        attempt { app.api.getEntityLinks(entityId) }.onSuccess { links = it }
-    }
+    BackHandler(enabled = reading && !startsReading) { stopReading() }
 
-    val hasEpisodes = entity is ShowEntity || entity is PodcastEntity
-    LaunchedEffect(entityId, hasEpisodes, reloads) {
-        if (!hasEpisodes) return@LaunchedEffect
-        attempt { app.api.listAll<EpisodeEntity>(parentId = entityId) }
-            .onSuccess { eps ->
-                episodes = eps.sortedWith(compareBy({ it.properties.season }, { it.properties.number }, { it.metadata.aired }))
-                episodesError = null
-            }
-            .onFailure { if (episodes == null) episodesError = it.userMessage() else app.notify(it.userMessage()) }
-    }
+    LaunchedEffect(there.value) { there.value?.let(edits::seen) }
 
     fun set(props: JsonObject) {
         edits.edit(Edit(properties = props))
@@ -212,16 +196,18 @@ fun TitleDetailScreen(
     fun episodesDone(ids: List<String>, done: Boolean, toast: String?) {
         if (ids.isEmpty()) return
         busy = true
-        scope.launch {
-            if (markEpisodes(app, ids, done) && toast != null) app.notify(toast)
+        app.scope.launch {
+            attempt { ids.forEach { app.api.setEpisodeDone(it, SetEpisodeDoneRequest(done)) } }
+                .onSuccess { if (toast != null) app.notify(toast) }
+                .onFailure { app.notify(it.userMessage()) }
+            app.answers.changed(LiveEvent(type = LiveTopic.Episode, parentId = entityId))
             busy = false
-            reloads++
         }
     }
 
     val e = entity as? TitleEntity
     if (reading && e is ArticleEntity) {
-        ArticleReader(e, onBack = { reading = false }, onOpenEntityId = onOpenId)
+        ArticleReader(e.with(now.properties) as ArticleEntity, onBack = ::stopReading, onOpenEntityId = onOpenId)
         return
     }
 
@@ -243,7 +229,7 @@ fun TitleDetailScreen(
                                             if (r.added > 0) "Added ${r.added} new ${if (r.added == 1) "episode" else "episodes"}"
                                             else "Up to date"
                                         )
-                                        reloads++
+                                        app.answers.changed(LiveEvent(type = LiveTopic.Episode, id = entityId))
                                     }
                                     .onFailure { app.notify(it.userMessage()) }
                                 refreshing = false
@@ -285,7 +271,7 @@ fun TitleDetailScreen(
                 return@Column
             }
             e == null -> {
-                loadError?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+                NotYet(answer, there)
                 return@Column
             }
         }
@@ -312,10 +298,10 @@ fun TitleDetailScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 1.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            loadError?.let { why -> item(key = "stale") { InlineNotice(why) { reloads++ } } }
+            top { OutOfDate(answer, there) }
             if (now.unsaved) item(key = "unsaved") { SaveNotice(edits, onOpenId) }
             item(key = "hero") {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
@@ -349,23 +335,15 @@ fun TitleDetailScreen(
                         }
                     }
                     if (!hasEpisodes && status != TitleStatus.Done) {
-                        val mark = {
-                            busy = true
-                            scope.launch {
-                                app.editing.saveFirst(t.id)
-                                if (!edits.unsaved && markTitleDone(app, edits.now.value.item as? TitleEntity ?: t))
-                                    app.notify("Marked $verb")
-                                busy = false
-                            }
-                        }
+                        val mark = { app.finish(t) }
                         if (t is ArticleEntity) {
-                            OutlinedButton(enabled = !busy, onClick = { mark() }, modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(onClick = mark, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Mark $verb")
                             }
                         } else {
-                            Button(enabled = !busy, onClick = { mark() }, modifier = Modifier.fillMaxWidth()) {
+                            Button(onClick = mark, modifier = Modifier.fillMaxWidth()) {
                                 Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Mark $verb")
@@ -410,8 +388,7 @@ fun TitleDetailScreen(
                     ShowEpisodes(
                         today,
                         episodes,
-                        episodesError,
-                        { reloads++ },
+                        episodesAnswer,
                         busy,
                         onMark = { ids, done, toast -> episodesDone(ids, done, toast) },
                     )
@@ -422,15 +399,14 @@ fun TitleDetailScreen(
                     PodcastEpisodes(
                         today,
                         episodes,
-                        episodesError,
-                        { reloads++ },
+                        episodesAnswer,
                         busy,
                         onMark = { ids, done -> episodesDone(ids, done, null) },
                     )
                 }
             }
 
-            item(key = "links") { EntityLinksCard(links = links, onOpenEntity = onOpenEntity) }
+            item(key = "links") { EntityLinksCard(links = links.value, onOpenEntity = onOpenEntity) }
         }
     }
 }
@@ -599,7 +575,7 @@ private fun PageProgress(page: Int, pages: Int, started: Boolean, onChange: (Int
 }
 
 @Composable
-fun ShelfProgressBar(done: Int, total: Int, modifier: Modifier = Modifier) {
+fun ShelfProgressBar(done: Int, total: Int, modifier: Modifier = Modifier, color: Color? = null) {
     val colors = LocalArzaColors.current
     val f = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
     Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceRaised)) {
@@ -607,7 +583,7 @@ fun ShelfProgressBar(done: Int, total: Int, modifier: Modifier = Modifier) {
             Modifier.fillMaxWidth(f)
                 .height(4.dp)
                 .clip(RoundedCornerShape(2.dp))
-                .background(if (f >= 1f) colors.indigo else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
+                .background(color ?: if (f >= 1f) colors.indigo else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f))
         )
     }
 }
@@ -718,18 +694,14 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
 @Composable
 private fun ShowEpisodes(
     today: LocalDate,
-    episodes: List<EpisodeEntity>?,
-    error: String?,
-    onRetry: () -> Unit,
+    now: Answered<List<EpisodeEntity>>,
+    answer: Answer<List<EpisodeEntity>>,
     busy: Boolean,
     onMark: (ids: List<String>, done: Boolean, toast: String?) -> Unit,
 ) {
     val colors = LocalArzaColors.current
     val on = today.toString()
-    if (episodes == null) {
-        if (error != null) ErrorState(error, onRetry = onRetry) else LoadingState()
-        return
-    }
+    val episodes = now.value ?: return NotYet(answer, now)
     val regular = episodes.filter { seasonOf(it) > 0 && aired(it, on) }
     val watched = regular.count { it.properties.done }
     val seasons = remember(episodes) { episodes.groupBy(::seasonOf).toList() }
@@ -817,19 +789,15 @@ private fun ShowEpisodes(
 @Composable
 private fun PodcastEpisodes(
     today: LocalDate,
-    episodes: List<EpisodeEntity>?,
-    error: String?,
-    onRetry: () -> Unit,
+    now: Answered<List<EpisodeEntity>>,
+    answer: Answer<List<EpisodeEntity>>,
     busy: Boolean,
     onMark: (ids: List<String>, done: Boolean) -> Unit,
 ) {
     val colors = LocalArzaColors.current
     val on = today.toString()
     var count by rememberSaveable { mutableIntStateOf(20) }
-    if (episodes == null) {
-        if (error != null) ErrorState(error, onRetry = onRetry) else LoadingState()
-        return
-    }
+    val episodes = now.value ?: return NotYet(answer, now)
     val newest = remember(episodes) { episodes.asReversed() }
     val heard = episodes.count { it.properties.done }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

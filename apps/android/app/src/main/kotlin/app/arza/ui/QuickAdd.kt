@@ -168,3 +168,8 @@ fun parseQuickAdd(input: String, now: LocalDateTime = LocalDateTime.now(), zone:
     val title = typed.filterIndexed { i, _ -> read[i].isEmpty() }.joinToString(" ").trimEnd(' ', ',', ';', ':', '–', '-')
     return NewTask(title = title.ifBlank { input.trim() }, properties = task)
 }
+
+fun NewTask.dueBy(day: LocalDate?): NewTask {
+    val p = properties ?: TaskProperties()
+    return if (day == null || p.dueDate != null) this else copy(properties = p.copy(dueDate = day.toString()))
+}

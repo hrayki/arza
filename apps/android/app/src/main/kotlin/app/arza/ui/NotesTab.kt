@@ -59,7 +59,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,22 +81,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
-import androidx.lifecycle.compose.LifecycleStartEffect
 import app.arza.arza
-import app.arza.data.ApiException
 import app.arza.data.BODY
 import app.arza.data.Edit
 import app.arza.data.Entity
 import app.arza.data.EntityChange
-import app.arza.data.EntityLinks
 import app.arza.data.FolderEntity
 import app.arza.data.NewFolder
 import app.arza.data.NoteEntity
 import app.arza.data.SaveState
 import app.arza.data.TITLE
-import app.arza.data.attempt
 import app.arza.data.noteChange
-import app.arza.data.userMessage
 import app.arza.data.with
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -147,7 +141,6 @@ private fun saveExpanded(context: Context, ids: Set<String>) =
 
 @Composable
 fun NotesTab(
-    refreshSignal: Int,
     reveal: String?,
     onRevealed: () -> Unit,
     onOpenNote: (String) -> Unit,
@@ -158,22 +151,11 @@ fun NotesTab(
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var items by rememberShown("notes") { mutableStateOf<List<Entity>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val answer = rememberAnswer(app.questions.notes)
+    val now by answer.now.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
     var expanded by remember { mutableStateOf(expandedFolders(context)) }
     var naming by remember { mutableStateOf<Pair<String?, FolderEntity?>?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(refreshSignal, reloads) {
-        attempt { app.api.listAll<FolderEntity>() + app.api.listAll<NoteEntity>() }
-            .onSuccess {
-                items = it
-                error = null
-            }
-            .onFailure { error = it.userMessage() }
-    }
-
     fun toggle(id: String, open: Boolean? = null) {
         val next = if (open ?: (id !in expanded)) expanded + id else expanded - id
         expanded = next
@@ -185,7 +167,7 @@ fun NotesTab(
         onNewNote(parentId)
     }
 
-    val all = items.orEmpty()
+    val all = remember(now.value) { now.value?.let { it.folders + it.notes }.orEmpty() }
     val byId = remember(all) { all.associateBy { it.id } }
     val rows =
         remember(all, expanded) {
@@ -211,6 +193,7 @@ fun NotesTab(
         }
 
     val list = rememberLazyListState()
+    ToTop { list.animateScrollToItem(0) }
     LaunchedEffect(reveal, all) {
         val folder = reveal?.let { byId[it] } ?: return@LaunchedEffect
         query = ""
@@ -244,14 +227,14 @@ fun NotesTab(
         }
 
         when {
-            items == null -> error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+            now.value == null -> NotYet(answer, now)
             else ->
                 LazyColumn(
                     state = list,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 104.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 24.dp),
                 ) {
-                    error?.let { why -> item(key = "error") { InlineNotice(why, Modifier.padding(horizontal = 8.dp)) { reloads++ } } }
+                    top { OutOfDate(answer, now, Modifier.padding(horizontal = 8.dp)) }
                     if (query.isNotBlank()) {
                         if (matches.isEmpty()) {
                             item(key = "none") {
@@ -289,11 +272,7 @@ fun NotesTab(
                                     onRename = { naming = item.parentId to item },
                                     onMoveTop =
                                         if (item.parentId != null) {
-                                            {
-                                                scope.launch {
-                                                    if (app.change(item.id, EntityChange(clearParent = true)) != null) reloads++
-                                                }
-                                            }
+                                            { app.scope.launch { app.change(item.id, EntityChange(clearParent = true)) } }
                                         } else null,
                                     onDelete = { scope.launch { remove(app, item.id, item.title) } },
                                 )
@@ -318,7 +297,6 @@ fun NotesTab(
                         else app.editing.create(NewFolder(title = name, parentId = parentId))
                     if (done == null) return@launch
                     if (parentId != null) toggle(parentId, open = true)
-                    app.touched()
                 }
             },
         )
@@ -487,33 +465,19 @@ fun NoteDetailScreen(
     val body = rememberWords(edits, BODY)
     val note = now.item
 
-    var links by remember { mutableStateOf<EntityLinks?>(null) }
-    var folders by remember { mutableStateOf<List<FolderEntity>>(emptyList()) }
+    val answer = rememberAnswer(app.questions.item(noteId), asks = !now.isNew)
+    val there by answer.now.collectAsState()
+    val gone = there.problem?.gone == true
+    val foldersNow by rememberAnswer(app.questions.folders).now.collectAsState()
+    val folders = foldersNow.value.orEmpty()
     var editing by rememberSaveable(noteId) { mutableStateOf(if (isNew) true else null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var gone by remember { mutableStateOf(false) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val links by rememberAnswer(app.questions.links(noteId), asks = !now.isNew && editing != true).now.collectAsState()
     var showMove by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     val bodyFocus = remember { FocusRequester() }
 
-    LaunchedEffect(noteId, reloads) {
-        if (!now.isNew) {
-            attempt { app.api.getItem(noteId) }
-                .onSuccess {
-                    edits.seen(it)
-                    loadError = null
-                }
-                .onFailure { if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage() }
-        }
-        attempt { app.api.listAll<FolderEntity>() }.onSuccess { folders = it }
-        if (!isNew) attempt { app.api.getEntityLinks(noteId) }.onSuccess { links = it }
-    }
-    LifecycleStartEffect(noteId) {
-        if (edits.opened) reloads++
-        onStopOrDispose {}
-    }
+    LaunchedEffect(there.value) { there.value?.let(edits::seen) }
     LaunchedEffect(note != null || now.unsaved) {
         if (note == null && !now.unsaved) return@LaunchedEffect
         if (editing == null) editing = now.body.isBlank()
@@ -609,7 +573,7 @@ fun NoteDetailScreen(
                     color = colors.mutedText,
                     modifier = Modifier.padding(24.dp),
                 )
-            note == null && !now.unsaved -> loadError?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+            note == null && !now.unsaved -> NotYet(answer, there)
             else -> {
                 SaveNotice(edits, onOpenId, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Column(
@@ -665,7 +629,7 @@ fun NoteDetailScreen(
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        EntityLinksCard(links = links, onOpenEntity = onOpenEntity)
+                        EntityLinksCard(links = links.value, onOpenEntity = onOpenEntity)
                         Spacer(Modifier.height(48.dp))
                     }
                 }

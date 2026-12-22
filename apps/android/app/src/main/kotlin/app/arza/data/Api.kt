@@ -91,6 +91,17 @@ class Api(private val session: SessionStore) : Endpoints() {
     override suspend fun send(method: String, address: String, body: String?): String =
         answerTo(request(url(address), method, body).build())
 
+    suspend fun follow(onOpen: () -> Unit, onEvent: (LiveEvent) -> Unit) {
+        val request = Request.Builder().url(url(Paths.followEvents())).header("Accept", "text/event-stream").build()
+        httpClient.newCall(request).answer { res ->
+            if (!res.isSuccessful) throw ApiException(res.code, "")
+            onOpen()
+            val stream = EventStream(onEvent)
+            val lines = res.body.source()
+            while (true) stream.line(lines.readUtf8Line() ?: break)
+        }
+    }
+
     fun at(server: String, token: String? = null): Endpoints =
         object : Endpoints() {
             override suspend fun send(method: String, address: String, body: String?): String =

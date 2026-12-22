@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,11 +24,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,8 +51,6 @@ import app.arza.data.userMessage
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
-
-private const val PAGE = 50
 
 private fun did(action: Action?): String =
     when (action) {
@@ -102,25 +97,20 @@ fun ActivityScreen(today: LocalDate, onBack: () -> Unit, onOpenId: (String) -> U
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
     var deleted by rememberSaveable { mutableStateOf(false) }
-    var reloads by remember { mutableIntStateOf(0) }
-    val pages =
-        remember(deleted) {
-            Pages<Activity>(PAGE, { it.id }) { limit, offset ->
-                val got = app.api.listActivity(action = Action.Deleted.takeIf { deleted }, limit = minOf(limit, 200), offset = offset)
-                Page(got, offset + got.size + if (got.size < minOf(limit, 200)) 0 else 1)
-            }
-        }
-    val changes by app.changes.collectAsState()
-    LaunchedEffect(pages, reloads, changes) { pages.refresh() }
+    val pages = remember(deleted) { app.questions.activity(deleted) }
+    val answer = rememberAnswer(pages.question)
+    val now by answer.now.collectAsState()
     val list = rememberLazyListState()
-    LoadMore(list, pages)
+    LoadMore(list, pages, answer)
 
     fun undo(a: Activity) {
         scope.launch {
             attempt { app.api.undoActivity(a.id) }
-                .onSuccess { app.notify(if (a.action == Action.Deleted) "Restored" else "Undone") }
+                .onSuccess {
+                    app.answers.changedEverything()
+                    app.notify(if (a.action == Action.Deleted) "Restored" else "Undone")
+                }
                 .onFailure { app.notify(it.userMessage()) }
-            reloads++
         }
     }
 
@@ -133,9 +123,9 @@ fun ActivityScreen(today: LocalDate, onBack: () -> Unit, onOpenId: (String) -> U
             onSelect = { deleted = it == 1 },
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
         )
-        val items = pages.items
+        val items = now.value?.items
         when {
-            items == null -> pages.error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+            items == null -> NotYet(answer, now)
             items.isEmpty() ->
                 Text(
                     if (deleted) "Nothing deleted." else "Nothing has changed yet.",
@@ -146,9 +136,7 @@ fun ActivityScreen(today: LocalDate, onBack: () -> Unit, onOpenId: (String) -> U
                 )
             else ->
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                    pages.error?.let { why ->
-                        item(key = "error") { InlineNotice(why, Modifier.padding(horizontal = 16.dp)) { reloads++ } }
-                    }
+                    top { OutOfDate(answer, now, Modifier.padding(horizontal = 16.dp)) }
                     items
                         .groupBy { whenLabel(it, today) }
                         .forEach { (label, group) ->

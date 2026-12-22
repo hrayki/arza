@@ -24,10 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,24 +129,13 @@ private fun SignedIn() {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    var sessions by remember { mutableStateOf<List<SessionInfo>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val answer = rememberAnswer(app.questions.sessions)
+    val now by answer.now.collectAsState()
     var ending by remember { mutableStateOf<SessionInfo?>(null) }
 
-    val changes by app.changes.collectAsState()
-    LaunchedEffect(reloads, changes) {
-        attempt { app.api.listSessions() }
-            .onSuccess {
-                sessions = it
-                error = null
-            }
-            .onFailure { error = it.userMessage() }
-    }
-
     SectionLabel("Signed in")
-    error?.let { InlineNotice(it) { reloads++ } }
-    val list = sessions ?: return
+    val list = now.value ?: return NotYet(answer, now)
+    if (now.problem != null) OutOfDate(answer, now)
     ArzaCard(padding = PaddingValues(vertical = 4.dp)) {
         list.forEachIndexed { at, one ->
             if (at > 0) HorizontalDivider(color = colors.border, modifier = Modifier.padding(horizontal = 14.dp))
@@ -184,7 +171,7 @@ private fun SignedIn() {
                         ending = null
                         scope.launch {
                             attempt { app.api.revokeSession(one.id) }.onFailure { app.notify(it.userMessage()) }
-                            reloads++
+                            answer.refresh()
                         }
                     }
                 ) {

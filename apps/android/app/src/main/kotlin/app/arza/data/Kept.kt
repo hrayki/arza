@@ -21,6 +21,8 @@ class Kept<T : Any>(private val dir: File, private val serializer: KSerializer<T
             }
             .toMap()
 
+    fun get(key: String): T? = runCatching { wire.decodeFromString(serializer, File(dir, key + KEPT).readText()) }.getOrNull()
+
     fun put(key: String, value: T): Boolean {
         write(key, value)
         return fits

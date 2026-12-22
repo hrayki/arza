@@ -23,7 +23,6 @@ class Adding(
     private val onOpenNote: (id: String) -> Unit,
 ) {
     fun confirm(made: Entity, about: String = "") {
-        app.touched()
         val name = "Added “${made.title.ifBlank { "Untitled" }}”"
         app.notify(if (about.isEmpty()) name else "$name · $about", "Open") { onOpen(made) }
     }
@@ -34,9 +33,7 @@ class Adding(
 
     fun task(typed: String) {
         val task = parseQuickAdd(typed)
-        val p = task.properties
-        val about = listOf(p?.dueDate?.let { dueLabel(it, p.dueTime) }.orEmpty(), repeatLabel(p?.repeat, p?.repeatEvery))
-        add(task, about.filter { it.isNotEmpty() }.joinToString(" · "))
+        add(task, aboutTask(task))
     }
 
     fun folder(title: String) = add(NewFolder(title = title))
@@ -50,7 +47,7 @@ class Adding(
             attempt { app.api.createEntity(NewNote(id = id, title = title, body = body, parentId = parent)) }
                 .onSuccess {
                     edits.seen(it)
-                    app.touched()
+                    app.answers.changed(it)
                 }
                 .onFailure {
                     if (edits.unsaved || !edits.now.value.isNew) return@onFailure
@@ -65,7 +62,7 @@ class Adding(
         app.scope.launch {
             attempt { app.api.addTitle(AddTitleRequest(kind = TitleKind.Article, providerId = link)) }
                 .onSuccess { saved ->
-                    app.touched()
+                    app.answers.changed(saved.entity)
                     if (saved.existed) {
                         app.notify("You already saved this one")
                         onOpen(saved.entity)

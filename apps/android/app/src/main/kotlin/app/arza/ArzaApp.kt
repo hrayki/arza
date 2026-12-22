@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.core.content.edit
 import app.arza.backup.Backup
 import app.arza.data.Account
+import app.arza.data.Acts
+import app.arza.data.Answers
 import app.arza.data.Api
 import app.arza.data.Connection
 import app.arza.data.Draft
@@ -12,7 +14,11 @@ import app.arza.data.Editing
 import app.arza.data.Entity
 import app.arza.data.EntityChange
 import app.arza.data.Kept
+import app.arza.data.KeptAnswer
 import app.arza.data.Leaving
+import app.arza.data.Live
+import app.arza.data.LiveTopic
+import app.arza.data.Questions
 import app.arza.data.SaveWords
 import app.arza.data.SessionStore
 import app.arza.data.UnfinishedEvents
@@ -22,7 +28,7 @@ import app.arza.data.userMessage
 import app.arza.music.Music
 import app.arza.push.Push
 import app.arza.push.Shade
-import app.arza.ui.Shown
+import app.arza.ui.settle
 import app.arza.upload.Uploads
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -32,16 +38,17 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -51,7 +58,7 @@ import okhttp3.Dispatcher
 
 data class Notice(val text: String, val action: String? = null, val stays: Boolean = false, val onAction: (suspend () -> Unit)? = null)
 
-private val accountSettings = listOf("library", "notes", "push")
+private val accountSettings = listOf("home", "library", "notes", "push")
 
 class ArzaApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -67,13 +74,8 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         _notices.tryEmit(Notice(text, "Try again", stays = true, onAction = again))
     }
 
-    private val _changes = MutableStateFlow(0)
-    val changes: StateFlow<Int> = _changes.asStateFlow()
-
-    fun touched() = _changes.update { it + 1 }
-
     val account = Account()
-    val shown = Shown()
+    private val visible = MutableStateFlow(false)
     private val turning = Mutex()
 
     lateinit var session: SessionStore
@@ -83,6 +85,15 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         private set
 
     lateinit var editing: Editing
+        private set
+
+    lateinit var answers: Answers
+        private set
+
+    lateinit var questions: Questions
+        private set
+
+    lateinit var acts: Acts
         private set
 
     lateinit var events: UnfinishedEvents
@@ -109,11 +120,14 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         api.onUnauthorized = { scope.launch { expire() } }
         drafts = Kept(File(filesDir, "unsaved/words"), Draft.serializer())
         takeOldDrafts(this, drafts)
-        editing = Editing(scope, api, drafts) { session.state.value.signedIn }
+        music = Music(this, api, account)
+        questions = Questions(api, music.store)
+        answers = Answers(scope, account, Kept(File(filesDir, "answers"), KeptAnswer.serializer()))
+        editing = Editing(scope, api, drafts, answers::changed) { session.state.value.signedIn }
+        acts = Acts(scope, account, ::settle) { text, undo -> notify(text, "Undo".takeIf { undo != null }) { undo?.invoke() } }
         events = UnfinishedEvents(File(filesDir, "unsaved/events"))
         uploads = Uploads(this, api, account, scope)
         backup = Backup(this, api, account)
-        music = Music(this, api, account)
         Push.init(this)
         Shade.channels(this)
         val leaving = session.leaving
@@ -121,11 +135,28 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.start()
         if (leaving != null) scope.launch { turning.withLock { forgetAccount(leaving) } }
         if (signedIn) {
+            answers.of(questions.home)
             uploads.start()
             backup.start()
             scope.launch { Push.register(this@ArzaApp) }
         }
         scope.launch { merge(Connection.online.drop(1), Connection.reached.drop(1)).filter { it }.collect { goOn() } }
+        scope.launch {
+            combine(visible, session.state) { seen, session -> seen && session.signedIn }
+                .distinctUntilChanged()
+                .collectLatest { if (it) stayCurrent() }
+        }
+        scope.launch {
+            combine(uploads.now, backup.now) { up, back -> up.arrived to back.running }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { answers.changed(LiveTopic.File) }
+        }
+    }
+
+    private suspend fun stayCurrent() = coroutineScope {
+        launch { attempt { Shade.sync(this@ArzaApp) } }
+        Live(api, answers) { attempt { Shade.sync(this@ArzaApp) } }.follow()
     }
 
     private fun goOn() {
@@ -138,9 +169,13 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
     fun onShown() {
         SaveWords.cancel(this)
         goOn()
+        answers.shown()
+        visible.value = true
     }
 
     fun onHidden() {
+        visible.value = false
+        answers.hidden()
         editing.sendAll()
         drafts.finish()
         if (session.state.value.signedIn && editing.unsaved.value.isNotEmpty()) SaveWords.whenOnline(this)
@@ -152,7 +187,10 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.saveFirst(id)
         api.updateEntity(id, change)
     }
-        .onSuccess(editing::seen)
+        .onSuccess {
+            editing.seen(it)
+            answers.changed(it)
+        }
         .onFailure { notify(it.userMessage()) }
         .getOrNull()
 
@@ -200,10 +238,12 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         SaveWords.cancel(this)
         music.player.stop()
         account.end()
+        answers.forget()
         Shade.clear(this)
         val images = SingletonImageLoader.get(this)
         images.memoryCache?.clear()
         withContext(Dispatchers.IO) {
+            answers.erase()
             uploads.forget()
             backup.forget(keepChoice = leaving == Leaving.Expired)
             music.store.forget()
@@ -211,7 +251,6 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
             images.diskCache?.clear()
             cacheDir.listFiles()?.filter { it.name == "shared" || it.name.startsWith("arza-") }?.forEach { it.deleteRecursively() }
         }
-        shown.clear()
         session.left()
     }
 

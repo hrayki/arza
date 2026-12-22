@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,62 +79,41 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
-import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.AddTitleRequest
 import app.arza.data.ApiException
 import app.arza.data.ArticleEntity
 import app.arza.data.BookEntity
 import app.arza.data.CatalogTitle
-import app.arza.data.EntityChange
-import app.arza.data.EntityType
 import app.arza.data.EpisodeEntity
-import app.arza.data.PodcastEntity
-import app.arza.data.SeriesKind
 import app.arza.data.SeriesView
-import app.arza.data.SetEpisodeDoneRequest
 import app.arza.data.ShowEntity
 import app.arza.data.TitleEntity
 import app.arza.data.TitleKind
 import app.arza.data.TitleStatus
 import app.arza.data.UpNextItem
-import app.arza.data.asA
+import app.arza.data.after
 import app.arza.data.attempt
-import app.arza.data.titleChange
+import app.arza.data.finished
 import app.arza.data.userMessage
-import app.arza.push.await
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-private val shelfTabs = listOf(null to "All") + TitleKind.entries.map { it to kindInfo(it).plural }
+private val shelfTabs = listOf(null to "All") + mixedKinds.map { it to kindInfo(it).plural }
 
 private fun settings(context: Context) = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
-fun lastKind(context: Context): TitleKind? =
-    settings(context).getString("kind", null).let { last -> TitleKind.entries.find { it.value == last } }
+fun lastKind(context: Context): TitleKind? = settings(context).getString("kind", null).let { last -> mixedKinds.find { it.value == last } }
 
 fun keepKind(context: Context, kind: TitleKind?) = settings(context).edit { putString("kind", kind?.value ?: "all") }
-
-suspend fun setMediaStatus(app: ArzaApp, id: String, status: TitleStatus): Boolean =
-    app.change(id, EntityChange(properties = titleChange { this.status = status })) != null
 
 fun seasonOf(e: EpisodeEntity) = e.properties.season ?: 0
 
 fun aired(e: EpisodeEntity, on: String) = e.metadata.aired?.let { it <= on } ?: false
 
-suspend fun markEpisodes(app: ArzaApp, ids: List<String>, done: Boolean): Boolean = attempt {
-    ids.forEach { app.api.setEpisodeDone(it, SetEpisodeDoneRequest(done)) }
-}
-    .onFailure { app.notify(it.userMessage()) }
-    .isSuccess
-
 @Composable
 fun LibraryTab(
-    refreshSignal: Int,
     kind: TitleKind?,
     onKind: (TitleKind?) -> Unit,
     onOpenTitle: (String) -> Unit,
@@ -153,74 +134,53 @@ fun LibraryTab(
         }
     var status by rememberSaveable(kind) { mutableStateOf<TitleStatus?>(null) }
     var openSeriesId by rememberSaveable(kind) { mutableStateOf<String?>(null) }
-    var items by rememberShown("titles $kind") { mutableStateOf<List<ShelfItem>?>(null) }
-    var series by rememberShown("series $kind") { mutableStateOf<List<SeriesView>>(emptyList()) }
-    var upNext by rememberShown("up next") { mutableStateOf<List<UpNextItem>>(emptyList()) }
-    var error by remember(kind) { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
+    val answer = rememberAnswer(app.questions.shelf(kind))
+    val now by answer.now.collectAsState()
+    val seriesNow by rememberAnswer(app.questions.series(kind), asks = media).now.collectAsState()
+    val upNextNow by rememberAnswer(app.questions.upNext, asks = media).now.collectAsState()
+    val pending by app.acts.pending.collectAsState()
     var sortMenu by remember { mutableStateOf(false) }
 
     fun add() = onSheet(Sheet.LookUp(kind ?: TitleKind.Movie))
 
-    LaunchedEffect(refreshSignal, kind, reloads) {
-        attempt {
-            coroutineScope {
-                val lists =
-                    (kind?.let(::listOf) ?: mixedKinds).map { k ->
-                        async { app.api.listAll<TitleEntity>(listOfNotNull(k.asA<EntityType>())) }
-                    }
-                val counts = async { if (kind == null || kind == TitleKind.Show) app.api.listShowCounts() else emptyList() }
-                val s = async { if (media) app.api.listSeries(kind?.asA<SeriesKind>()) else emptyList() }
-                val u = async { if (media) attempt { app.api.listUpNext() }.getOrDefault(emptyList()) else emptyList() }
-                Triple(shelfItems(lists.awaitAll().flatten(), counts.await()), s.await(), u.await())
-            }
-        }
-            .onSuccess { (i, s, u) ->
-                items = i
-                series = s
-                upNext = u
-                error = null
-            }
-            .onFailure { error = it.userMessage() }
-    }
-
+    val series = seriesNow.value.orEmpty().takeIf { media }.orEmpty()
+    val items = remember(now.value) { now.value?.let { shelfItems(it.titles, it.counts) } }
     val all = items.orEmpty()
     val shelf = remember(all, series, status, sort) { buildShelf(all, series, status, sort) }
     val strip = remember(series, all) { seriesOnShelf(series, all).let { carded -> series.filter { it.series.id !in carded } } }
     val counts = remember(all) { all.groupingBy { it.status }.eachCount() }
-    val shownUpNext =
-        remember(upNext, kind) {
-            upNext.filter { kind == null || it.item.kind == kind }.filter { it.nextEpisode != null || it.series != null }
-        }
+    val upNext = remember(upNextNow.value, pending) { upNextNow.value?.after(pending) }
+    val shownUpNext = steady(upNext.orEmpty().filter { (kind == null || it.item.kind == kind) && !it.item.finished() }) { it.item.id }
     val openSeries = shelf.firstNotNullOfOrNull { e -> (e as? ShelfEntry.Series)?.series?.takeIf { it.view.series.id == openSeriesId } }
     val filtered = status != null
 
     BackHandler(enabled = openSeries != null) { openSeriesId = null }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().imePadding()) {
         val gap = 14.dp
         val inner = maxWidth - 32.dp
         val articlesOnly = shelf.isNotEmpty() && shelf.all { it is ShelfEntry.Title && it.item.entity is ArticleEntity }
         val cols = if (articlesOnly) columnsFor(inner, 250.dp, gap, 1) else columnsFor(inner, 140.dp, gap, 2)
         val rows = remember(shelf, cols) { shelf.chunked(cols) }
         val listState = rememberLazyListState()
+        ToTop { listState.animateScrollToItem(0) }
 
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         ) {
-            item(key = "kinds") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(shelfTabs, key = { it.second }) { (k, label) -> TabText(label, selected = kind == k) { onKind(k) } }
+            if (media)
+                item(key = "kinds") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            items(shelfTabs, key = { it.second }) { (k, label) -> TabText(label, selected = kind == k) { onKind(k) } }
+                        }
+                        AddButton(kind, ::add)
                     }
-                    IconButton(onClick = ::add) {
-                        Icon(Icons.Default.Add, contentDescription = kind?.let { "Add ${kindInfo(it).noun}" } ?: "Add")
-                    }
+                    HorizontalDivider(color = colors.border)
                 }
-                HorizontalDivider(color = colors.border)
-            }
+            top { OutOfDate(answer, now) }
 
             if (all.isNotEmpty()) {
                 item(key = "tools") {
@@ -255,38 +215,17 @@ fun LibraryTab(
                                 }
                             }
                         }
+                        if (!media) AddButton(kind, ::add)
                     }
                 }
             }
 
-            if (media && items != null && shownUpNext.isNotEmpty()) {
+            if (media && shownUpNext.isNotEmpty()) {
                 item(key = "up-next") {
                     Column(modifier = Modifier.padding(top = 16.dp)) {
                         Text("Up next", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(shownUpNext, key = { it.nextEpisode?.id ?: it.item.id }) { entry ->
-                                UpNextCard(
-                                    entry,
-                                    onOpen = { onOpenTitle(entry.item.id) },
-                                    onDone = {
-                                        scope.launch {
-                                            val ep = entry.nextEpisode
-                                            if (ep == null) {
-                                                if (setMediaStatus(app, entry.item.id, TitleStatus.Done)) {
-                                                    app.notify("${doneVerb(entry.item.kind)}: ${entry.item.title}")
-                                                }
-                                            } else if (markEpisodes(app, listOf(ep.id), true)) {
-                                                val p = ep.properties
-                                                app.notify(
-                                                    if (entry.item is PodcastEntity) "Listened: ${ep.title}"
-                                                    else "Watched S${p.season ?: 0}E${p.number ?: 0}"
-                                                )
-                                            }
-                                            reloads++
-                                        }
-                                    },
-                                )
-                            }
+                            items(shownUpNext, key = { it.item.id }) { UpNextCard(it) { onOpenTitle(it.item.id) } }
                         }
                     }
                 }
@@ -327,7 +266,7 @@ fun LibraryTab(
             item(key = "gap") { Spacer(Modifier.height(18.dp)) }
 
             when {
-                items == null -> item(key = "loading") { error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState() }
+                items == null -> item(key = "waiting") { NotYet(answer, now) }
                 all.isEmpty() -> {
                     item(key = "empty") {
                         val info = kind?.let(::kindInfo)
@@ -350,7 +289,6 @@ fun LibraryTab(
                         Text("Nothing with this status.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
                     }
                 else -> {
-                    error?.let { why -> item(key = "stale") { InlineNotice(why) { reloads++ } } }
                     rows.forEachIndexed { r, row ->
                         item(key = "row-$r-${row.first().key()}") {
                             Row(
@@ -399,6 +337,11 @@ fun LibraryTab(
             }
         }
     }
+}
+
+@Composable
+private fun AddButton(kind: TitleKind?, onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(Icons.Default.Add, contentDescription = kind?.let { "Add ${kindInfo(it).noun}" } ?: "Add") }
 }
 
 private fun ShelfEntry.key(): String =
@@ -474,7 +417,7 @@ fun posterRatio(kind: TitleKind?) =
     }
 
 @Composable
-private fun Poster(item: TitleEntity, modifier: Modifier = Modifier) {
+fun Poster(item: TitleEntity, modifier: Modifier = Modifier) {
     val app = LocalContext.current.arza
     ArtworkBox(
         imageUrl = app.api.coverUrl(item.metadata),
@@ -709,78 +652,44 @@ private fun SeriesPanel(
 }
 
 @Composable
-private fun UpNextCard(entry: UpNextItem, onOpen: () -> Unit, onDone: () -> Unit) {
+private fun UpNextCard(up: UpNextItem, onOpen: () -> Unit) {
     val colors = LocalArzaColors.current
-    val ep = entry.nextEpisode
-    val series = entry.series
-    val season = ep?.properties?.season ?: 0
-    val num = ep?.properties?.number ?: 0
-    val heading = if (ep == null && series != null) series.title else entry.item.title
-    val label =
-        when {
-            ep == null -> "${series?.number.orEmpty()} ${entry.item.title}".trim()
-            entry.item is ShowEntity && season > 0 -> "S${season}E$num · ${ep.title}"
-            else -> ep.title
-        }
-    val doneLabel =
-        when {
-            ep == null && (entry.item is ShowEntity || entry.item is PodcastEntity) -> null
-            ep == null -> "Mark ${entry.item.title} ${doneVerb(entry.item.kind).lowercase()}"
-            entry.item is PodcastEntity -> "Mark ${ep.title} listened"
-            else -> "Mark ${ep.title} watched"
-        }
+    val told = told(up)
     Row(
         modifier =
             Modifier.width(288.dp)
+                .heightIn(min = 104.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                 .clickable(onClick = onOpen)
-                .padding(10.dp),
+                .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(56.dp)) { Poster(entry.item) }
+        Box(Modifier.width(56.dp)) { Poster(up.item) }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(heading, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                label,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
-                color = colors.mutedText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (ep == null && series != null) {
-                ShelfProgressBar(series.done, series.total, modifier = Modifier.padding(top = 6.dp))
-            } else {
-                ShelfProgressBar(entry.watched, entry.total, modifier = Modifier.padding(top = 6.dp))
-            }
+            Text(told.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (told.book != null) BookPage(told.book)
+            else
+                Text(
+                    told.about,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
+                    color = colors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            if (told.total > 0) ShelfProgressBar(told.done, told.total, modifier = Modifier.padding(top = 6.dp))
         }
-        if (doneLabel != null) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = doneLabel, onClick = onDone),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(32.dp).border(1.dp, colors.border, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Check, contentDescription = doneLabel, modifier = Modifier.size(16.dp))
-                }
-            }
-        }
+        told.mark?.let { MarkButton(it.label, it.done, onClick = it.run) }
     }
 }
 
 @Composable
 fun SeriesSheet(id: String, onOpenTitle: (String) -> Unit) {
     val app = LocalContext.current.arza
-    var series by remember { mutableStateOf<SeriesView?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reloads by remember { mutableIntStateOf(0) }
-    LaunchedEffect(id, reloads) {
-        error = null
-        attempt { app.api.getSeries(id) }
-            .onSuccess { series = it }
-            .onFailure { error = if (it is ApiException && it.code == 404) "This series no longer exists." else it.userMessage() }
-    }
-    series?.let { SeriesDetails(it, onOpenTitle) } ?: error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+    val answer = rememberAnswer(app.questions.oneSeries(id))
+    val now by answer.now.collectAsState()
+    now.value?.let { SeriesDetails(it, onOpenTitle) } ?: NotYet(answer, now, gone = "This series no longer exists.")
 }
 
 @Composable
@@ -851,7 +760,7 @@ private fun SeriesDetails(series: SeriesView, onOpenTitle: (String) -> Unit) {
 private const val SHORTEST = 2
 private const val PAUSE = 300L
 
-private data class Answer(val kind: TitleKind, val words: String, val found: List<CatalogTitle>, val error: Throwable? = null)
+private data class Finding(val kind: TitleKind, val words: String, val found: List<CatalogTitle>, val error: Throwable? = null)
 
 @Composable
 fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen: (String) -> Unit) {
@@ -861,24 +770,23 @@ fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen
     val articles = asked == TitleKind.Article
     var kind by rememberSaveable { mutableStateOf(asked) }
     var query by rememberSaveable { mutableStateOf(words) }
-    var answer by remember { mutableStateOf<Answer?>(null) }
-    var kept by remember { mutableStateOf<List<TitleEntity>>(emptyList()) }
+    var finding by remember { mutableStateOf<Finding?>(null) }
+    val kept by rememberAnswer(app.questions.shelf(kind)).now.collectAsState()
     var tries by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf<String?>(null) }
     val typed = query.trim()
     val focus = remember { FocusRequester() }
-    val now = answer?.takeIf { it.kind == kind && it.words == typed }
-    val shown = answer?.takeIf { it.kind == kind && typed.length >= SHORTEST }
+    val now = finding?.takeIf { it.kind == kind && it.words == typed }
+    val shown = finding?.takeIf { it.kind == kind && typed.length >= SHORTEST }
     val searching = typed.length >= SHORTEST && now == null
 
     LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
-    LaunchedEffect(kind) { attempt { app.api.listAll<TitleEntity>(listOfNotNull(kind.asA<EntityType>())) }.onSuccess { kept = it } }
     LaunchedEffect(typed, kind, tries) {
         if (typed.length < SHORTEST) return@LaunchedEffect
         if (typed != words) delay(PAUSE)
         attempt { app.api.searchCatalog(kind, typed) }
-            .onSuccess { answer = Answer(kind, typed, it) }
-            .onFailure { answer = Answer(kind, typed, emptyList(), it) }
+            .onSuccess { finding = Finding(kind, typed, it) }
+            .onFailure { finding = Finding(kind, typed, emptyList(), it) }
     }
 
     fun add(title: CatalogTitle) {
@@ -886,6 +794,7 @@ fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen
         app.scope.launch {
             attempt { app.api.addTitle(AddTitleRequest(kind = kind, providerId = title.id)) }
                 .onSuccess {
+                    app.answers.changed(it.entity)
                     onClose()
                     app.notify("Added “${it.entity.title}”", "Open") { onOpen(it.entity.id) }
                 }
@@ -934,7 +843,7 @@ fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen
         if (results.isNotEmpty()) {
             LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                 items(results, key = { "${it.provider}:${it.id}" }) { r ->
-                    val had = kept.firstOrNull { it.kind == kind && it.metadata.providerId == r.id }?.id
+                    val had = kept.value?.titles?.firstOrNull { it.kind == kind && it.metadata.providerId == r.id }?.id
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
