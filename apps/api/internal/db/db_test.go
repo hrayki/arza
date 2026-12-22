@@ -256,7 +256,7 @@ func TestUpgradeMakesSearchMatchTheLibrary(t *testing.T) {
 	d := upgrade(t, old, path)
 	q := store.New(d).For(domain.Server)
 	for query, want := range map[string]string{"pratchett": "Mort", "discworld": "Discworld Mort", "prachett": "Mort", "landlord": "lease.pdf", "old title": ""} {
-		hits, err := q.SearchEntities(context.Background(), query, nil, 10)
+		hits, err := q.SearchEntities(context.Background(), query, nil, "", 10)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -59,15 +59,17 @@ func (s *Server) registerItems() {
 			})
 		})
 
-	huma.Register(s.api, op("deleteEntity", "DELETE /api/v1/entities/{id}", "Move an item to the trash", "What is inside it goes along."), changeOne(s, s.svc.DeleteEntity))
+	huma.Register(s.api, op("deleteEntity", "DELETE /api/v1/entities/{id}", "Move an item to the trash", "What is inside it goes along."), readOne(s, s.svc.DeleteEntity))
 
-	huma.Register(s.api, op("searchEntities", "GET /api/v1/search", "Search titles and text"),
+	huma.Register(s.api, op("searchEntities", "GET /api/v1/search", "Search titles and text",
+		"A web address finds the article saved from it first."),
 		func(ctx context.Context, in *struct {
-			Q     string        `query:"q"`
-			Type  []domain.Type `query:"type"`
-			Limit int           `query:"limit"`
+			Q     string          `query:"q"`
+			Type  []domain.Type   `query:"type"`
+			Kind  domain.FileKind `query:"kind" doc:"Only files of this kind."`
+			Limit int             `query:"limit"`
 		}) (*out[[]domain.EntitySummary], error) {
-			res, err := s.svc.Search(ctx, in.Q, in.Type, in.Limit)
+			res, err := s.svc.Search(ctx, in.Q, in.Type, in.Kind, in.Limit)
 			return answer(ctx, s, res, err)
 		})
 

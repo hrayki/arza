@@ -1,4 +1,6 @@
+import { useNavigate } from "@tanstack/react-router"
 import { Check, Loader2, RotateCw, TriangleAlert, X } from "lucide-react"
+import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { formatSize } from "./api"
 import { clearUploads, retryUploads, stopUploads, useUploads, type UploadItem } from "./uploads"
@@ -8,9 +10,10 @@ const names = (items: UploadItem[]) =>
 
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`)
 
-/** The bar under the page while files upload: how far along it is, what's being sent, and what didn't make it. */
 export function UploadBar({ compact }: { compact?: boolean }) {
   const { items, reading, active } = useUploads()
+  const openEntity = useOpenEntity()
+  const navigate = useNavigate()
   if (!active && items.length === 0) return null
 
   const count = (state: UploadItem["state"]) => items.filter((i) => i.state === state)
@@ -24,6 +27,13 @@ export function UploadBar({ compact }: { compact?: boolean }) {
   const sent = items.reduce((n, i) => n + (i.state === "sending" || i.state === "waiting" ? i.sent : i.size), 0)
   const fraction = items.length === 0 ? 0 : size > 0 ? sent / size : finished / items.length
   const left = failed.length + stopped.length
+  const kept = [...done, ...known]
+  const show = () => {
+    const only = kept.length === 1 ? kept[0].made : undefined
+    if (only) void openEntity(only)
+    else void navigate({ to: "/files", search: kept[0]?.folder ? { folder: kept[0].folder } : {} })
+    clearUploads()
+  }
 
   let title: string
   let detail = ""
@@ -103,6 +113,11 @@ export function UploadBar({ compact }: { compact?: boolean }) {
               <button className={button} onClick={retryUploads}>
                 <RotateCw className="size-3.5" />
                 Try again
+              </button>
+            )}
+            {kept.length > 0 && (
+              <button className={button} onClick={show}>
+                Open
               </button>
             )}
             <button className={cn(button, "px-2")} onClick={clearUploads} aria-label="Close">

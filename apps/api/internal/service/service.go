@@ -133,10 +133,13 @@ func (s *Service) publish(item domain.Type, id uuid.UUID, parentID *uuid.UUID, a
 }
 
 func (s *Service) announce(topic live.Topic, id uuid.UUID, parentID *uuid.UUID, action live.Action) {
+	s.tell(live.Event{Type: topic, Action: action}, id, parentID)
+}
+
+func (s *Service) tell(ev live.Event, id uuid.UUID, parentID *uuid.UUID) {
 	if s.hub == nil {
 		return
 	}
-	ev := live.Event{Type: topic, Action: action}
 	if id != uuid.Nil {
 		ev.ID = id.String()
 	}

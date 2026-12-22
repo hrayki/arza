@@ -1,13 +1,33 @@
 import type { QueryClient } from "@tanstack/react-query"
-import { createRootRouteWithContext, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router"
+import {
+  createRootRouteWithContext,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  Outlet,
+  redirect,
+  type ParsedLocation,
+} from "@tanstack/react-router"
 import { ApiError } from "@/api/client"
 import { meQuery } from "@/api/hooks"
-import { AppShell, NotesHome, NotesLayout } from "@/components/app-shell"
+import { AppShell } from "@/components/app-shell"
 import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
 import { SetupPage } from "@/features/auth/setup-pages"
+import { goOn, startPage } from "@/features/auth/use-auth-config"
+import { preloadEditor } from "@/features/editor/lazy-editor"
+import { forgetSession, signedInAs } from "@/lib/session"
 import type { SettingsTab } from "@/features/settings/settings-page"
 import type { MusicSearch } from "@/features/music/music-page"
+
+async function onlySignedIn({ context, location }: { context: { queryClient: QueryClient }; location: ParsedLocation }) {
+  try {
+    await context.queryClient.ensureQueryData(meQuery)
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) throw redirect({ to: "/login", search: { next: location.href } })
+    throw err
+  }
+}
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({ component: Outlet })
 
@@ -16,6 +36,11 @@ const loginRoute = createRoute({
   path: "/login",
   component: LoginPage,
   validateSearch: (s: Record<string, unknown>): { next?: string } => (typeof s.next === "string" ? { next: s.next } : {}),
+  beforeLoad: async ({ context, search }) => {
+    const me = await signedInAs(context.queryClient)
+    if (me) throw redirect(goOn(search.next))
+    if (me === null) await forgetSession(context.queryClient)
+  },
 })
 
 const inviteRoute = createRoute({
@@ -34,24 +59,15 @@ const connectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/oauth/consent",
   component: lazyRouteComponent(() => import("@/features/auth/connect-page"), "ConnectPage"),
-  beforeLoad: async ({ context, location }) => {
-    try {
-      await context.queryClient.ensureQueryData(meQuery)
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) throw redirect({ to: "/login", search: { next: location.href } })
-      throw err
-    }
-  },
+  beforeLoad: onlySignedIn,
 })
 
 const homeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   component: () => null,
-  beforeLoad: async ({ context }) => {
-    const me = await context.queryClient.ensureQueryData(meQuery).catch(() => null)
-    if (me) throw redirect({ to: "/calendar" })
-    throw redirect({ to: "/login" })
+  beforeLoad: () => {
+    throw redirect({ to: startPage })
   },
 })
 
@@ -59,30 +75,28 @@ const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
   component: AppShell,
-  beforeLoad: async ({ context, location }) => {
-    try {
-      await context.queryClient.ensureQueryData(meQuery)
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        throw redirect({ to: "/login", search: { next: location.href } })
-      }
-      throw err
-    }
-  },
+  beforeLoad: onlySignedIn,
 })
 
-const notesRoute = createRoute({ getParentRoute: () => appRoute, path: "/notes", component: NotesLayout })
+const notesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/notes",
+  component: lazyRouteComponent(() => import("@/features/notes/notes-page"), "NotesLayout"),
+})
 const notesIndexRoute = createRoute({
   getParentRoute: () => notesRoute,
   path: "/",
-  component: NotesHome,
+  component: lazyRouteComponent(() => import("@/features/notes/notes-page"), "NotesHome"),
   validateSearch: (s: Record<string, unknown>): { folder?: string } => (typeof s.folder === "string" ? { folder: s.folder } : {}),
 })
 
 const noteRoute = createRoute({
   getParentRoute: () => notesRoute,
   path: "$noteId",
-  component: lazyRouteComponent(() => import("@/features/notes/note-page"), "NotePage"),
+  component: lazyRouteComponent(() => {
+    void preloadEditor()
+    return import("@/features/notes/note-page")
+  }, "NotePage"),
   validateSearch: (s: Record<string, unknown>): { focus?: "title" } => (s.focus === "title" ? { focus: "title" } : {}),
 })
 
@@ -90,7 +104,6 @@ export type CalendarSearch = {
   view?: "month" | "week" | "day"
   date?: string
   event?: string
-  create?: boolean
   tasks?: "upcoming" | "done"
   task?: string
 }
@@ -103,8 +116,7 @@ const calendarRoute = createRoute({
     view: s.view === "week" || s.view === "day" || s.view === "month" ? s.view : undefined,
     date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
     event: typeof s.event === "string" ? s.event : undefined,
-    create: s.create === true || s.create === "true" ? true : undefined,
-    tasks: s.tasks === "done" ? "done" : s.tasks === "today" || s.tasks === "upcoming" || s.tasks === "someday" ? "upcoming" : undefined,
+    tasks: s.tasks === "done" || s.tasks === "upcoming" ? s.tasks : undefined,
     task: typeof s.task === "string" ? s.task : undefined,
   }),
 })

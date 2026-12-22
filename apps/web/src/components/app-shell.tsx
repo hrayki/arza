@@ -1,36 +1,27 @@
-import { Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
+import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { formatDistanceToNow } from "date-fns"
-import { ChevronDown, NotebookPen, Plus, Search } from "lucide-react"
+import { ChevronDown, Search } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { api, unwrap } from "@/api/client"
-import { useTree } from "@/api/hooks"
+import { meQuery } from "@/api/hooks"
 import { CommandPalette } from "@/components/command-palette"
-import { Page, PageHeader } from "@/components/page"
 import { PhoneSheet } from "@/components/phone-sheet"
 import { Reminders } from "@/components/reminders"
 import { UpdateButton } from "@/components/update-button"
-import { keys } from "@/api/keys"
 import { usePageName, usePlace, usePlaces, type PlaceId } from "@/components/places"
 import { PlaceMap, Rail, toggleRail, YouMenu } from "@/components/rail"
 import { Seal } from "@/components/seal"
-import { Teach } from "@/components/teach"
-import { Button } from "@/components/ui/button"
-import { preloadEditor } from "@/features/editor/lazy-editor"
+import { UnsavedBar } from "@/components/saving"
 import { UploadBar } from "@/features/files/upload-bar"
 import { PlayerBar } from "@/features/music/player-bar"
+import { stop } from "@/features/music/player"
 import { useNewNote } from "@/features/notes/new-note"
-import { NoteTree } from "@/features/notes/note-tree"
 import { usePageTitle } from "@/lib/document-title"
+import { resumeEditing } from "@/lib/editing"
 import { useLiveUpdates } from "@/lib/live-updates"
 import { useDefaultTimeZone } from "@/lib/settings"
 import { useIsMobile, useTyping } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
-/**
- * The frame around every page. On a wide screen a list of Arza's places and their pages stands beside the page; on a
- * phone the places are the bar at the bottom, and the page's name at the top opens the same list.
- */
 export function AppShell() {
   const newNote = useNewNote()
   const mobile = useIsMobile()
@@ -45,18 +36,13 @@ export function AppShell() {
   useDefaultTimeZone()
 
   useEffect(() => setMap(false), [path])
+  useEffect(() => stop, [])
 
-  const router = useRouter()
+  const { data: me } = useQuery(meQuery)
+  const username = me?.username
   useEffect(() => {
-    const pages = window.setTimeout(() => {
-      for (const route of Object.values(router.routesById)) void router.loadRouteChunk(route)?.catch(() => {})
-    }, 1500)
-    const editor = window.setTimeout(preloadEditor, 4000)
-    return () => {
-      window.clearTimeout(pages)
-      window.clearTimeout(editor)
-    }
-  }, [router])
+    if (username) resumeEditing()
+  }, [username])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -90,6 +76,7 @@ export function AppShell() {
         <main className="relative min-h-0 flex-1" {...swipe}>
           <Outlet />
         </main>
+        {!typing && <UnsavedBar />}
         {!typing && <UploadBar compact />}
         {!typing && <PlayerBar compact />}
         {!typing && <MobileBar />}
@@ -122,6 +109,7 @@ export function AppShell() {
         <main className="min-h-0 flex-1">
           <Outlet />
         </main>
+        <UnsavedBar />
         <UploadBar />
         <PlayerBar />
       </div>
@@ -129,10 +117,6 @@ export function AppShell() {
     </div>
   )
 }
-
-// What a sideways swipe must leave alone: anything typed in and what has a swipe of its own (the phone's month) refuse
-// it outright; a row that scrolls sideways takes it for as long as it can still scroll that way, so a shelf at its
-// end lets the page turn.
 function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
   const rows: HTMLElement[] = []
   for (let el: Element | null = from; el && el !== root; el = el.parentElement) {
@@ -143,8 +127,6 @@ function swipeOwners(from: Element, root: Element): "refused" | HTMLElement[] {
   return rows
 }
 
-/** On a phone, a sideways swipe on a page with tabs goes to the tab beside it: Books after Shows. A
- * thing's page doesn't turn, and the screen's edges are left to the phone's own back gesture. */
 function useDoorSwipe() {
   const navigate = useNavigate()
   const path = useRouterState({ select: (s) => s.location.pathname })
@@ -191,7 +173,6 @@ function useDoorSwipe() {
 const headButton =
   "relative flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
 
-/** A phone's top bar: the name of the page, which opens the list of every page, then search, reminders and the person. */
 function MobileTop({ onSearch, onMap }: { onSearch: () => void; onMap: () => void }) {
   const name = usePageName()
   return (
@@ -246,92 +227,5 @@ function MobileBar() {
       {link("media")}
       {link("files")}
     </nav>
-  )
-}
-
-/** Notes: the tree of notes and folders beside the one that's open, like Settings beside its page. On a phone the
- * tree is the Notes page and a note opens over it. */
-export function NotesLayout() {
-  const mobile = useIsMobile()
-  if (mobile) return <Outlet />
-  return (
-    <div className="flex h-full">
-      <aside className="w-64 shrink-0 overflow-y-auto border-r">
-        <NoteTree panel />
-      </aside>
-      <div className="h-full min-w-0 flex-1">
-        <Outlet />
-      </div>
-    </div>
-  )
-}
-
-export function NotesHome() {
-  const mobile = useIsMobile()
-  const newNote = useNewNote()
-  const tree = useTree()
-  if (mobile)
-    return (
-      <div className="h-full overflow-y-auto">
-        <NoteTree panel />
-      </div>
-    )
-  if (tree.isSuccess && (tree.data?.length ?? 0) === 0)
-    return (
-      <div className="mx-auto max-w-2xl px-8 pt-16">
-        <Teach
-          icon={NotebookPen}
-          title="No notes yet"
-          actions={
-            <Button size="sm" variant="outline" onClick={() => newNote()}>
-              <Plus className="size-3.5" /> New note
-            </Button>
-          }
-        >
-          Plans, lists, meeting notes, journal pages.
-        </Teach>
-      </div>
-    )
-  return <RecentNotes onNew={() => void newNote()} />
-}
-
-// The notes landing on a wide screen: the latest notes to pick up where you left off.
-function RecentNotes({ onNew }: { onNew: () => void }) {
-  const { data: notes = [] } = useQuery({
-    queryKey: [...keys.notes, "recent"],
-    queryFn: () => unwrap(api.GET("/api/v1/entities", { params: { query: { type: ["note"], limit: 200 } } })),
-  })
-  const recent = [...notes].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 12)
-  return (
-    <Page>
-      <PageHeader
-        title="Recently edited"
-        level={2}
-        actions={
-          <Button size="sm" onClick={onNew}>
-            <Plus className="size-3.5" /> New note
-          </Button>
-        }
-      />
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
-        {recent.map((n) => (
-          <Link
-            key={n.id}
-            to="/notes/$noteId"
-            params={{ noteId: n.id }}
-            className="flex min-h-28 flex-col rounded-xl border bg-card p-4 hover:bg-accent/40"
-          >
-            <span className="line-clamp-2 font-medium">{n.title || "Untitled"}</span>
-            {n.snippet && <span className="mt-1 line-clamp-3 text-xs text-muted-foreground">{n.snippet}</span>}
-            <span className="mt-auto pt-3 text-xs text-muted-foreground">
-              {formatDistanceToNow(new Date(n.updated_at), { addSuffix: true })}
-            </span>
-          </Link>
-        ))}
-      </div>
-      <p className="mt-8 text-xs text-muted-foreground">
-        <kbd className="rounded-[3px] border px-1">Alt N</kbd> new note · <kbd className="rounded-[3px] border px-1">Ctrl K</kbd> search
-      </p>
-    </Page>
   )
 }

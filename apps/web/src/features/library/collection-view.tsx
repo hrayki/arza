@@ -11,7 +11,6 @@ import type { ShelfEntry } from "./shelf"
 
 type Article = Extract<LibraryItem, { type: "article" }>
 
-// Saved articles: the page's picture across the top, the title, then the site and how long it takes to read.
 function ArticleCards({ items }: { items: Article[] }) {
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-x-5 gap-y-7">

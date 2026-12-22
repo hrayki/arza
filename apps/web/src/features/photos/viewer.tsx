@@ -2,10 +2,9 @@ import { Link } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight, Download, FolderOpen, Heart, RotateCw, Trash2, X } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
-import { useDeleteEntity } from "@/api/hooks"
 import type { PhotoItem } from "@/api/schema"
-import { confirmAction } from "@/components/confirm"
 import { contentUrl, downloadUrl, previewUrl, thumbUrl } from "@/features/files/api"
+import { useRemove } from "@/lib/remove"
 import { cn } from "@/lib/utils"
 import { useRotatePhoto, useTogglePhotoFavourite } from "./api"
 import { MoveToAlbum } from "./move-menu"
@@ -32,7 +31,7 @@ export function PhotoViewer({
   onClose: () => void
 }) {
   const p = photos[index]
-  const remove = useDeleteEntity()
+  const remove = useRemove()
   const fav = useTogglePhotoFavourite()
   const rotate = useRotatePhoto()
   const [localFav, setLocalFav] = useState<Record<string, boolean>>({})
@@ -120,19 +119,12 @@ export function PhotoViewer({
         <button
           className={action}
           aria-label="Delete"
-          onClick={async () => {
-            if (
-              !(await confirmAction(`Delete “${p.title}”?`, {
-                body: "You can restore it from Recent activity.",
-                action: "Delete",
-                destructive: true,
-              }))
-            )
-              return
-            remove.mutate({ id: p.id, type: "file" })
-            if (photos.length <= 1) onClose()
-            else if (index === photos.length - 1) onIndex(index - 1)
-          }}
+          onClick={() =>
+            void remove({ ...p, type: "file" }, () => {
+              if (photos.length <= 1) onClose()
+              else if (index === photos.length - 1) onIndex(index - 1)
+            })
+          }
         >
           <Trash2 className="size-5" />
         </button>

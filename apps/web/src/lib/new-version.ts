@@ -1,4 +1,7 @@
 import { apiUrl } from "@/api/client"
+import { stored } from "@/lib/stored"
+
+const reloaded = stored("arza.reloaded-for-version", (at) => (typeof at === "number" ? at : 0), "session")
 
 const stale = /dynamically imported module|Importing a module script failed|error loading dynamically imported|Unable to preload CSS/i
 
@@ -10,15 +13,8 @@ export async function reloadForNewVersion() {
     () => false,
   )
   if (!answers) return
-  const key = "arza:reloaded-for-version"
-  try {
-    const last = Number(sessionStorage.getItem(key) ?? 0)
-    if (Date.now() - last < 30_000) return
-    sessionStorage.setItem(key, String(Date.now()))
-  } catch {
-    return
-  }
-  location.reload()
+  if (Date.now() - reloaded.get() < 30_000) return
+  if (reloaded.set(Date.now())) location.reload()
 }
 
 export function reloadOnNewVersion() {

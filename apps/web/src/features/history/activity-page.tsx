@@ -4,7 +4,7 @@ import { History, RotateCcw } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
-import { keys } from "@/api/keys"
+import { keys, refresh } from "@/api/keys"
 import type { Action, Activity } from "@/api/schema"
 import { Card, IconChip, Page, PageHeader } from "@/components/page"
 import { Button } from "@/components/ui/button"
@@ -54,7 +54,8 @@ export function ActivityPage() {
   const undo = useMutation({
     mutationFn: (a: Activity) => unwrap(api.POST("/api/v1/activity/{id}/undo", { params: { path: { id: a.id } } })),
     onSuccess: (_res, a) => {
-      qc.invalidateQueries()
+      refresh(qc, a.changes.type)
+      if (a.entity_id) void qc.invalidateQueries({ queryKey: keys.entity(a.entity_id) })
       toast.success(a.action === "deleted" ? "Restored" : "Undone")
     },
   })

@@ -1,40 +1,34 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { addDays, addMinutes, addMonths, addWeeks, endOfWeek, format, parseISO, startOfDay, startOfMonth, startOfWeek } from "date-fns"
+import { addDays, addMonths, addWeeks, endOfWeek, format, parseISO, startOfDay, startOfMonth, startOfWeek } from "date-fns"
 import { Plus } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useCalendar } from "@/api/hooks"
-import { useTasks } from "@/features/tasks/api"
 import { TaskDetail, TasksPanel } from "@/features/tasks/tasks-page"
 import { PageHeader, PageTools, Stepper } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { SegmentedControl } from "@/components/ui/select"
+import { oneOf, stored } from "@/lib/stored"
 import { useIsMobile, useMedia } from "@/lib/use-mobile"
-import { EventDialog, type EventTarget } from "./event-dialog"
-import { dayKey, eventsIn, WEEK_STARTS_ON, type CalEvent } from "./events"
+import { ZoneNotice } from "./zone-notice"
+import { EventDialog, targetOf, type EventTarget } from "./event-dialog"
+import { dayKey, eventsIn, tasksIn, WEEK_STARTS_ON } from "./events"
 import { MonthView } from "./month-view"
 import { PhoneMonth } from "./phone-month"
+import { useUnfinishedOffers } from "./unfinished"
 import { WeekView } from "./week-view"
 
-const VIEW_KEY = "arza.calendar.view"
+const views = ["month", "week", "day"] as const
+type View = (typeof views)[number]
 
-type View = "month" | "week" | "day"
-
-function storedView(): View {
-  try {
-    const v = localStorage.getItem(VIEW_KEY)
-    return v === "week" || v === "day" ? v : "month"
-  } catch {
-    return "month"
-  }
-}
+const lastView = stored("arza.calendar.view", oneOf(views, "month"))
 
 export function CalendarPage() {
   const search = useSearch({ from: "/app/calendar" })
   const navigate = useNavigate({ from: "/calendar" })
   const mobile = useIsMobile()
   const wide = useMedia("(min-width: 1280px)")
-  const [pane, setPane] = useState<"calendar" | "tasks">(search.tasks ? "tasks" : "calendar")
-  const asked = search.view ?? storedView()
+  const pane = search.tasks ? "tasks" : "calendar"
+  const asked = search.view ?? lastView.get()
   const view: View = asked === "month" ? "month" : mobile ? "day" : "week"
   const day = search.date ?? dayKey(new Date())
   const anchor = parseISO(day)
@@ -42,8 +36,9 @@ export function CalendarPage() {
 
   useEffect(() => {
     if (search.event) setTarget({ kind: "edit", id: search.event })
-    else if (search.create) setTarget({ kind: "new", day: parseISO(day), start: undefined })
-  }, [search.event, search.create, day])
+  }, [search.event])
+
+  useUnfinishedOffers(target !== null || search.event !== undefined, (key, unfinished) => setTarget(targetOf(key, unfinished)))
 
   const range = useMemo(() => {
     const anchor = parseISO(day)
@@ -59,27 +54,10 @@ export function CalendarPage() {
     return { start, end: addDays(start, 42) }
   }, [view, day])
 
-  const { data = [] } = useCalendar(dayKey(range.start), dayKey(range.end))
-  const { data: tasks = [] } = useTasks("open")
-  const taskEvents = useMemo(() => {
-    const out: CalEvent[] = []
-    for (const t of tasks) {
-      const { due_date, due_time, repeat } = t.properties
-      if (!due_date) continue
-      const day = parseISO(due_date)
-      if (day < range.start || day >= range.end) continue
-      const base = { key: `task:${t.id}`, id: t.id, recurring: !!repeat, title: t.title, task: true }
-      if (due_time) {
-        const start = parseISO(`${due_date}T${due_time}`)
-        out.push({ ...base, allDay: false, start, end: addMinutes(start, 30) })
-      } else {
-        out.push({ ...base, allDay: true, start: day, end: addDays(day, 1) })
-      }
-    }
-    return out
-  }, [tasks, range.start, range.end])
-  const taskIds = useMemo(() => new Set(taskEvents.map((e) => e.id)), [taskEvents])
-  const events = useMemo(() => [...eventsIn(data), ...taskEvents], [data, taskEvents])
+  const { data } = useCalendar(dayKey(range.start), dayKey(range.end))
+  const tasks = useMemo(() => tasksIn(data ?? []), [data])
+  const taskIds = useMemo(() => new Set(tasks.map((t) => t.id)), [tasks])
+  const events = useMemo(() => [...eventsIn(data ?? []), ...tasks], [data, tasks])
   const openTask = (id?: string) => navigate({ search: (s) => ({ ...s, task: id }) })
   const openItem = (id: string) => {
     if (taskIds.has(id)) void openTask(id)
@@ -87,13 +65,7 @@ export function CalendarPage() {
   }
 
   const go = (next: Partial<{ view: View; date: Date }>) => {
-    if (next.view) {
-      try {
-        localStorage.setItem(VIEW_KEY, next.view)
-      } catch {
-        /* storage unavailable */
-      }
-    }
+    if (next.view) lastView.set(next.view)
     navigate({
       search: (s) => ({
         ...s,
@@ -102,12 +74,13 @@ export function CalendarPage() {
       }),
     })
   }
+  const showTasks = (on: boolean) => void navigate({ search: (s) => ({ ...s, tasks: on ? "upcoming" : undefined }), replace: true })
   const step = (dir: 1 | -1) =>
     go({ date: view === "day" ? addDays(anchor, dir) : view === "week" ? addWeeks(anchor, dir) : addMonths(anchor, dir) })
 
   const closeDialog = () => {
     setTarget(null)
-    if (search.event || search.create) navigate({ search: (s) => ({ ...s, event: undefined, create: undefined }) })
+    if (search.event) void navigate({ search: (s) => ({ ...s, event: undefined }) })
   }
 
   const title =
@@ -141,7 +114,7 @@ export function CalendarPage() {
             tabs={
               wide
                 ? { value: view, onChange: (v: string) => go({ view: v as typeof view }), options: viewTabs }
-                : { value: pane, onChange: (v: string) => setPane(v as typeof pane), options: paneTabs }
+                : { value: pane, onChange: (v: string) => showTasks(v === "tasks"), options: paneTabs }
             }
             actions={
               <Button
@@ -155,6 +128,7 @@ export function CalendarPage() {
               </Button>
             }
           />
+          <ZoneNotice />
           {(wide || pane === "calendar") && (
             <PageTools
               className="mb-3 max-md:mb-2"

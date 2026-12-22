@@ -34,7 +34,7 @@ var migrations = map[int]func(*sql.Tx) error{9: fromRelease050}
 
 func fromRelease050(tx *sql.Tx) error {
 	for _, part := range []func(*sql.Tx) error{
-		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), run(rebuildSearch),
+		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), splitAlbums, run(rebuildSearch),
 	} {
 		if err := part(tx); err != nil {
 			return err

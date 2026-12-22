@@ -1,3 +1,4 @@
 {
-  "ignore": ["src/components/ui/**", "scripts/**"]
+  "entry": ["src/lib/first-theme.js"],
+  "ignore": ["scripts/**"]
 }

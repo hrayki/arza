@@ -53,7 +53,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		found, err := svc.Search(ctx, in.Query, in.Types, limit+1)
+		found, err := svc.Search(ctx, in.Query, in.Types, "", limit+1)
 		if err != nil {
 			return nil, err
 		}
@@ -238,7 +238,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		Description: "Move an item, and everything inside it, to the trash. restore_entity or undo_activity brings it back within 30 days.",
 		Annotations: replaces,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
-		if err := svc.DeleteEntity(ctx, id); err != nil {
+		if _, err := svc.DeleteEntity(ctx, id); err != nil {
 			return nil, err
 		}
 		return map[string]any{"deleted": id}, nil

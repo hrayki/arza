@@ -1,0 +1,71 @@
+{
+  "now": "2026-10-21T08:00",
+  "examples": [
+    { "typed": "Buy bread", "title": "Buy bread" },
+    { "typed": "Plan the marathon", "title": "Plan the marathon" },
+    { "typed": "Call mum tomorrow at 5pm", "title": "Call mum", "due_date": "2026-10-22", "due_time": "17:00" },
+    { "typed": "tomorrow: call mum", "title": "call mum", "due_date": "2026-10-22" },
+    { "typed": "Call mum, tomorrow!", "title": "Call mum", "due_date": "2026-10-22" },
+    { "typed": "Buy milk today for the cake", "title": "Buy milk for the cake", "due_date": "2026-10-21" },
+    { "typed": "today", "title": "today", "due_date": "2026-10-21" },
+    { "typed": "Dinner tonight", "title": "Dinner", "due_date": "2026-10-21", "due_time": "20:00" },
+    { "typed": "Dinner tonight at 9pm", "title": "Dinner", "due_date": "2026-10-21", "due_time": "21:00" },
+    { "typed": "Bins next week", "title": "Bins", "due_date": "2026-10-26" },
+    { "typed": "Dentist 2026-12-24 14:30", "title": "Dentist", "due_date": "2026-12-24", "due_time": "14:30" },
+    { "typed": "Pay rent 2026-02-30", "title": "Pay rent 2026-02-30" },
+
+    { "typed": "Gym on friday 7:15am", "title": "Gym", "due_date": "2026-10-23", "due_time": "07:15" },
+    { "typed": "wednesday review", "title": "review", "due_date": "2026-10-28" },
+    { "typed": "Report by friday", "title": "Report", "due_date": "2026-10-23" },
+    { "typed": "Call the bank this friday", "title": "Call the bank", "due_date": "2026-10-23" },
+    { "typed": "Call the bank next friday", "title": "Call the bank", "due_date": "2026-10-30" },
+    { "typed": "Call the bank next monday", "title": "Call the bank", "due_date": "2026-10-26" },
+    { "typed": "Gym fri", "title": "Gym", "due_date": "2026-10-23" },
+    { "typed": "Gym sat", "title": "Gym", "due_date": "2026-10-24" },
+    { "typed": "Gym sat 10am", "title": "Gym", "due_date": "2026-10-24", "due_time": "10:00" },
+    { "typed": "Lunch with Ada on sun", "title": "Lunch with Ada", "due_date": "2026-10-25" },
+
+    { "typed": "Buy sun cream", "title": "Buy sun cream" },
+    { "typed": "Sun cream for the trip", "title": "Sun cream for the trip" },
+    { "typed": "Get some sun", "title": "Get some sun" },
+    { "typed": "Find out where we sat", "title": "Find out where we sat" },
+    { "typed": "Mon Cheri for grandma", "title": "Mon Cheri for grandma" },
+    { "typed": "Ask when they wed", "title": "Ask when they wed" },
+    { "typed": "Buy the Sunday paper", "title": "Buy the Sunday paper" },
+    { "typed": "Buy tomorrow's bread", "title": "Buy tomorrow's bread" },
+    { "typed": "Slides for monday", "title": "Slides for monday" },
+    { "typed": "Rent a bike until friday", "title": "Rent a bike until friday" },
+    { "typed": "Move the standup to thursday", "title": "Move the standup to thursday" },
+    { "typed": "Buy food for monday tomorrow", "title": "Buy food for monday", "due_date": "2026-10-22" },
+
+    { "typed": "every monday standup", "title": "standup", "due_date": "2026-10-26", "repeat": "weekly" },
+    { "typed": "Standup every mon 9:30am", "title": "Standup", "due_date": "2026-10-26", "due_time": "09:30", "repeat": "weekly" },
+    { "typed": "Yoga every wednesday", "title": "Yoga", "due_date": "2026-10-21", "repeat": "weekly" },
+    { "typed": "Yoga every wednesday 7am", "title": "Yoga", "due_date": "2026-10-28", "due_time": "07:00", "repeat": "weekly" },
+    { "typed": "Bins every other thursday", "title": "Bins", "due_date": "2026-10-22", "repeat": "weekly", "repeat_every": 2 },
+    { "typed": "Standup every monday and thursday", "title": "Standup every monday and thursday" },
+    { "typed": "Meet Ada monday or tuesday", "title": "Meet Ada monday or tuesday" },
+    { "typed": "Pay rent every month", "title": "Pay rent", "due_date": "2026-10-21", "repeat": "monthly" },
+    { "typed": "Take pills every day at 7am", "title": "Take pills", "due_date": "2026-10-22", "due_time": "07:00", "repeat": "daily" },
+    {
+      "typed": "Water plants every 2 weeks tomorrow !high",
+      "title": "Water plants",
+      "due_date": "2026-10-22",
+      "priority": "high",
+      "repeat": "weekly",
+      "repeat_every": 2
+    },
+
+    { "typed": "Lunch 12pm", "title": "Lunch", "due_date": "2026-10-21", "due_time": "12:00" },
+    { "typed": "Lunch at 5 pm", "title": "Lunch", "due_date": "2026-10-21", "due_time": "17:00" },
+    { "typed": "Take pills 12am", "title": "Take pills", "due_date": "2026-10-22", "due_time": "00:00" },
+    { "typed": "Run 7:30", "title": "Run", "due_date": "2026-10-22", "due_time": "07:30" },
+    { "typed": "Fix the 10:75 bug", "title": "Fix the 10:75 bug" },
+    { "typed": "Party from 5pm", "title": "Party from 5pm" },
+
+    { "typed": "Ship it !2", "title": "Ship it", "priority": "medium" },
+    { "typed": "Ship it!", "title": "Ship it!" },
+
+    { "typed": "Work on constructor", "title": "Work on constructor" }
+  ]
+}

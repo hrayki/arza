@@ -548,6 +548,62 @@ func detectMIME(name, contentType string, head []byte) string {
 	return contentType
 }
 
+func (s *Service) builtinRoot(ctx context.Context, name domain.BuiltinFolder) (uuid.UUID, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	f, err := view.BuiltinFolder(ctx, name)
+	if errors.Is(err, domain.ErrNotFound) {
+		if err := s.EnsureBuiltins(ctx); err != nil {
+			return uuid.Nil, err
+		}
+		if f, err = view.BuiltinFolder(ctx, name); errors.Is(err, domain.ErrNotFound) {
+			return uuid.Nil, nil
+		}
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return f.ID, nil
+}
+
+type FilesQuery struct {
+	FolderID *uuid.UUID
+	Top      bool
+	Kind     domain.FileKind
+	Limit    int
+	Offset   int
+}
+
+type FilesPage struct {
+	Files []domain.EntitySummary `json:"files" of:"file"`
+	Total int                    `json:"total" doc:"How many files match, not only the ones listed here."`
+}
+
+func (s *Service) ListFiles(ctx context.Context, in FilesQuery) (*FilesPage, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := view.NewestIDs(ctx, domain.ListFilter{Types: []domain.Type{domain.TypeFile}, ParentID: in.FolderID, RootOnly: in.Top, Kind: in.Kind})
+	if err != nil {
+		return nil, err
+	}
+	shown := pageIn(ids, in.Limit, in.Offset)
+	found, err := view.SummariesOf(ctx, shown)
+	if err != nil {
+		return nil, err
+	}
+	page := &FilesPage{Files: []domain.EntitySummary{}, Total: len(ids)}
+	for _, id := range shown {
+		if file, still := found[id]; still {
+			page.Files = append(page.Files, file)
+		}
+	}
+	return page, nil
+}
+
 func (s *Service) FoldersIn(ctx context.Context, parent *uuid.UUID) ([]domain.FolderContents, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {

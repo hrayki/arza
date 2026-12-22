@@ -26,15 +26,6 @@ export function formatSize(bytes?: number) {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`
 }
 
-export function formatDuration(s?: number) {
-  if (!s) return ""
-  const m = Math.floor(s / 60)
-  const sec = Math.round(s % 60)
-  return m >= 60
-    ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
-    : `${m}:${String(sec).padStart(2, "0")}`
-}
-
 export const kindLabel: Record<FileKind, string> = {
   image: "Photo",
   pdf: "PDF",
@@ -77,7 +68,6 @@ async function walk(entry: FileSystemEntry, path: string[], out: Picked[]) {
   for (const child of await readAll(entry as FileSystemDirectoryEntry)) await walk(child, [...path, entry.name], out)
 }
 
-/** What was dropped, folders walked to their files. The entries must be taken before the drop event returns. */
 export function pickedFromDrop(data: DataTransfer): Promise<Picked[]> {
   const entries = Array.from(data.items)
     .filter((i) => i.kind === "file")

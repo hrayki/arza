@@ -61,6 +61,12 @@ func (l *testLibrary) ok(err error) {
 	}
 }
 
+func (l *testLibrary) trash(id uuid.UUID) {
+	l.t.Helper()
+	_, err := l.DeleteEntity(owner, id)
+	l.ok(err)
+}
+
 func (l *testLibrary) sql(query string, args ...any) {
 	l.t.Helper()
 	_, err := l.db.Exec(query, args...)
@@ -99,7 +105,7 @@ func (l *testLibrary) item(typ domain.Type, title string, props map[string]any) 
 
 func (l *testLibrary) upload(name string, data []byte) *domain.Entity {
 	l.t.Helper()
-	photos, err := l.photosRootID(owner)
+	photos, err := l.builtinRoot(owner, domain.BuiltinPhotos)
 	l.ok(err)
 	e, _, err := l.UploadFile(owner, name, "", bytes.NewReader(data), int64(len(data)), &photos)
 	l.ok(err)

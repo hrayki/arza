@@ -33,6 +33,10 @@
   },
   "overrides": [
     {
+      "files": ["apps/web/src/components/virtual.tsx"],
+      "rules": { "react/incompatible-library": "off" }
+    },
+    {
       "files": ["apps/api/internal/mcpserver/views/*.js"],
       "env": { "browser": true },
       "rules": {

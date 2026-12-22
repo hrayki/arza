@@ -74,7 +74,6 @@ const places: Place[] = [
   { id: "photos", label: "Photos", to: "/photos", icon: Image, color: PHOTOS, roots: ["/photos"], doors: [] },
 ]
 
-/** Arza's pages, in the order every list of them is drawn. */
 export function usePlaces(): Place[] {
   return places
 }
@@ -83,8 +82,6 @@ let belongs: string | null = null
 const listeners = new Set<() => void>()
 const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
-/** A thing's page whose address is shared with other kinds (a book's and an article's are both under /library) says
- * which page it belongs to, so the list and the phone's top bar point there. */
 export function useBelongsTo(path: string) {
   useEffect(() => {
     belongs = path
@@ -101,7 +98,6 @@ function useHerePath() {
   return useSyncExternalStore(subscribe, () => belongs) ?? path
 }
 
-/** Where the person is: the page, its tabs, and the one that's open. */
 export function usePlace(): { place: PlaceId | null; doors: Door[]; active?: Door } {
   const path = useHerePath()
   const here = places.find((p) => p.roots.some((r) => under(path, r)))
@@ -115,14 +111,12 @@ const sections: [string, string][] = [
   ["/activity", "Recent activity"],
 ]
 
-/** The name a phone's top bar gives the page, which a page's own heading then doesn't repeat. */
 export function usePageName(): string {
   const path = useHerePath()
   const { place } = usePlace()
   return places.find((p) => p.id === place)?.label ?? sections.find(([root]) => under(path, root))?.[1] ?? "Arza"
 }
 
-/** A page's name by its address, as the list beside the page names it, for links back to it. */
 export function usePageNames(): (path: string) => string | undefined {
   return (path) => {
     const door = mediaDoors.find((d) => d.to === path)

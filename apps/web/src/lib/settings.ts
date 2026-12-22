@@ -27,3 +27,15 @@ export function useDefaultTimeZone() {
     if (unset && deviceTimeZone) mutate({ time_zone: deviceTimeZone })
   }, [unset, mutate])
 }
+
+const clock = (zone: string) => new Intl.DateTimeFormat("en", { timeZone: zone, dateStyle: "short", timeStyle: "short" })
+
+export function sameClock(a: string, b: string, from = Date.now()) {
+  const month = 30 * 24 * 60 * 60_000
+  try {
+    const [one, other] = [clock(a), clock(b)]
+    return Array.from({ length: 12 }, (_, i) => new Date(from + i * month)).every((at) => one.format(at) === other.format(at))
+  } catch {
+    return true
+  }
+}

@@ -37,6 +37,22 @@ On a phone the top bar already names the page, so the header doesn't repeat the 
 - Something with no picture gets one made: a cover from its title, in the colour its name picks; a folder in its
   kind's colour; a file with its extension.
 
+## Search
+
+- Search (Ctrl+K, or the magnifier on a phone) is the one place to find or add anything. A new thing to add gets a row
+  in `components/command-palette.tsx`.
+- The row Enter runs is the likeliest want: the saved item with exactly that name, or a page or action, then what was
+  found, then adding it. Words with a date in them offer the task first, and a link offers to save the article.
+- What was added is confirmed where you are, with a way to open it. Only a new note opens, to be written in.
+
+## Deleting and saving
+
+- A delete never asks first. It says what is gone, how many items were inside, and offers Undo (`useRemove`).
+- Everything typed saves by itself. The page says Editing…, Saving…, Saved or Not saved, and says why when it matters
+  (`SaveIndicator`, `SaveNotice`).
+- When something outside can't be reached, say who and offer Try again. Never say that nothing was found.
+- "Hide from AI" is the name of a lock, because it hides nothing from you.
+
 ## Other kinds of page
 
 - **A panel beside a page** (the notes tree, the calendar's tasks, Settings' sections) is titled with the same
@@ -47,7 +63,8 @@ On a phone the top bar already names the page, so the header doesn't repeat the 
 ## Type
 
 Two faces: EB Garamond for what is said (titles, a page's sentence, your notes), and Source Sans 3 for
-what is counted and pressed (rows, labels, buttons, the numbers in a table).
+what is counted and pressed (rows, labels, buttons, the numbers in a table). `size-adjust` in `index.css` makes the two
+sit at the same size on a line. Labels set in the serif use small capitals (`small-caps`).
 
 Sizes come from one scale: 10, 11, 12, 13, 14, 15 and 16 px for the sans; 17, 18, 20, 24 and 32 px for the serif. A
 page's title is 32 px and its sentence 24 px. Sizes of 40 px and up are only for the one big number or date a page
@@ -76,6 +93,8 @@ Controls and rows 6 px (`rounded-md`), cards and tiles 12 px (`rounded-xl`), she
 | A choice from a list | `Select`, never the browser's |
 | A question | `confirm.tsx`, never the browser's |
 | A word that describes a thing (a genre) | `Tag` |
+| A title that can be changed in place | `TitleField` |
+| A list or a grid that can grow long | `Rows`, `Tiles` from `components/virtual.tsx` |
 
 ## What the check holds
 

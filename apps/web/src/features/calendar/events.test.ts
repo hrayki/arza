@@ -90,3 +90,11 @@ test("events that overlap share the width, and the rest of the day keeps all of 
     ["Night", 0, 1, 1380, 60],
   ])
 })
+
+test.each([
+  ["the night the clocks go forward", new Date(2026, 2, 29), "2026-03-29T07:00:00Z", 9],
+  ["the night the clocks go back", new Date(2026, 9, 25), "2026-10-25T08:00:00Z", 9],
+])("on %s, nine o'clock is drawn at nine", (_, day, start, hour) => {
+  const end = new Date(Date.parse(start) + 60 * 60_000).toISOString()
+  expect(layoutDay([timed("Breakfast", start, end)], day).map((l) => [l.topMin, l.durationMin])).toEqual([[hour * 60, 60]])
+})

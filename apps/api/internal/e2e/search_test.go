@@ -33,7 +33,7 @@ func TestSearchRanksTitlesFirstAndQuotesDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hits, err := svc.Search(ctx, "alfama", nil, 10)
+	hits, err := svc.Search(ctx, "alfama", nil, "", 10)
 	if err != nil || len(hits) != 3 {
 		t.Fatalf("%d hits: %v", len(hits), err)
 	}
@@ -72,7 +72,7 @@ func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 
 	ids := func(ctx context.Context, query string) []uuid.UUID {
 		t.Helper()
-		hits, err := svc.Search(ctx, query, nil, 10)
+		hits, err := svc.Search(ctx, query, nil, "", 10)
 		if err != nil {
 			t.Fatal(err)
 		}

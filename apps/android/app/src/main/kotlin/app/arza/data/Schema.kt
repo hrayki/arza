@@ -502,6 +502,12 @@ data class CreateTokenResponse(
 )
 
 @Serializable
+data class Deleted(
+    /** How many items were inside it and went along. */
+    val inside: Int = 0,
+)
+
+@Serializable
 enum class Direction(override val value: String) : Coded {
     @SerialName("in") In("in"),
     @SerialName("out") Out("out"),
@@ -885,9 +891,22 @@ data class FileMetadata(
 )
 
 @Serializable
+data class FilePicture(
+    @SerialName("file_id") val fileId: String = "",
+    val version: Int = 0,
+)
+
+@Serializable
 data class FileProperties(
     /** Starred photo or file. */
     val favourite: Boolean = false,
+)
+
+@Serializable
+data class FilesPage(
+    val files: List<FileEntity> = emptyList(),
+    /** How many files match, not only the ones listed here. */
+    val total: Int = 0,
 )
 
 @Serializable
@@ -1086,13 +1105,26 @@ enum class LiveAction(override val value: String) : Coded {
 @Serializable
 data class LiveEvent(
     val action: LiveAction? = null,
+    /** What was written of an item. Missing when it could be anything. */
+    val fields: List<LivePart> = emptyList(),
     /** The item that changed. Missing when several did. */
     val id: String? = null,
     /** The folder, show or podcast it is in. */
     @SerialName("parent_id") val parentId: String? = null,
     /** What changed: a type of item, or something that isn't an item. */
     val type: LiveTopic? = null,
+    /** The item's version after the change. */
+    val version: Int? = null,
 )
+
+@Serializable
+enum class LivePart(override val value: String) : Coded {
+    @SerialName("title") Title("title"),
+    @SerialName("body") Body("body"),
+    @SerialName("properties") Properties("properties"),
+    @SerialName("place") Place("place"),
+    @SerialName("locked") Locked("locked"),
+}
 
 @Serializable
 enum class LiveTopic(override val value: String) : Coded {
@@ -1186,6 +1218,61 @@ data class MovieMetadata(
 ) : AnyTitleMetadata
 
 @Serializable
+data class MusicAlbum(
+    /** The album's artist, or else its first song's. */
+    val artist: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+    val id: String = "",
+    /** A song's file to take the thumbnail of, when no album cover is there. */
+    val picture: FilePicture? = null,
+    /** An album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** An album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    val songs: Int = 0,
+    val title: String = "",
+    val year: Int? = null,
+)
+
+@Serializable
+data class MusicArtist(
+    /** Albums its songs are on. */
+    val albums: Int = 0,
+    val id: String = "",
+    val name: String = "",
+    /** A song's file to take the thumbnail of, when no album cover is there. */
+    val picture: FilePicture? = null,
+    /** An album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** An album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    val songs: Int = 0,
+)
+
+@Serializable
+data class MusicLibrary(
+    /** By artist, year and title. */
+    val albums: List<MusicAlbum> = emptyList(),
+    /** By name. */
+    val artists: List<MusicArtist> = emptyList(),
+    /** The Music folder: what is uploaded there becomes songs. */
+    @SerialName("folder_id") val folderId: String = "",
+    /** The last changed first. */
+    val playlists: List<MusicPlaylist> = emptyList(),
+    /** How many songs have no album. */
+    val singles: Int = 0,
+    /** How many songs there are. */
+    val songs: Int = 0,
+)
+
+@Serializable
+data class MusicPlaylist(
+    val id: String = "",
+    val songs: Int = 0,
+    val title: String = "",
+)
+
+@Serializable
 data class MusicStatsSummary(
     val days: Int = 0,
     val recent: List<RecentListen> = emptyList(),
@@ -1193,7 +1280,6 @@ data class MusicStatsSummary(
     @SerialName("top_tracks") val topTracks: List<TrackListenStat> = emptyList(),
     @SerialName("total_plays") val totalPlays: Int = 0,
     @SerialName("total_seconds") val totalSeconds: Double = 0.0,
-    @SerialName("track_counts") val trackCounts: Map<String, Int> = emptyMap(),
     @SerialName("unique_tracks") val uniqueTracks: Int = 0,
 )
 
@@ -1201,6 +1287,8 @@ data class MusicStatsSummary(
 data class NewArticle(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1212,6 +1300,8 @@ data class NewArticle(
 data class NewArtist(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1222,6 +1312,8 @@ data class NewArtist(
 data class NewBook(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: BookProperties? = null,
@@ -1232,6 +1324,8 @@ data class NewBook(
 @Serializable(with = NewEntitySerializer::class)
 sealed interface NewEntity : Typed {
     val body: String?
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    val id: String?
     val locked: Boolean?
     val parentId: String?
     val title: String
@@ -1263,6 +1357,8 @@ object NewEntitySerializer :
 data class NewEpisode(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: EpisodeProperties? = null,
@@ -1274,6 +1370,8 @@ data class NewEpisode(
 data class NewEvent(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: EventProperties? = null,
@@ -1285,6 +1383,8 @@ data class NewEvent(
 data class NewFileFolder(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1295,6 +1395,8 @@ data class NewFileFolder(
 data class NewFolder(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1305,6 +1407,8 @@ data class NewFolder(
 data class NewGame(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: GameProperties? = null,
@@ -1316,6 +1420,8 @@ data class NewGame(
 data class NewMovie(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1327,6 +1433,8 @@ data class NewMovie(
 data class NewNote(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: NoteProperties? = null,
@@ -1338,6 +1446,8 @@ data class NewNote(
 data class NewPlaylist(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
 ) : NewEntity {
@@ -1348,6 +1458,8 @@ data class NewPlaylist(
 data class NewPodcast(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1359,6 +1471,8 @@ data class NewPodcast(
 data class NewSeries(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: SeriesProperties? = null,
@@ -1370,6 +1484,8 @@ data class NewSeries(
 data class NewShow(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TitleProperties? = null,
@@ -1381,6 +1497,8 @@ data class NewShow(
 data class NewTask(
     override val title: String,
     override val body: String? = null,
+    /** Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+    override val id: String? = null,
     override val locked: Boolean? = null,
     @SerialName("parent_id") override val parentId: String? = null,
     val properties: TaskProperties? = null,
@@ -1905,6 +2023,40 @@ data class SignInResponse(
 )
 
 @Serializable
+data class Song(
+    val album: String? = null,
+    @SerialName("album_id") val albumId: String? = null,
+    val artist: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+    @SerialName("disc_number") val discNumber: Int? = null,
+    /** Seconds. */
+    val duration: Double = 0.0,
+    @SerialName("file_id") val fileId: String = "",
+    val id: String = "",
+    /** How often it was listened to. */
+    val plays: Int = 0,
+    /** Its album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** Its album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    /** True when its file has a thumbnail. */
+    val thumb: Boolean = false,
+    val title: String = "",
+    @SerialName("track_number") val trackNumber: Int? = null,
+    /** The file's version, which changes when the file does. */
+    val version: Int = 0,
+)
+
+@Serializable
+data class SongsPage(
+    /** How long all that match play. */
+    val seconds: Double = 0.0,
+    val songs: List<Song> = emptyList(),
+    /** How many songs match, not only the ones listed here. */
+    val total: Int = 0,
+)
+
+@Serializable
 data class StartUpdateResponse(
     val starting: Boolean = false,
 )
@@ -2026,6 +2178,13 @@ data class TaskProperties(
     @SerialName("repeat_until") val repeatUntil: String? = null,
     /** IANA time zone for due_date and due_time. */
     @SerialName("time_zone") val timeZone: String? = null,
+)
+
+@Serializable
+data class TasksPage(
+    val tasks: List<TaskEntity> = emptyList(),
+    /** How many tasks match, not only the ones listed here. */
+    val total: Int = 0,
 )
 
 @Serializable
@@ -2476,9 +2635,7 @@ abstract class Endpoints {
     suspend fun createEntity(body: NewEntity): Entity = wire.decodeFromString(send("POST", address("/api/v1/entities"), wire.encodeToString(body)))
 
     /** Move an item to the trash. What is inside it goes along. */
-    suspend fun deleteEntity(id: String) {
-        send("DELETE", address("/api/v1/entities/${segment(id)}"))
-    }
+    suspend fun deleteEntity(id: String): Deleted = wire.decodeFromString(send("DELETE", address("/api/v1/entities/${segment(id)}")))
 
     /** Read an item and its links */
     suspend fun getEntity(id: String): GetEntityResponse = wire.decodeFromString(send("GET", address("/api/v1/entities/${segment(id)}")))
@@ -2495,6 +2652,9 @@ abstract class Endpoints {
     /** Mark an episode watched or listened, or not */
     suspend fun setEpisodeDone(id: String, body: SetEpisodeDoneRequest): EpisodeEntity = wire.decodeFromString(send("POST", address("/api/v1/episodes/${segment(id)}/done"), wire.encodeToString(body)))
 
+    /** List files, the newest first */
+    suspend fun listFiles(folderId: String? = null, top: Boolean? = null, kind: FileKind? = null, limit: Int? = null, offset: Int? = null): FilesPage = wire.decodeFromString(send("GET", address("/api/v1/files", "folder_id" to folderId, "top" to top, "kind" to kind, "limit" to limit, "offset" to offset)))
+
     /** List folders with what is inside each */
     suspend fun listFileFolders(parentId: String? = null): List<FolderContents> = wire.decodeFromString(send("GET", address("/api/v1/files/folders", "parent_id" to parentId)))
 
@@ -2510,10 +2670,16 @@ abstract class Endpoints {
     /** Fetch a title's details and new episodes again */
     suspend fun refreshTitle(id: String): RefreshResult = wire.decodeFromString(send("POST", address("/api/v1/media/${segment(id)}/refresh")))
 
+    /** Read what is in the music library: its albums, artists and playlists. A song is a track whose file is in the Music folder or a folder inside it. */
+    suspend fun getMusic(): MusicLibrary = wire.decodeFromString(send("GET", address("/api/v1/music")))
+
     /** Record that a track was played */
     suspend fun recordListen(body: RecordListenRequest) {
         send("POST", address("/api/v1/music/listens"), wire.encodeToString(body))
     }
+
+    /** List songs. A playlist's songs come in its order, an album's by disc and track, all others by artist and album. */
+    suspend fun listSongs(albumId: String? = null, artistId: String? = null, playlistId: String? = null, singles: Boolean? = null, ids: List<String>? = null, limit: Int? = null, offset: Int? = null): SongsPage = wire.decodeFromString(send("GET", address("/api/v1/music/songs", "album_id" to albumId, "artist_id" to artistId, "playlist_id" to playlistId, "singles" to singles, "ids" to ids, "limit" to limit, "offset" to offset)))
 
     /** Read what was played lately */
     suspend fun getMusicStats(days: Int? = null): MusicStatsSummary = wire.decodeFromString(send("GET", address("/api/v1/music/stats", "days" to days)))
@@ -2572,8 +2738,8 @@ abstract class Endpoints {
     /** List events and tasks between two days. Repeating events are listed once for each day they fall on. */
     suspend fun listSchedule(from: String? = null, to: String? = null, tz: String? = null): List<ScheduleItem> = wire.decodeFromString(send("GET", address("/api/v1/schedule", "from" to from, "to" to to, "tz" to tz)))
 
-    /** Search titles and text */
-    suspend fun searchEntities(q: String? = null, type: List<EntityType>? = null, limit: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/search", "q" to q, "type" to type, "limit" to limit)))
+    /** Search titles and text. A web address finds the article saved from it first. */
+    suspend fun searchEntities(q: String? = null, type: List<EntityType>? = null, kind: FileKind? = null, limit: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/search", "q" to q, "type" to type, "kind" to kind, "limit" to limit)))
 
     /** List series */
     suspend fun listSeries(kind: SeriesKind? = null): List<SeriesView> = wire.decodeFromString(send("GET", address("/api/v1/series", "kind" to kind)))
@@ -2597,6 +2763,9 @@ abstract class Endpoints {
 
     /** Install the newest release and restart */
     suspend fun startUpdate(): StartUpdateResponse = wire.decodeFromString(send("POST", address("/api/v1/system/update")))
+
+    /** List tasks in the order to do them. Open ones by due date, time and priority; completed ones with the latest first. */
+    suspend fun listTasks(done: Boolean? = null, limit: Int? = null, offset: Int? = null): TasksPage = wire.decodeFromString(send("GET", address("/api/v1/tasks", "done" to done, "limit" to limit, "offset" to offset)))
 
     /** Complete a task, or reopen it. A repeating task moves on to its next date instead. */
     suspend fun completeTask(id: String, body: CompleteTaskRequest): TaskEntity = wire.decodeFromString(send("POST", address("/api/v1/tasks/${segment(id)}/complete"), wire.encodeToString(body)))

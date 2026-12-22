@@ -1,58 +1,43 @@
 import { useSyncExternalStore } from "react"
+import { toast } from "sonner"
 import { api } from "@/api/client"
+import type { Song } from "@/api/schema"
 import { contentUrl } from "@/features/files/api"
-
-export type Track = {
-  id: string
-  title: string
-  artist: string
-  artist_id?: string
-  album?: string
-  album_id?: string
-  track_number?: number
-  disc_number?: number
-  duration?: number
-  file_id: string
-  cover?: string
-}
+import { songCover, type Queue, type Upcoming } from "./songs"
 
 type State = {
-  queue: Track[]
-  index: number
+  song?: Song
+  place: number
+  length: number
   playing: boolean
   position: number
   duration: number
 }
 
-// One player for the whole app: it keeps playing while the user moves around Arza, and the system's media keys and
-// lock screen control it (Media Session).
-let state: State = { queue: [], index: -1, playing: false, position: 0, duration: 0 }
-const listeners = new Set<() => void>()
-let audio: HTMLAudioElement | null = null
-let shown = 0
-let recordedKey = ""
-let playSeq = 0
+const silent: State = { place: -1, length: 0, playing: false, position: 0, duration: 0 }
 
-function recordListenIfDue(a: HTMLAudioElement, force = false) {
-  const t = current()
-  if (!t) return
-  const key = `${playSeq}:${t.id}`
-  if (recordedKey === key) return
-  const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : (t.duration ?? 0)
-  const threshold = dur > 0 ? Math.min(30, dur * 0.5) : 30
-  if (!force && a.currentTime < threshold) return
-  recordedKey = key
-  void api.POST("/api/v1/music/listens", { body: { track_id: t.id, duration_s: dur || a.currentTime } }).catch(() => {})
-}
+let state = silent
+let queue: Upcoming | undefined
+let order: number[] | undefined
+let audio: HTMLAudioElement | undefined
+let shown = 0
+let turn = 0
+let recorded = false
+const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
   state = { ...state, ...next }
   listeners.forEach((l) => l())
 }
 
-const current = () => (state.index >= 0 ? state.queue[state.index] : undefined)
-
-const src = (t: Track) => contentUrl({ id: t.file_id })
+function recordListenIfDue(a: HTMLAudioElement, force = false) {
+  const { song } = state
+  if (!song || recorded) return
+  const length = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : song.duration
+  if (!force && a.currentTime < (length > 0 ? Math.min(30, length * 0.5) : 30)) return
+  recorded = true
+  void api.POST("/api/v1/music/listens", { body: { track_id: song.id, duration_s: length || a.currentTime } }).catch(() => {})
+}
 
 function element(): HTMLAudioElement {
   if (audio) return audio
@@ -77,19 +62,43 @@ function element(): HTMLAudioElement {
   return a
 }
 
-function load(index: number, autoplay = true) {
-  const t = state.queue[index]
-  if (!t) return
-  playSeq++
+const songAt = (place: number) => queue?.at(order ? order[place] : place)
+
+function begin(place: number, song: Song) {
   const a = element()
-  set({ index, position: 0, duration: t.duration ?? 0 })
-  a.src = src(t)
-  if (autoplay) void a.play().catch(() => set({ playing: false }))
-  mediaSession(t)
+  recorded = false
+  set({ song, place, position: 0, duration: song.duration })
+  a.src = contentUrl({ id: song.file_id, version: song.version })
+  void a.play().catch(() => set({ playing: false }))
+  mediaSession(song)
+  if (place + 1 < state.length) void songAt(place + 1)?.catch(() => undefined)
 }
 
-function shuffled<T>(list: T[]): T[] {
-  const out = [...list]
+async function go(place: number, playing?: Song) {
+  const mine = ++turn
+  try {
+    const song = await songAt(place)
+    if (mine !== turn) return
+    if (song && song.id !== playing?.id) begin(place, song)
+    else if (place + 1 < state.length) await go(place + 1, playing)
+    else rest()
+  } catch (err) {
+    if (mine !== turn) return
+    element().pause()
+    toast.error("The next song can't be loaded", {
+      description: err instanceof Error ? err.message : undefined,
+      action: { label: "Try again", onClick: () => void go(place, playing) },
+    })
+  }
+}
+
+function rest() {
+  element().pause()
+  set({ playing: false })
+}
+
+function shuffled(length: number): number[] {
+  const out = Array.from({ length }, (_, i) => i)
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))
     ;[out[i], out[j]] = [out[j], out[i]]
@@ -97,39 +106,44 @@ function shuffled<T>(list: T[]): T[] {
   return out
 }
 
-/** Plays a list of tracks, from one of them (or shuffled). */
-export function playList(tracks: Track[], opts: { start?: string; shuffle?: boolean } = {}) {
-  if (!tracks.length) return
-  const queue = opts.shuffle ? shuffled(tracks) : tracks
-  const at = opts.start
-    ? Math.max(
-        0,
-        queue.findIndex((t) => t.id === opts.start),
-      )
-    : 0
-  set({ queue })
-  load(at)
+export async function playQueue(start: Queue, { from = 0, song, shuffle = false }: { from?: number; song?: Song; shuffle?: boolean } = {}) {
+  const songs = start()
+  queue = songs
+  order = undefined
+  const mine = ++turn
+  if (song) {
+    set({ length: from + 1 })
+    begin(from, song)
+  }
+  try {
+    const length = await songs.size()
+    if (queue !== songs) return
+    set({ length })
+    if (song) return void songAt(from + 1)?.catch(() => undefined)
+    if (mine !== turn || length === 0) return
+    if (shuffle) order = shuffled(length)
+    await go(from)
+  } catch (err) {
+    toast.error("The songs can't be loaded", { description: err instanceof Error ? err.message : undefined })
+  }
 }
 
 export function toggle() {
   const a = element()
-  if (!current()) return
+  if (!state.song) return
   if (a.paused) void a.play().catch(() => {})
   else a.pause()
 }
 
 export function next() {
-  if (state.index + 1 < state.queue.length) load(state.index + 1)
-  else {
-    element().pause()
-    set({ playing: false })
-  }
+  if (state.place + 1 < state.length) void go(state.place + 1, state.song)
+  else rest()
 }
 
 export function previous() {
   const a = element()
-  if (a.currentTime > 3 || state.index === 0) a.currentTime = 0
-  else load(state.index - 1)
+  if (a.currentTime > 3 || state.place === 0) a.currentTime = 0
+  else void go(state.place - 1)
 }
 
 export function seek(seconds: number) {
@@ -139,20 +153,24 @@ export function seek(seconds: number) {
 }
 
 export function stop() {
-  const a = element()
-  a.pause()
-  a.removeAttribute("src")
-  set({ queue: [], index: -1, playing: false, position: 0, duration: 0 })
+  turn++
+  queue = undefined
+  if (audio) {
+    audio.pause()
+    audio.removeAttribute("src")
+  }
+  set({ ...silent, song: undefined })
   if ("mediaSession" in navigator) navigator.mediaSession.metadata = null
 }
 
-function mediaSession(t: Track) {
+function mediaSession(song: Song) {
   if (!("mediaSession" in navigator)) return
+  const cover = songCover(song)
   navigator.mediaSession.metadata = new MediaMetadata({
-    title: t.title,
-    artist: t.artist,
-    album: t.album ?? "",
-    artwork: t.cover ? [{ src: new URL(t.cover, location.origin).toString(), sizes: "600x600" }] : [],
+    title: song.title,
+    artist: song.artist,
+    album: song.album ?? "",
+    artwork: cover ? [{ src: new URL(cover, location.origin).toString(), sizes: "600x600" }] : [],
   })
   const ms = navigator.mediaSession
   ms.setActionHandler("play", () => toggle())
@@ -162,13 +180,12 @@ function mediaSession(t: Track) {
   ms.setActionHandler("seekto", (d) => d.seekTime !== undefined && seek(d.seekTime))
 }
 
-export function usePlayer(): State & { track: Track | undefined } {
-  const s = useSyncExternalStore(
+export function usePlayer(): State {
+  return useSyncExternalStore(
     (l) => {
       listeners.add(l)
       return () => listeners.delete(l)
     },
     () => state,
   )
-  return { ...s, track: s.index >= 0 ? s.queue[s.index] : undefined }
 }

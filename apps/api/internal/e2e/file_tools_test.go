@@ -76,7 +76,7 @@ func TestAIEditsATextFileWithoutLosingAChange(t *testing.T) {
 	if _, err := svc.ReadFileText(ai, f.ID, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := svc.Search(userCtx("dev"), "gamma", []domain.Type{"file"}, 5); err != nil || len(res) != 1 {
+	if res, err := svc.Search(userCtx("dev"), "gamma", []domain.Type{"file"}, "", 5); err != nil || len(res) != 1 {
 		t.Fatalf("search doesn't find the restored text: %+v %v", res, err)
 	}
 

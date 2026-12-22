@@ -413,7 +413,7 @@ func TestAnExportGivesTheSameLibraryBackOnAnEmptyServer(t *testing.T) {
 			t.Errorf("%s didn't come along", key)
 		}
 	}
-	hits, err := dst.Search(owner, "zanzibar passport", nil, 5)
+	hits, err := dst.Search(owner, "zanzibar passport", nil, "", 5)
 	if err != nil || len(hits) == 0 || hits[0].ID != id("passport") {
 		t.Errorf("search on the new server finds %+v %v", hits, err)
 	}

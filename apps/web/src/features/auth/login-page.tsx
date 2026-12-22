@@ -1,15 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useNavigate, useSearch } from "@tanstack/react-router"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { api, unwrap } from "@/api/client"
 import type { AuthStatus } from "@/api/schema"
-import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { WaitingWords } from "@/components/sign-out"
+import { signedIn as rememberSignedIn } from "@/lib/session"
 import { AuthLayout } from "./auth-layout"
 import { CodeStep } from "./code-step"
-import { safeNext } from "./use-auth-config"
+import { goOn } from "./use-auth-config"
 
 export function LoginPage() {
   const { next } = useSearch({ from: "/login" })
@@ -21,12 +22,11 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [challenge, setChallenge] = useState<string | null>(null)
 
+  useEffect(() => qc.clear(), [qc])
+
   const signedIn = (me: AuthStatus) => {
-    qc.clear()
-    qc.setQueryData(keys.me, me)
-    const to = safeNext(next)
-    if (to.includes("?")) window.location.assign(to)
-    else navigate({ to })
+    rememberSignedIn(qc, me)
+    void navigate(goOn(next))
   }
 
   const submit = async (e: React.FormEvent) => {
@@ -71,6 +71,7 @@ export function LoginPage() {
         </>
       }
     >
+      <WaitingWords />
       <form onSubmit={submit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="username">Username</Label>

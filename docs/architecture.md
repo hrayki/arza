@@ -75,7 +75,8 @@ and background workers call into it so validation, activity logging and undo beh
 - **Who may see and change what:** Items, files and folders can be locked, which hides them and everything inside them
   from AI clients (every token). A track is hidden with its file. For an AI client a locked item answers exactly like
   one that doesn't exist: in lists, counts, search, links, series, playlists, the schedule, photos, files, the trash,
-  Recent activity and errors. What was logged while an item was locked stays hidden after it is unlocked.
+  Recent activity and errors. What was logged while an item was locked stays hidden after it is unlocked. A lock changes
+  nothing for you: the web and Android apps show and keep a locked item like any other.
   - `internal/service/access` is the only way from `service` to the database: `View` reads as the caller, `Change`
     writes as the caller in one transaction, `Owner` refuses everyone but the owner, `Console` is for the command line
     and refuses anyone signed in, and `Server` is for sign-in and background work. The queries they hand out know who
@@ -91,23 +92,26 @@ and background workers call into it so validation, activity logging and undo beh
     at a locked item.
 - **Typed library:** `internal/domain/items.go` describes every type of item once. The checks on each write, the HTTP
   API's description, the types of the web and Android apps and the MCP tools' schemas are made from it, so a field that
-  is renamed there breaks the build of whatever still uses the old name (see
-  [Adding a property](development.md#adding-a-property-a-detail-or-a-type)). In the database, properties and details are
-  JSON, and a field this version doesn't know stays when the item is changed. Items can link to each other (`arza:<id>`)
-  and to stored files (for example, an EPUB linked to a book or a mod archive linked to a game). Same-type media titles
-  can be grouped into ordered series (`in_series` relations with position and optional volume label, optionally
-  collapsed on the shelf). The server decides Up next for every client: in a started series only the first member
-  underway (or else the first one not done) shows, as its next episode or as the title to start; the members behind it
-  don't. Adding a catalog title whose source names its series files it there in volume order: under the series that
-  already holds its siblings or has the same name, or in a new series once two of its titles are in the library.
+  is renamed there breaks the build of whatever still uses the old name (see [Adding a
+  property](development.md#adding-a-property-a-detail-or-a-type)). In the database, properties and details are JSON, and
+  a field this version doesn't know stays when the item is changed. Items can link to each other (`arza:<id>`) and to
+  stored files (for example, an EPUB linked to a book or a mod archive linked to a game). Same-type media titles can be
+  grouped into ordered series (`in_series` relations with position and optional volume label, optionally collapsed on
+  the shelf). The server decides Up next for every client: in a started series only the first member underway (or else
+  the first one not done) shows, as its next episode or as the title to start; the members behind it don't. Adding a
+  catalog title whose source names its series files it there in volume order: under the series that already holds its
+  siblings or has the same name, or in a new series once two of its titles are in the library. Marking an episode also
+  sets its show's status, in the same change: none watched is want, all aired ones watched is done, anything between is
+  in progress. A stopped show stays stopped until another episode is watched.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
   went even when that failed; only you see those entries. An undo takes back only what that change changed, so what was
   edited later stays. It is recorded too and can be undone. Deletes move items to the trash first; deleting a folder
-  takes everything inside it along, and undo or restoring it brings it all back. Adding a catalog title that is in the
-  trash restores it. Items stay in the trash for 30 days, then they and their files are deleted for good. A show or
-  podcast keeps a note of its episodes that were deleted for good, so a refresh doesn't bring them back.
+  takes everything inside it along, and undo or restoring it brings it all back. The answer to a delete says how many
+  items were inside. Adding a catalog title that is in the trash restores it. Items stay in the trash for 30 days, then
+  they and their files are deleted for good. A show or podcast keeps a note of its episodes that were deleted for good,
+  so a refresh doesn't bring them back.
 - **Nothing half-written:** New content is stored first, then the row that names it is committed, and only then is the
   old content deleted. A crash or an error in between leaves the old file or the new one, and at most a stored file that
   no row names. An upload remembers the file it became, so finishing it again, after a lost answer, gives the same file.
@@ -117,26 +121,36 @@ and background workers call into it so validation, activity logging and undo beh
 - **Time:** Times are stored in UTC. Today, overdue, reminders, Up next, On this day and the calendar file use the
   owner's time zone from Settings. The first browser that signs in sets it. Until then a client's own zone counts, or
   else UTC. A photo's time is what the camera's clock showed, read in the owner's zone.
+- **Lists:** `/api/v1/files`, `/api/v1/tasks` and `/api/v1/music/songs` answer one page (`limit`, `offset`) in the
+  server's order, with the total of all that match, so a client asks only for the rows it shows. Names sort by Unicode
+  collation, ignoring case.
+- **Music:** A song is a track whose file is in the Music folder or a folder inside it. When its track is made, it joins
+  the album with the same title by the same artist: its `album_artist` tag, or else its `artist`. A song without
+  `album_artist` also joins another artist's album in two cases: it lies in the same folder as one of that album's songs
+  and no song there has its disc and track number, or both files say they are part of a compilation. The upgrade from
+  0.5.0 splits albums that were merged by title alone, only where tags or clashing track numbers make it certain, and
+  leaves albums you edited alone. A locked or trashed album or artist is left off its songs.
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
   the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. When
   reading a file fails for a passing reason, such as a bucket that doesn't answer, it is tried again after a minute, ten
   minutes, an hour, six hours and a day, then left alone. A file that can't be read is left alone at once. Search also
   indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a track's artist
-  and album and the names of the series it belongs to, and ranks an exact title first, then title, people and body
-  matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an AI reads
-  a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools (`create_file`, which
-  also copies and zips, `fetch_file`, which saves from a URL, `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`,
-  `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in temp directories
-  using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never modified. The one
-  exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps the last 10
-  versions, so it can be undone. `download_link` and `upload_link` give an AI a one-time URL, valid 10 minutes, that
-  downloads a file or uploads one into a folder, for working on it in the AI's own sandbox. Only its hash is stored, it
-  stops working when the token that made it expires or is revoked, it can't be made for a locked file or folder (uploads
-  need a token that may make changes), and making and using it both show in Recent activity. Images get thumbnails, EXIF
-  orientation/dates, and perceptual dHashes for duplicate review, made when the file is read, not when the duplicates
-  are asked for. Rotating a photo stores the turned pictures under new keys, changes its version and keeps the uploaded
-  photo, which turning it back restores. Stored files are served with a sandboxing CSP, and anything other than images,
-  audio, video, PDF and plain text downloads instead of opening.
+  and album and the names of the series it belongs to, and ranks an exact title first (a web address finds the article
+  saved from it), then title, people and body matches. When nothing matches, it retries with trigrams so a typo still
+  finds a title or a name. Over MCP, an AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows.
+  Built-in MCP file tools (`create_file`, which also copies and zips, `fetch_file`, which saves from a URL,
+  `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`,
+  `media_transform`) operate on library files in temp directories using pure Go plus `poppler-utils` and `ffmpeg`,
+  always writing new files so originals are never modified. The one exception is `edit_body` on a text file: each edit
+  stores the new content under a new key and keeps the last 10 versions, so it can be undone. `download_link` and
+  `upload_link` give an AI a one-time URL, valid 10 minutes, that downloads a file or uploads one into a folder, for
+  working on it in the AI's own sandbox. Only its hash is stored, it stops working when the token that made it expires
+  or is revoked, it can't be made for a locked file or folder (uploads need a token that may make changes), and making
+  and using it both show in Recent activity. Images get thumbnails, EXIF orientation/dates, and perceptual dHashes for
+  duplicate review, made when the file is read, not when the duplicates are asked for. Rotating a photo stores the
+  turned pictures under new keys, changes its version and keeps the uploaded photo, which turning it back restores.
+  Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF and plain text
+  downloads instead of opening.
 - **Export and import:** An export is one zip with the library as it was at one moment.
   - **It holds** every item, the trash and locked items included, with links, catalog ids, covers, saved articles, the
     text and earlier versions of files, listens, notifications, Recent activity and the settings. Files it couldn't read
@@ -153,14 +167,35 @@ and background workers call into it so validation, activity logging and undo beh
   editor and dialogs add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://`
   `ARZA_PUBLIC_URL` on the default port, answers to that name also tell the browser to use HTTPS only for a year.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream to the owner's open web
-  clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. The web refreshes only
-  what the changed kind shows, and a task's reminder appears as a toast and under the bell.
+  clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. Each event names the item,
+  its version and the parts that changed. The web refreshes only what shows those parts, skips a version it saved
+  itself, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. Browsers also keep a file's
   content, thumbnail and preview when the address carries the item's version (`?v=`), and check again each time when it
-  doesn't. The web app keeps what its main pages showed in the browser for a week and draws that first, as out of date
-  until it has refreshed, then asks the server whether the session still stands; signing out, or a session the server no
-  longer knows, erases it.
+  doesn't. The web app loads a page's code when you point at, focus or touch a link to it, and the editor when a note
+  opens. It draws only the part of a long list that is on screen. It keeps what its main pages showed in the browser for
+  a week (the first page of a long list, never a file's text) and draws that first, as out of date until it has
+  refreshed, then asks the server whether the session still stands.
+- **Saving what you type:** Every editor in the web app saves through `apps/web/src/lib/edits.ts`: a note, a title, a
+  task, a book's page, an article's highlights.
+  - It saves 600 ms after the last key, or 5 seconds after the first, one save at a time. Newer words wait for the save
+    that runs and go next.
+  - A save that fails for a passing reason is tried again after 2 seconds, then after twice as long, up to 30 seconds,
+    and at once when the connection is back. One the server refuses waits for the next change or for you.
+  - When the item changed elsewhere, your change is put on top of the new version. It asks only when both changed the
+    same title or text: keep mine, or use theirs.
+  - Unsaved words are kept in the browser, one copy per tab, until the server has them. An open tab takes over what a
+    closed one left, and the next visit sends the rest, whichever page it opens.
+  - A new task, note or folder is saved the same way. The browser chooses its id, so asking again never makes it twice.
+  - An event is saved when you press Create or Save. Until then its form is kept in the browser, and the calendar offers
+    it again after a reload.
+- **Signing out** saves what is unsaved, then erases everything the browser holds except the theme: cached pages,
+  unsaved words and view settings. When words can't be saved within 4 seconds, or an event's form was never saved, it
+  asks first and offers them as a download. When the server ends the session, the browser is erased the same way, and
+  unsaved words stay only in the open page, which offers to save them after you sign in again. Other tabs follow.
+- **The installed web app** keeps `"id": "/today"` in its manifest although it opens `/`: browsers know an installed app
+  by its id, and `/today` was the first start page.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
   (no catch-all or deferred tool loaders), each does one kind of thing so an AI app can allow it or ask about it on its
   own, server instructions guide schema and editing habits, and pinned notes are exposed via the `arza://context`
@@ -182,5 +217,6 @@ and background workers call into it so validation, activity logging and undo beh
 
 Tests focus on failures that corrupt or lose data, leak it, or only appear in deployment: stored file handling,
 full-text search and document indexing, export/import round-trips, backup/restore, schema upgrades, locks and
-permissions. The web's tests cover dates and repeating events, the series shelf, what stays in the browser, what a live
-update refreshes, and the MCP views inside a host.
+permissions. The web's tests cover saving over a slow, failing and changing server, an event's unsaved form, dates and
+repeating events, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, and
+the MCP views inside a host.

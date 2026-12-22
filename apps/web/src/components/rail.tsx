@@ -1,11 +1,11 @@
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, LogOut, PanelLeft, PanelLeftClose, Search, Settings, type LucideIcon } from "lucide-react"
-import { useSyncExternalStore, type ReactNode } from "react"
-import { api } from "@/api/client"
+import type { ReactNode } from "react"
 import { usePlace, usePlaces, type PagePath } from "@/components/places"
 import { Reminders } from "@/components/reminders"
 import { Seal } from "@/components/seal"
+import { leave } from "@/components/sign-out"
 import { UpdateButton } from "@/components/update-button"
 import {
   DropdownMenu,
@@ -18,65 +18,30 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { meQuery } from "@/api/hooks"
-import { forgetCache } from "@/lib/persist"
+import { oneOf, stored } from "@/lib/stored"
 import { setTheme, themeChoices, useTheme, type ThemePreference } from "@/lib/theme"
 import { useMedia } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 
-const railKey = "arza.rail"
-const listeners = new Set<() => void>()
-let folded = readFolded()
+const rail = stored("arza.rail", oneOf(["open", "folded"], "open"))
 
-function readFolded() {
-  try {
-    return localStorage.getItem(railKey) === "folded"
-  } catch {
-    return false
-  }
-}
-
-function foldRail(next: boolean) {
-  folded = next
-  try {
-    localStorage.setItem(railKey, next ? "folded" : "open")
-  } catch {
-    /* storage unavailable */
-  }
-  listeners.forEach((f) => f())
-}
-
-export const toggleRail = () => foldRail(!folded)
-
-function useFolded() {
-  return useSyncExternalStore(
-    (f) => {
-      listeners.add(f)
-      return () => listeners.delete(f)
-    },
-    () => folded,
-  )
-}
+export const toggleRail = () => rail.set(rail.get() === "open" ? "folded" : "open")
 
 const row = "flex items-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
 const rowOn = "bg-accent text-foreground"
 
-/** The look of a list of pages beside a page, for the lists that aren't this one (the sections of Settings). */
 export const listRow = cn(row, "h-7 w-full gap-2.5 px-2 text-left text-[14px]")
 export const listRowOn = cn(rowOn, "font-medium")
 export const listHeading =
   "small-caps flex h-7 items-center px-2 font-serif text-[15px] font-medium tracking-[0.12em] text-muted-foreground"
 
-/**
- * The list beside every page on a wide screen: Arza's pages, so anything is one click from anywhere. Folded, it's
- * their icons.
- */
 export function Rail({ onSearch }: { onSearch: () => void }) {
   const places = usePlaces()
   const { place } = usePlace()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const settings = path === "/settings" || path.startsWith("/settings/")
   const narrow = !useMedia("(min-width: 1024px)")
-  const isFolded = useFolded() || settings || narrow
+  const isFolded = rail.use() === "folded" || settings || narrow
 
   if (isFolded) {
     return (
@@ -87,7 +52,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
           </Link>
         ) : (
           <button
-            onClick={() => foldRail(false)}
+            onClick={() => rail.set("open")}
             title="Show the list (Ctrl \)"
             aria-label="Show the list"
             className={cn(row, "size-9 justify-center")}
@@ -127,7 +92,7 @@ export function Rail({ onSearch }: { onSearch: () => void }) {
           Arza
         </Link>
         <button
-          onClick={() => foldRail(true)}
+          onClick={() => rail.set("folded")}
           title="Fold the list (Ctrl \)"
           aria-label="Fold the list"
           className={cn(row, "ml-auto size-8 justify-center")}
@@ -164,9 +129,9 @@ export function Mark({ children }: { children: ReactNode }) {
   return <span className="flex w-5 shrink-0 justify-center">{children}</span>
 }
 
-function Row({ to, on, title, children }: { to: PagePath; on: boolean; title?: string; children: ReactNode }) {
+function Row({ to, on, children }: { to: PagePath; on: boolean; children: ReactNode }) {
   return (
-    <Link to={to} title={title} aria-current={on ? "page" : undefined} className={cn(listRow, on && listRowOn)}>
+    <Link to={to} aria-current={on ? "page" : undefined} className={cn(listRow, on && listRowOn)}>
       {children}
     </Link>
   )
@@ -202,18 +167,11 @@ function Foot() {
   )
 }
 
-/** The person: the theme and signing out; where there's no list beside the page, the pages that live at its foot too. */
 export function YouMenu({ className, full }: { className?: string; full?: boolean }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: account } = useQuery(meQuery)
   const { preference } = useTheme()
-  const signOut = async () => {
-    await api.POST("/api/v1/auth/logout")
-    await forgetCache()
-    qc.clear()
-    navigate({ to: "/login" })
-  }
   const name = account?.username ?? ""
   return (
     <DropdownMenu>
@@ -252,7 +210,7 @@ export function YouMenu({ className, full }: { className?: string; full?: boolea
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={signOut}>
+        <DropdownMenuItem onSelect={() => void leave(qc)}>
           <LogOut /> Sign out
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -260,7 +218,6 @@ export function YouMenu({ className, full }: { className?: string; full?: boolea
   )
 }
 
-/** The same pages on a phone, as one sheet of names to tap. */
 export function PlaceMap({ onGo }: { onGo: () => void }) {
   const places = usePlaces()
   const { place } = usePlace()

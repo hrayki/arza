@@ -29,7 +29,7 @@ function placeOf(e: Entity): NavigateOptions {
       return { to: "/music/$id", params: { id: e.id } }
     case "track": {
       const home = e.properties.album || e.properties.artist
-      return home ? { to: "/music/$id", params: { id: home }, search: { track: e.id } } : { to: "/music", search: {} }
+      return { to: "/music/$id", params: { id: home || e.id }, search: home ? { track: e.id } : {} }
     }
     case "task":
       return { to: "/calendar", search: { task: e.id } }

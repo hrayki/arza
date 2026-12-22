@@ -3,10 +3,10 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 import { api, unwrap } from "@/api/client"
 import type { AuthStatus } from "@/api/schema"
-import { keys } from "@/api/keys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { signedIn as rememberSignedIn } from "@/lib/session"
 import { AuthLayout } from "./auth-layout"
 import { startPage } from "./use-auth-config"
 
@@ -19,11 +19,9 @@ const toSignIn = (
 function PasswordForm({
   submitLabel,
   onSubmit,
-  after = startPage,
 }: {
   submitLabel: string
   onSubmit: (password: string, username: string) => Promise<AuthStatus>
-  after?: string
 }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -34,9 +32,8 @@ function PasswordForm({
   const minLength = 8
 
   const signedIn = (me: AuthStatus) => {
-    qc.clear()
-    qc.setQueryData(keys.me, me)
-    navigate({ to: after })
+    rememberSignedIn(qc, me)
+    void navigate({ to: startPage })
   }
 
   const submit = async (e: React.FormEvent) => {

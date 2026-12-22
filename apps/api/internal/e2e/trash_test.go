@@ -50,8 +50,8 @@ func TestDeletingAFolderTrashesItsContentsUntilPurged(t *testing.T) {
 		t.Fatalf("uploaded file not on disk: %v", err)
 	}
 
-	if err := svc.DeleteEntity(ctx, trips); err != nil {
-		t.Fatal(err)
+	if went, err := svc.DeleteEntity(ctx, trips); err != nil || went.Inside != 2 {
+		t.Fatalf("deleting a folder with a folder and a file in it: %+v, %v", went, err)
 	}
 	gone(t, svc, ctx, trips, lisbon, ticket.ID)
 	acts, err := svc.ListActivity(ctx, &trips, domain.ActionDeleted, 1, 0)
@@ -63,7 +63,7 @@ func TestDeletingAFolderTrashesItsContentsUntilPurged(t *testing.T) {
 	}
 	back(t, svc, ctx, trips, lisbon, ticket.ID)
 
-	if err := svc.DeleteEntity(ctx, trips); err != nil {
+	if _, err := svc.DeleteEntity(ctx, trips); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.RunMaintenance(context.Background(), time.Now().Add(24*time.Hour)); err != nil {
@@ -146,7 +146,7 @@ func TestMusicFileReadTwiceIsOneTrackAndLeavesWithItsFile(t *testing.T) {
 	if err != nil || len(tracks) != 1 {
 		t.Fatalf("%d tracks for one file: %v", len(tracks), err)
 	}
-	if err := svc.DeleteEntity(ctx, file.ID); err != nil {
+	if _, err := svc.DeleteEntity(ctx, file.ID); err != nil {
 		t.Fatal(err)
 	}
 	gone(t, svc, ctx, tracks[0])
@@ -163,7 +163,7 @@ func TestAddingATrashedTitleRestoresIt(t *testing.T) {
 	ep := &domain.Entity{Type: "episode", Title: "Good News About Hell", Body: &body, ParentID: &show.ID,
 		Properties: map[string]any{"season": 1.0, "number": 1.0, "done": true}}
 	insert(t, svc, ep)
-	if err := svc.DeleteEntity(uctx, show.ID); err != nil {
+	if _, err := svc.DeleteEntity(uctx, show.ID); err != nil {
 		t.Fatal(err)
 	}
 

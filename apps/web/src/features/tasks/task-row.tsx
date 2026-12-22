@@ -3,7 +3,7 @@ import { Check, Repeat } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import type { Priority, TaskEntity } from "@/api/schema"
-import { dueLabel, isDone, repeatLabel, useCompleteTask, type TaskItem, ymd } from "./api"
+import { dueLabel, isDone, repeatLabel, useCompleteTask, ymd } from "./api"
 
 const ring: Record<Priority, string> = {
   high: "border-rubric hover:bg-rubric-soft",
@@ -52,19 +52,20 @@ export function TaskRow({
   onOpen,
   showDue = true,
 }: {
-  task: TaskItem
+  task: TaskEntity
   selected?: boolean
   onOpen?: (id: string) => void
   showDue?: boolean
 }) {
   const p = task.properties
   const done = isDone(task)
+  const overdue = !done && p.due_date !== undefined && p.due_date < ymd(new Date())
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={() => onOpen?.(task.id)}
-      onKeyDown={(e) => e.key === "Enter" && onOpen?.(task.id)}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen?.(task.id)}
       className={cn("group flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-accent/50", selected && "bg-accent")}
     >
       <div className="pt-0.5">
@@ -73,9 +74,7 @@ export function TaskRow({
       <div className="min-w-0 flex-1">
         <div className={cn("text-sm leading-snug", done && "text-muted-foreground line-through")}>{task.title || "Untitled task"}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground empty:hidden">
-          {showDue && p.due_date && (
-            <span className={cn(task.overdue && "font-medium text-rubric")}>{dueLabel(p.due_date, p.due_time)}</span>
-          )}
+          {showDue && p.due_date && <span className={cn(overdue && "font-medium text-rubric")}>{dueLabel(p.due_date, p.due_time)}</span>}
           {!showDue && p.due_time && <span>{p.due_time}</span>}
           {p.repeat && (
             <span className="flex items-center gap-1" title={repeatLabel(p)}>

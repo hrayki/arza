@@ -436,7 +436,7 @@ func (s *Service) ExtractArchiveFile(ctx context.Context, id uuid.UUID, parentFo
 	}
 	created, err := s.fillFolder(ctx, root.ID, unzipped.Files)
 	if err != nil {
-		if undone := s.DeleteEntity(context.WithoutCancel(ctx), root.ID); undone != nil {
+		if _, undone := s.DeleteEntity(context.WithoutCancel(ctx), root.ID); undone != nil {
 			s.log.Warn("clear away a half-extracted archive", "folder", root.ID, "err", undone)
 		}
 		return nil, err

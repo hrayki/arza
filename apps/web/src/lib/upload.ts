@@ -27,8 +27,6 @@ async function again<T>(name: string, signal: AbortSignal | undefined, attempt: 
   }
 }
 
-// Sends a file in chunks, a few at once; a chunk that fails is sent again, so a dropped connection costs one chunk,
-// not the whole file.
 export async function uploadFile(
   file: File,
   opts: { folder?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},

@@ -123,16 +123,17 @@ func (s *Server) registerAccount() {
 			return &signedIn[session]{SetCookie: s.makeCookie(tok), Body: session{Username: acc.Username, Token: tok}}, nil
 		})
 
+	type signedOut struct {
+		SetCookie     http.Cookie `header:"Set-Cookie"`
+		ClearSiteData string      `header:"Clear-Site-Data" doc:"Tells the browser to drop the files and pictures it kept."`
+	}
 	huma.Register(s.api, op("signOut", "POST /api/v1/auth/logout", "End this session"),
-		func(ctx context.Context, _ *nothing) (*struct {
-			SetCookie http.Cookie `header:"Set-Cookie"`
-		}, error) {
+		func(ctx context.Context, _ *nothing) (*signedOut, error) {
 			if err := s.svc.SignOut(ctx); err != nil && !errors.Is(err, domain.ErrUnauthorized) {
 				return nil, s.refuse(ctx, err)
 			}
-			return &struct {
-				SetCookie http.Cookie `header:"Set-Cookie"`
-			}{SetCookie: http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1}}, nil
+			ended := http.Cookie{Name: sessionCookieName, Value: "", Path: "/", HttpOnly: true, MaxAge: -1}
+			return &signedOut{SetCookie: ended, ClearSiteData: `"cache"`}, nil
 		})
 
 	huma.Register(s.api, op("changePassword", "POST /api/v1/account/password", "Change the password"),

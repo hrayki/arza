@@ -6,7 +6,7 @@ import { toast } from "sonner"
 import { entityQuery } from "@/api/hooks"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { cn, plural } from "@/lib/utils"
-import { isOut, useLogViewings, useRefreshPodcast, useRemoveViewing, useShowEpisodes, type EpisodeItem } from "./api"
+import { isOut, useMarkEpisodes, useRefreshPodcast, useShowEpisodes, type EpisodeItem } from "./api"
 import { Progress } from "./bits"
 
 const isDone = (e: EpisodeItem) => e.properties.done === true
@@ -91,7 +91,7 @@ function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] 
   const seen = aired.filter(isDone).length
   const complete = aired.length > 0 && seen === aired.length
   const [open, setOpen] = useState(season > 0 && !complete)
-  const log = useLogViewings()
+  const mark = useMarkEpisodes()
   const unwatched = aired.filter((e) => !isDone(e))
 
   return (
@@ -107,10 +107,10 @@ function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] 
         </button>
         {unwatched.length > 0 && (
           <button
-            disabled={log.isPending}
+            disabled={mark.isPending}
             onClick={() =>
-              log.mutate(
-                { ids: unwatched.map((e) => e.id) },
+              mark.mutate(
+                { ids: unwatched.map((e) => e.id), done: true },
                 {
                   onSuccess: () => toast.success(`Marked ${plural(unwatched.length, "episode")} watched`),
                 },
@@ -134,15 +134,12 @@ function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] 
 }
 
 function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aired: boolean; podcast?: boolean }) {
-  const log = useLogViewings()
-  const remove = useRemoveViewing()
+  const mark = useMarkEpisodes()
   const [expanded, setExpanded] = useState(false)
   const { data: full } = useQuery({ ...entityQuery(e.id), enabled: expanded })
   const { aired: airedOn, runtime } = e.metadata
   const watched = isDone(e)
   const overview = expanded ? full?.body?.trim() : ""
-
-  const logOn = () => log.mutate({ ids: [e.id] })
 
   return (
     <li className={cn("text-sm", !aired && "text-muted-foreground")}>
@@ -158,16 +155,16 @@ function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aire
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => remove.mutate(e.id)}>
-                {podcast ? "Mark not listened" : "Remove last viewing"}
+              <DropdownMenuItem onSelect={() => mark.mutate({ ids: [e.id], done: false })}>
+                {podcast ? "Mark not listened" : "Mark not watched"}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
           <button
-            title={podcast ? "Mark listened" : aired ? "Mark watched today" : "Not aired yet"}
-            disabled={log.isPending}
-            onClick={logOn}
+            title={podcast ? "Mark listened" : aired ? "Mark watched" : "Not aired yet"}
+            disabled={mark.isPending}
+            onClick={() => mark.mutate({ ids: [e.id], done: true })}
             className="flex size-6 shrink-0 items-center justify-center rounded-full border hover:border-foreground hover:bg-accent"
           >
             <Check className="size-3.5 opacity-0 hover:opacity-60" />

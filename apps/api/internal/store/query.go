@@ -17,24 +17,35 @@ type entityQuery struct {
 	args    []any
 	orderBy string
 	limit   int
+	offset  int
+}
+
+func (q *Queries) matching(eq entityQuery) (string, []any) {
+	from, args := ofTypes(eq.types)
+	if eq.cond != "" {
+		from += ` AND (` + eq.cond + `)`
+		args = append(args, eq.args...)
+	}
+	return from + ` AND ` + q.sees("e"), args
+}
+
+func (q *Queries) countEntities(ctx context.Context, eq entityQuery) (n int, err error) {
+	from, args := q.matching(eq)
+	err = q.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&n)
+	return n, err
 }
 
 func (q *Queries) queryEntities(ctx context.Context, eq entityQuery) ([]domain.EntitySummary, error) {
-	from, args := ofTypes(eq.types)
+	from, args := q.matching(eq)
 	query := `SELECT ` + summaryColumns + from
-	if eq.cond != "" {
-		query += ` AND (` + eq.cond + `)`
-		args = append(args, eq.args...)
-	}
-	query += ` AND ` + q.sees("e")
 	if eq.orderBy != "" {
 		query += ` ORDER BY ` + eq.orderBy
 	} else {
 		query += ` ORDER BY e.updated_at DESC, e.id DESC`
 	}
 	if eq.limit > 0 {
-		query += ` LIMIT ?`
-		args = append(args, eq.limit)
+		query += ` LIMIT ? OFFSET ?`
+		args = append(args, eq.limit, eq.offset)
 	}
 	return q.scanSummaries(ctx, query, args...)
 }
@@ -99,6 +110,33 @@ func (q *Queries) OpenTasksDueSince(ctx context.Context, since string) ([]domain
 			AND json_extract(e.properties, '$.due_date') >= ?`,
 		args: []any{since},
 	})
+}
+
+const openTaskOrder = `COALESCE(json_extract(e.properties, '$.due_date'), '') = '', COALESCE(json_extract(e.properties, '$.due_date'), ''),
+	COALESCE(json_extract(e.properties, '$.due_time'), '') = '', COALESCE(json_extract(e.properties, '$.due_time'), ''),
+	CASE json_extract(e.properties, '$.priority') WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END,
+	e.updated_at DESC, e.id`
+
+func tasksThatAre(done bool) entityQuery {
+	eq := entityQuery{
+		types:   []domain.Type{domain.TypeTask},
+		cond:    `COALESCE(json_extract(e.properties, '$.done'), 0) != 1`,
+		orderBy: openTaskOrder,
+	}
+	if done {
+		eq.cond, eq.orderBy = `json_extract(e.properties, '$.done') = 1`, `COALESCE(json_extract(e.properties, '$.completed_at'), '') DESC, e.id`
+	}
+	return eq
+}
+
+func (q *Queries) Tasks(ctx context.Context, done bool, limit, offset int) ([]domain.EntitySummary, error) {
+	eq := tasksThatAre(done)
+	eq.limit, eq.offset = limit, offset
+	return q.queryEntities(ctx, eq)
+}
+
+func (q *Queries) CountTasks(ctx context.Context, done bool) (int, error) {
+	return q.countEntities(ctx, tasksThatAre(done))
 }
 
 func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {

@@ -10,6 +10,21 @@ const api = "http://127.0.0.1:7700"
 
 const firstFonts = /^assets\/(SourceSans3|EBGaramond)-[\w-]{8}\.woff2$/
 
+const firstTheme = path.resolve(import.meta.dirname, "src/lib/first-theme.js")
+
+function serveFirstTheme(): Plugin {
+  return {
+    name: "arza-first-theme",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/theme.js", (_req, res) => {
+        res.setHeader("Content-Type", "text/javascript")
+        res.end(fs.readFileSync(firstTheme))
+      })
+    },
+  }
+}
+
 function tidyAndCompress(): Plugin {
   return {
     name: "arza-tidy-and-compress",
@@ -18,7 +33,7 @@ function tidyAndCompress(): Plugin {
     generateBundle(_options, bundle) {
       const page = bundle["index.html"]
       if (page?.type !== "asset") return
-      const theme = fs.readFileSync(path.resolve(import.meta.dirname, "public/theme.js"))
+      const theme = fs.readFileSync(firstTheme)
       const fileName = `assets/theme-${createHash("sha256").update(theme).digest("base64url").slice(0, 8)}.js`
       this.emitFile({ type: "asset", fileName, source: theme })
       const fonts = Object.keys(bundle)
@@ -30,7 +45,6 @@ function tidyAndCompress(): Plugin {
     },
     writeBundle(options, bundle) {
       const dir = options.dir!
-      fs.rmSync(path.join(dir, "theme.js"), { force: true })
       const made = new Set(Object.keys(bundle).flatMap((f) => [f, f + ".br"]))
       for (const f of fs.readdirSync(path.join(dir, "assets"))) if (!made.has("assets/" + f)) fs.rmSync(path.join(dir, "assets", f))
       for (const f of Object.keys(bundle)) {
@@ -47,7 +61,7 @@ function tidyAndCompress(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), tidyAndCompress()],
+  plugins: [react(), tailwindcss(), serveFirstTheme(), tidyAndCompress()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "src") },
   },
@@ -67,8 +81,16 @@ export default defineConfig({
   build: {
     outDir: "../api/internal/webui/dist",
     emptyOutDir: false,
-    rollupOptions: {
+    rolldownOptions: {
       input: { app: path.resolve(import.meta.dirname, "index.html") },
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "editor", test: /node_modules\/.*(codemirror|@lezer|crelt|style-mod|w3c-keyname)/, priority: 2 },
+            { name: "shared", test: /node_modules|src\/(api|components|lib)\//, minShareCount: 3, priority: 1 },
+          ],
+        },
+      },
     },
   },
 })

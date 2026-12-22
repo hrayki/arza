@@ -12,34 +12,24 @@ import { AddTitleDialog } from "./add-title-dialog"
 import { statusesFor, useLibraries, type MediaKind } from "./api"
 import { Attribution } from "./bits"
 import { CollectionSkeleton, CollectionView } from "./collection-view"
-import { kindInfo, type StatusOption } from "./kinds"
+import { oneOf, stored } from "@/lib/stored"
+import { kindInfo, MEDIA_KINDS, type StatusOption } from "./kinds"
 import { useSeriesList } from "./series-api"
 import { CreateSeriesDialog } from "./series-page"
 import { buildShelf, seriesOnShelf, type Sort } from "./shelf"
 import { UpNext } from "./up-next"
+
+const sortOrders = ["added", "title", "year"] as const
+
+const sortOf = Object.fromEntries(
+  ["all", ...MEDIA_KINDS].map((kind) => [kind, stored(`arza.library.${kind}.sort`, oneOf(sortOrders, "added"))]),
+)
 
 const sorts: { id: Sort; label: string }[] = [
   { id: "added", label: "Recently added" },
   { id: "title", label: "Title" },
   { id: "year", label: "Year" },
 ]
-
-function stored<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
-  try {
-    const v = localStorage.getItem(key) as T | null
-    return v && allowed.includes(v) ? v : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* storage unavailable */
-  }
-}
 
 const teach: Record<MediaKind, { body: string }> = {
   movie: {
@@ -69,15 +59,13 @@ const mixedStatuses: StatusOption[] = [
   { id: "dropped", label: "Stopped" },
 ]
 
-/** A list of the library: one kind of title, or every kind kept as media together. Those kinds share one page: its
- * title shows them all, and a tab shows each. */
 export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
   const { data: items, isLoading } = useLibraries(kinds)
   const navigate = useNavigate()
   const mixed = kinds.length > 1
   const kind = kinds[0]
-  const sortKey = `arza.library.${mixed ? "all" : kind}.sort`
-  const [sort, setSort] = useState<Sort>(() => stored(sortKey, "added", ["added", "title", "year"]))
+  const order = sortOf[mixed ? "all" : kind]
+  const sort = order.use()
   const [status, setStatus] = useState<TitleStatus | "all">("all")
   const [adding, setAdding] = useState(false)
   const [creatingSeries, setCreatingSeries] = useState(false)
@@ -100,10 +88,6 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
 
   const noun = mixed ? "" : info.noun
   const sortOptions = sorts.map((s) => ({ value: s.id, label: s.label }))
-  const pickSort = (v: Sort) => {
-    setSort(v)
-    remember(sortKey, v)
-  }
   const sources = mixed ? [...new Map(items.map((it) => [kindInfo(it.type).source + it.type, it.type])).values()] : [kind]
 
   return (
@@ -159,7 +143,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
       />
       <PageTools
         className={cn(items.length === 0 && "hidden")}
-        right={<Select value={sort} onChange={(v) => v && pickSort(v)} size="sm" align="end" aria-label="Sort" options={sortOptions} />}
+        right={<Select value={sort} onChange={(v) => v && order.set(v)} size="sm" align="end" aria-label="Sort" options={sortOptions} />}
       >
         <FilterChips
           value={status}
@@ -234,7 +218,7 @@ export function LibraryPage({ kinds }: { kinds: readonly MediaKind[] }) {
       {sources.map((k, i) => (
         <Attribution key={k} className={i === 0 ? "mt-10" : "mt-1 text-xs text-muted-foreground"} source={kindInfo(k).source} kind={k} />
       ))}
-      <AddTitleDialog open={adding} onOpenChange={setAdding} initialKind={kind} />
+      {adding && <AddTitleDialog onClose={() => setAdding(false)} kind={kind} />}
       {media && (
         <CreateSeriesDialog
           open={creatingSeries}

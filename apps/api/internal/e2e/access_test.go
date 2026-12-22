@@ -186,8 +186,9 @@ func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
 
 	t.Run("delete", func(t *testing.T) {
 		l := build(t, owner)
-		refused(t, l, "deleting the folder", l.svc.DeleteEntity(ai, l.folder), false)
-		if err := l.svc.DeleteEntity(ai, l.open); err != nil {
+		_, err := l.svc.DeleteEntity(ai, l.folder)
+		refused(t, l, "deleting the folder", err, false)
+		if _, err := l.svc.DeleteEntity(ai, l.open); err != nil {
 			t.Fatalf("deleting the open file next to them: %v", err)
 		}
 	})
@@ -201,7 +202,7 @@ func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
 	})
 	t.Run("restore and undo of a delete", func(t *testing.T) {
 		l := build(t, owner)
-		if err := l.svc.DeleteEntity(owner, l.folder); err != nil {
+		if _, err := l.svc.DeleteEntity(owner, l.folder); err != nil {
 			t.Fatal(err)
 		}
 		_, err := l.svc.RestoreEntity(ai, l.folder)
@@ -287,14 +288,16 @@ func TestPlaylistEditsKeepTracksTheCallerCannotSee(t *testing.T) {
 	if got, want := members(t, svc, playlist), []uuid.UUID{tr[3], tr[1], tr[2], tr[0]}; !slices.Equal(got, want) {
 		t.Fatalf("after the AI's reorder the playlist is %v, want %v", got, want)
 	}
-	if err := svc.DeleteEntity(owner, tr[2]); err != nil {
+	if _, err := svc.DeleteEntity(owner, tr[2]); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.SetPlaylistTracks(owner, playlist, []uuid.UUID{tr[0], tr[1], tr[3]}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := members(t, svc, playlist), []uuid.UUID{tr[0], tr[1], tr[2], tr[3]}; !slices.Equal(got, want) {
-		t.Fatalf("after the owner's reorder with one track in the trash the playlist is %v, want %v", got, want)
+	for asked, tracks := range map[string][]uuid.UUID{"without": {tr[0], tr[1], tr[3]}, "with": {tr[0], tr[1], tr[2], tr[3]}} {
+		if err := svc.SetPlaylistTracks(owner, playlist, tracks); err != nil {
+			t.Fatalf("a reorder %s the track in the trash: %v", asked, err)
+		}
+		if got, want := members(t, svc, playlist), []uuid.UUID{tr[0], tr[1], tr[2], tr[3]}; !slices.Equal(got, want) {
+			t.Fatalf("after a reorder %s the track in the trash the playlist is %v, want %v", asked, got, want)
+		}
 	}
 }
 
@@ -358,7 +361,7 @@ func TestAIUndoLeavesMembersItCannotSeeWhereTheyAre(t *testing.T) {
 
 			setLock(t, svc, m[3], false)
 			shrink := change(m[2])
-			if err := svc.DeleteEntity(owner, m[3]); err != nil {
+			if _, err := svc.DeleteEntity(owner, m[3]); err != nil {
 				t.Fatal(err)
 			}
 			if err := svc.UndoActivity(owner, shrink); err != nil {
@@ -398,7 +401,7 @@ func TestUndoDoesNotPutItemsBackInAHiddenOrTrashedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := lastActivity(t, svc, owner, &page).ID
-	if err := svc.DeleteEntity(owner, old); err != nil {
+	if _, err := svc.DeleteEntity(owner, old); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(owner, out); err != nil {
@@ -418,7 +421,7 @@ func TestUndoDoesNotPutItemsBackInAHiddenOrTrashedFolder(t *testing.T) {
 	if _, err := svc.UpdateEntity(owner, kept, service.UpdateEntityInput{MoveTo: &cellar}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.DeleteEntity(owner, vault); err != nil {
+	if _, err := svc.DeleteEntity(owner, vault); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(owner, renamed); err != nil {
@@ -564,6 +567,12 @@ func TestAddingALockedTitleLooksLikeAddingANewOne(t *testing.T) {
 	if e, outcome, err := svc.AddCatalogTitle(owner, "article", page.URL+"/bees", ""); err != nil || outcome != service.TitleExisting || e.ID != mine.ID {
 		t.Fatalf("the owner's locked article is no longer known by its address: %q %v", outcome, err)
 	}
+	for who, ctx := range map[string]context.Context{"the owner": owner, "an AI": ai} {
+		found, err := svc.Search(ctx, page.URL+"/bees?utm_source=mail#top", nil, "", 10)
+		if err != nil || len(found) == 0 || (found[0].ID == mine.ID) != (who == "the owner") {
+			t.Errorf("%s looks for the article by its address and finds %+v, %v", who, found, err)
+		}
+	}
 }
 
 func TestATrackIsHiddenWithItsFileAndNeverNamesALockedArtist(t *testing.T) {
@@ -601,7 +610,7 @@ func TestATrackIsHiddenWithItsFileAndNeverNamesALockedArtist(t *testing.T) {
 	if _, err := svc.GetEntity(ai, demo); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("an AI reads the track of a locked file: %v", err)
 	}
-	if hits, err := svc.Search(ai, "unreleased", nil, 10); err != nil || len(hits) != 0 {
+	if hits, err := svc.Search(ai, "unreleased", nil, "", 10); err != nil || len(hits) != 0 {
 		t.Errorf("an AI finds the track of a locked file: %v %v", hits, err)
 	}
 }
@@ -611,7 +620,7 @@ func TestRestoringOutOfALockedFolderKeepsAnItemLocked(t *testing.T) {
 	owner, ai := userCtx("owner"), aiCtx("Claude")
 	vault := add(t, svc, service.CreateEntityInput{Type: "folder", Title: "Vault", Locked: true})
 	note := add(t, svc, service.CreateEntityInput{Type: "note", Title: "Diary", ParentID: &vault})
-	if err := svc.DeleteEntity(owner, vault); err != nil {
+	if _, err := svc.DeleteEntity(owner, vault); err != nil {
 		t.Fatal(err)
 	}
 	e, err := svc.RestoreEntity(owner, note)

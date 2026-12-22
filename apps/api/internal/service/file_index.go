@@ -199,6 +199,7 @@ func (s *Service) saveReading(ctx context.Context, e *domain.Entity, found files
 	if err != nil {
 		return err
 	}
+	s.publish(domain.TypeFile, e.ID, e.ParentID, live.Updated)
 	if action != "" {
 		s.publish(domain.TypeTrack, track, nil, action)
 	}
@@ -282,12 +283,19 @@ func importAudioTrack(ctx context.Context, tx *store.Admin, file *domain.Entity,
 		track.Year = year
 	}
 	if artist := cmp.Or(tag("album_artist"), tag("artist")); artist != "" {
-		if track.Artist, err = findOrCreateByTitle(ctx, uploader, domain.TypeArtist, artist, nil); err != nil {
+		if track.Artist, err = findOrCreateArtist(ctx, uploader, artist); err != nil {
 			return uuid.Nil, "", err
 		}
 	}
 	if album := tag("album"); album != "" {
-		if track.Album, err = findOrCreateByTitle(ctx, uploader, domain.TypeAlbum, album, domain.Fields(domain.AlbumProperties{Artist: track.Artist})); err != nil {
+		song := domain.Song{
+			Artist: cmp.Or(tag("album_artist"), tag("artist")), AlbumArtist: tag("album_artist"),
+			Disc: track.DiscNumber, Number: track.TrackNumber, Compilation: tag("compilation") == "1",
+		}
+		if file.ParentID != nil {
+			song.Folder = file.ParentID.String()
+		}
+		if track.Album, err = findOrCreateAlbum(ctx, uploader, album, song, track.Artist); err != nil {
 			return uuid.Nil, "", err
 		}
 	}
@@ -298,10 +306,25 @@ func importAudioTrack(ctx context.Context, tx *store.Admin, file *domain.Entity,
 	return e.ID, live.Created, tx.InsertEntity(ctx, e)
 }
 
-func findOrCreateByTitle(ctx context.Context, tx *store.Tx, typ domain.Type, title string, props map[string]any) (domain.Ref, error) {
-	if id, ok, err := tx.FindByTitle(ctx, typ, title); err != nil || ok {
+func findOrCreateArtist(ctx context.Context, tx *store.Tx, name string) (domain.Ref, error) {
+	if id, ok, err := tx.FindByTitle(ctx, domain.TypeArtist, name); err != nil || ok {
 		return domain.Ref(id.String()), err
 	}
+	return createTitled(ctx, tx, domain.TypeArtist, name, nil)
+}
+
+func findOrCreateAlbum(ctx context.Context, tx *store.Tx, title string, song domain.Song, artist domain.Ref) (domain.Ref, error) {
+	albums, err := tx.AlbumsTitled(ctx, title)
+	if err != nil {
+		return "", err
+	}
+	if id, ok := domain.AlbumFor(song, albums); ok {
+		return id, nil
+	}
+	return createTitled(ctx, tx, domain.TypeAlbum, title, domain.Fields(domain.AlbumProperties{Artist: artist}))
+}
+
+func createTitled(ctx context.Context, tx *store.Tx, typ domain.Type, title string, props map[string]any) (domain.Ref, error) {
 	e := &domain.Entity{ID: domain.NewID(), Type: typ, Title: title, Properties: props}
 	return domain.Ref(e.ID.String()), tx.InsertEntity(ctx, e)
 }

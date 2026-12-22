@@ -74,7 +74,17 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 			}
 			return err
 		},
-		"search":       func(ctx context.Context) error { _, err := s.Search(ctx, "harbor", nil, 200); return err },
+		"search":      func(ctx context.Context) error { _, err := s.Search(ctx, "harbor", nil, "", 200); return err },
+		"file search": func(ctx context.Context) error { _, err := s.Search(ctx, "harbor", nil, "text", 200); return err },
+		"files":       func(ctx context.Context) error { _, err := s.ListFiles(ctx, FilesQuery{Limit: 500}); return err },
+		"tasks":       func(ctx context.Context) error { _, err := s.ListTasks(ctx, false, 500, 0); return err },
+		"done tasks":  func(ctx context.Context) error { _, err := s.ListTasks(ctx, true, 500, 0); return err },
+		"music":       func(ctx context.Context) error { _, err := s.GetMusic(ctx); return err },
+		"songs":       func(ctx context.Context) error { _, err := s.ListSongs(ctx, SongsQuery{Limit: 500}); return err },
+		"playlist songs": func(ctx context.Context) error {
+			_, err := s.ListSongs(ctx, SongsQuery{PlaylistID: new(domain.NewID())})
+			return err
+		},
 		"trash":        func(ctx context.Context) error { _, err := s.ListTrash(ctx, nil, 200, 0); return err },
 		"pinned notes": func(ctx context.Context) error { _, err := s.PinnedNotes(ctx); return err },
 		"links":        func(ctx context.Context) error { _, err := s.EntityLinks(ctx, note); return err },

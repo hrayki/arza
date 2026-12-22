@@ -3,12 +3,12 @@ import { Download, Loader2, Upload, X } from "lucide-react"
 import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { ApiError, apiUrl } from "@/api/client"
+import { refresh } from "@/api/keys"
 import type { ImportResult } from "@/api/schema"
 import { Button } from "@/components/ui/button"
 
 const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"}`
 
-/** Import (an export of another Arza) and export (everything, as a zip). */
 export function ImportExport() {
   const qc = useQueryClient()
   const [uploading, setUploading] = useState<number | null>(null)
@@ -19,7 +19,6 @@ export function ImportExport() {
   const upload = async (file: File) => {
     setUploading(0)
     setDone(null)
-    // XMLHttpRequest rather than fetch: an export can take minutes to send, and only it reports how far it got.
     const sent = new Promise<ImportResult | undefined>((resolve, reject) => {
       const r = new XMLHttpRequest()
       xhr.current = r
@@ -32,7 +31,7 @@ export function ImportExport() {
         try {
           body = JSON.parse(r.responseText)
         } catch {
-          /* not JSON */
+          body = undefined
         }
         if (r.status < 300) resolve(body)
         else reject(new ApiError(r.status, body))
@@ -45,7 +44,7 @@ export function ImportExport() {
       const result = await sent
       if (!result) return
       setDone(result)
-      void qc.invalidateQueries()
+      refresh(qc, "import")
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The upload was interrupted")
     } finally {

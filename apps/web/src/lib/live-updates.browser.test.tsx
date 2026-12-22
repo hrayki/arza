@@ -6,6 +6,8 @@ import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { page } from "vitest/browser"
 import { Toaster } from "@/components/ui/sonner"
+import { keepItem } from "@/api/keys"
+import type { Entity } from "@/api/schema"
 import { makeRouter } from "@/router"
 import { useLiveUpdates } from "./live-updates"
 
@@ -25,21 +27,24 @@ class Events {
 }
 
 const seen = [
-  ["tree"],
+  ["tree", "folders"],
   ["notes", "recent"],
-  ["calendar", "2026-10-01", "2026-11-12"],
-  ["tasks", "all"],
+  ["calendar", "October"],
+  ["tasks", "open"],
   ["library", "list", "movie"],
-  ["series", "list", "all"],
-  ["music"],
-  ["files", "", "", "root"],
+  ["library", "list", "show"],
+  ["library", "episodes"],
+  ["series", "list"],
+  ["music", "library"],
+  ["music", "stats"],
+  ["files", "top"],
   ["file-folders"],
   ["photos", "meta"],
   ["entity", "changed"],
   ["entity", "parent"],
   ["entity", "other"],
   ["entity-links", "other"],
-  ["search", "x", []],
+  ["search", "x"],
   ["activity", "recent"],
   ["notifications"],
   ["settings"],
@@ -53,6 +58,7 @@ function Listener() {
 
 let qc: QueryClient
 let root: Root
+let router: ReturnType<typeof makeRouter>
 
 const say = (change: object) => Events.current.onmessage?.({ data: JSON.stringify(change) })
 
@@ -62,7 +68,7 @@ async function refreshed() {
     .getQueryCache()
     .getAll()
     .filter((q) => q.state.isInvalidated)
-    .map((q) => q.queryKey.slice(0, q.queryKey[0] === "entity" ? 2 : 1).join(" "))
+    .map((q) => q.queryKey.slice(0, 3).join(" "))
 }
 
 beforeEach(async () => {
@@ -71,11 +77,12 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   qc = new QueryClient()
   for (const key of seen) qc.setQueryData(key, [])
+  router = makeRouter(qc)
   root = createRoot(document.body.appendChild(document.createElement("div")))
   await act(async () =>
     root.render(
       <QueryClientProvider client={qc}>
-        <RouterContextProvider router={makeRouter(qc)}>
+        <RouterContextProvider router={router}>
           <Listener />
         </RouterContextProvider>
       </QueryClientProvider>,
@@ -90,41 +97,56 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-const always = ["entity changed", "entity-links", "search", "activity"]
+const found = ["entity-links other", "search x", "activity recent"]
 
 test.each([
-  ["note", ["tree", "notes"]],
-  ["event", ["calendar"]],
-  ["task", ["calendar", "tasks"]],
-  ["movie", ["library", "series"]],
-  ["series", ["library", "series"]],
-  ["track", ["music"]],
-  ["file", ["music", "files", "file-folders", "photos"]],
-])("a changed %s refreshes only the pages that show one", async (type, pages) => {
-  say({ type, id: "changed", action: "updated" })
-  expect((await refreshed()).sort()).toEqual([...always, ...pages].sort())
+  ["note", ["tree folders", "notes recent"]],
+  ["event", ["calendar October"]],
+  ["task", ["calendar October", "tasks open"]],
+  ["movie", ["library list movie", "series list"]],
+  ["track", ["music library", "music stats"]],
+  ["file", ["music library", "music stats", "files top", "file-folders", "photos meta"]],
+])("a changed %s refreshes only what shows one", async (type, shown) => {
+  say({ type, id: "changed", action: "updated", version: 2 })
+  expect((await refreshed()).sort()).toEqual(["entity changed", ...found, ...shown].sort())
+})
+
+test("a note whose text changed somewhere else doesn't reload the lists of notes", async () => {
+  say({ type: "note", id: "changed", action: "updated", version: 2, fields: ["body"] })
+  expect((await refreshed()).sort()).toEqual(["entity changed", "notes recent", ...found].sort())
+})
+
+test("a change made here isn't fetched again when the server tells of it, and a later one from elsewhere is", async () => {
+  const note = { id: "changed", type: "note", version: 2, title: "Plan" } as Entity
+  keepItem(qc, note)
+  say({ type: "note", id: "changed", action: "updated", version: 2, fields: ["title"] })
+  expect(await refreshed()).toEqual([])
+  say({ type: "note", id: "changed", action: "updated", version: 3, fields: ["title"] })
+  expect(await refreshed()).toContain("entity changed")
 })
 
 test("a change inside something refreshes what it is in", async () => {
   say({ type: "episode", id: "changed", parent_id: "parent", action: "updated" })
-  expect((await refreshed()).sort()).toEqual([...always, "entity parent", "calendar", "library"].sort())
-})
-
-test("a changed setting refreshes only the settings", async () => {
-  say({ type: "settings", action: "updated" })
-  expect(await refreshed()).toEqual(["settings"])
+  expect((await refreshed()).sort()).toEqual(
+    ["activity recent", "entity changed", "entity parent", "library list show", "library episodes", "series list"].sort(),
+  )
 })
 
 test("a kind this version doesn't know refreshes every list", async () => {
   say({ type: "recipe", id: "changed", action: "created" })
-  const lists = ["tree", "notes", "calendar", "tasks", "library", "series", "music", "files", "file-folders", "photos"]
-  expect((await refreshed()).sort()).toEqual([...always, ...lists].sort())
+  const stay = ["entity parent", "entity other", "notifications", "settings", "me"]
+  expect((await refreshed()).sort()).toEqual(
+    seen
+      .map((key) => key.join(" "))
+      .filter((key) => !stay.includes(key))
+      .sort(),
+  )
 })
 
 test("after the connection drops, everything that could have changed meanwhile refreshes", async () => {
   Events.current.onopen?.()
   expect(await refreshed()).not.toContain("me")
-  expect(await refreshed()).toEqual(expect.arrayContaining(["entity other", "tasks", "notifications", "settings"]))
+  expect(await refreshed()).toEqual(expect.arrayContaining(["entity other", "tasks open", "notifications", "settings"]))
 })
 
 test("a stream the server refused opens again, and a session it no longer knows ends", async () => {
@@ -139,11 +161,13 @@ test("a stream the server refused opens again, and a session it no longer knows 
   refuse()
   await act(() => vi.advanceTimersByTimeAsync(5000))
   expect(Events.opened).toBe(before + 1)
-  expect(qc.getQueryData(["tasks", "all"])).toEqual([])
+  expect(qc.getQueryData(["tasks", "open"])).toEqual([])
 
+  const go = vi.spyOn(router, "navigate").mockResolvedValue()
   answer("GET /api/v1/auth/status", { has_account: true, signed_in: false })
   refuse()
-  await vi.waitFor(() => expect(qc.getQueryData(["tasks", "all"])).toBeUndefined())
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith(expect.objectContaining({ to: "/login" })))
+  expect(qc.getQueryData(["me"])).toBeUndefined()
 })
 
 test("a task that comes due shows once, however often the server says so", async () => {

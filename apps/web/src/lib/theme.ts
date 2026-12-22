@@ -1,61 +1,45 @@
-import { useSyncExternalStore } from "react"
+import { useMedia } from "@/lib/use-mobile"
+import { oneOf, stored } from "@/lib/stored"
 
-export type ThemePreference = "light" | "dark" | "system"
-
-const KEY = "arza.theme"
-const listeners = new Set<() => void>()
-const media = window.matchMedia("(prefers-color-scheme: dark)")
-
-function readPreference(): ThemePreference {
-  try {
-    const v = localStorage.getItem(KEY)
-    if (v === "light" || v === "dark") return v
-  } catch {
-    /* storage unavailable */
-  }
-  return "system"
-}
-
-function resolved(pref: ThemePreference): "light" | "dark" {
-  if (pref === "system") return media.matches ? "dark" : "light"
-  return pref
-}
-
-function apply() {
-  const dark = resolved(readPreference()) === "dark"
-  document.documentElement.classList.toggle("dark", dark)
-  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", dark ? "#15120f" : "#faf6ee")
-  listeners.forEach((l) => l())
-}
-
-media.addEventListener("change", apply)
-
-export function setTheme(pref: ThemePreference) {
-  try {
-    if (pref === "system") localStorage.removeItem(KEY)
-    else localStorage.setItem(KEY, pref)
-  } catch {
-    /* storage unavailable */
-  }
-  apply()
-}
-
-export const themeChoices: { value: ThemePreference; label: string }[] = [
+export const themeChoices = [
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "system", label: "Automatic" },
-]
+] as const
 
-export function toggleTheme() {
-  setTheme(resolved(readPreference()) === "dark" ? "light" : "dark")
+export type ThemePreference = (typeof themeChoices)[number]["value"]
+
+const preference = stored(
+  "arza.theme",
+  oneOf<ThemePreference>(
+    themeChoices.map((c) => c.value),
+    "system",
+  ),
+)
+const darkDevice = "(prefers-color-scheme: dark)"
+
+const resolve = (chosen: ThemePreference, deviceIsDark: boolean) => (chosen === "system" ? (deviceIsDark ? "dark" : "light") : chosen)
+
+const now = () => resolve(preference.get(), matchMedia(darkDevice).matches)
+
+function apply() {
+  const dark = now() === "dark"
+  document.documentElement.classList.toggle("dark", dark)
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", dark ? "#15120f" : "#faf6ee")
 }
 
-function subscribe(l: () => void) {
-  listeners.add(l)
-  return () => listeners.delete(l)
+matchMedia(darkDevice).addEventListener("change", apply)
+preference.watch(apply)
+
+export function setTheme(chosen: ThemePreference) {
+  preference.set(chosen === "system" ? undefined : chosen)
+}
+
+export function toggleTheme() {
+  setTheme(now() === "dark" ? "light" : "dark")
 }
 
 export function useTheme() {
-  const preference = useSyncExternalStore(subscribe, readPreference)
-  return { preference, resolved: resolved(preference) }
+  const chosen = preference.use()
+  return { preference: chosen, resolved: resolve(chosen, useMedia(darkDevice)) }
 }

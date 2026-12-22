@@ -61,6 +61,12 @@ func (b *builder) ok(err error) {
 	}
 }
 
+func (b *builder) delete(id uuid.UUID) {
+	b.t.Helper()
+	_, err := b.svc.DeleteEntity(b.owner, id)
+	b.ok(err)
+}
+
 func (b *builder) name(name string, id uuid.UUID) uuid.UUID {
 	if _, taken := b.lib.names[name]; taken {
 		b.t.Fatalf("two things are called %s", name)
@@ -342,6 +348,26 @@ func (b *builder) music() {
 	song := b.hide("song", b.lock(track("Zanzibar song", singer, record, "")))
 	taped := b.hide("taped", track("Zanzibar tape", band, lp, "tape"))
 
+	root := uuid.MustParse(scan[string](b.t, b.svc, `SELECT id FROM entities WHERE json_extract(metadata, '$.builtin') = 'music'`))
+	crate := b.name("crate", b.item("file_folder", "Crate", &root, nil))
+	sealed := b.hide("sealed", b.lock(b.item("file_folder", "Zanzibar sealed", &root, nil)))
+	b.name("take", b.file("take.wav", buildTestWAV(0.5), &root))
+	b.name("crated", b.file("crated.wav", buildTestWAV(0.6), &crate))
+	b.name("another", b.file("another.wav", buildTestWAV(0.7), &crate))
+	b.hide("sealed_take", b.file("Zanzibar sealed take.wav", buildTestWAV(0.8), &sealed))
+	b.hide("locked_take", b.lock(b.file("Zanzibar locked take.wav", buildTestWAV(0.9), &root)))
+	stage := b.name("stage", track("Stage Fright", band, lp, "take"))
+	rag := b.name("rag", track("Rag Mama", singer, record, "crated"))
+	flip := b.hide("hidden_song", b.lock(track("Zanzibar flip side", band, lp, "another")))
+	encore := b.name("encore", track("Encore", band, record, "another"))
+	sealedSong := b.hide("sealed_song", track("Zanzibar encore", band, lp, "sealed_take"))
+	lockedSong := b.hide("locked_song", track("Zanzibar demo", band, lp, "locked_take"))
+	crateMix := b.name("crate_mix", b.item("playlist", "Crate mix", nil, nil))
+	b.ok(b.svc.SetPlaylistTracks(b.owner, crateMix, []uuid.UUID{sealedSong, encore, flip, rag, lockedSong, stage}))
+	for _, id := range []uuid.UUID{stage, rag, rag, flip, sealedSong} {
+		b.ok(b.svc.RecordListen(b.owner, id, 100))
+	}
+
 	mix := b.name("mix", b.item("playlist", "Mix", nil, nil))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, mix, []uuid.UUID{weight, song, fever}))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, mix, []uuid.UUID{weight, song, fever, taped, third}))
@@ -351,6 +377,7 @@ func (b *builder) music() {
 	for _, id := range append([]uuid.UUID{weight, fever, taped}, slices.Repeat([]uuid.UUID{song}, 25)...) {
 		b.ok(b.svc.RecordListen(b.owner, id, 100))
 	}
+	run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.poster', json(?)) WHERE id = ?`, `{"s":"`+b.lib.cover+`","l":"`+b.lib.cover+`"}`, record.String())
 }
 
 func (b *builder) schedule() {
@@ -376,19 +403,19 @@ func (b *builder) schedule() {
 
 func (b *builder) trash() {
 	old := b.name("trashed", b.item("note", "Old list", nil, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, old))
+	b.delete(old)
 	quiet := b.hide("trashed_diary", add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar old diary", Locked: true}))
-	b.ok(b.svc.DeleteEntity(b.owner, quiet))
+	b.delete(quiet)
 
 	attic := b.name("attic", b.item("folder", "Attic", nil, nil))
 	b.name("attic_note", b.item("note", "Dusty note", &attic, nil))
 	b.hide("attic_diary", add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar attic diary", ParentID: &attic, Locked: true}))
-	b.ok(b.svc.DeleteEntity(b.owner, attic))
+	b.delete(attic)
 	b.lib.names["attic_deleted"] = lastActivity(b.t, b.svc, b.owner, &attic).ID.String()
 
 	cellar := b.hide("cellar", add(b.t, b.svc, service.CreateEntityInput{Type: "folder", Title: "Zanzibar cellar", Locked: true}))
 	b.hide("cellar_note", b.item("note", "Zanzibar cellar note", &cellar, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, cellar))
+	b.delete(cellar)
 
 	mine, err := b.svc.CreateEntity(b.ai, service.CreateEntityInput{Type: "folder", Title: "Made by the AI"})
 	b.ok(err)
@@ -398,13 +425,13 @@ func (b *builder) trash() {
 
 	tail := b.name("shed", b.item("folder", "Shed", nil, nil))
 	b.name("shed_note", b.item("note", "Rake", &tail, nil))
-	b.ok(b.svc.DeleteEntity(b.owner, tail))
+	b.delete(tail)
 	b.lib.names["shed_deleted"] = lastActivity(b.t, b.svc, b.owner, &tail).ID.String()
 
 	gone := b.lib.names
 	gone["purged"] = add(b.t, b.svc, service.CreateEntityInput{Type: "note", Title: "Zanzibar purged diary", Locked: true}).String()
 	b.lib.hidden = append(b.lib.hidden, gone["purged"])
-	b.ok(b.svc.DeleteEntity(b.owner, uuid.MustParse(gone["purged"])))
+	b.delete(uuid.MustParse(gone["purged"]))
 	asServer(b.t, b.svc, func(tx *store.Admin) error {
 		return tx.Purge(context.Background(), []uuid.UUID{uuid.MustParse(gone["purged"])})
 	})

@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -101,5 +102,30 @@ func setLock(t *testing.T, svc *service.Service, id uuid.UUID, locked bool) {
 	t.Helper()
 	if _, err := svc.UpdateEntity(userCtx("owner"), id, service.UpdateEntityInput{Locked: &locked}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAskingAgainForAnItemWithItsIDMakesItOnce(t *testing.T) {
+	svc, _ := newTestService(t)
+	owner := userCtx("owner")
+	id := domain.NewID()
+	want := service.CreateEntityInput{ID: &id, Type: domain.TypeTask, Title: "Pay rent"}
+	for range 2 {
+		made, err := svc.CreateEntity(owner, want)
+		if err != nil || made.ID != id || made.Title != "Pay rent" || made.Version != 1 {
+			t.Fatalf("made %+v, %v", made, err)
+		}
+	}
+	tasks, err := svc.ListEntities(owner, domain.ListFilter{Types: []domain.Type{domain.TypeTask}})
+	if err != nil || len(tasks) != 1 {
+		t.Fatalf("%d tasks, %v", len(tasks), err)
+	}
+	want.Type = domain.TypeNote
+	if _, err := svc.CreateEntity(owner, want); domain.ReasonOf(err) != domain.BadInput {
+		t.Errorf("another type under the same id: %v", err)
+	}
+	free := domain.NewID()
+	if _, err := svc.CreateEntity(aiCtx("Claude"), service.CreateEntityInput{ID: &free, Type: domain.TypeTask}); !errors.Is(err, domain.ErrForbidden) {
+		t.Errorf("an AI client chose an id: %v", err)
 	}
 }

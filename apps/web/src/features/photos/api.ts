@@ -1,6 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
-import { keys, refresh } from "@/api/keys"
+import { restoreDeleted } from "@/api/hooks"
+import { keepItem, keys, refresh } from "@/api/keys"
 import type { PhotoItem } from "@/api/schema"
 
 export type PhotoView = { album_id?: string; loose?: boolean; favourite?: boolean; year?: number }
@@ -19,6 +21,13 @@ export const usePhotosMeta = () =>
     queryKey: [...keys.photos, "meta"],
     queryFn: () => unwrap(api.GET("/api/v1/photos", { params: { query: { limit: 1 } } })),
     staleTime: 30_000,
+  })
+
+export const useLoosePhotos = (enabled: boolean) =>
+  useQuery({
+    queryKey: [...keys.photos, "loose"],
+    enabled,
+    queryFn: () => unwrap(api.GET("/api/v1/photos", { params: { query: { loose: true, limit: 1 } } })),
   })
 
 export const useOnThisDay = () =>
@@ -67,6 +76,27 @@ export function useNewAlbum() {
   })
 }
 
+export function useTrashPhotos() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (photos: PhotoItem[]) => {
+      for (const { id } of photos) await unwrap(api.DELETE("/api/v1/entities/{id}", { params: { path: { id } } }))
+      return photos
+    },
+    onSuccess: (photos) =>
+      void toast(photos.length === 1 ? `Deleted “${photos[0].title}”` : `Deleted ${photos.length} photos`, {
+        duration: 15_000,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            for (const { id } of photos) await restoreDeleted(qc, { id, type: "file" })
+          },
+        },
+      }),
+    onSettled: () => refresh(qc, "file"),
+  })
+}
+
 export function useMovePhotos() {
   const qc = useQueryClient()
   return useMutation({
@@ -82,7 +112,10 @@ export function useTogglePhotoFavourite() {
   return useMutation({
     mutationFn: ({ id, favourite }: { id: string; favourite: boolean }) =>
       unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { properties: { favourite } } })),
-    onSuccess: () => refresh(qc, "file"),
+    onSuccess: (photo) => {
+      keepItem(qc, photo)
+      refresh(qc, "file")
+    },
   })
 }
 

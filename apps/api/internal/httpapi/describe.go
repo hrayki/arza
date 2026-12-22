@@ -60,6 +60,7 @@ func described() huma.Config {
 	closed[catalog.Kind](r)
 	closed[live.Topic](r)
 	closed[live.Action](r)
+	closed[live.Part](r)
 	closed[updater.State](r)
 	closed[service.Direction](r)
 	closed[service.Theme](r)
@@ -87,6 +88,7 @@ var clearer = map[reflect.Type]string{
 	reflect.TypeFor[live.Event]():      "LiveEvent",
 	reflect.TypeFor[live.Action]():     "LiveAction",
 	reflect.TypeFor[live.Topic]():      "LiveTopic",
+	reflect.TypeFor[live.Part]():       "LivePart",
 	reflect.TypeFor[updater.Status]():  "UpdateStatus",
 	reflect.TypeFor[updater.State]():   "UpdateState",
 }
@@ -317,7 +319,11 @@ func (s *Server) describeAnswers() {
 			f := t.Field(i)
 			if types := f.Tag.Get("of"); types != "" {
 				key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-				schema.Properties[key] = entitiesOf(types)
+				if f.Type.Kind() == reflect.Slice {
+					schema.Properties[key].Items = entitiesOf(types)
+				} else {
+					schema.Properties[key] = entitiesOf(types)
+				}
 			}
 		}
 	}

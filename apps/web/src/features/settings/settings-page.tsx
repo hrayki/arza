@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { formatDistanceToNow } from "date-fns"
 import { Check, ChevronRight, Copy, RefreshCw, UserRound, Waypoints, type LucideIcon } from "lucide-react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { confirmAction } from "@/components/confirm"
 import { api, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
@@ -262,7 +262,6 @@ export function SettingsPage() {
   return <OnePage groups={groups} start={tab} render={render} onSeen={(id) => navigate({ search: { tab: id }, replace: true })} />
 }
 
-// Words a person might look for, by the section that holds them.
 const holds: Partial<Record<SettingsTab, string>> = {
   account: "username password two-factor 2fa theme light dark time zone reminders import export download",
   ai: "mcp claude chatgpt codex cursor token connect api",
@@ -275,8 +274,6 @@ function matches(t: SettingsSection, q: string) {
   return words.every((w) => text.includes(w))
 }
 
-// Settings on a wide screen: every section on one page, its contents beside it, and a box that finds a setting by
-// what it's called. A section's own content is fetched when it's first scrolled near, not all at once.
 function OnePage({
   groups,
   start,
@@ -293,8 +290,6 @@ function OnePage({
   const [find, setFind] = useState("")
   const [at, setAt] = useState<SettingsTab>(start && all.some((t) => t.id === start) ? start : all[0]!.id)
   const [shown, setShown] = useState<Set<SettingsTab>>(() => new Set([at]))
-  // Sections above the one gone to grow as their content arrives: it is held at the top until they settle or the
-  // person scrolls.
   const held = useRef<SettingsTab | null>(null)
   const found = groups.map((g) => ({ ...g, items: g.items.filter((t) => matches(t, find)) })).filter((g) => g.items.length)
   const visible = found.flatMap((g) => g.items)
@@ -322,9 +317,11 @@ function OnePage({
       root.removeEventListener("touchmove", let_go)
     }
   }, [])
-  useEffect(() => {
+  const goToStart = useEffectEvent(() => {
     if (start && start !== all[0]!.id) go(start)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    goToStart()
   }, [])
   useEffect(() => {
     const root = pane.current
@@ -352,9 +349,9 @@ function OnePage({
       top.disconnect()
     }
   }, [listed])
+  const seen = useEffectEvent(() => onSeen(at))
   useEffect(() => {
-    onSeen(at)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    seen()
   }, [at])
   return (
     <div className="flex h-full">

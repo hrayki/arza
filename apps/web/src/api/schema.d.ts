@@ -608,6 +608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List files, the newest first */
+        get: operations["listFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/folders": {
         parameters: {
             query?: never;
@@ -781,6 +798,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/music": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what is in the music library: its albums, artists and playlists
+         * @description A song is a track whose file is in the Music folder or a folder inside it.
+         */
+        get: operations["getMusic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/music/listens": {
         parameters: {
             query?: never;
@@ -792,6 +829,26 @@ export interface paths {
         put?: never;
         /** Record that a track was played */
         post: operations["recordListen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/music/songs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List songs
+         * @description A playlist's songs come in its order, an album's by disc and track, all others by artist and album.
+         */
+        get: operations["listSongs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1040,7 +1097,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search titles and text */
+        /**
+         * Search titles and text
+         * @description A web address finds the article saved from it first.
+         */
         get: operations["searchEntities"];
         put?: never;
         post?: never;
@@ -1134,6 +1194,26 @@ export interface paths {
         put?: never;
         /** Install the newest release and restart */
         post: operations["startUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tasks in the order to do them
+         * @description Open ones by due date, time and priority; completed ones with the latest first.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1650,6 +1730,13 @@ export interface components {
             item: components["schemas"]["APIToken"];
             token: string;
         };
+        Deleted: {
+            /**
+             * Format: int32
+             * @description How many items were inside it and went along.
+             */
+            inside: number;
+        };
         /** @enum {string} */
         Direction: "in" | "out";
         DisableTOTPRequest: {
@@ -1973,9 +2060,22 @@ export interface components {
              */
             width?: number;
         };
+        FilePicture: {
+            file_id: string;
+            /** Format: int32 */
+            version: number;
+        };
         FileProperties: {
             /** @description Starred photo or file. */
             favourite?: boolean;
+        };
+        FilesPage: {
+            files: components["schemas"]["FileEntity"][];
+            /**
+             * Format: int32
+             * @description How many files match, not only the ones listed here.
+             */
+            total: number;
         };
         FolderContents: {
             /** Format: int32 */
@@ -2089,13 +2189,22 @@ export interface components {
         LiveAction: "created" | "updated" | "deleted" | "undone" | "read";
         LiveEvent: {
             action: components["schemas"]["LiveAction"];
+            /** @description What was written of an item. Missing when it could be anything. */
+            fields?: components["schemas"]["LivePart"][];
             /** @description The item that changed. Missing when several did. */
             id?: string;
             /** @description The folder, show or podcast it is in. */
             parent_id?: string;
             /** @description What changed: a type of item, or something that isn't an item. */
             type: components["schemas"]["LiveTopic"];
+            /**
+             * Format: int32
+             * @description The item's version after the change.
+             */
+            version?: number;
         };
+        /** @enum {string} */
+        LivePart: "title" | "body" | "properties" | "place" | "locked";
         /** @enum {string} */
         LiveTopic: "folder" | "note" | "event" | "task" | "file" | "file_folder" | "movie" | "show" | "book" | "game" | "podcast" | "article" | "episode" | "series" | "album" | "track" | "artist" | "playlist" | "settings" | "activity" | "import" | "music_listen" | "notification";
         MemberBefore: {
@@ -2126,6 +2235,66 @@ export interface components {
             /** @description Address of its article. */
             wikipedia?: string;
         };
+        MusicAlbum: {
+            /** @description The album's artist, or else its first song's. */
+            artist?: string;
+            artist_id?: string;
+            id: string;
+            /** @description A song's file to take the thumbnail of, when no album cover is there. */
+            picture?: components["schemas"]["FilePicture"];
+            /** @description An album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description An album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** Format: int32 */
+            songs: number;
+            title: string;
+            /** Format: int32 */
+            year?: number;
+        };
+        MusicArtist: {
+            /**
+             * Format: int32
+             * @description Albums its songs are on.
+             */
+            albums: number;
+            id: string;
+            name: string;
+            /** @description A song's file to take the thumbnail of, when no album cover is there. */
+            picture?: components["schemas"]["FilePicture"];
+            /** @description An album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description An album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** Format: int32 */
+            songs: number;
+        };
+        MusicLibrary: {
+            /** @description By artist, year and title. */
+            albums: components["schemas"]["MusicAlbum"][];
+            /** @description By name. */
+            artists: components["schemas"]["MusicArtist"][];
+            /** @description The Music folder: what is uploaded there becomes songs. */
+            folder_id: string;
+            /** @description The last changed first. */
+            playlists: components["schemas"]["MusicPlaylist"][];
+            /**
+             * Format: int32
+             * @description How many songs have no album.
+             */
+            singles: number;
+            /**
+             * Format: int32
+             * @description How many songs there are.
+             */
+            songs: number;
+        };
+        MusicPlaylist: {
+            id: string;
+            /** Format: int32 */
+            songs: number;
+            title: string;
+        };
         MusicStatsSummary: {
             /** Format: int32 */
             days: number;
@@ -2136,9 +2305,6 @@ export interface components {
             total_plays: number;
             /** Format: double */
             total_seconds: number;
-            track_counts: {
-                [key: string]: number;
-            };
             /** Format: int32 */
             unique_tracks: number;
         };
@@ -2177,6 +2343,8 @@ export interface components {
         NewEntity: components["schemas"]["NewFolder"] | components["schemas"]["NewNote"] | components["schemas"]["NewEvent"] | components["schemas"]["NewTask"] | components["schemas"]["NewFileFolder"] | components["schemas"]["NewMovie"] | components["schemas"]["NewShow"] | components["schemas"]["NewBook"] | components["schemas"]["NewGame"] | components["schemas"]["NewPodcast"] | components["schemas"]["NewArticle"] | components["schemas"]["NewEpisode"] | components["schemas"]["NewSeries"] | components["schemas"]["NewArtist"] | components["schemas"]["NewPlaylist"];
         NewEntityFields: {
             body?: string;
+            /** @description Chosen by the client, so that asking again after a lost answer makes nothing twice: the item made the first time is the answer. Only the owner can choose one. */
+            id?: string;
             locked?: boolean;
             parent_id?: string;
             title: string;
@@ -2666,6 +2834,53 @@ export interface components {
             two_factor?: boolean;
             username?: string;
         };
+        Song: {
+            album?: string;
+            album_id?: string;
+            artist?: string;
+            artist_id?: string;
+            /** Format: int32 */
+            disc_number?: number;
+            /**
+             * Format: double
+             * @description Seconds.
+             */
+            duration: number;
+            file_id: string;
+            id: string;
+            /**
+             * Format: int32
+             * @description How often it was listened to.
+             */
+            plays: number;
+            /** @description Its album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description Its album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** @description True when its file has a thumbnail. */
+            thumb: boolean;
+            title: string;
+            /** Format: int32 */
+            track_number?: number;
+            /**
+             * Format: int32
+             * @description The file's version, which changes when the file does.
+             */
+            version: number;
+        };
+        SongsPage: {
+            /**
+             * Format: double
+             * @description How long all that match play.
+             */
+            seconds: number;
+            songs: components["schemas"]["Song"][];
+            /**
+             * Format: int32
+             * @description How many songs match, not only the ones listed here.
+             */
+            total: number;
+        };
         StartUpdateResponse: {
             starting: boolean;
         };
@@ -2764,6 +2979,14 @@ export interface components {
             repeat_until?: string;
             /** @description IANA time zone for due_date and due_time. */
             time_zone?: string;
+        };
+        TasksPage: {
+            tasks: components["schemas"]["TaskEntity"][];
+            /**
+             * Format: int32
+             * @description How many tasks match, not only the ones listed here.
+             */
+            total: number;
         };
         /** @enum {string} */
         Theme: "light" | "dark" | "system";
@@ -3001,6 +3224,7 @@ export type CompleteTaskRequest = components['schemas']['CompleteTaskRequest'];
 export type Cover = components['schemas']['Cover'];
 export type CreateTokenRequest = components['schemas']['CreateTokenRequest'];
 export type CreateTokenResponse = components['schemas']['CreateTokenResponse'];
+export type Deleted = components['schemas']['Deleted'];
 export type Direction = components['schemas']['Direction'];
 export type DisableTotpRequest = components['schemas']['DisableTOTPRequest'];
 export type EnableTotpRequest = components['schemas']['EnableTOTPRequest'];
@@ -3026,7 +3250,9 @@ export type FileFolderEntity = components['schemas']['FileFolderEntity'];
 export type FileFolderMetadata = components['schemas']['FileFolderMetadata'];
 export type FileKind = components['schemas']['FileKind'];
 export type FileMetadata = components['schemas']['FileMetadata'];
+export type FilePicture = components['schemas']['FilePicture'];
 export type FileProperties = components['schemas']['FileProperties'];
+export type FilesPage = components['schemas']['FilesPage'];
 export type FolderContents = components['schemas']['FolderContents'];
 export type FolderEntity = components['schemas']['FolderEntity'];
 export type GameChange = components['schemas']['GameChange'];
@@ -3046,10 +3272,15 @@ export type LinkUse = components['schemas']['LinkUse'];
 export type LinkedItem = components['schemas']['LinkedItem'];
 export type LiveAction = components['schemas']['LiveAction'];
 export type LiveEvent = components['schemas']['LiveEvent'];
+export type LivePart = components['schemas']['LivePart'];
 export type LiveTopic = components['schemas']['LiveTopic'];
 export type MemberBefore = components['schemas']['MemberBefore'];
 export type MovieEntity = components['schemas']['MovieEntity'];
 export type MovieMetadata = components['schemas']['MovieMetadata'];
+export type MusicAlbum = components['schemas']['MusicAlbum'];
+export type MusicArtist = components['schemas']['MusicArtist'];
+export type MusicLibrary = components['schemas']['MusicLibrary'];
+export type MusicPlaylist = components['schemas']['MusicPlaylist'];
 export type MusicStatsSummary = components['schemas']['MusicStatsSummary'];
 export type NewArticle = components['schemas']['NewArticle'];
 export type NewArtist = components['schemas']['NewArtist'];
@@ -3117,6 +3348,8 @@ export type ShowMetadata = components['schemas']['ShowMetadata'];
 export type ShowProgressSummary = components['schemas']['ShowProgressSummary'];
 export type SignInRequest = components['schemas']['SignInRequest'];
 export type SignInResponse = components['schemas']['SignInResponse'];
+export type Song = components['schemas']['Song'];
+export type SongsPage = components['schemas']['SongsPage'];
 export type StartUpdateResponse = components['schemas']['StartUpdateResponse'];
 export type StartUploadRequest = components['schemas']['StartUploadRequest'];
 export type StartUploadResponse = components['schemas']['StartUploadResponse'];
@@ -3126,6 +3359,7 @@ export type TotpSetup = components['schemas']['TOTPSetup'];
 export type TaskChange = components['schemas']['TaskChange'];
 export type TaskEntity = components['schemas']['TaskEntity'];
 export type TaskProperties = components['schemas']['TaskProperties'];
+export type TasksPage = components['schemas']['TasksPage'];
 export type Theme = components['schemas']['Theme'];
 export type TitleChange = components['schemas']['TitleChange'];
 export type TitleEntity = components['schemas']['TitleEntity'];
@@ -3753,6 +3987,7 @@ export interface operations {
             /** @description No Content */
             204: {
                 headers: {
+                    "Clear-Site-Data"?: string;
                     "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
@@ -4106,12 +4341,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Deleted"];
+                };
             };
             /** @description Error */
             default: {
@@ -4408,6 +4645,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LinkUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description Only files right in this folder. */
+                folder_id?: string;
+                /** @description Only files that aren't in a folder. */
+                top?: boolean;
+                /** @description Only files of this kind. */
+                kind?: components["schemas"]["FileKind"];
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesPage"];
                 };
             };
             /** @description Error */
@@ -4750,6 +5026,35 @@ export interface operations {
             };
         };
     };
+    getMusic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicLibrary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     recordListen: {
         parameters: {
             query?: never;
@@ -4769,6 +5074,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listSongs: {
+        parameters: {
+            query?: {
+                album_id?: string;
+                artist_id?: string;
+                playlist_id?: string;
+                /** @description Only songs that have no album. */
+                singles?: boolean;
+                /** @description Only these, in this order; those that don't exist are left out. */
+                ids?: string[];
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongsPage"];
+                };
             };
             /** @description Error */
             default: {
@@ -5267,6 +5612,8 @@ export interface operations {
             query?: {
                 q?: string;
                 type?: components["schemas"]["EntityType"][];
+                /** @description Only files of this kind. */
+                kind?: components["schemas"]["FileKind"];
                 limit?: number;
             };
             header?: never;
@@ -5500,6 +5847,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StartUpdateResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description List the completed tasks, not the open ones. */
+                done?: boolean;
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksPage"];
                 };
             };
             /** @description Error */

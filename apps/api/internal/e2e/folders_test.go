@@ -67,7 +67,7 @@ func TestFolderCycleFromOldDataDoesNotHang(t *testing.T) {
 		}
 		_, err := svc.ListEntities(ai, domain.ListFilter{Types: []domain.Type{"file_folder"}})
 		if err == nil {
-			_, err = svc.Search(ai, "inside", nil, 10)
+			_, err = svc.Search(ai, "inside", nil, "", 10)
 		}
 		done <- err
 	}()
