@@ -296,6 +296,7 @@ function EventForm({
           type="date"
           required
           aria-label="First day"
+          className="max-md:px-2"
           value={f.startDate}
           onChange={(e) => {
             const v = e.target.value
@@ -307,7 +308,7 @@ function EventForm({
             type="time"
             required
             aria-label="Starts at"
-            className="w-28"
+            className="w-28 max-md:w-30 max-md:px-2"
             value={f.startTime}
             onChange={(e) => set("startTime", e.target.value)}
           />
@@ -319,6 +320,7 @@ function EventForm({
           type="date"
           required
           aria-label="Last day"
+          className="max-md:px-2"
           value={f.endDate}
           min={f.startDate}
           onChange={(e) => set("endDate", e.target.value)}
@@ -328,7 +330,7 @@ function EventForm({
             type="time"
             required
             aria-label="Ends at"
-            className="w-28"
+            className="w-28 max-md:w-30 max-md:px-2"
             value={f.endTime}
             onChange={(e) => set("endTime", e.target.value)}
           />
