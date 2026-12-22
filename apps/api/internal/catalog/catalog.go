@@ -82,7 +82,6 @@ type Title struct {
 	Released    string
 	AirStatus   string
 	Network     string
-	IMDbID      string
 	Authors     []string
 	Pages       int
 	ISBN        string

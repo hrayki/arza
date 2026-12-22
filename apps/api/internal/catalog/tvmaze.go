@@ -63,9 +63,6 @@ type tvmazeShow struct {
 	WebChannel *struct {
 		Name string `json:"name"`
 	} `json:"webChannel"`
-	Externals struct {
-		IMDb string `json:"imdb"`
-	} `json:"externals"`
 	Embedded struct {
 		Episodes []struct {
 			ID      int    `json:"id"`
@@ -122,7 +119,7 @@ func (t *TVmaze) Fetch(ctx context.Context, kind Kind, id string) (*Title, error
 		return nil, err
 	}
 	title := &Title{Provider: t.Name(), ID: id, Kind: KindShow, Title: s.Name, Overview: plainText(s.Summary),
-		Poster: s.poster(), Genres: s.Genres, AirStatus: s.Status, Released: s.Premiered, IMDbID: s.Externals.IMDb,
+		Poster: s.poster(), Genres: s.Genres, AirStatus: s.Status, Released: s.Premiered,
 		Runtime: s.AverageRuntime, Attribution: tvmazeAttribution}
 	if title.Runtime == 0 {
 		title.Runtime = s.Runtime

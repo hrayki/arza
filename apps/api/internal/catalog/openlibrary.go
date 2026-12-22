@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
@@ -383,7 +385,7 @@ func cleanSubjects(subjects []string) []string {
 	for _, s := range subjects {
 		s = strings.TrimSpace(s)
 		lower := strings.ToLower(s)
-		if s == "" || len(s) > 30 || strings.ContainsAny(s, ":=,()") || olNoise(lower) {
+		if s == "" || utf8.RuneCountInString(s) > 30 || strings.ContainsAny(s, ":=,()") || olNoise(lower) {
 			continue
 		}
 
@@ -398,7 +400,8 @@ func cleanSubjects(subjects []string) []string {
 			continue
 		}
 		seen[key] = true
-		out = append(out, strings.ToUpper(s[:1])+s[1:])
+		first, size := utf8.DecodeRuneInString(s)
+		out = append(out, string(unicode.ToUpper(first))+s[size:])
 		if len(out) == 5 {
 			break
 		}
