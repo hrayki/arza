@@ -86,7 +86,7 @@ change to the bucket before they end. While another server uses the bucket they 
 where that server runs.
 
 A password reset signs out every session; changing your password in Settings signs out every other one. **Settings →
-Account → Signed in** lists them.
+Where you're signed in** lists them.
 
 ## Backups and disk-less hosts
 
@@ -132,6 +132,6 @@ For a disk-less host, stop it and run the image anywhere with the same storage s
 docker run --rm --env-file .env ghcr.io/hrayki/arza restore snapshots/FILE
 ```
 
-You can also export your whole library, files, trash and history included, as a zip from **Settings → Account → Import
-and export** and import it into another server. Items it already has are skipped, and it tells you what it left out. The
+You can also export your whole library, files, trash and history included, as a zip from **Settings → Import and
+export** and import it into another server. Items it already has are skipped, and it tells you what it left out. The
 account, sign-ins, tokens and connected apps are not in the zip.

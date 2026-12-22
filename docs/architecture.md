@@ -99,26 +99,34 @@ and background workers call into it so validation, activity logging and undo beh
   grouped into ordered series (`in_series` relations with position and optional volume label, optionally collapsed on
   the shelf). The server decides Up next for every client: in a started series only the first member underway (or else
   the first one not done) shows, as its next episode or as the title to start; the members behind it don't. A title in
-  progress that is in no series shows too. Adding a catalog title whose source names its series files it there in volume
-  order: under the series that already holds its siblings or has the same name, or in a new series once two of its
-  titles are in the library. Marking an episode also sets its show's status, in the same change: none watched is want,
-  all aired ones watched is done, anything between is in progress. A stopped show stays stopped until another episode is
-  watched.
-- **Home:** `GET /api/v1/home` answers everything the page shows, so it is drawn after one request: the schedule of today
-  and the week after it, overdue tasks, the first of Up next, unread articles, the last notes and files (photos, videos
-  and songs have their own pages), and the photos of this day in earlier years. The apps work out from it what is now, next, late and over (`features/home/day.ts`,
-  `ui/DayPlan.kt`), so that stays right as the hours pass, and ask again when the day changes.
+  progress that is in no series shows too, and one in several series shows once. Adding a catalog title whose source
+  names its series files it there in volume order: under the series that already holds its siblings or has the same
+  name, or in a new series once two of its titles are in the library. Marking an episode also sets its show's status, in
+  the same change: none watched is want, all aired ones watched is done, anything between is in progress. A stopped show
+  stays stopped until another episode is watched.
+- **Home:** `GET /api/v1/home` answers everything the page shows, so it is drawn after one request: the schedule of
+  today and the week after it, overdue tasks, the first of Up next, unread articles, the last notes and files (photos,
+  videos and songs have their own pages), and the photos of this day in earlier years. The apps work out from it what is
+  now, next, late and over (`features/home/day.ts`, `ui/DayPlan.kt`), so that stays right as the hours pass, and ask
+  again when the day changes.
+- **A day:** `GET /api/v1/days/{date}` answers what was planned, done, finished, written and photographed on one day. A
+  title has the day it was finished (`finished_on`), set when its status becomes done. The upgrade from 0.5.0 takes it
+  from Recent activity.
+- **Notes and articles:** `/api/v1/notes` lists notes with their first words, without the Markdown signs
+  (`domain/excerpt.go`). An article keeps how far it was read (`read_to`, in percent), so every device goes on there.
+  What was highlighted is the quotes in the words kept with the article, and `/api/v1/articles/highlights` lists them
+  all. A saved article's title is kept without the name of its site.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
   went even when that failed; only you see those entries. When you change only an item's title or text within 10 minutes
   of the last such change, that entry is renewed, and undoing it goes back to before the first. Every change by an AI
-  client is its own entry. An undo takes back only what that change changed, so what was
-  edited later stays. It is recorded too and can be undone. Deletes move items to the trash first; deleting a folder
-  takes everything inside it along, and undo or restoring it brings it all back. The answer to a delete says how many
-  items were inside. Adding a catalog title that is in the trash restores it. Items stay in the trash for 30 days, then
-  they and their files are deleted for good. A show or podcast keeps a note of its episodes that were deleted for good,
-  so a refresh doesn't bring them back.
+  client is its own entry. Each entry's `changed` says which parts changed, from what to what, and the apps put that in
+  words. An undo takes back only what that change changed, so what was edited later stays. It is recorded too and can be
+  undone. Deletes move items to the trash first; deleting a folder takes everything inside it along, and undo or
+  restoring it brings it all back. The answer to a delete says how many items were inside. Adding a catalog title that
+  is in the trash restores it. Items stay in the trash for 30 days, then they and their files are deleted for good. A
+  show or podcast keeps a note of its episodes that were deleted for good, so a refresh doesn't bring them back.
 - **Nothing half-written:** New content is stored first, then the row that names it is committed, and only then is the
   old content deleted. A crash or an error in between leaves the old file or the new one, and at most a stored file that
   no row names. An upload remembers the file it became, so finishing it again, after a lost answer, gives the same file.
@@ -136,35 +144,36 @@ and background workers call into it so validation, activity logging and undo beh
   15 minutes after its start, or an all-day one until its day ends. A reminder more than 10 minutes late isn't sent when
   the item was written after it was due.
 - **Lists:** `/api/v1/files`, `/api/v1/tasks` and `/api/v1/music/songs` answer one page (`limit`, `offset`) in the
-  server's order, with the total of all that match, so a client asks only for the rows it shows. Names sort by Unicode
-  collation, ignoring case.
+  order asked for, with the total of all that match, so a client asks only for the rows it shows. Names sort by Unicode
+  collation, ignoring case. Photos come by month: `/api/v1/photos/months` counts them, so a client knows how long the
+  whole page is, and then asks for the months it shows.
 - **Music:** A song is a track whose file is in the Music folder or a folder inside it. When its track is made, it joins
   the album with the same title by the same artist: its `album_artist` tag, or else its `artist`. A song without
   `album_artist` also joins another artist's album in two cases: it lies in the same folder as one of that album's songs
   and no song there has its disc and track number, or both files say they are part of a compilation. The upgrade from
   0.5.0 splits albums that were merged by title alone, only where tags or clashing track numbers make it certain, and
   leaves albums you edited alone. A locked or trashed album or artist is left off its songs.
-- **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
-  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. When
-  reading a file fails for a passing reason, such as a bucket that doesn't answer, it is tried again after a minute, ten
-  minutes, an hour, six hours and a day, then left alone. A file that can't be read is left alone at once. Search also
-  indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a track's artist
-  and album and the names of the series it belongs to, and ranks an exact title first (a web address finds the article
-  saved from it), then title, people and body matches. When nothing matches, it retries with trigrams so a typo still
-  finds a title or a name. Over MCP, an AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows.
-  Built-in MCP file tools (`create_file`, which also copies and zips, `fetch_file`, which saves from a URL,
-  `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`,
-  `media_transform`) operate on library files in temp directories using pure Go plus `poppler-utils` and `ffmpeg`,
-  always writing new files so originals are never modified. The one exception is `edit_body` on a text file: each edit
-  stores the new content under a new key and keeps the last 10 versions, so it can be undone. `download_link` and
-  `upload_link` give an AI a one-time URL, valid 10 minutes, that downloads a file or uploads one into a folder, for
-  working on it in the AI's own sandbox. Only its hash is stored, it stops working when the token that made it expires
-  or is revoked, it can't be made for a locked file or folder (uploads need a token that may make changes), and making
-  and using it both show in Recent activity. Images get thumbnails, EXIF orientation/dates, and perceptual dHashes for
-  duplicate review, made when the file is read, not when the duplicates are asked for. Rotating a photo stores the
-  turned pictures under new keys, changes its version and keeps the uploaded photo, which turning it back restores.
-  Stored files are served with a sandboxing CSP, and anything other than images, audio, video, PDF and plain text
-  downloads instead of opening.
+- **Search and files:** In the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are indexed into FTS5
+  for search. The words are no field of the item: a client reads them a part at a time from `/api/v1/files/{id}/text`,
+  and a CSV or TSV file's rows from `/api/v1/files/{id}/table`. When reading a file fails for a passing reason, such as
+  a bucket that doesn't answer, it is tried again after a minute, ten minutes, an hour, six hours and a day, then left
+  alone. A file that can't be read is left alone at once. Search also indexes the people and makers in an item's catalog
+  data (authors, developers, publishers, network), a track's artist and album and the names of the series it belongs to,
+  and ranks an exact title first (a web address finds the article saved from it), then title, people and body matches.
+  When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an AI reads a file's
+  text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools (`create_file`, which also
+  copies and zips, `fetch_file`, which saves from a URL, `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`,
+  `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in temp directories
+  using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never modified. The one
+  exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps the last 10
+  versions, so it can be undone. `download_link` and `upload_link` give an AI a one-time URL, valid 10 minutes, that
+  downloads a file or uploads one into a folder, for working on it in the AI's own sandbox. Only its hash is stored, it
+  stops working when the token that made it expires or is revoked, it can't be made for a locked file or folder (uploads
+  need a token that may make changes), and making and using it both show in Recent activity. Images get thumbnails, EXIF
+  orientation/dates, and perceptual dHashes for duplicate review, made when the file is read, not when the duplicates
+  are asked for. Rotating a photo stores the turned pictures under new keys, changes its version and keeps the uploaded
+  photo, which turning it back restores. Stored files are served with a sandboxing CSP, and anything other than images,
+  audio, video, PDF and plain text downloads instead of opening.
 - **Export and import:** An export is one zip with the library as it was at one moment.
   - **It holds** every item, the trash and locked items included, with links, catalog ids, covers, saved articles, the
     text and earlier versions of files, listens, notifications, Recent activity and the settings. Notifications say what
@@ -176,10 +185,11 @@ and background workers call into it so validation, activity logging and undo beh
   - **The readable archive** (`?format=readable`) has Markdown notes, an `.ics` calendar with the events' reminders and
     files under their real names. It can't be imported.
 - **What a browser may do:** Every answer carries a Content-Security-Policy, and only the web app's own page gets one
-  that lets anything run (`internal/httpapi/headers.go`): scripts, requests and frames from this server only, and images
-  from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
-  editor and dialogs add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://`
-  `ARZA_PUBLIC_URL` on the default port, answers to that name also tell the browser to use HTTPS only for a year.
+  that lets anything run (`internal/httpapi/headers.go`): scripts, requests, fonts and frames from this server only, and
+  images from any HTTPS address because notes, articles and catalog covers show them. A note's picture on another site
+  is only fetched when you ask, because that tells the site. Inline styles are allowed because the editor and dialogs
+  add them. No other site can frame Arza; Arza itself frames only a stored PDF. With an `https://` `ARZA_PUBLIC_URL` on
+  the default port, answers to that name also tell the browser to use HTTPS only for a year.
 - **Live updates:** Changes publish through an in-process hub (`internal/live`) and stream over SSE to the owner's open
   web pages and to the Android app while it is on screen. A stream closes as soon as its session is signed out, revoked
   or expired. Each event names the item, its version and the parts that changed. The apps refresh only what shows those
@@ -188,11 +198,12 @@ and background workers call into it so validation, activity logging and undo beh
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. Browsers also keep a file's
   content, thumbnail and preview when the address carries the item's version (`?v=`), and check again each time when it
-  doesn't. The web app loads a page's code when you point at, focus or touch a link to it, and the editor when a note
-  opens. It draws only the part of a long list that is on screen. It keeps what its main pages showed in the browser for
-  a week (the first page of a long list, never a file's text) and draws that first, as out of date until it has
-  refreshed, then asks the server whether the session still stands. Android keeps Home and the first page of its main
-  screens on the phone in the same way (`data/Answers.kt`).
+  doesn't. The web app loads a page's code when you point at, focus or touch a link to it, the editor when a note opens,
+  KaTeX when a note has maths, and search and the player once the first page is drawn. It draws only the part of a long
+  list that is on screen. It keeps what its main pages showed in the browser for a week (the first page of a long list,
+  never a file's text) and draws that first, as out of date until it has refreshed, then asks the server whether the
+  session still stands. Android keeps Home and the first page of its main screens on the phone in the same way
+  (`data/Answers.kt`).
 - **Saving what you type:** Every editor saves through `apps/web/src/lib/edits.ts` on the web and `data/Edits.kt` on
   Android, which follow the same rules: a note, a title, a task, a book's page, an article's highlights.
   - It saves 600 ms after the last key, or 5 seconds after the first, one save at a time. Newer words wait for the save
@@ -215,9 +226,9 @@ and background workers call into it so validation, activity logging and undo beh
     downloaded music and notifications. It signs out even when the server can't be reached. When the server ends the
     session, unsaved words stay on the phone. The sign-in screen names them, and they are saved after you sign in to
     the same server.
-- **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which parts
-  arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only read
-  while it is open is copied first.
+- **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which
+  parts arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only
+  read while it is open is copied first.
 - **Camera backup** (`backup/Backup.kt`) sends the photos and videos in the phone's camera folder, or every one it is
   allowed to see when Android limits it to some. It keeps a list of what the server has. The first time, and whenever
   Android lets it see more or fewer, it looks for the phone's photos in the library and the trash by name and size, or
@@ -247,7 +258,7 @@ Tests focus on failures that corrupt or lose data, leak it, or only appear in de
 full-text search and document indexing, export/import round-trips, backup/restore, schema upgrades, locks and
 permissions, and what reminds when. The web's tests cover saving over a slow, failing and changing server, an event's
 unsaved form, dates and repeating events, the day changing at midnight, what an action on Home shows when the server
-refuses it, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, and the
-MCP views inside a host. Android's cover the same saving, also in random sessions with failures and a killed app,
-uploads that break off, which photos are still to back up, what is kept of the screens and erased, what a live update
-refreshes, where Back leads, and reading the server's answers.
+refuses it, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, that a
+note's text never changes because it is drawn, and the MCP views inside a host. Android's cover the same saving, also in
+random sessions with failures and a killed app, uploads that break off, which photos are still to back up, what is kept
+of the screens and erased, what a live update refreshes, where Back leads, and reading the server's answers.
