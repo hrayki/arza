@@ -274,7 +274,7 @@ func TestMaintenanceRepairsTheSearchIndex(t *testing.T) {
 	l.sql(`INSERT INTO entities_fts (rowid, entity_id, title) VALUES (99999, 'gone', 'Airship')`)
 	l.ok(l.RunMaintenance(context.Background(), time.Now()))
 	for query, want := range map[string]int{"zeppelin": 1, "submarine": 1, "balloon": 0} {
-		if hits, err := l.Search(owner, query, nil, 5); err != nil || len(hits) != want {
+		if hits, err := l.Search(owner, query, nil, "", 5); err != nil || len(hits) != want {
 			t.Errorf("%q finds %d, want %d: %v", query, len(hits), want, err)
 		}
 	}

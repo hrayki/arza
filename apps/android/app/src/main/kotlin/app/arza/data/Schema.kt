@@ -891,6 +891,13 @@ data class FileProperties(
 )
 
 @Serializable
+data class FilesPage(
+    val files: List<FileEntity> = emptyList(),
+    /** How many files match, not only the ones listed here. */
+    val total: Int = 0,
+)
+
+@Serializable
 data class FolderContents(
     val files: Int = 0,
     val id: String = "",
@@ -2029,6 +2036,13 @@ data class TaskProperties(
 )
 
 @Serializable
+data class TasksPage(
+    val tasks: List<TaskEntity> = emptyList(),
+    /** How many tasks match, not only the ones listed here. */
+    val total: Int = 0,
+)
+
+@Serializable
 enum class Theme(override val value: String) : Coded {
     @SerialName("light") Light("light"),
     @SerialName("dark") Dark("dark"),
@@ -2495,6 +2509,9 @@ abstract class Endpoints {
     /** Mark an episode watched or listened, or not */
     suspend fun setEpisodeDone(id: String, body: SetEpisodeDoneRequest): EpisodeEntity = wire.decodeFromString(send("POST", address("/api/v1/episodes/${segment(id)}/done"), wire.encodeToString(body)))
 
+    /** List files, the newest first */
+    suspend fun listFiles(folderId: String? = null, top: Boolean? = null, kind: FileKind? = null, limit: Int? = null, offset: Int? = null): FilesPage = wire.decodeFromString(send("GET", address("/api/v1/files", "folder_id" to folderId, "top" to top, "kind" to kind, "limit" to limit, "offset" to offset)))
+
     /** List folders with what is inside each */
     suspend fun listFileFolders(parentId: String? = null): List<FolderContents> = wire.decodeFromString(send("GET", address("/api/v1/files/folders", "parent_id" to parentId)))
 
@@ -2573,7 +2590,7 @@ abstract class Endpoints {
     suspend fun listSchedule(from: String? = null, to: String? = null, tz: String? = null): List<ScheduleItem> = wire.decodeFromString(send("GET", address("/api/v1/schedule", "from" to from, "to" to to, "tz" to tz)))
 
     /** Search titles and text */
-    suspend fun searchEntities(q: String? = null, type: List<EntityType>? = null, limit: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/search", "q" to q, "type" to type, "limit" to limit)))
+    suspend fun searchEntities(q: String? = null, type: List<EntityType>? = null, kind: FileKind? = null, limit: Int? = null): List<Entity> = wire.decodeFromString(send("GET", address("/api/v1/search", "q" to q, "type" to type, "kind" to kind, "limit" to limit)))
 
     /** List series */
     suspend fun listSeries(kind: SeriesKind? = null): List<SeriesView> = wire.decodeFromString(send("GET", address("/api/v1/series", "kind" to kind)))
@@ -2597,6 +2614,9 @@ abstract class Endpoints {
 
     /** Install the newest release and restart */
     suspend fun startUpdate(): StartUpdateResponse = wire.decodeFromString(send("POST", address("/api/v1/system/update")))
+
+    /** List tasks in the order to do them. Open ones by due date, time and priority; completed ones with the latest first. */
+    suspend fun listTasks(done: Boolean? = null, limit: Int? = null, offset: Int? = null): TasksPage = wire.decodeFromString(send("GET", address("/api/v1/tasks", "done" to done, "limit" to limit, "offset" to offset)))
 
     /** Complete a task, or reopen it. A repeating task moves on to its next date instead. */
     suspend fun completeTask(id: String, body: CompleteTaskRequest): TaskEntity = wire.decodeFromString(send("POST", address("/api/v1/tasks/${segment(id)}/complete"), wire.encodeToString(body)))

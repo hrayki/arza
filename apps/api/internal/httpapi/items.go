@@ -63,11 +63,12 @@ func (s *Server) registerItems() {
 
 	huma.Register(s.api, op("searchEntities", "GET /api/v1/search", "Search titles and text"),
 		func(ctx context.Context, in *struct {
-			Q     string        `query:"q"`
-			Type  []domain.Type `query:"type"`
-			Limit int           `query:"limit"`
+			Q     string          `query:"q"`
+			Type  []domain.Type   `query:"type"`
+			Kind  domain.FileKind `query:"kind" doc:"Only files of this kind."`
+			Limit int             `query:"limit"`
 		}) (*out[[]domain.EntitySummary], error) {
-			res, err := s.svc.Search(ctx, in.Q, in.Type, in.Limit)
+			res, err := s.svc.Search(ctx, in.Q, in.Type, in.Kind, in.Limit)
 			return answer(ctx, s, res, err)
 		})
 

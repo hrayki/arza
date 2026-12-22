@@ -14,6 +14,25 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
+type TasksPage struct {
+	Tasks []domain.EntitySummary `json:"tasks" of:"task"`
+	Total int                    `json:"total" doc:"How many tasks match, not only the ones listed here."`
+}
+
+func (s *Service) ListTasks(ctx context.Context, done bool, limit, offset int) (*TasksPage, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	limit, offset = pageOf(limit, offset)
+	page := &TasksPage{}
+	if page.Tasks, err = view.Tasks(ctx, done, limit, offset); err != nil {
+		return nil, err
+	}
+	page.Total, err = view.CountTasks(ctx, done)
+	return page, err
+}
+
 func (s *Service) CompleteTask(ctx context.Context, id uuid.UUID, done bool, due domain.Date) (*domain.Entity, error) {
 	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
 		cur, err := tx.GetEntity(ctx, id, false)

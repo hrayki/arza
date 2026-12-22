@@ -126,11 +126,11 @@ func TestLockedFilesHiddenFromAIAndSearchIndexed(t *testing.T) {
 	}
 
 	// Full-text search finds public file by content, never returns locked file to AI.
-	hits, err := svc.Search(actx, "landlord", nil, 10)
+	hits, err := svc.Search(actx, "landlord", nil, "", 10)
 	if err != nil || len(hits) != 1 || hits[0].ID != publicFile.ID {
 		t.Fatalf("expected public file in AI search, got %+v err=%v", hits, err)
 	}
-	lockedHits, err := svc.Search(actx, "taxes", nil, 10)
+	lockedHits, err := svc.Search(actx, "taxes", nil, "", 10)
 	if err != nil || len(lockedHits) != 0 {
 		t.Fatalf("locked file leaked to AI search: %+v", lockedHits)
 	}

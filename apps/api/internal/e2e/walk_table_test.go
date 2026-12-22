@@ -42,7 +42,8 @@ func byLink(calls ...[]call) route {
 }
 
 var afterwards = at("/api/v1/entities?limit=500", "/api/v1/activity?limit=200", "/api/v1/trash", "/api/v1/series", "/api/v1/series/$saga", "/api/v1/entities/$saga",
-	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/music/stats", "/api/v1/search?q=zanzi")
+	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
+	"/api/v1/files", "/api/v1/tasks")
 
 var walkedRoutes = map[string]route{
 	"/":                      tries(at("/")),
@@ -108,7 +109,8 @@ var walkedRoutes = map[string]route{
 	"GET /api/v1/entities/{id}/links":  tries(at("/api/v1/entities/$hidden/links", "/api/v1/entities/$packing/links", "/api/v1/entities/$budget/links", "/api/v1/entities/$book/links", "/api/v1/entities/$map/links")),
 	"GET /api/v1/entities/{id}/series": tries(at("/api/v1/entities/$hidden/series", "/api/v1/entities/$alien/series", "/api/v1/entities/$alien3/series", "/api/v1/entities/$dune/series")),
 	"GET /api/v1/search": tries(at("/api/v1/search?q=zanzi", "/api/v1/search?q=anziba", "/api/v1/search?q=zanzi&type=file,note,movie", "/api/v1/search?q=diary", "/api/v1/search?q=passport",
-		"/api/v1/search?q=alien", "/api/v1/search?q=plans", "/api/v1/search?q=singer", "/api/v1/search?q=a&limit=3", "/api/v1/search?q=long+story", "/api/v1/search?q=list")),
+		"/api/v1/search?q=alien", "/api/v1/search?q=plans", "/api/v1/search?q=singer", "/api/v1/search?q=a&limit=3", "/api/v1/search?q=long+story", "/api/v1/search?q=list",
+		"/api/v1/search?q=zanzi&kind=text", "/api/v1/search?q=anziba&kind=audio", "/api/v1/search?q=a&kind=text&limit=2")),
 	"POST /api/v1/relations": tries(with("/api/v1/relations", `{"source_id":"$hidden","target_id":"$book"}`, `{"source_id":"$map","target_id":"$hidden"}`, `{"source_id":"$saga","target_id":"$dune"}`,
 		`{"source_id":"$mix","target_id":"$weight"}`, `{"source_id":"$table","target_id":"$book"}`)),
 	"DELETE /api/v1/relations": tries(at("/api/v1/relations?source_id=$hidden&target_id=$book", "/api/v1/relations?source_id=$map&target_id=$hidden", "/api/v1/relations?source_id=$packing&target_id=$diary",
@@ -125,8 +127,11 @@ var walkedRoutes = map[string]route{
 	"POST /api/v1/uploads":      tries(with("/api/v1/uploads", `{"name":"a.txt","size":5,"folder_id":"$hidden"}`, `{"name":"a.txt","size":5,"folder_id":"$papers"}`)),
 	"PUT /api/v1/uploads/{id}/parts/{part}": tries(with("/api/v1/uploads/$secret_upload/parts/1", "hello"), with("/api/v1/uploads/$secret_upload/parts/7", "hello"),
 		with("/api/v1/uploads/$hidden/parts/1", "hello"), with("/api/v1/uploads/$upload/parts/1", "hello")),
-	"POST /api/v1/uploads/{id}/finish":   tries(at("/api/v1/uploads/$secret_upload/finish", "/api/v1/uploads/$hidden/finish", "/api/v1/uploads/$upload/finish")),
-	"DELETE /api/v1/uploads/{id}":        tries(at("/api/v1/uploads/$secret_upload", "/api/v1/uploads/$hidden", "/api/v1/uploads/$upload")),
+	"POST /api/v1/uploads/{id}/finish": tries(at("/api/v1/uploads/$secret_upload/finish", "/api/v1/uploads/$hidden/finish", "/api/v1/uploads/$upload/finish")),
+	"DELETE /api/v1/uploads/{id}":      tries(at("/api/v1/uploads/$secret_upload", "/api/v1/uploads/$hidden", "/api/v1/uploads/$upload")),
+	"GET /api/v1/files": tries(at("/api/v1/files", "/api/v1/files?limit=3&offset=3", "/api/v1/files?top=true", "/api/v1/files?kind=text", "/api/v1/files?kind=audio&limit=2",
+		"/api/v1/files?folder_id=$hidden", "/api/v1/files?folder_id=$papers")),
+	"GET /api/v1/tasks":                  tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
 	"GET /api/v1/files/folders":          tries(at("/api/v1/files/folders", "/api/v1/files/folders?parent_id=$hidden", "/api/v1/files/folders?parent_id=$beach")),
 	"GET /api/v1/files/{id}/content":     tries(at("/api/v1/files/$hidden/content", "/api/v1/files/$map/content")),
 	"GET /api/v1/files/{id}/thumb":       tries(at("/api/v1/files/$hidden/thumb", "/api/v1/files/$picture/thumb")),

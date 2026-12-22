@@ -608,6 +608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List files, the newest first */
+        get: operations["listFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/files/folders": {
         parameters: {
             query?: never;
@@ -1134,6 +1151,26 @@ export interface paths {
         put?: never;
         /** Install the newest release and restart */
         post: operations["startUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tasks in the order to do them
+         * @description Open ones by due date, time and priority; completed ones with the latest first.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1977,6 +2014,14 @@ export interface components {
             /** @description Starred photo or file. */
             favourite?: boolean;
         };
+        FilesPage: {
+            files: components["schemas"]["FileEntity"][];
+            /**
+             * Format: int32
+             * @description How many files match, not only the ones listed here.
+             */
+            total: number;
+        };
         FolderContents: {
             /** Format: int32 */
             files: number;
@@ -2765,6 +2810,14 @@ export interface components {
             /** @description IANA time zone for due_date and due_time. */
             time_zone?: string;
         };
+        TasksPage: {
+            tasks: components["schemas"]["TaskEntity"][];
+            /**
+             * Format: int32
+             * @description How many tasks match, not only the ones listed here.
+             */
+            total: number;
+        };
         /** @enum {string} */
         Theme: "light" | "dark" | "system";
         TitleChange: {
@@ -3027,6 +3080,7 @@ export type FileFolderMetadata = components['schemas']['FileFolderMetadata'];
 export type FileKind = components['schemas']['FileKind'];
 export type FileMetadata = components['schemas']['FileMetadata'];
 export type FileProperties = components['schemas']['FileProperties'];
+export type FilesPage = components['schemas']['FilesPage'];
 export type FolderContents = components['schemas']['FolderContents'];
 export type FolderEntity = components['schemas']['FolderEntity'];
 export type GameChange = components['schemas']['GameChange'];
@@ -3126,6 +3180,7 @@ export type TotpSetup = components['schemas']['TOTPSetup'];
 export type TaskChange = components['schemas']['TaskChange'];
 export type TaskEntity = components['schemas']['TaskEntity'];
 export type TaskProperties = components['schemas']['TaskProperties'];
+export type TasksPage = components['schemas']['TasksPage'];
 export type Theme = components['schemas']['Theme'];
 export type TitleChange = components['schemas']['TitleChange'];
 export type TitleEntity = components['schemas']['TitleEntity'];
@@ -4421,6 +4476,45 @@ export interface operations {
             };
         };
     };
+    listFiles: {
+        parameters: {
+            query?: {
+                /** @description Only files right in this folder. */
+                folder_id?: string;
+                /** @description Only files that aren't in a folder. */
+                top?: boolean;
+                /** @description Only files of this kind. */
+                kind?: components["schemas"]["FileKind"];
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FilesPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listFileFolders: {
         parameters: {
             query?: {
@@ -5267,6 +5361,8 @@ export interface operations {
             query?: {
                 q?: string;
                 type?: components["schemas"]["EntityType"][];
+                /** @description Only files of this kind. */
+                kind?: components["schemas"]["FileKind"];
                 limit?: number;
             };
             header?: never;
@@ -5500,6 +5596,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StartUpdateResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description List the completed tasks, not the open ones. */
+                done?: boolean;
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TasksPage"];
                 };
             };
             /** @description Error */

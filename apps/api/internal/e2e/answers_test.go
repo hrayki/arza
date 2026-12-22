@@ -146,7 +146,7 @@ func TestAnswersAreWhatTheDescriptionSays(t *testing.T) {
 			}
 		}
 	}
-	for _, must := range []string{"listEntities", "getEntity", "updateEntity", "listSchedule", "listUpNext", "listSeries", "getSeries", "listActivity", "listPhotos", "getMusicStats", "searchEntities"} {
+	for _, must := range []string{"listEntities", "getEntity", "updateEntity", "listSchedule", "listUpNext", "listSeries", "getSeries", "listActivity", "listPhotos", "getMusicStats", "searchEntities", "listFiles", "listTasks"} {
 		if !answered[must] {
 			t.Errorf("%s was never answered, so nothing checked it", must)
 		}

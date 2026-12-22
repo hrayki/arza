@@ -53,7 +53,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		found, err := svc.Search(ctx, in.Query, in.Types, limit+1)
+		found, err := svc.Search(ctx, in.Query, in.Types, "", limit+1)
 		if err != nil {
 			return nil, err
 		}

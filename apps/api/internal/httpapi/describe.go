@@ -317,7 +317,11 @@ func (s *Server) describeAnswers() {
 			f := t.Field(i)
 			if types := f.Tag.Get("of"); types != "" {
 				key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-				schema.Properties[key] = entitiesOf(types)
+				if f.Type.Kind() == reflect.Slice {
+					schema.Properties[key].Items = entitiesOf(types)
+				} else {
+					schema.Properties[key] = entitiesOf(types)
+				}
 			}
 		}
 	}

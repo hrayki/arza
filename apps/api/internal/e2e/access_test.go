@@ -601,7 +601,7 @@ func TestATrackIsHiddenWithItsFileAndNeverNamesALockedArtist(t *testing.T) {
 	if _, err := svc.GetEntity(ai, demo); !errors.Is(err, domain.ErrNotFound) {
 		t.Errorf("an AI reads the track of a locked file: %v", err)
 	}
-	if hits, err := svc.Search(ai, "unreleased", nil, 10); err != nil || len(hits) != 0 {
+	if hits, err := svc.Search(ai, "unreleased", nil, "", 10); err != nil || len(hits) != 0 {
 		t.Errorf("an AI finds the track of a locked file: %v %v", hits, err)
 	}
 }

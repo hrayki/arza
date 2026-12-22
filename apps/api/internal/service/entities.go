@@ -266,6 +266,24 @@ func (s *Service) ListEntities(ctx context.Context, f domain.ListFilter) ([]doma
 	return view.ListEntities(ctx, f)
 }
 
+const (
+	defaultPage = 100
+	largestPage = 500
+)
+
+func pageOf(limit, offset int) (int, int) {
+	if limit <= 0 {
+		limit = defaultPage
+	}
+	return min(limit, largestPage), max(0, offset)
+}
+
+func pageIn[T any](all []T, limit, offset int) []T {
+	limit, offset = pageOf(limit, offset)
+	all = all[min(offset, len(all)):]
+	return all[:min(limit, len(all))]
+}
+
 func knownTypes(names []domain.Type) error {
 	for _, name := range names {
 		if _, err := domain.LookupType(name); err != nil {
@@ -275,7 +293,7 @@ func knownTypes(names []domain.Type) error {
 	return nil
 }
 
-func (s *Service) Search(ctx context.Context, query string, types []domain.Type, limit int) ([]domain.EntitySummary, error) {
+func (s *Service) Search(ctx context.Context, query string, types []domain.Type, kind domain.FileKind, limit int) ([]domain.EntitySummary, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
@@ -283,7 +301,7 @@ func (s *Service) Search(ctx context.Context, query string, types []domain.Type,
 	if err := knownTypes(types); err != nil {
 		return nil, err
 	}
-	return view.SearchEntities(ctx, query, types, limit)
+	return view.SearchEntities(ctx, query, types, kind, limit)
 }
 
 func (s *Service) editBody(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {

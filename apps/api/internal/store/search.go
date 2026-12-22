@@ -13,7 +13,7 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Queries) SearchEntities(ctx context.Context, query string, types []domain.Type, limit int) ([]domain.EntitySummary, error) {
+func (q *Queries) SearchEntities(ctx context.Context, query string, types []domain.Type, kind domain.FileKind, limit int) ([]domain.EntitySummary, error) {
 	if limit <= 0 {
 		limit = 30
 	}
@@ -23,6 +23,9 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []doma
 		return []domain.EntitySummary{}, nil
 	}
 	cond, filterArgs := amongTypes(types)
+	if kind != "" {
+		cond, filterArgs = cond+` AND json_extract(e.metadata, '$.kind') = ?`, append(filterArgs, kind)
+	}
 	cond += ` AND ` + q.seesInScan("e")
 	args := append([]any{strings.TrimSpace(query), "title : (" + ftsQuery + ")", "people : (" + ftsQuery + ")", ftsQuery}, filterArgs...)
 	rows, err := q.db.QueryContext(ctx,

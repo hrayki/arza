@@ -33,6 +33,22 @@ type linkUpload struct {
 }
 
 func (s *Server) registerFiles() {
+	huma.Register(s.api, op("listFiles", "GET /api/v1/files", "List files, the newest first"),
+		func(ctx context.Context, in *struct {
+			FolderID string          `query:"folder_id" doc:"Only files right in this folder."`
+			Top      bool            `query:"top" doc:"Only files that aren't in a folder."`
+			Kind     domain.FileKind `query:"kind" doc:"Only files of this kind."`
+			Limit    int             `query:"limit" doc:"Defaults to 100, at most 500."`
+			Offset   int             `query:"offset"`
+		}) (*out[*service.FilesPage], error) {
+			folder, err := domain.ParseOptionalID("folder_id", in.FolderID)
+			if err != nil {
+				return nil, s.refuse(ctx, err)
+			}
+			res, err := s.svc.ListFiles(ctx, service.FilesQuery{FolderID: folder, Top: in.Top, Kind: in.Kind, Limit: in.Limit, Offset: in.Offset})
+			return answer(ctx, s, res, err)
+		})
+
 	huma.Register(s.api, op("listFileFolders", "GET /api/v1/files/folders", "List folders with what is inside each"),
 		func(ctx context.Context, in *struct {
 			ParentID string `query:"parent_id"`

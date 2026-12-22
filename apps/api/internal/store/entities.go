@@ -260,19 +260,30 @@ func (q *Tx) Touch(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-func (q *Queries) ListEntities(ctx context.Context, f domain.ListFilter) ([]domain.EntitySummary, error) {
+func (q *Queries) listed(f domain.ListFilter) (string, []any) {
 	from, args := ofTypes(f.Types)
 	visible := q.sees("e")
 	switch {
 	case f.ParentID != nil || f.RootOnly:
 		only, types := amongTypes(f.Types)
 		from, args = ` FROM entities e INDEXED BY idx_entities_parent WHERE e.deleted_at IS NULL AND e.parent_id IS ?`+only, append([]any{optID(f.ParentID)}, types...)
-	case len(f.Types) == 0:
+	case len(f.Types) == 0 || f.Newest:
 		visible = q.seesInScan("e")
 	}
 	if f.Kind != "" {
 		from, args = from+` AND json_extract(e.metadata, '$.kind') = ?`, append(args, f.Kind)
 	}
+	return from + ` AND ` + visible, args
+}
+
+func (q *Queries) NewestIDs(ctx context.Context, f domain.ListFilter) ([]uuid.UUID, error) {
+	f.Newest = true
+	from, args := q.listed(f)
+	return scanIDs(q.db.QueryContext(ctx, `SELECT e.id`+from+` ORDER BY e.id DESC`, args...))
+}
+
+func (q *Queries) ListEntities(ctx context.Context, f domain.ListFilter) ([]domain.EntitySummary, error) {
+	from, args := q.listed(f)
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 200
@@ -281,7 +292,7 @@ func (q *Queries) ListEntities(ctx context.Context, f domain.ListFilter) ([]doma
 	if f.Newest {
 		order = `e.id DESC`
 	}
-	return q.scanSummaries(ctx, `SELECT `+summaryColumns+from+` AND `+visible+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
+	return q.scanSummaries(ctx, `SELECT `+summaryColumns+from+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
 		append(args, min(limit, 500), max(0, f.Offset))...)
 }
 

@@ -36,6 +36,17 @@ func (s *Server) registerSchedule() {
 			return answer(ctx, s, res, err)
 		})
 
+	huma.Register(s.api, op("listTasks", "GET /api/v1/tasks", "List tasks in the order to do them",
+		"Open ones by due date, time and priority; completed ones with the latest first."),
+		func(ctx context.Context, in *struct {
+			Done   bool `query:"done" doc:"List the completed tasks, not the open ones."`
+			Limit  int  `query:"limit" doc:"Defaults to 100, at most 500."`
+			Offset int  `query:"offset"`
+		}) (*out[*service.TasksPage], error) {
+			res, err := s.svc.ListTasks(ctx, in.Done, in.Limit, in.Offset)
+			return answer(ctx, s, res, err)
+		})
+
 	huma.Register(s.api, op("completeTask", "POST /api/v1/tasks/{id}/complete", "Complete a task, or reopen it", "A repeating task moves on to its next date instead."),
 		func(ctx context.Context, in *completionByID) (*out[*domain.Entity], error) {
 			return withID(ctx, s, in.ID, func(ctx context.Context, id uuid.UUID) (*domain.Entity, error) {

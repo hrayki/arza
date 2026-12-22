@@ -141,7 +141,7 @@ func TestUpgradeSplitsAlbumsThatOnlyShareATitle(t *testing.T) {
 			t.Errorf("%s: %q, want %q", c.what, got, c.want)
 		}
 	}
-	found, err := store.New(d).For(domain.Server).SearchEntities(context.Background(), "nena", []domain.Type{domain.TypeAlbum}, 10)
+	found, err := store.New(d).For(domain.Server).SearchEntities(context.Background(), "nena", []domain.Type{domain.TypeAlbum}, "", 10)
 	if err != nil || len(found) != 1 || found[0].Title != "Best Of" {
 		t.Errorf("searching for the artist of a split album finds %v: %v", found, err)
 	}
