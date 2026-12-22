@@ -19,6 +19,11 @@ data class SessionState(
         get() = token.isNotBlank()
 }
 
+enum class Leaving {
+    SignedOut,
+    Expired,
+}
+
 class SessionStore(context: Context) {
     private val prefs = context.getSharedPreferences("arza_session", Context.MODE_PRIVATE)
     private val _state =
@@ -47,17 +52,23 @@ class SessionStore(context: Context) {
         _state.update { it.copy(theme = theme) }
     }
 
-    fun clear(expired: Boolean = false): Boolean {
+    val leaving: Leaving?
+        get() = prefs.getString("leaving", null)?.let { name -> Leaving.entries.find { it.name == name } }
+
+    fun clear(leaving: Leaving): Boolean {
         synchronized(this) {
             if (!_state.value.signedIn) return false
-            prefs.edit {
+            prefs.edit(commit = true) {
                 remove("token")
                 remove("username")
+                putString("leaving", leaving.name)
             }
-            _state.update { it.copy(token = "", username = "", expired = expired) }
+            _state.update { it.copy(token = "", username = "", expired = leaving == Leaving.Expired) }
             return true
         }
     }
+
+    fun left() = prefs.edit { remove("leaving") }
 
     companion object {
         fun normalizeServer(url: String): String = url.trim().trimEnd('/')

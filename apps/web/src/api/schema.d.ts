@@ -1700,6 +1700,8 @@ export interface components {
             tracks_before?: components["schemas"]["MemberBefore"][];
             /** @description What was changed: an item's type, or settings, address or update. */
             type?: components["schemas"]["Subject"];
+            /** @description True when it is the undo of an earlier edit. */
+            undo?: boolean;
         };
         CheckInviteResponse: {
             valid: boolean;
@@ -1773,7 +1775,7 @@ export interface components {
             metadata_fetched_at?: string;
             metadata_source?: string;
             parent_id?: string;
-            /** @description The words around a match. Only in search answers. */
+            /** @description The words around a match, with each match between ⟦ and ⟧. Only in search answers. */
             snippet?: string;
             title: string;
             /** Format: date-time */
@@ -1900,6 +1902,11 @@ export interface components {
             end_date?: string | null;
             /** @description Where it happens. */
             location?: string | null;
+            /**
+             * Format: int32
+             * @description Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00.
+             */
+            remind_minutes_before?: number | null;
             /** @description How often it repeats. */
             repeat?: components["schemas"]["Repeat"] | null;
             /**
@@ -1923,7 +1930,7 @@ export interface components {
              */
             start_date?: string | null;
         };
-        /** @description Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. */
+        /** @description Something on the calendar. Timed events use start/end; all-day events set all_day=true and start_date/end_date. Set remind_minutes_before to send a reminder; without it there is none. */
         EventEntity: components["schemas"]["EntityFields"] & {
             properties: components["schemas"]["EventProperties"];
             /** @enum {string} */
@@ -1950,6 +1957,11 @@ export interface components {
             end_date?: string;
             /** @description Where it happens. */
             location?: string;
+            /**
+             * Format: int32
+             * @description Minutes before the start to send a reminder: 0 at the start, 10, 60, 1440 for a day before. Leave it out for none. An all-day event counts as starting at 09:00.
+             */
+            remind_minutes_before?: number;
             /** @description How often it repeats. */
             repeat?: components["schemas"]["Repeat"];
             /**

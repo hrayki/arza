@@ -1,7 +1,8 @@
 # Design
 
 How Arza's web app is laid out, so every page is built the same way. The look itself (paper and ink, the two
-typefaces, the fresco's colours) is in `apps/web/src/index.css`.
+typefaces, the fresco's colours) is in `apps/web/src/index.css`. The Android app has its own screens, but search,
+deleting and saving work the same there and use the same words.
 
 ## The frame
 
@@ -44,10 +45,13 @@ On a phone the top bar already names the page, so the header doesn't repeat the 
 - The row Enter runs is the likeliest want: the saved item with exactly that name, or a page or action, then what was
   found, then adding it. Words with a date in them offer the task first, and a link offers to save the article.
 - What was added is confirmed where you are, with a way to open it. Only a new note opens, to be written in.
+- On Android, the + and the magnifier on every main screen open it (`ui/SearchScreen.kt`), with the same rows in the same
+  order.
 
 ## Deleting and saving
 
-- A delete never asks first. It says what is gone, how many items were inside, and offers Undo (`useRemove`).
+- A delete never asks first. It says what is gone, how many items were inside, and offers Undo (`useRemove`,
+  `remove` on Android).
 - Everything typed saves by itself. The page says Editing…, Saving…, Saved or Not saved, and says why when it matters
   (`SaveIndicator`, `SaveNotice`).
 - When something outside can't be reached, say who and offer Try again. Never say that nothing was found.

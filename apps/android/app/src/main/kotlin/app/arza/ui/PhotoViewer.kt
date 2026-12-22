@@ -1,5 +1,6 @@
 package app.arza.ui
 
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -10,10 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
@@ -23,16 +27,15 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,17 +47,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import app.arza.arza
 import app.arza.data.EntityChange
 import app.arza.data.FileKind
 import app.arza.data.PhotoItem
 import app.arza.data.RotatePhotoRequest
+import app.arza.data.attempt
 import app.arza.data.fileChange
+import app.arza.data.userMessage
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -66,10 +75,6 @@ fun PhotoViewerOverlay(
     onUpdated: (PhotoItem) -> Unit,
     onDeleted: (String) -> Unit,
 ) {
-    if (photos.isEmpty()) {
-        onDismiss()
-        return
-    }
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
@@ -78,9 +83,14 @@ fun PhotoViewerOverlay(
     val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
     var chromeVisible by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    var confirmDelete by remember { mutableStateOf(false) }
-
     val current = photos.getOrNull(pagerState.currentPage) ?: return
+
+    val view = LocalView.current
+    DisposableEffect(view, colors.isDark) {
+        val bars = (context as? Activity)?.let { WindowCompat.getInsetsController(it.window, view) }
+        bars?.isAppearanceLightStatusBars = false
+        onDispose { bars?.isAppearanceLightStatusBars = !colors.isDark }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0E0C0A))) {
         HorizontalPager(
@@ -163,12 +173,6 @@ fun PhotoViewerOverlay(
                         Text(meta.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Color(0xFFB5AA98))
                     }
                 }
-                Text(
-                    "${pagerState.currentPage + 1}/${photos.size}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFB5AA98),
-                    modifier = Modifier.padding(end = 12.dp),
-                )
             }
 
             Row(
@@ -183,14 +187,17 @@ fun PhotoViewerOverlay(
             ) {
                 ViewerAction(
                     icon = if (current.favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (current.favourite) "Favourited" else "Favourite",
+                    label = "Favourite",
+                    does = if (current.favourite) "Remove from favourites" else "Favourite",
                     tint = if (current.favourite) colors.rubric else Color(0xFFF1E8D8),
                     enabled = !busy,
                     onClick = {
                         val next = !current.favourite
-                        onUpdated(current.copy(favourite = next))
-                        scope.launch {
-                            runCatching { app.api.updateEntity(current.id, EntityChange(properties = fileChange { favourite = next })) }
+                        val before = current
+                        onUpdated(before.copy(favourite = next))
+                        app.scope.launch {
+                            if (app.change(before.id, EntityChange(properties = fileChange { favourite = next })) == null) onUpdated(before)
+                            else app.touched()
                         }
                     },
                 )
@@ -203,8 +210,12 @@ fun PhotoViewerOverlay(
                         onClick = {
                             busy = true
                             scope.launch {
-                                runCatching { app.api.rotatePhoto(current.id, RotatePhotoRequest(degrees = 90)) }
-                                    .onSuccess { updated -> onUpdated(updated) }
+                                attempt { app.api.rotatePhoto(current.id, RotatePhotoRequest(degrees = 90)) }
+                                    .onSuccess { updated ->
+                                        onUpdated(updated)
+                                        app.touched()
+                                    }
+                                    .onFailure { app.notify("The photo wasn't rotated: ${it.userMessage()}") }
                                 busy = false
                             }
                         },
@@ -219,7 +230,7 @@ fun PhotoViewerOverlay(
                         busy = true
                         scope.launch {
                             val mime = if (current.kind == FileKind.Video) "video/*" else "image/*"
-                            runCatching {
+                            attempt {
                                 downloadAndShareFile(
                                     context = context,
                                     app = app,
@@ -230,6 +241,7 @@ fun PhotoViewerOverlay(
                                     viewOnly = current.kind == FileKind.Video,
                                 )
                             }
+                                .onFailure { app.notify(it.userMessage()) }
                             busy = false
                         }
                     },
@@ -239,7 +251,13 @@ fun PhotoViewerOverlay(
                     label = "Delete",
                     tint = Color(0xFFEC6F50),
                     enabled = !busy,
-                    onClick = { confirmDelete = true },
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            if (remove(app, current.id, current.title)) onDeleted(current.id)
+                            busy = false
+                        }
+                    },
                 )
             }
         }
@@ -251,30 +269,6 @@ fun PhotoViewerOverlay(
             )
         }
     }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete photo?", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("This moves it to Trash.") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        confirmDelete = false
-                        busy = true
-                        val targetId = current.id
-                        scope.launch {
-                            runCatching { app.api.deleteEntity(targetId) }.onSuccess { onDeleted(targetId) }
-                            busy = false
-                        }
-                    }
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
-        )
-    }
 }
 
 @Composable
@@ -283,10 +277,11 @@ private fun ViewerAction(
     label: String,
     tint: Color,
     enabled: Boolean,
+    does: String = label,
     onClick: () -> Unit,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        IconButton(enabled = enabled, onClick = onClick) { Icon(icon, contentDescription = label, tint = tint) }
+        IconButton(enabled = enabled, onClick = onClick) { Icon(icon, contentDescription = does, tint = tint) }
         Spacer(Modifier.size(1.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFD6CCBB))
     }

@@ -1,26 +1,34 @@
 package app.arza.data
 
-import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import app.arza.BuildConfig
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 
-class ApiException(val code: Int, val body: String) : IOException(ApiErrors.message(code, body)) {
-    val isConflict: Boolean
-        get() = code == 409
+private suspend fun <T> Call.answer(read: (Response) -> T): T = suspendCancellableCoroutine { waiting ->
+    waiting.invokeOnCancellation { cancel() }
+    enqueue(
+        object : Callback {
+            override fun onFailure(call: Call, e: IOException) = waiting.resumeWithException(e)
+
+            override fun onResponse(call: Call, response: Response) = waiting.resumeWith(runCatching { response.use(read) })
+        }
+    )
 }
 
 fun AnyTitleMetadata.coverAddress(large: Boolean = false): String? = poster?.let { Paths.getCover(if (large) it.l else it.s) } ?: posterUrl
@@ -35,13 +43,21 @@ class Api(private val session: SessionStore) : Endpoints() {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 24 })
             .addInterceptor { chain ->
                 val req = chain.request()
                 val s = session.state.value
                 val ours = s.signedIn && req.header("Authorization") == null && sameOrigin(req.url, s.serverUrl)
                 val out = req.newBuilder().header("User-Agent", userAgent)
                 if (ours) out.header("Authorization", "Bearer ${s.token}")
-                val res = chain.proceed(out.build())
+                val res =
+                    try {
+                        chain.proceed(out.build())
+                    } catch (e: IOException) {
+                        if (ours && !chain.call().isCanceled()) Connection.reached(false)
+                        throw e
+                    }
+                if (ours) Connection.reached(true)
                 if (ours && res.code == 401 && session.state.value.token == s.token) onUnauthorized()
                 res
             }
@@ -61,12 +77,10 @@ class Api(private val session: SessionStore) : Endpoints() {
     fun coverUrl(title: AnyTitleMetadata, large: Boolean = false): String? = title.coverAddress(large)?.let(::url)
 
     private suspend fun answerTo(request: Request): String =
-        withContext(Dispatchers.IO) {
-            httpClient.newCall(request).execute().use { res ->
-                val text = res.body.string()
-                if (!res.isSuccessful) throw ApiException(res.code, text)
-                text
-            }
+        httpClient.newCall(request).answer { res ->
+            val text = res.body.string()
+            if (!res.isSuccessful) throw ApiException(res.code, text)
+            text
         }
 
     private fun request(url: String, method: String, body: String?): Request.Builder {
@@ -104,60 +118,24 @@ class Api(private val session: SessionStore) : Endpoints() {
 
     suspend fun restoreDeleted(id: String) {
         val deleted = listActivity(entityId = id, action = Action.Deleted, limit = 1).firstOrNull()
-        undoActivity(deleted?.id ?: throw IOException("Could not undo"))
+        undoActivity(checkNotNull(deleted) { "Could not undo" }.id)
     }
 
-    suspend fun playlistTrackIds(playlistId: String): List<String> =
-        getEntity(playlistId)
-            .relations
-            .filter { it.type == RelationType.InPlaylist && it.sourceId == playlistId }
-            .sortedBy { it.position ?: 0.0 }
-            .map { it.targetId }
-
-    suspend fun uploadFile(file: File, fileName: String, mime: String, folderId: String? = null): Uploaded {
-        val content = file.asRequestBody(mime.ifBlank { "application/octet-stream" }.toMediaType())
-        val form =
-            MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart(Forms.UploadFile.File, fileName, content)
-                .apply { if (folderId != null) addFormDataPart(Forms.UploadFile.FolderId, folderId) }
-                .build()
-        return wire.decodeFromString(answerTo(Request.Builder().url(url(Paths.uploadFile())).post(form).build()))
+    suspend fun putPart(uploadId: String, part: Int, bytes: RequestBody) {
+        answerTo(Request.Builder().url(url(Paths.putUploadPart(uploadId, part.toString()))).put(bytes).build())
     }
-
-    suspend fun uploadUri(context: Context, uri: Uri, folderId: String? = null): Uploaded =
-        withContext(Dispatchers.IO) {
-            val cr = context.contentResolver
-            val mime = cr.getType(uri) ?: "application/octet-stream"
-            var name = "upload"
-            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) c.getString(idx)?.takeIf { it.isNotBlank() }?.let { name = it }
-                }
-            }
-            val tmp = File.createTempFile("arza-up-", ".bin", context.cacheDir)
-            try {
-                cr.openInputStream(uri)?.use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
-                    ?: throw IOException("Could not open shared file")
-                uploadFile(tmp, name, mime, folderId)
-            } finally {
-                tmp.delete()
-            }
-        }
 
     suspend fun downloadTo(url: String, target: File) {
+        val part = File(target.parentFile, target.name + ".part")
+        withContext(Dispatchers.IO) { target.parentFile?.mkdirs() }
+        httpClient.newCall(Request.Builder().url(url).get().build()).answer { res ->
+            if (!res.isSuccessful) throw ApiException(res.code, "")
+            res.body.byteStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
+        }
         withContext(Dispatchers.IO) {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, target.name + ".part")
-            val req = Request.Builder().url(url).get().build()
-            httpClient.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) throw ApiException(res.code, "")
-                res.body.byteStream().use { input -> tmp.outputStream().use { output -> input.copyTo(output) } }
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
             }
         }
     }

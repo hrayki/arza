@@ -1,6 +1,7 @@
 import { parseISO } from "date-fns"
 import { Check, Repeat } from "lucide-react"
 import { toast } from "sonner"
+import { useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import type { Priority, TaskEntity } from "@/api/schema"
 import { dueLabel, isDone, repeatLabel, useCompleteTask, ymd } from "./api"
@@ -59,7 +60,8 @@ export function TaskRow({
 }) {
   const p = task.properties
   const done = isDone(task)
-  const overdue = !done && p.due_date !== undefined && p.due_date < ymd(new Date())
+  const today = useToday()
+  const overdue = !done && p.due_date !== undefined && p.due_date < today
   return (
     <div
       role="button"

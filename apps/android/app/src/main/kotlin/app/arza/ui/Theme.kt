@@ -56,12 +56,20 @@ private val light =
         onSurfaceVariant = Color(0xFF756B5D),
         surfaceContainer = Color(0xFFF3EDE0),
         surfaceContainerLow = Color(0xFFFFFDF8),
+        surfaceContainerHigh = Color(0xFFFFFDF8),
+        surfaceContainerHighest = Color(0xFFF1EADB),
         primary = Color(0xFF1C1814),
         onPrimary = Color(0xFFFAF6EE),
         secondary = Color(0xFF463E35),
         onSecondary = Color(0xFFFAF6EE),
+        secondaryContainer = Color(0xFFF1EADB),
+        onSecondaryContainer = Color(0xFF1C1814),
         error = Color(0xFFB3261E),
         outline = Color(0xFFDCD2BF),
+        outlineVariant = Color(0xFFDCD2BF),
+        inverseSurface = Color(0xFF1C1814),
+        inverseOnSurface = Color(0xFFFAF6EE),
+        inversePrimary = Color(0xFFE0B050),
     )
 
 private val dark =
@@ -74,12 +82,20 @@ private val dark =
         onSurfaceVariant = Color(0xFFA69A87),
         surfaceContainer = Color(0xFF1D1915),
         surfaceContainerLow = Color(0xFF1D1915),
+        surfaceContainerHigh = Color(0xFF1D1915),
+        surfaceContainerHighest = Color(0xFF26201A),
         primary = Color(0xFFF1E8D8),
         onPrimary = Color(0xFF1C1814),
         secondary = Color(0xFFD6CCBB),
         onSecondary = Color(0xFF1C1814),
+        secondaryContainer = Color(0xFF26201A),
+        onSecondaryContainer = Color(0xFFF1E8D8),
         error = Color(0xFFE5604F),
         outline = Color(0xFF3A332B),
+        outlineVariant = Color(0xFF3A332B),
+        inverseSurface = Color(0xFFF1E8D8),
+        inverseOnSurface = Color(0xFF1C1814),
+        inversePrimary = Color(0xFF7A5710),
     )
 
 private val lightExtra =

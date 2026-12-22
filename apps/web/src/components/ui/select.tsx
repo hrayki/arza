@@ -32,7 +32,9 @@ export function Select<V extends string>({
   return (
     <SelectPrimitive.Root
       value={value === "" ? undefined : value}
-      onValueChange={(v) => onChange(options.find((o) => o.value === v)?.value ?? "")}
+      onValueChange={(v) => {
+        if (v !== "") onChange(options.find((o) => o.value === v)?.value ?? "")
+      }}
     >
       <SelectPrimitive.Trigger
         aria-label={ariaLabel}

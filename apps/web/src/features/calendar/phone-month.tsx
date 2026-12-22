@@ -1,6 +1,7 @@
-import { addDays, format, isSameDay, isSameMonth, isToday } from "date-fns"
+import { addDays, format, isSameDay, isSameMonth } from "date-fns"
 import { MapPin, Plus, Repeat } from "lucide-react"
 import { useRef } from "react"
+import { useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import { TaskMark } from "./task-mark"
 import { dayKey, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
@@ -19,6 +20,7 @@ export function PhoneMonth({ gridStart, anchor, events, onPick, onStep, onCreate
   const days = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   const picked = events.filter((e) => onDay(e, anchor)).sort(sortEvents)
   const touch = useRef<{ x: number; y: number } | null>(null)
+  const today = useToday()
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
@@ -46,14 +48,15 @@ export function PhoneMonth({ gridStart, anchor, events, onPick, onStep, onCreate
           {days.map((day) => {
             const n = events.filter((e) => onDay(e, day)).length
             const sel = isSameDay(day, anchor)
+            const now = dayKey(day) === today
             return (
               <button key={dayKey(day)} onClick={() => onPick(day)} className="flex h-12 flex-col items-center gap-1 pt-1">
                 <span
                   className={cn(
                     "flex size-8 items-center justify-center rounded-full text-[15px] tabular-nums",
                     !isSameMonth(day, anchor) && "text-muted-foreground/60",
-                    isToday(day) && !sel && "font-semibold text-today",
-                    sel && (isToday(day) ? "bg-today font-semibold text-white" : "bg-foreground font-semibold text-background"),
+                    now && !sel && "font-semibold text-today",
+                    sel && (now ? "bg-today font-semibold text-white" : "bg-foreground font-semibold text-background"),
                   )}
                 >
                   {format(day, "d")}
@@ -71,7 +74,7 @@ export function PhoneMonth({ gridStart, anchor, events, onPick, onStep, onCreate
 
       <div className="px-4 pt-4 pb-6">
         <div className="mb-2 flex items-center">
-          <h2 className="text-sm font-semibold">{isToday(anchor) ? "Today" : format(anchor, "EEEE, MMMM d")}</h2>
+          <h2 className="text-sm font-semibold">{dayKey(anchor) === today ? "Today" : format(anchor, "EEEE, MMMM d")}</h2>
           <button
             onClick={() => onCreate(anchor)}
             className="ml-auto flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted-foreground active:bg-accent"

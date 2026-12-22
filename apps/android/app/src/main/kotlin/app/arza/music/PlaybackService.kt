@@ -19,6 +19,7 @@ import androidx.media3.session.SessionError
 import app.arza.MainActivity
 import app.arza.arza
 import app.arza.data.RecordListenRequest
+import app.arza.ui.Place
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -77,7 +78,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, MainActivity.OPEN_MUSIC),
+                Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, Place.Music.name),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         session = MediaLibrarySession.Builder(this, player, Library()).setSessionActivity(open).build()

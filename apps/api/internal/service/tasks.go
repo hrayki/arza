@@ -2,15 +2,11 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
-	"github.com/hrayki/arza/apps/api/internal/live"
-	"github.com/hrayki/arza/apps/api/internal/push"
-	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -83,61 +79,6 @@ func nextDue(t domain.TaskProperties, repeatDay int) (next time.Time, day int, r
 		day = next.Day()
 	}
 	return next, day, t.RepeatUntil == "" || next.Format(time.DateOnly) <= string(t.RepeatUntil)
-}
-
-const (
-	remindedLateFor = 24 * time.Hour
-	remindedWithin  = 10 * time.Minute
-)
-
-func (s *Service) runReminders(ctx context.Context) {
-	tick := time.NewTicker(time.Minute)
-	defer tick.Stop()
-	for {
-		if err := s.remind(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.log.Warn("check the reminders; trying again in a minute", "err", err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
-func (s *Service) remind(ctx context.Context, now time.Time) error {
-	view, err := s.library.View(access.AsServer(ctx))
-	if err != nil {
-		return err
-	}
-	tasks, err := view.OpenTasksDueSince(ctx, now.UTC().AddDate(0, 0, -2).Format(time.DateOnly))
-	if err != nil {
-		return err
-	}
-	zone := s.ownersZone(ctx)
-	for _, t := range tasks {
-		task := domain.Read[domain.TaskProperties](t.Properties)
-		due, ok := dueAt(task, zone)
-		late := now.Sub(due)
-		if !ok || late < 0 || late >= remindedLateFor || (late >= remindedWithin && t.UpdatedAt.After(due)) {
-			continue
-		}
-		stored := false
-		if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
-			stored, err = tx.NotifyOnce(ctx, domain.Notification{
-				Kind: domain.NotifyReminder, Title: t.Title, EntityID: &t.ID,
-				Body: fmt.Sprintf("Due %s %s", task.DueDate, task.DueTime),
-			})
-			return err
-		}); err != nil {
-			return err
-		}
-		if stored {
-			s.announce(live.Notifications, t.ID, nil, live.Created)
-			s.wakePhones(push.New)
-		}
-	}
-	return nil
 }
 
 func taskZone(t domain.TaskProperties, owners *time.Location) *time.Location {

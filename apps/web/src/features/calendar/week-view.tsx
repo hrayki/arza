@@ -1,10 +1,11 @@
 import { Repeat } from "lucide-react"
-import { format, isToday, set } from "date-fns"
+import { format, set } from "date-fns"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useMinute, useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import { TaskMark } from "./task-mark"
-import { layoutDay, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
+import { dayKey, layoutDay, onDay, sortEvents, timeLabel, type CalEvent } from "./events"
 
 const HOUR = 48
 
@@ -17,7 +18,8 @@ type Props = {
 
 export function WeekView({ days, events, onCreate, onOpen }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
-  const now = useNow()
+  const today = useToday()
+  const now = new Date(useMinute())
   const lanes = useLanes(scroller, days.length)
   const columns = { gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(0, 1fr))` }
 
@@ -38,7 +40,7 @@ export function WeekView({ days, events, onCreate, onOpen }: Props) {
             <span
               className={cn(
                 "flex size-6 items-center justify-center rounded-full text-sm tabular-nums",
-                isToday(d) && "bg-today font-semibold text-white",
+                dayKey(d) === today && "bg-today font-semibold text-white",
               )}
             >
               {format(d, "d")}
@@ -96,7 +98,7 @@ export function WeekView({ days, events, onCreate, onOpen }: Props) {
                 <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-border/60" style={{ top: h * HOUR }} />
               ))}
               <DayEvents events={timed.filter((e) => onDay(e, d))} day={d} lanes={lanes} onOpen={onOpen} />
-              {isToday(d) && (
+              {dayKey(d) === today && (
                 <div
                   className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-today"
                   style={{ top: ((now.getHours() * 60 + now.getMinutes()) / 60) * HOUR }}
@@ -215,13 +217,4 @@ function More({ events, top, onOpen }: { events: CalEvent[]; top: number; onOpen
       </PopoverContent>
     </Popover>
   )
-}
-
-function useNow() {
-  const [now, setNow] = useState(() => new Date())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 60_000)
-    return () => clearInterval(t)
-  }, [])
-  return now
 }

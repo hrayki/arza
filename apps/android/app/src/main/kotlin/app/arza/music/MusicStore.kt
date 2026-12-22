@@ -2,12 +2,10 @@ package app.arza.music
 
 import android.content.Context
 import androidx.core.content.edit
-import app.arza.data.AlbumEntity
+import app.arza.data.Account
 import app.arza.data.Api
-import app.arza.data.ArtistEntity
 import app.arza.data.Paths
-import app.arza.data.TrackEntity
-import app.arza.data.coverAddress
+import app.arza.data.Song
 import app.arza.data.wire
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +35,9 @@ data class Track(
     val cover: String = "",
 )
 
-@Serializable data class SavedLibrary(val server: String = "", val tracks: List<Track> = emptyList())
+@Serializable data class SavedLibrary(val tracks: List<Track> = emptyList())
+
+private const val PAGE = 500
 
 data class MusicState(
     val tracks: List<Track> = emptyList(),
@@ -51,7 +51,7 @@ data class MusicState(
     fun isOffline(t: Track) = t.fileId in downloaded
 }
 
-class MusicStore(private val context: Context, private val api: Api) {
+class MusicStore(private val context: Context, private val api: Api, private val account: Account) {
     private val dir = File(context.filesDir, "music")
     private val filesDir = File(dir, "files")
     private val libraryFile = File(dir, "library.json")
@@ -60,9 +60,6 @@ class MusicStore(private val context: Context, private val api: Api) {
     private val _state = MutableStateFlow(load())
     val state: StateFlow<MusicState> = _state.asStateFlow()
 
-    val server: String
-        get() = readLibrary()?.server.orEmpty()
-
     private fun readLibrary(): SavedLibrary? = runCatching { wire.decodeFromString<SavedLibrary>(libraryFile.readText()) }.getOrNull()
 
     private fun load(): MusicState =
@@ -70,7 +67,7 @@ class MusicStore(private val context: Context, private val api: Api) {
             tracks = readLibrary()?.tracks.orEmpty(),
             downloaded = scan(),
             keepAll = prefs.getBoolean("keep_all", false),
-            keep = prefs.getStringSet("keep", emptySet())!!.toSet(),
+            keep = prefs.getStringSet("keep", null).orEmpty().toSet(),
         )
 
     private fun scan(): Set<String> =
@@ -84,22 +81,24 @@ class MusicStore(private val context: Context, private val api: Api) {
 
     private val refreshing = Mutex()
 
-    suspend fun refresh(): List<Track> = refreshing.withLock {
-        val server = api.server
-        val tracks = api.listAll<TrackEntity>()
-        val albums = api.listAll<AlbumEntity>()
-        val artists = api.listAll<ArtistEntity>()
-        val names = (albums + artists).associate { it.id to it.title }
-        val albumCovers = albums.mapNotNull { a -> a.metadata.coverAddress()?.let { a.id to it } }.toMap()
-        val list = tracks.map { fromEntity(it, names, albumCovers) }.filter { it.fileId.isNotBlank() }.sortedWith(order)
-        withContext(Dispatchers.IO) {
-            dir.mkdirs()
-            val tmp = File(dir, "library.json.part")
-            tmp.writeText(wire.encodeToString(SavedLibrary(server, list)))
-            tmp.renameTo(libraryFile)
+    suspend fun refresh(): List<Track> = account.run {
+        refreshing.withLock {
+            val songs = mutableListOf<Song>()
+            do {
+                val page = api.listSongs(limit = PAGE, offset = songs.size)
+                songs += page.songs
+            } while (page.songs.isNotEmpty() && songs.size < page.total)
+            val years = api.getMusic().albums.associate { it.id to it.year }
+            val list = songs.distinctBy { it.id }.map { trackOf(it, years[it.albumId]) }.sortedWith(order)
+            withContext(Dispatchers.IO) {
+                dir.mkdirs()
+                val tmp = File(dir, "library.json.part")
+                tmp.writeText(wire.encodeToString(SavedLibrary(list)))
+                tmp.renameTo(libraryFile)
+            }
+            _state.update { it.copy(tracks = list) }
+            list
         }
-        _state.update { it.copy(tracks = list) }
-        list
     }
 
     fun downloadMissing() {
@@ -139,7 +138,7 @@ class MusicStore(private val context: Context, private val api: Api) {
         rescan()
     }
 
-    fun clear() {
+    fun forget() {
         MusicDownloads.cancel(context)
         prefs.edit { clear() }
         dir.deleteRecursively()
@@ -156,22 +155,23 @@ class MusicStore(private val context: Context, private val api: Api) {
                 { it.title.lowercase() },
             )
 
-        fun fromEntity(e: TrackEntity, names: Map<String, String>, albumCovers: Map<String, String> = emptyMap()): Track {
-            val p = e.properties
-            return Track(
-                id = e.id,
-                title = e.title,
-                artist = names[p.artist].orEmpty(),
-                artistId = p.artist.orEmpty(),
-                album = names[p.album].orEmpty(),
-                albumId = p.album.orEmpty(),
-                trackNumber = p.trackNumber ?: 0,
-                discNumber = p.discNumber ?: 0,
-                duration = p.duration ?: 0.0,
-                year = p.year ?: 0,
-                fileId = p.file.orEmpty(),
-                cover = albumCovers[p.album] ?: p.file?.takeIf { e.metadata.thumb != null }?.let { Paths.getFileThumb(it) }.orEmpty(),
+        fun trackOf(song: Song, year: Int?): Track =
+            Track(
+                id = song.id,
+                title = song.title,
+                artist = song.artist.orEmpty(),
+                artistId = song.artistId.orEmpty(),
+                album = song.album.orEmpty(),
+                albumId = song.albumId.orEmpty(),
+                trackNumber = song.trackNumber ?: 0,
+                discNumber = song.discNumber ?: 0,
+                duration = song.duration,
+                year = year ?: 0,
+                fileId = song.fileId,
+                cover =
+                    song.poster?.let { Paths.getCover(it.s) }
+                        ?: song.posterUrl
+                        ?: if (song.thumb) Paths.getFileThumb(song.fileId, song.version.toString()) else "",
             )
-        }
     }
 }

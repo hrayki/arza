@@ -38,7 +38,7 @@ func (q *Queries) SearchEntities(ctx context.Context, query string, types []doma
 			FROM entities_fts f JOIN search_rows s ON s.id = f.rowid JOIN entities e ON e.id = s.entity_id
 			WHERE entities_fts MATCH ? AND e.deleted_at IS NULL`+cond+` ORDER BY tier, rank LIMIT ?)
 		 SELECT `+summaryColumns+`, CASE WHEN e.type IN ('file', 'article') AND COALESCE(e.body, '') = ''
-			THEN snippet(entities_fts, 4, '[', ']', '...', 18) ELSE snippet(entities_fts, 3, '[', ']', '...', 18) END
+			THEN snippet(entities_fts, 4, '⟦', '⟧', '...', 18) ELSE snippet(entities_fts, 3, '⟦', '⟧', '...', 18) END
 		 FROM entities_fts f CROSS JOIN best ON best.id = +f.rowid JOIN entities e ON e.id = f.entity_id
 		 WHERE entities_fts MATCH ? ORDER BY best.tier, best.rank`, append(args, limit, ftsQuery)...)
 	if err != nil {

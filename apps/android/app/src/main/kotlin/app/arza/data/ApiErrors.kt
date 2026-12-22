@@ -1,7 +1,5 @@
 package app.arza.data
 
-import java.io.IOException
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -54,11 +52,3 @@ object ApiErrors {
         return byStatus[status] ?: if (status >= 500) "The server ran into a problem ($status)" else "Request failed ($status)"
     }
 }
-
-fun Throwable.userMessage(): String =
-    when (this) {
-        is ApiException -> message.orEmpty()
-        is SerializationException -> "The server sent an answer this app doesn't understand"
-        is IOException -> "Couldn't reach your server"
-        else -> message?.takeIf { it.isNotBlank() } ?: "Something went wrong"
-    }

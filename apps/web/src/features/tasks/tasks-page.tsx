@@ -13,6 +13,7 @@ import { eventsIn, REPEATS, timeLabel, type CalEvent } from "@/features/calendar
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { useRemove } from "@/lib/remove"
 import { deviceTimeZone } from "@/lib/settings"
+import { useMinute, useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
 import { isDone, useTasks, ymd, type TaskView } from "./api"
 import { nextWeek } from "./quick-add"
@@ -80,7 +81,7 @@ export function TasksPanel({
   pane?: boolean
 }) {
   const { tasks, total, more, loadMore } = useTasks(view)
-  const today = ymd(new Date())
+  const today = useToday()
   const { data: schedule } = useCalendar(today, ymd(addDays(parseISO(today), AHEAD_DAYS)))
   const events = useMemo(() => eventsIn(schedule ?? []), [schedule])
   const lines = useMemo(
@@ -169,6 +170,7 @@ function DayHeading({ day, today, first }: { day: string; today: string; first?:
 }
 
 function EventRow({ event, day, onOpen }: { event: CalEvent; day: string; onOpen: (id: string) => void }) {
+  const now = useMinute()
   const started = ymd(event.start) < day
   const lastDay = ymd(event.allDay ? addDays(event.end, -1) : event.end)
   const when = event.allDay
@@ -186,7 +188,7 @@ function EventRow({ event, day, onOpen }: { event: CalEvent; day: string; onOpen
       onClick={() => onOpen(event.id)}
       className={cn(
         "flex w-full items-start gap-3 rounded-md px-2 py-2 text-left hover:bg-accent/50",
-        !event.allDay && event.end < new Date() && "opacity-50",
+        !event.allDay && event.end.getTime() <= now && "opacity-50",
       )}
     >
       <span className="flex h-5 w-[18px] shrink-0 items-center justify-center">
@@ -227,6 +229,7 @@ function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => vo
   const remove = useRemove()
   const p = task.properties
   const set = (properties: TaskChange) => update.mutate({ id: task.id, properties })
+  const today = parseISO(useToday())
 
   return (
     <aside className="flex flex-col">
@@ -279,9 +282,9 @@ function TaskDetailBody({ task, onClose }: { task: TaskEntity; onClose: () => vo
               <div className="flex gap-1">
                 {(
                   [
-                    ["Today", new Date()],
-                    ["Tomorrow", addDays(new Date(), 1)],
-                    ["Next week", nextWeek(new Date())],
+                    ["Today", today],
+                    ["Tomorrow", addDays(today, 1)],
+                    ["Next week", nextWeek(today)],
                   ] as const
                 ).map(([label, day]) => (
                   <button

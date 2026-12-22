@@ -7,24 +7,32 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/db"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-func (q *Admin) NotifyOnce(ctx context.Context, n domain.Notification) (bool, error) {
-	var told bool
-	if err := q.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM notifications WHERE created_at > ? AND kind = ? AND entity_id = ? AND body = ?)`,
-		domain.Timestamp(time.Now().Add(-remembered)), n.Kind, optID(n.EntityID), n.Body).Scan(&told); err != nil || told {
-		return false, err
-	}
-	n.ID, n.CreatedAt = domain.NewID(), time.Now()
-	return true, q.InsertNotification(ctx, n)
+type Notification struct {
+	domain.Notification
+	Occasion string `json:"occasion,omitempty"`
 }
 
-const remembered = 7 * 24 * time.Hour
+func (q *Admin) InsertNotification(ctx context.Context, n Notification) (added bool, err error) {
+	res, err := q.db.ExecContext(ctx, `INSERT INTO notifications (id, kind, title, body, entity_id, created_at, read_at, occasion) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, '')) ON CONFLICT DO NOTHING`,
+		n.ID.String(), n.Kind, n.Title, n.Body, optID(n.EntityID), domain.Timestamp(n.CreatedAt), optTime(n.ReadAt), n.Occasion)
+	if err != nil {
+		return false, err
+	}
+	rows, err := res.RowsAffected()
+	return rows > 0, err
+}
 
-func (q *Admin) InsertNotification(ctx context.Context, n domain.Notification) error {
-	_, err := q.db.ExecContext(ctx, `INSERT INTO notifications (id, kind, title, body, entity_id, created_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
-		n.ID.String(), n.Kind, n.Title, n.Body, optID(n.EntityID), domain.Timestamp(n.CreatedAt), optTime(n.ReadAt))
+func (q *Admin) FillOccasions(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, db.FillOccasions)
+	return err
+}
+
+func (q *Admin) DeleteNotificationsBefore(ctx context.Context, cutoff time.Time) error {
+	_, err := q.db.ExecContext(ctx, `DELETE FROM notifications WHERE created_at < ?`, domain.Timestamp(cutoff))
 	return err
 }
 
@@ -32,12 +40,12 @@ func (q *Queries) seesNotification() string {
 	return `(entity_id IS NULL OR ` + q.seesID("entity_id") + `)`
 }
 
-const notificationColumns = `SELECT id, kind, title, body, entity_id, created_at, read_at`
+const notificationColumns = `SELECT id, kind, title, body, entity_id, created_at, read_at, COALESCE(occasion, '')`
 
-func scanNotification(rows *sql.Rows, n *domain.Notification) error {
+func scanNotification(rows *sql.Rows, n *Notification) error {
 	var created string
 	var entity, read sql.NullString
-	if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &entity, &created, &read); err != nil {
+	if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &entity, &created, &read, &n.Occasion); err != nil {
 		return err
 	}
 	n.EntityID, n.CreatedAt, n.ReadAt = parseOptID(entity), parseTime(created), parseOptTime(read)
@@ -52,11 +60,11 @@ func (q *Queries) ListNotifications(ctx context.Context, limit int) ([]domain.No
 	defer rows.Close()
 	out := []domain.Notification{}
 	for rows.Next() {
-		var n domain.Notification
+		var n Notification
 		if err := scanNotification(rows, &n); err != nil {
 			return nil, err
 		}
-		out = append(out, n)
+		out = append(out, n.Notification)
 	}
 	return out, rows.Err()
 }

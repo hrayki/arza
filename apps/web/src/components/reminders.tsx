@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { format, formatDistanceToNow, isToday } from "date-fns"
+import { formatDistanceToNow } from "date-fns"
 import { Bell } from "lucide-react"
 import { useState } from "react"
 import { api, unwrap } from "@/api/client"
@@ -7,20 +7,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useOpenEntity } from "@/lib/open-entity"
 import { cn } from "@/lib/utils"
 import { keys, refresh } from "@/api/keys"
-import type { Notification } from "@/api/schema"
 
 export const fetchNotifications = () => unwrap(api.GET("/api/v1/notifications"))
 
 function useNotifications() {
   return useQuery({ queryKey: keys.notifications, queryFn: fetchNotifications, refetchInterval: 5 * 60_000 })
-}
-
-export function dueLine(n: Notification) {
-  const due = /^Due (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(n.body)
-  if (!due) return n.body
-  const at = new Date(`${due[1]}T${due[2]}`)
-  if (Number.isNaN(at.getTime())) return n.body
-  return isToday(at) ? `Due at ${due[2]}` : `Due ${format(at, "EEE d MMM")}, ${due[2]}`
 }
 
 export function Reminders({
@@ -62,7 +53,9 @@ export function Reminders({
           <h2 className="font-serif text-[18px] leading-none font-medium">Reminders</h2>
         </div>
         {data.length === 0 ? (
-          <p className="px-4 py-4 text-sm text-muted-foreground">Nothing yet. A task with a due time reminds you here when it comes due.</p>
+          <p className="px-4 py-4 text-sm text-muted-foreground">
+            Nothing yet. A task with a due time or an event with a reminder shows up here when it's time.
+          </p>
         ) : (
           <ul className="max-h-96 overflow-y-auto py-1">
             {data.slice(0, 20).map((n) => (
@@ -77,9 +70,9 @@ export function Reminders({
                 >
                   <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-rubric")} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{n.title || "Untitled task"}</span>
+                    <span className="block truncate text-sm font-medium">{n.title || "Untitled"}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {dueLine(n)} · {formatDistanceToNow(new Date(n.created_at), { addSuffix: true })}
+                      {n.body} · {formatDistanceToNow(new Date(n.created_at), { addSuffix: true })}
                     </span>
                   </span>
                 </button>

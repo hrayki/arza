@@ -244,9 +244,7 @@ func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateE
 			}
 		}
 	}
-	changes := subject(cur)
-	changes.Before, changes.MetadataBefore = before, details
-	if err := tx.Record(ctx, &cur.ID, domain.ActionUpdated, changes); err != nil {
+	if err := recordEdit(ctx, tx, cur, before, details); err != nil {
 		return nil, err
 	}
 	return tx.GetEntity(ctx, id, false)

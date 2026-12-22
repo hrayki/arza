@@ -1,11 +1,13 @@
 import { Plus } from "lucide-react"
 import { useState } from "react"
 import { create } from "@/lib/editing"
+import { useToday } from "@/lib/today"
 import { parseQuickAdd } from "./quick-add"
 import { readsMore, Understood } from "./understood"
 
 export function QuickAdd() {
   const [text, setText] = useState("")
+  useToday()
   const task = text.trim() ? parseQuickAdd(text) : null
 
   return (

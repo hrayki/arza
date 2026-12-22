@@ -371,7 +371,7 @@ func (f *filler) activity(size Size) error {
 	}
 	for range size.Activity / 250 {
 		id := f.one(f.all)
-		if err := f.tx.InsertNotification(f.ctx, domain.Notification{ID: domain.NewID(), CreatedAt: f.ago(90 * day), Kind: domain.NotifyReminder, Title: f.title(), Body: "Due today", EntityID: &id}); err != nil {
+		if _, err := f.tx.InsertNotification(f.ctx, store.Notification{Notification: domain.Notification{ID: domain.NewID(), CreatedAt: f.ago(90 * day), Kind: domain.NotifyReminder, Title: f.title(), Body: "Due today", EntityID: &id}}); err != nil {
 			return err
 		}
 	}

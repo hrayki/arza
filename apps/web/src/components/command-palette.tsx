@@ -21,6 +21,7 @@ import { useSearch } from "@/api/hooks"
 import { keys } from "@/api/keys"
 import type { Entity, EntityType, TitleKind } from "@/api/schema"
 import { mediaDoors, usePlaces } from "@/components/places"
+import { Snippet } from "@/components/snippet"
 import { Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "@/components/ui/command"
 import { useAdding } from "@/features/adding/adding"
 import { arrange, linkIn, type Group } from "@/features/adding/arrange"
@@ -91,7 +92,7 @@ function useOffers(typed: string, found: Entity[], start: Starters): Group<Offer
       text: isSaved(item) && <span className="truncate">{item.title}</span>,
       icon,
       color,
-      under: item.snippet?.replaceAll("**", ""),
+      under: item.snippet && <Snippet text={item.snippet} />,
       hint: name,
       run: () => void openEntity(item),
     }

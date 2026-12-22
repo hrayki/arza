@@ -4,70 +4,45 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 
-data class SharedContent(
-    val subject: String = "",
-    val text: String = "",
-    val url: String? = null,
-    val uris: List<Uri> = emptyList(),
-    val mimeType: String = "",
-)
+data class SharedText(val url: String?, val title: String, val body: String)
 
-data class ParsedShareText(
-    val url: String?,
-    val title: String,
-    val body: String,
-)
+data class SharedContent(val words: SharedText?, val files: List<Uri> = emptyList(), val mime: String = "")
 
-object ShareParser {
-    private val urlRegex = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
+private const val LONGEST_TITLE = 80
+private val emptyPair = Regex("""\(\s*\)|\[\s*]|<\s*>""")
 
-    fun parseText(subject: String?, text: String?): ParsedShareText {
-        val cleanSubject = subject?.trim().orEmpty()
-        val cleanText = text?.trim().orEmpty()
-        val matchedUrl = urlRegex.find(cleanText)?.value?.trimEnd('.', ',', ';', ')', ']')
-        val remaining = if (matchedUrl != null) cleanText.replace(matchedUrl, "").trim() else cleanText
-        val title =
-            when {
-                cleanSubject.isNotBlank() -> cleanSubject
-                remaining.isNotBlank() -> remaining.lineSequence().firstOrNull()?.trim().orEmpty().take(80)
-                matchedUrl != null -> matchedUrl.removePrefix("https://").removePrefix("http://").take(60)
-                else -> ""
-            }
-        return ParsedShareText(url = matchedUrl, title = title, body = remaining)
-    }
-
-    @Suppress("DEPRECATION")
-    fun fromIntent(intent: Intent?): SharedContent? {
-        if (intent == null) return null
-        val action = intent.action ?: return null
-        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
-        val mime = intent.type.orEmpty()
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        val uris =
-            when (action) {
-                Intent.ACTION_SEND -> {
-                    val u =
-                        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                        else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                    listOfNotNull(u)
-                }
-                Intent.ACTION_SEND_MULTIPLE -> {
-                    val list =
-                        if (Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
-                        else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
-                    list?.filterNotNull().orEmpty()
-                }
-                else -> emptyList()
-            }
-        if (text.isBlank() && uris.isEmpty()) return null
-        val parsed = parseText(subject, text)
-        return SharedContent(
-            subject = parsed.title,
-            text = parsed.body,
-            url = parsed.url,
-            uris = uris,
-            mimeType = mime,
-        )
-    }
+fun sharedText(subject: String?, text: String?): SharedText {
+    val whole = text?.trim().orEmpty()
+    val url = firstLinkIn(whole)
+    val rest = if (url != null) whole.replace(url, "").replace(emptyPair, "").trim() else whole
+    val said = rest.lineSequence().firstOrNull { line -> line.any(Char::isLetterOrDigit) }?.trim().orEmpty()
+    val title =
+        subject
+            ?.trim()
+            .orEmpty()
+            .ifEmpty { said.take(LONGEST_TITLE) }
+            .ifEmpty { url?.removePrefix("https://")?.removePrefix("http://")?.take(LONGEST_TITLE).orEmpty() }
+    return SharedText(url, title, if (whole == title) "" else whole)
 }
+
+fun sharedIn(intent: Intent): SharedContent? {
+    val files =
+        when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.file())
+            Intent.ACTION_SEND_MULTIPLE -> intent.files()
+            else -> return null
+        }
+    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+    val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+    val words = sharedText(subject, text).takeIf { !text.isNullOrBlank() }
+    return SharedContent(words, files, intent.type.orEmpty()).takeIf { words != null || files.isNotEmpty() }
+}
+
+@Suppress("DEPRECATION")
+private fun Intent.file(): Uri? =
+    if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else getParcelableExtra(Intent.EXTRA_STREAM)
+
+@Suppress("DEPRECATION")
+private fun Intent.files(): List<Uri> =
+    if (Build.VERSION.SDK_INT >= 33) getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+    else getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()

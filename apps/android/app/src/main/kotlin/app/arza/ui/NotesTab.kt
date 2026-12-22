@@ -19,10 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,10 +55,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,29 +70,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
-import app.arza.ArzaApp
+import androidx.lifecycle.compose.LifecycleStartEffect
 import app.arza.arza
+import app.arza.data.ApiException
+import app.arza.data.BODY
 import app.arza.data.Edit
 import app.arza.data.Entity
+import app.arza.data.EntityChange
 import app.arza.data.EntityLinks
 import app.arza.data.FolderEntity
 import app.arza.data.NewFolder
-import app.arza.data.NewNote
 import app.arza.data.NoteEntity
-import app.arza.data.SyncState
+import app.arza.data.SaveState
+import app.arza.data.TITLE
+import app.arza.data.attempt
 import app.arza.data.noteChange
 import app.arza.data.userMessage
 import app.arza.data.with
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private const val DEEPEST = 10
+private const val MARKED = 2_000L
 
 private data class TreeRow(val item: Entity, val depth: Int)
 
@@ -130,28 +145,20 @@ private fun expandedFolders(context: Context): Set<String> =
 private fun saveExpanded(context: Context, ids: Set<String>) =
     context.getSharedPreferences("notes", Context.MODE_PRIVATE).edit { putStringSet("expanded", ids) }
 
-suspend fun deleteWithUndo(app: ArzaApp, id: String, title: String, inside: Int = 0, onUndone: () -> Unit = {}): Boolean {
-    val result = runCatching { app.api.deleteEntity(id) }
-    result.onFailure { app.notify(it.userMessage()) }
-    if (result.isFailure) return false
-    val more = if (inside > 0) " and $inside more" else ""
-    app.notify("Deleted “${title.ifBlank { "Untitled" }}”$more", "Undo") {
-        runCatching { app.api.restoreDeleted(id) }.onSuccess { onUndone() }.onFailure { app.notify(it.userMessage()) }
-    }
-    return true
-}
-
 @Composable
 fun NotesTab(
     refreshSignal: Int,
+    reveal: String?,
+    onRevealed: () -> Unit,
     onOpenNote: (String) -> Unit,
+    onNewNote: (parent: String?) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var items by remember { mutableStateOf<List<Entity>?>(null) }
+    var items by rememberShown("notes") { mutableStateOf<List<Entity>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var expanded by remember { mutableStateOf(expandedFolders(context)) }
@@ -159,7 +166,7 @@ fun NotesTab(
     var reloads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refreshSignal, reloads) {
-        runCatching { app.api.listAll<FolderEntity>() + app.api.listAll<NoteEntity>() }
+        attempt { app.api.listAll<FolderEntity>() + app.api.listAll<NoteEntity>() }
             .onSuccess {
                 items = it
                 error = null
@@ -174,14 +181,8 @@ fun NotesTab(
     }
 
     fun newNote(parentId: String?) {
-        scope.launch {
-            runCatching { app.api.createEntity(NewNote(title = "", body = "", parentId = parentId)) }
-                .onSuccess { created ->
-                    if (parentId != null) toggle(parentId, open = true)
-                    onOpenNote(created.id)
-                }
-                .onFailure { app.notify(it.userMessage()) }
-        }
+        if (parentId != null) toggle(parentId, open = true)
+        onNewNote(parentId)
     }
 
     val all = items.orEmpty()
@@ -209,6 +210,20 @@ fun NotesTab(
             else all.filterIsInstance<NoteEntity>().filter { it.title.contains(q, ignoreCase = true) }.sortedWith(titleOrder)
         }
 
+    val list = rememberLazyListState()
+    LaunchedEffect(reveal, all) {
+        val folder = reveal?.let { byId[it] } ?: return@LaunchedEffect
+        query = ""
+        generateSequence(folder) { it.parentId?.let(byId::get) }.take(DEEPEST).forEach { toggle(it.id, open = true) }
+    }
+    LaunchedEffect(reveal, rows) {
+        val at = rows.indexOfFirst { it.item.id == reveal }
+        if (at < 0) return@LaunchedEffect
+        list.scrollToItem(at)
+        delay(MARKED)
+        onRevealed()
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
@@ -229,14 +244,14 @@ fun NotesTab(
         }
 
         when {
-            items == null && error != null -> ErrorState(error!!, onRetry = { reloads++ })
-            items == null -> LoadingState()
+            items == null -> error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
             else ->
                 LazyColumn(
+                    state = list,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 104.dp),
                 ) {
-                    if (error != null) item(key = "error") { InlineNotice(error!!, Modifier.padding(horizontal = 8.dp)) { reloads++ } }
+                    error?.let { why -> item(key = "error") { InlineNotice(why, Modifier.padding(horizontal = 8.dp)) { reloads++ } } }
                     if (query.isNotBlank()) {
                         if (matches.isEmpty()) {
                             item(key = "none") {
@@ -267,20 +282,20 @@ fun NotesTab(
                                     folder = item,
                                     depth = row.depth,
                                     open = item.id in expanded,
+                                    marked = item.id == reveal,
                                     onToggle = { toggle(item.id) },
                                     onNewNote = { newNote(item.id) },
                                     onNewFolder = { naming = item.id to null },
                                     onRename = { naming = item.parentId to item },
                                     onMoveTop =
                                         if (item.parentId != null) {
-                                            { scope.launch { if (app.change(item.id, Edit(clearParent = true))) reloads++ } }
+                                            {
+                                                scope.launch {
+                                                    if (app.change(item.id, EntityChange(clearParent = true)) != null) reloads++
+                                                }
+                                            }
                                         } else null,
-                                    onDelete = {
-                                        scope.launch {
-                                            fun within(id: String): Int = all.filter { it.parentId == id }.sumOf { 1 + within(it.id) }
-                                            if (deleteWithUndo(app, item.id, item.title, within(item.id)) { reloads++ }) reloads++
-                                        }
-                                    },
+                                    onDelete = { scope.launch { remove(app, item.id, item.title) } },
                                 )
                             }
                         }
@@ -297,17 +312,13 @@ fun NotesTab(
             onDismiss = { naming = null },
             onDone = { name ->
                 naming = null
-                scope.launch {
-                    val ok =
-                        if (renaming != null) app.change(renaming.id, Edit(title = name))
-                        else
-                            runCatching { app.api.createEntity(NewFolder(title = name, parentId = parentId)) }
-                                .onFailure { app.notify(it.userMessage()) }
-                                .isSuccess
-                    if (ok) {
-                        if (parentId != null) toggle(parentId, open = true)
-                        reloads++
-                    }
+                app.scope.launch {
+                    val done =
+                        if (renaming != null) app.change(renaming.id, EntityChange(title = name))
+                        else app.editing.create(NewFolder(title = name, parentId = parentId))
+                    if (done == null) return@launch
+                    if (parentId != null) toggle(parentId, open = true)
+                    app.touched()
                 }
             },
         )
@@ -341,6 +352,7 @@ private fun FolderLine(
     folder: FolderEntity,
     depth: Int,
     open: Boolean,
+    marked: Boolean,
     onToggle: () -> Unit,
     onNewNote: () -> Unit,
     onNewFolder: () -> Unit,
@@ -355,6 +367,7 @@ private fun FolderLine(
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(6.dp))
+                .background(if (marked) colors.surfaceRaised else Color.Transparent)
                 .clickable(onClick = onToggle)
                 .padding(start = (6 + depth * 14).dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -460,98 +473,62 @@ private fun NoteLine(note: NoteEntity, depth: Int, path: String, onClick: () -> 
 @Composable
 fun NoteDetailScreen(
     noteId: String,
+    isNew: Boolean,
     onBack: () -> Unit,
-    onOpenEntityId: (String) -> Unit,
+    onOpenId: (String) -> Unit,
     onOpenEntity: (Entity) -> Unit,
 ) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    val sync = remember(noteId) { app.sync(noteId) }
-    val state by sync.state.collectAsState()
-    val note by sync.entity.collectAsState()
+    val edits = rememberEdits(noteId)
+    val now by edits.now.collectAsState()
+    val title = rememberWords(edits, TITLE)
+    val body = rememberWords(edits, BODY)
+    val note = now.item
 
     var links by remember { mutableStateOf<EntityLinks?>(null) }
     var folders by remember { mutableStateOf<List<FolderEntity>>(emptyList()) }
-    var title by rememberSaveable(noteId, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
-    var body by remember(noteId) { mutableStateOf(TextFieldValue(sync.latest()?.body ?: sync.entity.value?.body.orEmpty())) }
-    var editing by rememberSaveable(noteId) { mutableStateOf<Boolean?>(null) }
+    var editing by rememberSaveable(noteId) { mutableStateOf(if (isNew) true else null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var gone by remember { mutableStateOf(false) }
     var reloads by remember { mutableIntStateOf(0) }
     var showMove by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
-
-    fun show(e: Entity) {
-        val p = sync.pending
-        val t = p?.title ?: e.title
-        val b = p?.body ?: e.body.orEmpty()
-        if (title.text != t) title = TextFieldValue(t, TextRange(t.length))
-        if (body.text != b) body = TextFieldValue(b, TextRange(b.length))
-        if (editing == null) editing = b.isBlank()
-    }
+    val bodyFocus = remember { FocusRequester() }
 
     LaunchedEffect(noteId, reloads) {
-        runCatching { app.api.getItem(noteId) }
-            .onSuccess { e ->
-                sync.open(e)
-                show(e)
-                loadError = null
-                if (e.title.isBlank() && e.body.isNullOrBlank() && sync.pending == null) runCatching { titleFocus.requestFocus() }
-            }
-            .onFailure {
-                if (it is app.arza.data.ApiException && it.code == 404) gone = true else loadError = it.userMessage()
-                sync.entity.value?.let(::show)
-            }
-        runCatching { app.api.getEntityLinks(noteId) }.onSuccess { links = it }
-        runCatching { app.api.listAll<FolderEntity>() }.onSuccess { folders = it }
+        if (!now.isNew) {
+            attempt { app.api.getItem(noteId) }
+                .onSuccess {
+                    edits.seen(it)
+                    loadError = null
+                }
+                .onFailure { if (it is ApiException && it.code == 404) gone = true else loadError = it.userMessage() }
+        }
+        attempt { app.api.listAll<FolderEntity>() }.onSuccess { folders = it }
+        if (!isNew) attempt { app.api.getEntityLinks(noteId) }.onSuccess { links = it }
     }
-
-    LaunchedEffect(state, title.text, body.text) {
-        when (state) {
-            SyncState.Pending -> {
-                delay(600)
-                app.scope.launch { sync.flush() }
-            }
-            is SyncState.Failed -> {
-                delay(5000)
-                app.scope.launch { sync.flush() }
-            }
-            else -> {}
-        }
+    LifecycleStartEffect(noteId) {
+        if (edits.opened) reloads++
+        onStopOrDispose {}
     }
-
-    DisposableEffect(noteId) {
-        onDispose {
-            if (sync.unsaved && sync.state.value !is SyncState.Conflict) {
-                app.scope.launch { if (!sync.flush()) app.notify("Your last note edit couldn't be saved. Open the note again to save it.") }
-            }
-        }
-    }
-
-    fun change(t: TextFieldValue? = null, b: TextFieldValue? = null) {
-        if (t != null) {
-            val changed = t.text != title.text
-            title = t
-            if (changed) sync.edit(Edit(title = t.text))
-        }
-        if (b != null) {
-            val changed = b.text != body.text
-            body = b
-            if (changed) sync.edit(Edit(body = b.text))
-        }
+    LaunchedEffect(note != null || now.unsaved) {
+        if (note == null && !now.unsaved) return@LaunchedEffect
+        if (editing == null) editing = now.body.isBlank()
+        if (isNew || (now.title.isBlank() && now.body.isBlank())) runCatching { titleFocus.requestFocus() }
     }
 
     fun insert(prefix: String, suffix: String = "", lineStart: Boolean = false) {
         val text = body.text
-        val sel = body.selection
+        val sel = body.value.selection
         val atLineStart = sel.min == 0 || text[sel.min - 1] == '\n'
         val lead = if (lineStart && !atLineStart) "\n" else ""
         val chosen = text.substring(sel.min, sel.max)
         val next = text.substring(0, sel.min) + lead + prefix + chosen + suffix + text.substring(sel.max)
         val cursor = sel.min + lead.length + prefix.length + chosen.length
-        change(b = TextFieldValue(next, TextRange(cursor)))
+        body.type(TextFieldValue(next, TextRange(cursor)))
     }
 
     val byId = remember(folders) { folders.associateBy { it.id } }
@@ -572,7 +549,8 @@ fun NoteDetailScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            SaveIndicator(state, Modifier.padding(horizontal = 6.dp))
+            val nothingYet = now.isNew && now.state == SaveState.Saved
+            if ((note != null || now.unsaved) && !nothingYet) SaveIndicator(now.state, Modifier.padding(horizontal = 6.dp))
             if (note?.locked == true)
                 Icon(Icons.Default.Lock, contentDescription = "Hidden from AI", tint = colors.subtleText, modifier = Modifier.size(14.dp))
             IconButton(onClick = { editing = !isEditing }) {
@@ -581,22 +559,24 @@ fun NoteDetailScreen(
                     contentDescription = if (isEditing) "Preview" else "Edit",
                 )
             }
-            IconButton(enabled = note != null, onClick = { showMove = true }) {
+            IconButton(enabled = note != null && !now.isNew, onClick = { showMove = true }) {
                 Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "Move to a folder")
             }
             Box {
-                IconButton(enabled = note != null, onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                IconButton(enabled = note != null && !now.isNew, onClick = { menu = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "More")
+                }
                 val n = note
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (n != null) {
-                        val pinned = (n as? NoteEntity)?.with(sync.pending?.properties)?.properties?.pinned ?: false
+                        val pinned = (n as? NoteEntity)?.with(now.properties)?.properties?.pinned ?: false
                         DropdownMenuItem(
                             text = { Text(if (pinned) "Unpin" else "Pin") },
                             leadingIcon = { Icon(Icons.Default.PushPin, null) },
                             onClick = {
                                 menu = false
-                                sync.edit(Edit(properties = noteChange { this.pinned = !pinned }))
-                                app.scope.launch { sync.flush() }
+                                edits.edit(Edit(properties = noteChange { this.pinned = !pinned }))
+                                edits.flush()
                             },
                         )
                         DropdownMenuItem(
@@ -604,8 +584,7 @@ fun NoteDetailScreen(
                             leadingIcon = { Icon(Icons.Default.Lock, null) },
                             onClick = {
                                 menu = false
-                                sync.edit(Edit(locked = !n.locked))
-                                app.scope.launch { sync.flush() }
+                                app.scope.launch { app.change(n.id, EntityChange(locked = !n.locked)) }
                             },
                         )
                         HorizontalDivider(color = colors.border)
@@ -613,12 +592,7 @@ fun NoteDetailScreen(
                             text = { Text("Delete", color = colors.rubric) },
                             onClick = {
                                 menu = false
-                                scope.launch {
-                                    if (deleteWithUndo(app, n.id, title.text)) {
-                                        sync.useTheirs(n)
-                                        onBack()
-                                    }
-                                }
+                                scope.launch { if (remove(app, n.id, title.text)) onBack() }
                             },
                         )
                     }
@@ -628,37 +602,28 @@ fun NoteDetailScreen(
         HorizontalDivider(color = colors.border)
 
         when {
-            gone ->
+            gone && !now.unsaved ->
                 Text(
                     "This note doesn’t exist (or was deleted).",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.mutedText,
                     modifier = Modifier.padding(24.dp),
                 )
-            note == null && loadError != null -> ErrorState(loadError!!, onRetry = { reloads++ })
-            note == null -> LoadingState()
+            note == null && !now.unsaved -> loadError?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
             else -> {
-                (state as? SyncState.Conflict)?.let { c ->
-                    ConflictBanner(
-                        "This note was changed somewhere else while you were editing.",
-                        onUseTheirs = {
-                            sync.useTheirs(c.theirs)
-                            show(c.theirs)
-                        },
-                        onKeepMine = { app.scope.launch { sync.keepMine(c.theirs) } },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                (state as? SyncState.Failed)?.let { f ->
-                    InlineNotice("Not saved: ${f.message}", Modifier.padding(horizontal = 20.dp)) { app.scope.launch { sync.flush() } }
-                }
+                SaveNotice(edits, onOpenId, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     BasicTextField(
-                        value = title,
-                        onValueChange = { change(t = TextFieldValue(it.text.replace("\n", " "), it.selection, it.composition)) },
+                        value = title.value,
+                        onValueChange = {
+                            if (isEditing && it.text.length == title.text.length + 1 && it.text.count { c -> c == '\n' } == 1)
+                                runCatching { bodyFocus.requestFocus() }
+                            else title.type(TextFieldValue(it.text.replace("\n", " "), it.selection, it.composition))
+                        },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                         textStyle = MaterialTheme.typography.headlineMedium.copy(color = MaterialTheme.colorScheme.onBackground),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
                         modifier = Modifier.fillMaxWidth().focusRequester(titleFocus),
@@ -670,12 +635,13 @@ fun NoteDetailScreen(
                     )
                     if (isEditing) {
                         BasicTextField(
-                            value = body,
-                            onValueChange = { change(b = it) },
+                            value = body.value,
+                            onValueChange = { body.type(it) },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                             textStyle =
                                 MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onBackground, lineHeight = 26.sp),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 320.dp).focusRequester(bodyFocus),
                             decorationBox = { inner ->
                                 if (body.text.isEmpty())
                                     Text("Write in Markdown…", style = MaterialTheme.typography.bodyLarge, color = colors.subtleText)
@@ -694,11 +660,8 @@ fun NoteDetailScreen(
                         } else {
                             MarkdownDocument(
                                 blocks = blocks,
-                                onOpenArzaLink = onOpenEntityId,
-                                onToggleCheck = { idx ->
-                                    val next = MarkdownParser.toggleCheckLine(body.text, idx)
-                                    change(b = TextFieldValue(next, TextRange(next.length)))
-                                },
+                                onOpenArzaLink = onOpenId,
+                                onToggleCheck = { idx -> body.type(MarkdownParser.toggleCheckLine(body.text, idx)) },
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -756,8 +719,9 @@ fun NoteDetailScreen(
                         MoveOption("Top level", current == null) {
                             showMove = false
                             if (current != null) {
-                                sync.edit(Edit(clearParent = true))
-                                app.scope.launch { if (sync.flush()) app.notify("Moved to the top level") }
+                                app.scope.launch {
+                                    if (app.change(noteId, EntityChange(clearParent = true)) != null) app.notify("Moved to the top level")
+                                }
                             }
                         }
                     }
@@ -765,8 +729,7 @@ fun NoteDetailScreen(
                         MoveOption(path, current == id) {
                             showMove = false
                             if (current != id) {
-                                sync.edit(Edit(moveTo = id))
-                                app.scope.launch { if (sync.flush()) app.notify("Moved to $path") }
+                                app.scope.launch { if (app.change(noteId, EntityChange(moveTo = id)) != null) app.notify("Moved to $path") }
                             }
                         }
                     }

@@ -94,6 +94,8 @@ CREATE INDEX IF NOT EXISTS idx_entities_favourites ON entities(COALESCE(NULLIF(j
 	WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video') AND json_extract(properties, '$.favourite') = 1;
 CREATE INDEX IF NOT EXISTS idx_entities_file_unread ON entities(json_extract(metadata, '$.index_after'))
     WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.indexed') IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_reminding ON entities(id)
+    WHERE type = 'event' AND deleted_at IS NULL AND json_extract(properties, '$.remind_minutes_before') IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_photos ON entities(COALESCE(NULLIF(json_extract(metadata, '$.taken_at'), ''), created_at), id, parent_id)
     WHERE type = 'file' AND deleted_at IS NULL AND json_extract(metadata, '$.kind') IN ('image', 'video');
 CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
@@ -195,10 +197,12 @@ CREATE TABLE IF NOT EXISTS notifications (
     body       TEXT NOT NULL DEFAULT '',
     entity_id  TEXT,
     created_at TEXT NOT NULL,
-    read_at    TEXT
+    read_at    TEXT,
+    occasion   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_notifications_time ON notifications(created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notifications_occasion ON notifications(entity_id, occasion) WHERE occasion IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS push_devices (
     token        TEXT PRIMARY KEY,

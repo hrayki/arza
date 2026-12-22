@@ -4,24 +4,36 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,205 +58,243 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import app.arza.MainActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.arza.arza
+import app.arza.backup.Backup
+import app.arza.data.Activity
+import app.arza.data.ApiException
+import app.arza.data.Connection
 import app.arza.data.Entity
 import app.arza.data.EntityType
-import app.arza.data.Notification
 import app.arza.data.PhotoItem
 import app.arza.data.ReadNotificationsRequest
-import app.arza.data.SeriesView
 import app.arza.data.SharedContent
-import app.arza.push.Push
+import app.arza.data.TitleKind
+import app.arza.data.attempt
+import app.arza.data.userMessage
+import app.arza.music.Music
+import app.arza.music.NowPlaying
+import app.arza.music.Track
 import app.arza.push.Shade
+import java.io.File
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
 
-private enum class MainTab(val label: String) {
-    Schedule("Calendar"),
-    Notes("Notes"),
-    Vault("Photos"),
-    Library("Media"),
-    Music("Music"),
-}
-
-private sealed interface DetailRoute {
-    data object Search : DetailRoute
-
-    data object Settings : DetailRoute
-
-    data class Note(val id: String) : DetailRoute
-
-    data class Title(val id: String) : DetailRoute
-
-    companion object {
-        fun encode(r: DetailRoute): String =
-            when (r) {
-                Search -> "search"
-                Settings -> "settings"
-                is Note -> "note:${r.id}"
-                is Title -> "title:${r.id}"
-            }
-
-        fun decode(s: String): DetailRoute? =
-            when {
-                s == "search" -> Search
-                s == "settings" -> Settings
-                s.startsWith("note:") -> Note(s.removePrefix("note:"))
-                s.startsWith("title:") -> Title(s.removePrefix("title:"))
-                else -> null
-            }
-    }
+private enum class MainTab(val label: String, val icon: ImageVector) {
+    Schedule("Calendar", Icons.Default.CalendarMonth),
+    Notes("Notes", Icons.Default.Description),
+    Vault("Photos", Icons.Default.PhotoLibrary),
+    Library("Media", Icons.AutoMirrored.Filled.LibraryBooks),
+    Music("Music", Icons.Default.MusicNote),
 }
 
 @Serializable private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
 
-private val routesSaver =
-    listSaver<SnapshotStateList<DetailRoute>, String>(
-        save = { list -> list.map(DetailRoute::encode) },
-        restore = { saved -> mutableStateListOf(*saved.mapNotNull(DetailRoute::decode).toTypedArray()) },
-    )
+private const val MOST_KEPT = 150
 
-private fun <T> jsonSaver(serializer: KSerializer<T>, keep: (T) -> Boolean = { true }) =
-    Saver<MutableState<T?>, String>(
-        save = { state -> state.value?.takeIf(keep)?.let { Json.encodeToString(serializer, it) } ?: "" },
-        restore = { saved ->
-            mutableStateOf(if (saved.isBlank()) null else runCatching { Json.decodeFromString(serializer, saved) }.getOrNull())
-        },
+private fun <T> stateSaver(serializer: KSerializer<T>, keep: (T) -> Boolean = { true }) =
+    Saver<T, String>(
+        save = { value -> if (keep(value)) Json.encodeToString(serializer, value) else null },
+        restore = { saved -> runCatching { Json.decodeFromString(serializer, saved) }.getOrNull() },
     )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppShell(
-    open: String? = null,
-    openEntityId: String? = null,
-    openNotificationId: String? = null,
-    sharedContent: SharedContent? = null,
-    onOpened: () -> Unit = {},
-    onSharedHandled: () -> Unit = {},
-) {
+fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShared: () -> Unit) {
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
+    val today = rememberToday()
     val playing by app.music.player.now.collectAsState()
+    val changes by app.changes.collectAsState()
+    val unread by Shade.unread.collectAsState()
 
     var tab by rememberSaveable { mutableStateOf(MainTab.Schedule) }
-    val backStack = rememberSaveable(saver = routesSaver) { mutableStateListOf() }
-    var refreshSignal by remember { mutableIntStateOf(0) }
-    var notifications by remember { mutableStateOf<List<Notification>>(emptyList()) }
-    var showNotifications by rememberSaveable { mutableStateOf(false) }
-    var showQuickCapture by rememberSaveable { mutableStateOf(false) }
-    var showNowPlaying by rememberSaveable { mutableStateOf(false) }
-    var viewerState by rememberSaveable(saver = jsonSaver(ViewerState.serializer()) { it.photos.size <= 150 }) { mutableStateOf(null) }
-    var openFileSheetId by rememberSaveable { mutableStateOf<String?>(null) }
-    var openSeriesSheet by rememberSaveable(saver = jsonSaver(SeriesView.serializer())) { mutableStateOf(null) }
+    var screens by rememberSaveable(stateSaver = stateSaver(ListSerializer(Screen.serializer()))) { mutableStateOf(emptyList()) }
+    var sheet by rememberSaveable(stateSaver = stateSaver(Sheet.serializer().nullable)) { mutableStateOf(null) }
+    var viewer by
+        rememberSaveable(stateSaver = stateSaver(ViewerState.serializer().nullable) { it == null || it.photos.size <= MOST_KEPT }) {
+            mutableStateOf(null)
+        }
+    var notesFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var photosAt by rememberSaveable(stateSaver = stateSaver(PhotosAt.serializer())) { mutableStateOf(PhotosAt()) }
+    var mediaKind by rememberSaveable { mutableStateOf(lastKind(context)) }
+    var musicAt by rememberSaveable(stateSaver = stateSaver(MusicAt.serializer())) { mutableStateOf(MusicAt()) }
+    val tabs = rememberSaveableStateHolder()
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         app.notices.collect { n ->
+            snackbar.currentSnackbarData?.dismiss()
             launch {
-                val result =
+                val answer =
                     snackbar.showSnackbar(
                         n.text,
                         actionLabel = n.action,
-                        withDismissAction = n.action == null,
-                        duration = if (n.action != null) SnackbarDuration.Long else SnackbarDuration.Short,
+                        withDismissAction = n.action == null || n.stays,
+                        duration =
+                            when {
+                                n.stays -> SnackbarDuration.Indefinite
+                                n.action != null -> SnackbarDuration.Long
+                                else -> SnackbarDuration.Short
+                            },
                     )
-                if (result == SnackbarResult.ActionPerformed) n.onAction?.let { act -> app.scope.launch { act() } }
+                if (answer == SnackbarResult.ActionPerformed) n.onAction?.let { act -> app.scope.launch { act() } }
             }
         }
     }
 
-    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
-    fun refreshNotifications() {
-        scope.launch { runCatching { app.api.listNotifications() }.onSuccess { notifications = it } }
-    }
-
     fun openTab(next: MainTab) {
-        backStack.clear()
+        screens = emptyList()
+        viewer = null
         tab = next
     }
 
-    fun open(item: Entity) {
-        when (item.type) {
-            EntityType.Note -> backStack.add(DetailRoute.Note(item.id))
+    fun show(screen: Screen) {
+        if (screens.lastOrNull() != screen) screens = screens + screen
+    }
+
+    fun back() {
+        screens = screens.dropLast(1)
+        app.touched()
+    }
+
+    fun openShelf(kind: TitleKind?) {
+        mediaKind = kind
+        keepKind(context, kind)
+        openTab(MainTab.Library)
+    }
+
+    fun openMusic(at: MusicAt) {
+        musicAt = at
+        openTab(MainTab.Music)
+    }
+
+    fun open(type: EntityType?, id: String, parent: String? = null) {
+        when (type) {
+            EntityType.Note -> show(Screen.Note(id))
             EntityType.Book,
             EntityType.Movie,
             EntityType.Show,
             EntityType.Game,
             EntityType.Podcast,
-            EntityType.Article -> backStack.add(DetailRoute.Title(item.id))
-            EntityType.Episode -> item.parentId?.let { backStack.add(DetailRoute.Title(it)) }
-            EntityType.Series -> scope.launch { runCatching { app.api.getSeries(item.id) }.onSuccess { openSeriesSheet = it } }
-            EntityType.File -> openFileSheetId = item.id
-            EntityType.Task,
-            EntityType.Event -> openTab(MainTab.Schedule)
-            EntityType.Track,
-            EntityType.Album,
-            EntityType.Artist,
-            EntityType.Playlist -> openTab(MainTab.Music)
-            EntityType.Folder -> openTab(MainTab.Notes)
-            EntityType.FileFolder -> openTab(MainTab.Vault)
+            EntityType.Article -> show(Screen.Title(id))
+            EntityType.Episode -> show(Screen.Title(parent ?: id))
+            EntityType.Series -> sheet = Sheet.Series(id)
+            EntityType.File -> sheet = Sheet.File(id)
+            EntityType.Task -> sheet = Sheet.Task(id)
+            EntityType.Event -> sheet = Sheet.Event(EventTarget(id = id))
+            EntityType.Track -> openMusic(MusicAt(SONGS, song = id))
+            EntityType.Album -> openMusic(MusicAt(ALBUMS, open = id))
+            EntityType.Artist -> openMusic(MusicAt(ARTISTS, open = id))
+            EntityType.Playlist -> openMusic(MusicAt(PLAYLISTS, open = id))
+            EntityType.Folder -> {
+                notesFolder = id
+                openTab(MainTab.Notes)
+            }
+            EntityType.FileFolder -> {
+                photosAt = PhotosAt(FILES, folder = id)
+                openTab(MainTab.Vault)
+            }
             null -> app.notify("Update the app to open this.")
         }
     }
 
-    fun navigateToEntityId(id: String) {
-        scope.launch { runCatching { app.api.getItem(id) }.onSuccess(::open) }
+    fun open(item: Entity) = open(item.type, item.id, item.parentId)
+
+    fun openId(id: String) {
+        val here = app.editing.unsaved.value.firstOrNull { it.id == id }?.kind
+        if (here != null) return open(here, id)
+        scope.launch {
+            attempt { app.api.getItem(id) }
+                .onSuccess(::open)
+                .onFailure {
+                    if (it is ApiException && it.code == 404) app.notify("That item no longer exists")
+                    else app.failed("It couldn't be opened: ${it.userMessage()}") { openId(id) }
+                }
+        }
     }
 
-    LaunchedEffect(open, openEntityId, openNotificationId) {
-        if (openNotificationId != null) {
-            scope.launch {
-                runCatching { app.api.readNotifications(ReadNotificationsRequest(ids = listOf(openNotificationId))) }
-                runCatching { Shade.sync(app, post = false) }
-                refreshNotifications()
+    fun go(place: Place) {
+        when (place) {
+            Place.Calendar -> openTab(MainTab.Schedule)
+            Place.Notes -> openTab(MainTab.Notes)
+            Place.Articles -> openShelf(TitleKind.Article)
+            Place.Media -> openShelf(null)
+            Place.Movies -> openShelf(TitleKind.Movie)
+            Place.Shows -> openShelf(TitleKind.Show)
+            Place.Books -> openShelf(TitleKind.Book)
+            Place.Games -> openShelf(TitleKind.Game)
+            Place.Podcasts -> openShelf(TitleKind.Podcast)
+            Place.Music -> openMusic(MusicAt())
+            Place.Files,
+            Place.Photos -> {
+                photosAt = PhotosAt(if (place == Place.Files) FILES else PHOTOS)
+                openTab(MainTab.Vault)
+            }
+            Place.Settings -> show(Screen.Settings)
+            Place.Activity -> show(Screen.Activity)
+            Place.Backup -> show(Screen.Backup)
+        }
+    }
+
+    val adding = remember { Adding(app, onOpen = ::open, onOpenNote = { show(Screen.Note(it, isNew = true)) }) }
+    val pickPhotos =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { app.uploads.add(it, toPhotos = true) }
+    val pickFiles =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { app.uploads.add(it, toPhotos = false) }
+    val askNotifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { scope.launch { attempt { Shade.sync(app) } } }
+
+    LaunchedEffect(asked) {
+        if (asked == null) return@LaunchedEffect
+        onAsked()
+        asked.notification?.let { id ->
+            app.scope.launch {
+                attempt {
+                    app.api.readNotifications(ReadNotificationsRequest(ids = listOf(id)))
+                    Shade.sync(app, post = false)
+                }
             }
         }
-        when (open) {
-            MainActivity.OPEN_SCHEDULE -> {
-                backStack.clear()
-                tab = MainTab.Schedule
-            }
-            MainActivity.OPEN_MUSIC -> {
-                backStack.clear()
-                tab = MainTab.Music
-            }
+        when {
+            asked.entity != null -> openId(asked.entity)
+            asked.place != null -> go(asked.place)
         }
-        if (openEntityId != null) {
-            navigateToEntityId(openEntityId)
-        }
-        if (open != null || openEntityId != null || openNotificationId != null) onOpened()
     }
 
     LaunchedEffect(Unit) {
         app.music.player.attach()
-        refreshNotifications()
-        if (Push.available && Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33) {
             val prefs = context.getSharedPreferences("push", Context.MODE_PRIVATE)
             val granted =
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -253,353 +303,244 @@ fun AppShell(
                 askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        app.flushDrafts { id, title ->
-            app.notify("“${title.ifBlank { "Untitled" }}” changed somewhere else before your edit on this phone was saved.", "Open") {
-                navigateToEntityId(id)
+    }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            app.touched()
+            while (true) {
+                attempt { Shade.sync(app) }
+                delay(LOOKS_FOR_REMINDERS)
             }
         }
     }
+    val reached by Connection.reached.collectAsState()
+    var missed by remember { mutableStateOf(false) }
+    LaunchedEffect(reached) {
+        if (reached && missed) app.touched()
+        missed = !reached
+        while (missed) {
+            delay(ASKS_AGAIN)
+            app.touched()
+        }
+    }
+    val arrived by remember { app.uploads.now.map { it.arrived }.distinctUntilChanged() }.collectAsState(0)
+    val backingUp by remember { app.backup.now.map { it.running }.distinctUntilChanged() }.collectAsState(false)
+    LaunchedEffect(arrived, backingUp) {
+        delay(SETTLES)
+        app.touched()
+    }
 
-    BackHandler(enabled = viewerState != null || backStack.isNotEmpty() || tab != MainTab.Schedule) {
-        if (viewerState != null) {
-            viewerState = null
-        } else if (backStack.isNotEmpty()) {
-            backStack.removeAt(backStack.lastIndex)
-            refreshSignal++
-        } else {
-            tab = MainTab.Schedule
+    BackHandler(enabled = viewer != null || screens.isNotEmpty() || tab != MainTab.Schedule) {
+        when {
+            viewer != null -> viewer = null
+            screens.isNotEmpty() -> back()
+            else -> tab = MainTab.Schedule
         }
     }
 
-    val currentDetail = backStack.lastOrNull()
-    val unreadCount = remember(notifications) { notifications.count { it.readAt == null } }
+    val screen = screens.lastOrNull()
 
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar) },
+            snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.imePadding()) },
             topBar = {
-                if (currentDetail == null) {
-                    Column {
-                        TopAppBar(
-                            colors =
-                                TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.background,
-                                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                                ),
-                            title = { Text(tab.label, style = MaterialTheme.typography.titleLarge) },
-                            actions = {
-                                IconButton(
-                                    onClick = {
-                                        refreshNotifications()
-                                        showNotifications = true
-                                    }
-                                ) {
-                                    Box {
-                                        Icon(
-                                            Icons.Default.Notifications,
-                                            contentDescription = if (unreadCount > 0) "Reminders, $unreadCount new" else "Reminders",
-                                        )
-                                        if (unreadCount > 0) {
-                                            Box(
-                                                modifier =
-                                                    Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(colors.rubric)
-                                            )
-                                        }
-                                    }
-                                }
-                                IconButton(onClick = { backStack.add(DetailRoute.Search) }) {
-                                    Icon(Icons.Default.Search, contentDescription = "Search")
-                                }
-                                IconButton(onClick = { backStack.add(DetailRoute.Settings) }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "Settings")
-                                }
-                            },
-                        )
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
-                    }
+                if (screen == null) {
+                    MainBar(
+                        tab.label,
+                        unread,
+                        onReminders = { sheet = Sheet.Reminders },
+                        onSearch = { show(Screen.Search) },
+                        onSettings = { show(Screen.Settings) },
+                    )
                 }
             },
             floatingActionButton = {
-                if (currentDetail == null && tab != MainTab.Music) {
+                if (screen == null) {
                     FloatingActionButton(
-                        onClick = { showQuickCapture = true },
+                        onClick = { show(Screen.Search) },
                         shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 3.dp),
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = "Quick capture")
+                        Icon(Icons.Default.Add, contentDescription = "Search or add")
                     }
                 }
             },
             bottomBar = {
-                if (currentDetail == null) {
-                    Column(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
-                        playing?.let { now -> MiniPlayerBar(now = now, onOpenSheet = { showNowPlaying = true }) }
-                        HorizontalDivider(color = colors.border, thickness = 1.dp)
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.background,
-                            tonalElevation = 0.dp,
-                        ) {
-                            val itemColors =
-                                NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.onBackground,
-                                    selectedTextColor = MaterialTheme.colorScheme.onBackground,
-                                    indicatorColor = colors.surfaceRaised,
-                                    unselectedIconColor = colors.mutedText,
-                                    unselectedTextColor = colors.mutedText,
-                                )
-                            NavigationBarItem(
-                                selected = tab == MainTab.Schedule,
-                                onClick = {
-                                    if (tab == MainTab.Schedule) refreshSignal++
-                                    tab = MainTab.Schedule
-                                },
-                                icon = { Icon(Icons.Default.CalendarMonth, null) },
-                                label = { Text(MainTab.Schedule.label) },
-                                colors = itemColors,
-                            )
-                            NavigationBarItem(
-                                selected = tab == MainTab.Notes,
-                                onClick = {
-                                    if (tab == MainTab.Notes) refreshSignal++
-                                    tab = MainTab.Notes
-                                },
-                                icon = { Icon(Icons.Default.Description, null) },
-                                label = { Text(MainTab.Notes.label) },
-                                colors = itemColors,
-                            )
-                            NavigationBarItem(
-                                selected = tab == MainTab.Vault,
-                                onClick = {
-                                    if (tab == MainTab.Vault) refreshSignal++
-                                    tab = MainTab.Vault
-                                },
-                                icon = { Icon(Icons.Default.PhotoLibrary, null) },
-                                label = { Text(MainTab.Vault.label) },
-                                colors = itemColors,
-                            )
-                            NavigationBarItem(
-                                selected = tab == MainTab.Library,
-                                onClick = {
-                                    if (tab == MainTab.Library) refreshSignal++
-                                    tab = MainTab.Library
-                                },
-                                icon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null) },
-                                label = { Text(MainTab.Library.label) },
-                                colors = itemColors,
-                            )
-                            NavigationBarItem(
-                                selected = tab == MainTab.Music,
-                                onClick = {
-                                    if (tab == MainTab.Music) refreshSignal++
-                                    tab = MainTab.Music
-                                },
-                                icon = { Icon(Icons.Default.MusicNote, null) },
-                                label = { Text(MainTab.Music.label) },
-                                colors = itemColors,
-                            )
+                Column(
+                    modifier =
+                        Modifier.background(MaterialTheme.colorScheme.background).let {
+                            if (screen == null) it else it.navigationBarsPadding()
                         }
+                ) {
+                    UnsavedBar(onOpenId = ::openId)
+                    UploadBar(onOpenId = ::openId, onGo = ::go)
+                    if (screen == null) {
+                        playing?.let { MiniPlayerBar(now = it, onOpenSheet = { sheet = Sheet.NowPlaying }) }
+                        MainTabs(tab) { if (it == tab) app.touched() else tab = it }
                     }
                 }
             },
         ) { pad ->
-            Box(modifier = Modifier.fillMaxSize().padding(pad)) {
-                when (val detail = currentDetail) {
+            Box(modifier = Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+                when (screen) {
                     null ->
-                        when (tab) {
-                            MainTab.Schedule -> ScheduleTab(refreshSignal = refreshSignal)
-                            MainTab.Notes ->
-                                NotesTab(
-                                    refreshSignal = refreshSignal,
-                                    onOpenNote = { backStack.add(DetailRoute.Note(it)) },
-                                )
-                            MainTab.Vault ->
-                                VaultTab(
-                                    refreshSignal = refreshSignal,
-                                    onOpenSettings = { backStack.add(DetailRoute.Settings) },
-                                    onOpenViewer = { list, idx -> viewerState = ViewerState(list, idx) },
-                                    onOpenEntity = ::open,
-                                )
-                            MainTab.Library ->
-                                LibraryTab(
-                                    refreshSignal = refreshSignal,
-                                    onOpenTitle = { backStack.add(DetailRoute.Title(it)) },
-                                )
-                            MainTab.Music -> MusicTab(refreshSignal = refreshSignal)
+                        tabs.SaveableStateProvider(tab) {
+                            when (tab) {
+                                MainTab.Schedule -> ScheduleTab(changes, today, onSheet = { sheet = it })
+                                MainTab.Notes ->
+                                    NotesTab(
+                                        changes,
+                                        reveal = notesFolder,
+                                        onRevealed = { notesFolder = null },
+                                        onOpenNote = { show(Screen.Note(it)) },
+                                        onNewNote = { adding.note(parent = it) },
+                                    )
+                                MainTab.Vault ->
+                                    VaultTab(
+                                        changes,
+                                        at = photosAt,
+                                        onGo = { photosAt = it },
+                                        onOpenBackup = { show(Screen.Backup) },
+                                        onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
+                                        onOpenFile = { sheet = Sheet.File(it) },
+                                    )
+                                MainTab.Library ->
+                                    LibraryTab(
+                                        changes,
+                                        mediaKind,
+                                        onKind = ::openShelf,
+                                        onOpenTitle = { show(Screen.Title(it)) },
+                                        onSheet = { sheet = it },
+                                    )
+                                MainTab.Music -> MusicTab(changes, musicAt, onGo = { musicAt = it })
+                            }
                         }
 
-                    DetailRoute.Search ->
-                        SearchAndActivityScreen(
-                            onBack = { backStack.removeAt(backStack.lastIndex) },
-                            onOpenEntity = ::open,
-                            onOpenEntityId = { id -> navigateToEntityId(id) },
-                        )
-
-                    DetailRoute.Settings -> SettingsScreen(onBack = { backStack.removeAt(backStack.lastIndex) })
-
-                    is DetailRoute.Note ->
-                        NoteDetailScreen(
-                            noteId = detail.id,
-                            onBack = {
-                                backStack.removeAt(backStack.lastIndex)
-                                refreshSignal++
+                    Screen.Search ->
+                        SearchScreen(
+                            adding = adding,
+                            onBack = ::back,
+                            onGo = ::go,
+                            onOpen = ::open,
+                            onSheet = { sheet = it },
+                            onPickFiles = { pickFiles.launch(arrayOf("*/*")) },
+                            onPickPhotos = {
+                                pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                             },
-                            onOpenEntityId = { id -> navigateToEntityId(id) },
-                            onOpenEntity = ::open,
                         )
-
-                    is DetailRoute.Title ->
-                        TitleDetailScreen(
-                            entityId = detail.id,
-                            onBack = {
-                                backStack.removeAt(backStack.lastIndex)
-                                refreshSignal++
-                            },
-                            onOpenEntityId = { id -> navigateToEntityId(id) },
-                            onOpenEntity = ::open,
-                        )
+                    Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
+                    Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
+                    Screen.Backup -> BackupScreen(onBack = ::back)
+                    is Screen.Note ->
+                        key(screen.id) {
+                            NoteDetailScreen(screen.id, screen.isNew, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open)
+                        }
+                    is Screen.Title ->
+                        key(screen.id) { TitleDetailScreen(screen.id, today, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open) }
                 }
             }
         }
 
-        viewerState?.let { vs ->
+        viewer?.let { shown ->
             PhotoViewerOverlay(
-                photos = vs.photos,
-                startIndex = vs.startIndex,
-                onDismiss = {
-                    viewerState = null
-                    refreshSignal++
+                photos = shown.photos,
+                startIndex = shown.startIndex,
+                onDismiss = { viewer = null },
+                onUpdated = { updated ->
+                    viewer = viewer?.let { v -> v.copy(photos = v.photos.map { if (it.id == updated.id) updated else it }) }
                 },
-                onUpdated = { updated -> viewerState = vs.copy(photos = vs.photos.map { if (it.id == updated.id) updated else it }) },
-                onDeleted = { deletedId ->
-                    val next = vs.photos.filterNot { it.id == deletedId }
-                    if (next.isEmpty()) {
-                        viewerState = null
-                        refreshSignal++
-                    } else {
-                        viewerState = ViewerState(next, vs.startIndex.coerceAtMost(next.lastIndex))
+                onDeleted = { id ->
+                    val left = viewer?.photos.orEmpty().filterNot { it.id == id }
+                    viewer = if (left.isEmpty()) null else ViewerState(left, shown.startIndex.coerceAtMost(left.lastIndex))
+                },
+            )
+            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+        }
+    }
+
+    sheet?.let { shown ->
+        key(shown) {
+            Sheets(
+                shown,
+                today,
+                onClose = {
+                    if (sheet == shown) sheet = null
+                    app.touched()
+                },
+                onOpen = ::open,
+                onOpenId = ::openId,
+                onAdded = adding::confirm,
+                notices = snackbar,
+            )
+        }
+    }
+
+    shared?.let {
+        ModalBottomSheet(
+            onDismissRequest = onShared,
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            ShareSheet(it, adding, onDone = onShared)
+        }
+    }
+}
+
+private const val SETTLES = 400L
+private const val ASKS_AGAIN = 10_000L
+private const val LOOKS_FOR_REMINDERS = 60_000L
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainBar(title: String, unread: Int, onReminders: () -> Unit, onSearch: () -> Unit, onSettings: () -> Unit) {
+    val colors = LocalArzaColors.current
+    Column {
+        TopAppBar(
+            colors =
+                TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                ),
+            title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+            actions = {
+                IconButton(onClick = onReminders) {
+                    Box {
+                        Icon(Icons.Default.Notifications, contentDescription = if (unread > 0) "Reminders, $unread new" else "Reminders")
+                        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(colors.rubric))
                     }
-                },
-            )
-        }
+                }
+                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "Search or add") }
+                IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+            },
+        )
+        HorizontalDivider(color = colors.border)
     }
+}
 
-    if (showNotifications) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showNotifications = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            NotificationsSheet(
-                notifications = notifications,
-                onMarkAllRead = {
-                    scope.launch {
-                        markAllReadAndSync(app)
-                        refreshNotifications()
-                    }
-                },
-                onTapNotification = { n ->
-                    showNotifications = false
-                    scope.launch {
-                        if (n.readAt == null) {
-                            runCatching { app.api.readNotifications(ReadNotificationsRequest(ids = listOf(n.id))) }
-                            runCatching { Shade.sync(app, post = false) }
-                            refreshNotifications()
-                        }
-                    }
-                    n.entityId?.let { navigateToEntityId(it) }
-                },
-            )
-        }
-    }
-
-    if (showQuickCapture) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showQuickCapture = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            QuickCaptureSheet(
-                onCreatedNote = { noteId ->
-                    showQuickCapture = false
-                    refreshSignal++
-                    backStack.add(DetailRoute.Note(noteId))
-                },
-                onDone = {
-                    showQuickCapture = false
-                    refreshSignal++
-                },
-            )
-        }
-    }
-
-    if (showNowPlaying && playing != null) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showNowPlaying = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            NowPlayingSheetContent(now = playing!!)
-        }
-    }
-
-    openFileSheetId?.let { fid ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { openFileSheetId = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            FileDetailSheet(
-                fileId = fid,
-                onDismiss = { openFileSheetId = null },
-                onChanged = {
-                    openFileSheetId = null
-                    refreshSignal++
-                },
-                onOpenEntity = {
-                    openFileSheetId = null
-                    open(it)
-                },
-            )
-        }
-    }
-
-    openSeriesSheet?.let { series ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { openSeriesSheet = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            SeriesDetailSheet(
-                series = series,
-                onOpenTitle = { titleId ->
-                    openSeriesSheet = null
-                    backStack.add(DetailRoute.Title(titleId))
-                },
-            )
-        }
-    }
-
-    sharedContent?.let { sc ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = onSharedHandled,
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            ShareIntakeSheet(
-                shared = sc,
-                onDone = {
-                    onSharedHandled()
-                    refreshSignal++
-                },
+@Composable
+private fun MainTabs(selected: MainTab, onSelect: (MainTab) -> Unit) {
+    val colors = LocalArzaColors.current
+    HorizontalDivider(color = colors.border)
+    NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
+        for (one in MainTab.entries) {
+            NavigationBarItem(
+                selected = one == selected,
+                onClick = { onSelect(one) },
+                icon = { Icon(one.icon, null) },
+                label = { Text(one.label) },
+                colors =
+                    NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onBackground,
+                        selectedTextColor = MaterialTheme.colorScheme.onBackground,
+                        indicatorColor = colors.surfaceRaised,
+                        unselectedIconColor = colors.mutedText,
+                        unselectedTextColor = colors.mutedText,
+                    ),
             )
         }
     }

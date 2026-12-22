@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	TrashRetention   = 30 * 24 * time.Hour
-	maintenanceEvery = 6 * time.Hour
-	purgeBatch       = 200
+	TrashRetention        = 30 * 24 * time.Hour
+	notificationRetention = 90 * 24 * time.Hour
+	maintenanceEvery      = 6 * time.Hour
+	purgeBatch            = 200
 )
 
 func (s *Service) runMaintenance(ctx context.Context) {
@@ -44,6 +45,7 @@ func (s *Service) RunMaintenance(ctx context.Context, now time.Time) error {
 		s.purgeTrash(ctx, now.Add(-TrashRetention)),
 		s.purgeUploads(ctx, now),
 		s.library.Server(ctx, func(tx *store.Admin) error { return tx.PurgeExpiredAccess(ctx, now) }),
+		s.library.Server(ctx, func(tx *store.Admin) error { return tx.DeleteNotificationsBefore(ctx, now.Add(-notificationRetention)) }),
 		s.repairSearch(ctx),
 		s.blobs.sweep(ctx, now),
 	)
