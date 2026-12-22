@@ -1,20 +1,41 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMemo } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { restoreDeleted } from "@/api/hooks"
 import { keepItem, keys, refresh } from "@/api/keys"
 import type { PhotoItem } from "@/api/schema"
 
-export type PhotoView = { album_id?: string; loose?: boolean; favourite?: boolean; year?: number }
+export type PhotoView = { album_id?: string; loose?: boolean; favourite?: boolean }
 
-export const usePhotos = (view: PhotoView) =>
-  useInfiniteQuery({
-    queryKey: [...keys.photos, "list", view],
-    queryFn: ({ pageParam }) =>
-      unwrap(api.GET("/api/v1/photos", { params: { query: { ...view, cursor: pageParam || undefined, limit: 120 } } })),
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_cursor || undefined,
+const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+
+export const usePhotoMonths = (view: PhotoView) =>
+  useQuery({
+    queryKey: [...keys.photos, "months", view],
+    queryFn: () => unwrap(api.GET("/api/v1/photos/months", { params: { query: { ...view, tz: tz() } } })),
   })
+
+const latest = (answers: { data?: PhotoItem[] }[]) => answers.map((a) => a.data)
+
+export function useMonthsOfPhotos(view: PhotoView, asked: string[], wanted: Set<string>) {
+  const photos = useQueries({
+    combine: latest,
+    queries: asked.map((month) => ({
+      queryKey: [...keys.photos, "month", view, month],
+      enabled: wanted.has(month),
+      queryFn: () => unwrap(api.GET("/api/v1/photos/months/{month}", { params: { path: { month }, query: { ...view, tz: tz() } } })),
+    })),
+  })
+  return useMemo(() => {
+    const months = new Map<string, PhotoItem[]>()
+    asked.forEach((month, i) => {
+      const its = photos[i]
+      if (its) months.set(month, its)
+    })
+    return months
+  }, [asked, photos])
+}
 
 export const usePhotosMeta = () =>
   useQuery({
@@ -34,8 +55,7 @@ export const useOnThisDay = () =>
   useQuery({
     queryKey: [...keys.photos, "on-this-day"],
     queryFn: async () => {
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
-      const items = await unwrap(api.GET("/api/v1/photos/on-this-day", { params: { query: { tz } } }))
+      const items = await unwrap(api.GET("/api/v1/photos/on-this-day", { params: { query: { tz: tz() } } }))
       const nowYear = new Date().getFullYear()
       const out: { year: number; years_ago: number; photos: PhotoItem[] }[] = []
       for (const p of items) {
@@ -102,6 +122,17 @@ export function useMovePhotos() {
   return useMutation({
     mutationFn: async ({ ids, to }: { ids: string[]; to: string }) => {
       for (const id of ids) await unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { move_to: to } }))
+    },
+    onSettled: () => refresh(qc, "file"),
+  })
+}
+
+export function useFavouritePhotos() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ ids, favourite }: { ids: string[]; favourite: boolean }) => {
+      for (const id of ids)
+        await unwrap(api.PATCH("/api/v1/entities/{id}", { params: { path: { id } }, body: { properties: { favourite } } }))
     },
     onSettled: () => refresh(qc, "file"),
   })
