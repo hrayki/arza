@@ -83,6 +83,9 @@ go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
 The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
+The web and Android apps each read a typed task ("Pay rent every month 9am") with their own code. Both test suites read
+the examples in `testdata/quick-add.json`, so add one there when you change what is understood.
+
 `apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
@@ -147,6 +150,8 @@ nothing.
   `internal/e2e/owner_only_test.go` who may call each method.
 - No code comments unless someone would break something without one; architectural reasons live in
   [architecture.md](architecture.md).
+- The web app reads and writes browser storage only through `apps/web/src/lib/stored.ts`, so signing out can erase all of
+  it. `lib/first-theme.js` reads the theme by itself, because it runs before the page is drawn.
 - Web pages follow [DESIGN.md](../DESIGN.md) and pass `apps/web/scripts/check-design.mjs`.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
