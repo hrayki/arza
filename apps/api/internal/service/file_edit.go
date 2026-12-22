@@ -25,6 +25,7 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/files"
+	"github.com/hrayki/arza/apps/api/internal/media"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -59,8 +60,11 @@ func (s *Service) fileText(ctx context.Context, e *domain.Entity) (string, bool,
 		return "", false, nil
 	}
 	rc, _, err := s.storage.Files().Get(ctx, metaString(e.Metadata, "key"))
-	if err != nil {
+	if errors.Is(err, media.ErrNotFound) {
 		return "", false, domain.ErrNotFound
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("read file: %w", err)
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(io.LimitReader(rc, MaxInlineCreateFile+1))
@@ -139,92 +143,82 @@ func (s *Service) editFileText(ctx context.Context, e *domain.Entity, in FileEdi
 		return e, nil
 	}
 	oldKey := metaString(e.Metadata, "key")
-	newKey := fileKey(id, "original-"+versionTag(), strings.ToLower(path.Ext(oldKey)))
-	if err := s.storage.Files().Put(ctx, newKey, []byte(next), metaString(e.Metadata, "mime")); err != nil {
+	after := fileContent{Key: fileKey(id, "original-"+versionTag(), strings.ToLower(path.Ext(oldKey))), Size: int64(len(next))}
+	sum := sha256.Sum256([]byte(next))
+	after.Hash = hex.EncodeToString(sum[:])
+	made := s.blobs.begin()
+	defer made.settle(ctx)
+	if err := made.put(ctx, after.Key, strings.NewReader(next), metaString(e.Metadata, "mime")); err != nil {
 		return nil, fmt.Errorf("store file: %w", err)
 	}
-	sum := sha256.Sum256([]byte(next))
-	md := make(map[string]any, len(e.Metadata)+1)
-	for k, v := range e.Metadata {
-		md[k] = v
-	}
-	before := map[string]any{"key": oldKey, "size": e.Metadata["size"], "sha256": e.Metadata["sha256"]}
-	md["key"], md["size"], md["sha256"] = newKey, int64(len(next)), hex.EncodeToString(sum[:])
-	delete(md, "indexed")
-	versions, dropped := keepVersions(md["versions"], oldKey)
-	md["versions"] = versions
-	s.indexMu.Lock()
-	parentID := e.ParentID
-	err = s.library.Change(ctx, func(tx *store.Tx) error {
-		if err := tx.SetFileContent(ctx, id, md, e.Version); err != nil {
+	if err := s.library.Change(ctx, func(tx *store.Tx) error {
+		dropped, err := replaceContent(ctx, tx, e, oldKey, after, func(versions []string) ([]string, error) {
+			return append(versions, oldKey), nil
+		})
+		if err != nil {
 			return err
 		}
-		if err := tx.Record(ctx, &id, domain.ActionUpdated, map[string]any{
-			"type": "file", "title": e.Title, "content_before": before,
-			"content_after": map[string]any{"key": newKey, "size": md["size"], "sha256": md["sha256"]},
-		}); err != nil {
-			return err
-		}
+		made.replaces(dropped...)
 		e, err = tx.GetEntity(ctx, id, false)
 		return err
-	})
-	s.indexMu.Unlock()
-	if err != nil {
-		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), newKey)
+	}); err != nil {
 		return nil, err
 	}
-	for _, k := range dropped {
-		_ = s.storage.Files().Delete(context.WithoutCancel(ctx), k)
-	}
 	s.nudgeFiles()
-	s.publish("file", id, parentID, domain.ActionUpdated)
+	s.publish("file", id, e.ParentID, domain.ActionUpdated)
 	return e, nil
 }
 
-func keepVersions(raw any, add ...string) ([]string, []string) {
-	var keys []string
-	if list, ok := raw.([]any); ok {
-		for _, v := range list {
-			if k, ok := v.(string); ok && k != "" {
-				keys = append(keys, k)
-			}
-		}
-	} else if list, ok := raw.([]string); ok {
-		keys = append(keys, list...)
-	}
-	keys = append(keys, add...)
-	if len(keys) <= maxFileVersions {
-		return keys, nil
-	}
-	cut := len(keys) - maxFileVersions
-	return keys[cut:], keys[:cut]
+type fileContent struct {
+	Key  string `json:"key"`
+	Size int64  `json:"size"`
+	Hash string `json:"sha256"`
 }
 
-func undoFileContent(ctx context.Context, tx *store.Tx, id uuid.UUID, before map[string]any) error {
-	cur, err := tx.GetEntity(ctx, id, false)
-	if err != nil {
-		return err
-	}
-	key, _ := before["key"].(string)
-	md := make(map[string]any, len(cur.Metadata))
-	for k, v := range cur.Metadata {
-		md[k] = v
-	}
-	current := metaString(md, "key")
-	md["key"], md["size"], md["sha256"] = key, before["size"], before["sha256"]
-	delete(md, "indexed")
-	versions, _ := keepVersions(md["versions"])
-	if !slices.Contains(versions, key) {
-		return errVersionGone
-	}
-	kept := versions[:0]
-	for _, k := range versions {
-		if k != key {
-			kept = append(kept, k)
+func contentOf(md map[string]any) fileContent {
+	return fileContent{Key: metaString(md, "key"), Size: metaSize(md), Hash: metaString(md, "sha256")}
+}
+
+func replaceContent(ctx context.Context, tx *store.Tx, e *domain.Entity, from string, to fileContent, keep func(versions []string) ([]string, error)) (dropped []string, err error) {
+	var before fileContent
+	if err := tx.ChangeContent(ctx, e.ID, from, func(md map[string]any) error {
+		before = contentOf(md)
+		all, _ := md["versions"].([]any)
+		versions := make([]string, 0, len(all)+1)
+		for _, v := range all {
+			if k, ok := v.(string); ok && k != "" {
+				versions = append(versions, k)
+			}
 		}
+		if versions, err = keep(versions); err != nil {
+			return err
+		}
+		if cut := len(versions) - maxFileVersions; cut > 0 {
+			versions, dropped = versions[cut:], versions[:cut]
+		}
+		md["key"], md["size"], md["sha256"], md["versions"] = to.Key, to.Size, to.Hash, versions
+		for _, field := range []string{"indexed", "index_failed", "index_tries", "index_after"} {
+			delete(md, field)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	md["versions"] = append(kept, current)
-	return tx.SetFileContent(ctx, id, md, cur.Version)
+	return dropped, tx.Record(ctx, &e.ID, domain.ActionUpdated, map[string]any{
+		"type": e.Type, "title": e.Title, "content_before": before, "content_after": to,
+	})
+}
+
+func undoFileContent(ctx context.Context, tx *store.Tx, cur *domain.Entity, before map[string]any) error {
+	back, current := contentOf(before), metaString(cur.Metadata, "key")
+	_, err := replaceContent(ctx, tx, cur, current, back, func(versions []string) ([]string, error) {
+		at := slices.Index(versions, back.Key)
+		if at < 0 {
+			return nil, errVersionGone
+		}
+		return append(slices.Delete(versions, at, at+1), current), nil
+	})
+	return err
 }
 
 func (s *Service) copyFile(ctx context.Context, id uuid.UUID, name string, place FilePlace) (*domain.Entity, error) {
@@ -316,7 +310,7 @@ func (s *Service) zipFiles(ctx context.Context, ids []uuid.UUID, name string, pl
 			entries = append(entries, zipEntry{path: dir, dir: true})
 			fid := e.ID
 			for offset := 0; ; offset += 500 {
-				kids, err := s.ListEntities(ctx, store.ListFilter{ParentID: &fid, Types: []string{"file", "file_folder"}, Limit: 500, Offset: offset})
+				kids, err := s.ListEntities(ctx, domain.ListFilter{ParentID: &fid, Types: []string{"file", "file_folder"}, Limit: 500, Offset: offset})
 				if err != nil {
 					return err
 				}

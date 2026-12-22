@@ -77,6 +77,15 @@ func serveUntil(ctx context.Context) (code int, err error) {
 		return 1, err
 	}
 	defer func() { err = errors.Join(err, lock.Release()) }()
+	if os.Getenv("TMPDIR") == "" {
+		scratch, err := datadir.Scratch(cfg.DataDir)
+		if err == nil {
+			err = os.Setenv("TMPDIR", scratch)
+		}
+		if err != nil {
+			return 1, fmt.Errorf("make a folder for temporary files: %w", err)
+		}
+	}
 
 	listener, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {

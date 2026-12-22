@@ -47,8 +47,8 @@ func TestProgramsDoNotSeeTheServersKeys(t *testing.T) {
 		"pdfunite":    func() { _, _ = MergePDFs(ctx, []string{in, in}) },
 		"ffmpeg":      func() { _, _, _, _, _ = TransformMedia(ctx, in, MediaTransformSpec{Format: "mp3"}) },
 		"heif-dec":    func() { _, _, _, _ = TransformImage(ctx, []byte("x"), "a.heic", ImageTransformSpec{}) },
-		"pdftotext":   func() { Analyze(ctx, in, "application/pdf", "in.pdf") },
-		"ffprobe":     func() { Analyze(ctx, in, "video/mp4", "in.mp4") },
+		"pdftotext":   func() { Analyze(ctx, in, "application/pdf", "in.pdf", time.UTC) },
+		"ffprobe":     func() { Analyze(ctx, in, "video/mp4", "in.mp4", time.UTC) },
 		"ffmpeg webp": func() { _, _, _, _ = TransformImage(ctx, picture.Bytes(), "a.png", ImageTransformSpec{Format: "webp"}) },
 	} {
 		if err := os.RemoveAll(seen); err != nil {

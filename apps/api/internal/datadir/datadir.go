@@ -68,6 +68,11 @@ func Handed(dir string) (*Lock, error) {
 	return &Lock{f}, nil
 }
 
+func Scratch(dir string) (string, error) {
+	path := filepath.Join(dir, "tmp")
+	return path, errors.Join(os.RemoveAll(path), os.MkdirAll(path, 0o700))
+}
+
 func StateOf(dir string) (State, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "arza.lock"))
 	return State(strings.TrimSpace(string(b))), err

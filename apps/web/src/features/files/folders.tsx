@@ -5,12 +5,13 @@ import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { api, unwrap, type EntitySummary } from "@/api/client"
 import { useAILock, useDeleteEntity, useUpdateEntity } from "@/api/hooks"
+import type { components } from "@/api/schema"
 import { askValue, confirmAction } from "@/components/confirm"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
 import { cn } from "@/lib/utils"
-import { asFileItem, fileMeta, filesKey, fileUrl, listAll, type FileItem } from "./api"
+import { filesKey, listAll, thumbUrl } from "./api"
 
 const fileFoldersKey = ["file-folders"] as const
 const DRAG_FILE = "application/x-arza-file"
@@ -121,35 +122,25 @@ function Step({
   )
 }
 
-const insideKey = (id: string) => [...filesKey, "inside", id] as const
+type Contents = components["schemas"]["FolderContents"]
 
-const filesInside = async (id: string) => (await listAll({ type: "file", parent_id: id })).map(asFileItem)
+export function useFoldersIn(parent: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: [...filesKey, "folders", parent ?? "root"],
+    enabled,
+    queryFn: async () => {
+      const found = await unwrap(api.GET("/api/v1/files/folders", { params: { query: { parent_id: parent } } }))
+      return new Map(found?.map((f) => [f.id, f]))
+    },
+  })
+}
 
-export function FolderTile({ folder, all }: { folder: EntitySummary; all: EntitySummary[] }) {
+export function FolderTile({ folder, all, inside }: { folder: EntitySummary; all: EntitySummary[]; inside?: Contents }) {
   const navigate = useNavigate()
   const { move } = useFolderActions()
   const [over, setOver] = useState(false)
-  const qc = useQueryClient()
-  const { data: inside = [] } = useQuery({ queryKey: insideKey(folder.id), queryFn: () => filesInside(folder.id) })
-  const subfolders = all.filter((f) => f.parent_id === folder.id).length
-  const own = inside.filter((f) => fileMeta<string>(f, "thumb")).slice(0, 4)
-  const { data: deeper = [] } = useQuery({
-    queryKey: [...filesKey, "pictures-below", folder.id],
-    enabled: own.length < 4 && subfolders > 0,
-    queryFn: async () => {
-      const found: FileItem[] = []
-      const queue = all.filter((f) => f.parent_id === folder.id)
-      for (let looked = 0; queue.length > 0 && found.length < 4 && looked < 12; looked++) {
-        const next = queue.shift()!
-        const files = await qc.fetchQuery({ queryKey: insideKey(next.id), queryFn: () => filesInside(next.id), staleTime: 10_000 })
-        found.push(...files.filter((f) => fileMeta<string>(f, "thumb")))
-        queue.push(...all.filter((f) => f.parent_id === next.id))
-      }
-      return found.slice(0, 4)
-    },
-  })
-  const pictures = [...own, ...deeper].slice(0, 4)
-  const count = inside.length + subfolders
+  const count = (inside?.files ?? 0) + all.filter((f) => f.parent_id === folder.id).length
+  const pictures = inside?.pictures ?? []
   const open = () => navigate({ to: "/files", search: { folder: folder.id } })
   return (
     <ContextMenu>
@@ -199,7 +190,9 @@ export function FolderTile({ folder, all }: { folder: EntitySummary; all: Entity
             </div>
           </div>
           <div className="mt-1.5 truncate text-sm group-hover:underline">{folder.title || "Untitled"}</div>
-          <div className="text-xs text-muted-foreground">{count === 0 ? "Empty" : count === 1 ? "1 item" : `${count} items`}</div>
+          <div className="text-xs text-muted-foreground">
+            {!inside ? "\u00a0" : count === 0 ? "Empty" : count === 1 ? "1 item" : `${count.toLocaleString()} items`}
+          </div>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
@@ -209,7 +202,7 @@ export function FolderTile({ folder, all }: { folder: EntitySummary; all: Entity
   )
 }
 
-function Collage({ pictures }: { pictures: FileItem[] }) {
+function Collage({ pictures }: { pictures: Contents["pictures"] & {} }) {
   if (pictures.length === 0)
     return (
       <div
@@ -225,7 +218,7 @@ function Collage({ pictures }: { pictures: FileItem[] }) {
       {pictures.map((p, i) => (
         <img
           key={p.id}
-          src={fileUrl(p.id, "thumb")}
+          src={thumbUrl(p)}
           alt=""
           loading="lazy"
           className={cn("size-full object-cover", n === 3 && i === 0 && "row-span-2")}

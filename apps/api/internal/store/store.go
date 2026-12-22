@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
@@ -40,7 +42,7 @@ func (s *Store) Mark(ctx context.Context) (m Mark, err error) {
 	if err := conn.Raw(func(driver any) error { m.connection = driver; return nil }); err != nil {
 		return m, err
 	}
-	err = conn.QueryRowContext(ctx, "SELECT total_changes(), data_version FROM pragma_data_version").Scan(&m.here, &m.elsewhere)
+	err = conn.QueryRowContext(ctx, `SELECT total_changes(), data_version FROM pragma_data_version`).Scan(&m.here, &m.elsewhere)
 	m.here -= s.quiet.Load()
 	return m, err
 }
@@ -102,14 +104,10 @@ func (q *Admin) touch(ctx context.Context, query string, args ...any) error {
 	return nil
 }
 
-func formatTime(t time.Time) string {
-	return t.UTC().Format(time.RFC3339Nano)
-}
-
 func parseTime(s string) time.Time {
 	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil {
-		t, _ = time.Parse(time.RFC3339, s)
+		return time.Time{}
 	}
 	return t.UTC()
 }
@@ -122,15 +120,26 @@ func parseOptTime(ns sql.NullString) *time.Time {
 	return &t
 }
 
-func mustJSON(v any) string {
+func optTime(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return domain.Timestamp(*t)
+}
+
+func optID(id *uuid.UUID) any {
+	if id == nil {
+		return nil
+	}
+	return id.String()
+}
+
+func objectJSON(v map[string]any) (string, error) {
 	if v == nil {
-		return "{}"
+		return "{}", nil
 	}
 	b, err := json.Marshal(v)
-	if err != nil {
-		return "{}"
-	}
-	return string(b)
+	return string(b), err
 }
 
 func parseJSONMap(s string) map[string]any {

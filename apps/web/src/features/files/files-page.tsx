@@ -15,6 +15,7 @@ import {
   Upload,
 } from "lucide-react"
 import { useEffect, useRef, useState, type ChangeEvent } from "react"
+import { api, unwrap } from "@/api/client"
 import { searchEntities } from "@/api/hooks"
 import { FilterChips, PageHeader, PageTools } from "@/components/page"
 import { Button } from "@/components/ui/button"
@@ -25,17 +26,16 @@ import {
   canPickFolders,
   fileMeta,
   filesKey,
-  fileUrl,
+  thumbUrl,
   formatDuration,
   kindLabel,
-  listAll,
   pickedFromDrop,
   pickedFromInput,
   readText,
   type FileItem,
 } from "./api"
 import { useUpload } from "./uploads"
-import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions } from "./folders"
+import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions, useFoldersIn } from "./folders"
 
 const filters = [
   { id: "", label: "All" },
@@ -46,6 +46,8 @@ const filters = [
   { id: "audio", label: "Audio" },
   { id: "other", label: "Other" },
 ]
+
+const shown = 300
 
 export function FilesPage() {
   const [kind, setKind] = useState("")
@@ -62,15 +64,22 @@ export function FilesPage() {
     queryFn: async () =>
       (q
         ? await searchEntities(q, ["file"], 100)
-        : await listAll(browsing ? (folder ? { type: "file", parent_id: folder } : { type: "file", root_only: true }) : { type: "file" })
+        : ((await unwrap(
+            api.GET("/api/v1/entities", {
+              params: {
+                query: { type: "file", newest: true, limit: shown, ...(browsing ? { parent_id: folder, root_only: !folder } : { kind }) },
+              },
+            }),
+          )) ?? [])
       )
         .map(asFileItem)
         .filter((f) => !kind || fileMeta(f, "kind") === kind)
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
-        .slice(0, 300),
+        .slice(0, shown),
     refetchInterval: (query) => (query.state.data?.some((f) => !fileMeta(f, "indexed")) ? 2000 : false),
   })
   const { data: folders = [], isSuccess: foldersLoaded } = useFileFolders()
+  const { data: inside } = useFoldersIn(folder, browsing)
   const { move, newFolder } = useFolderActions()
   const path = folderPath(folders, folder)
   const here = folders
@@ -195,7 +204,7 @@ export function FilesPage() {
           </button>
         ) : (
           <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-            {browsing && here.map((f) => <FolderTile key={f.id} folder={f} all={folders} />)}
+            {browsing && here.map((f) => <FolderTile key={f.id} folder={f} all={folders} inside={inside?.get(f.id)} />)}
             {items.map((f) => (
               <FileTileMenu key={f.id} file={{ ...f, parent_id: browsing ? (folder ?? null) : undefined }} all={folders}>
                 <FileTile f={f} />
@@ -251,7 +260,7 @@ function FileTile({ f }: { f: FileItem }) {
       <div className="relative aspect-square overflow-hidden rounded-xl border bg-muted">
         {thumb && !failed ? (
           <img
-            src={fileUrl(f.id, "thumb")}
+            src={thumbUrl(f)}
             alt=""
             loading="lazy"
             onError={() => setFailed(true)}

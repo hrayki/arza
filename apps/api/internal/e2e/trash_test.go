@@ -92,7 +92,7 @@ func TestExpiredUploadIsCleanedUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.PutUploadPart(ctx, up.ID, 1, strings.NewReader(strings.Repeat("x", service.DefaultChunkSize)), service.DefaultChunkSize); err != nil {
+	if err := svc.PutUploadPart(ctx, up.ID, 1, strings.NewReader(strings.Repeat("x", service.DefaultChunkSize))); err != nil {
 		t.Fatal(err)
 	}
 	parts := filepath.Join(dir, "files", ".uploads", up.StoreUpload)

@@ -1,7 +1,6 @@
 CREATE TABLE IF NOT EXISTS account (
     id                  INTEGER PRIMARY KEY CHECK (id = 1),
     username            TEXT NOT NULL UNIQUE,
-    display_name        TEXT NOT NULL DEFAULT '',
     password_hash       TEXT NOT NULL,
     totp_secret         TEXT NOT NULL DEFAULT '',
     totp_enabled_at     TEXT,
@@ -27,8 +26,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at     TEXT NOT NULL,
     expires_at     TEXT NOT NULL,
     last_seen_at   TEXT NOT NULL,
-    revoked_at     TEXT,
-    unlocked_until TEXT
+    revoked_at     TEXT
 );
 
 CREATE TABLE IF NOT EXISTS login_challenges (
@@ -84,14 +82,15 @@ CREATE TABLE IF NOT EXISTS entities (
     locked              INTEGER NOT NULL DEFAULT 0,
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL,
-    deleted_at          TEXT,
-    seq                 INTEGER NOT NULL
+    deleted_at          TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(type, updated_at DESC, id DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_parent ON entities(parent_id) WHERE deleted_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_entities_seq ON entities(seq);
+CREATE INDEX IF NOT EXISTS idx_entities_deleted ON entities(deleted_at) WHERE deleted_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entities_file_hash ON entities(json_extract(metadata, '$.sha256')) WHERE type = 'file';
+CREATE INDEX IF NOT EXISTS idx_entities_file_dhash ON entities(json_extract(metadata, '$.dhash')) WHERE type = 'file' AND deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_entities_track_file ON entities(json_extract(properties, '$.file')) WHERE type = 'track';
 
 CREATE TABLE IF NOT EXISTS file_texts (
     entity_id  TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
@@ -102,6 +101,7 @@ CREATE TABLE IF NOT EXISTS file_texts (
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
     entity_id UNINDEXED,
     title,
+    people,
     body,
     doc_text,
     tokenize='porter unicode61'
@@ -110,6 +110,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_trgm USING fts5(
     entity_id UNINDEXED,
     title,
+    people,
     tokenize='trigram'
 );
 
@@ -212,8 +213,28 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS meta_seq (
-    id  INTEGER PRIMARY KEY CHECK (id = 1),
-    val INTEGER NOT NULL DEFAULT 0
+CREATE TABLE IF NOT EXISTS music_listens (
+    id         TEXT PRIMARY KEY,
+    track_id   TEXT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    played_at  TEXT NOT NULL,
+    duration_s REAL NOT NULL DEFAULT 0
 );
-INSERT OR IGNORE INTO meta_seq (id, val) VALUES (1, 0);
+
+CREATE INDEX IF NOT EXISTS idx_music_listens_track ON music_listens(track_id, played_at DESC);
+CREATE INDEX IF NOT EXISTS idx_music_listens_time ON music_listens(played_at DESC);
+
+CREATE TABLE IF NOT EXISTS file_links (
+    token_hash  BLOB PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('download', 'upload')),
+    entity_id   TEXT,
+    name        TEXT NOT NULL DEFAULT '',
+    max_bytes   INTEGER NOT NULL DEFAULT 0,
+    actor_kind  TEXT NOT NULL,
+    actor_id    TEXT NOT NULL,
+    actor_label TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    used_at     TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_file_links_expiry ON file_links(expires_at);

@@ -82,8 +82,8 @@ export async function restoreDeleted(id: string) {
 export function useCompleteTask() {
   const refresh = useRefreshTasks()
   return useMutation({
-    mutationFn: ({ id, done }: { id: string; done: boolean }) =>
-      unwrap(api.POST("/api/v1/tasks/{id}/complete", { params: { path: { id } }, body: { done } })),
+    mutationFn: ({ id, done, due }: { id: string; done: boolean; due?: string }) =>
+      unwrap(api.POST("/api/v1/tasks/{id}/complete", { params: { path: { id } }, body: { done, due_date: due } })),
     onSuccess: refresh,
   })
 }

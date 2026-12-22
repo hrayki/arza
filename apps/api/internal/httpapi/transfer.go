@@ -21,12 +21,12 @@ func (s *Server) registerTransfer() {
 	})
 
 	s.mux.HandleFunc("POST /api/v1/import", func(w http.ResponseWriter, r *http.Request) {
-		n, err := s.svc.ImportZip(r.Context(), upload(w, r, service.MaxUpload))
+		res, err := s.svc.ImportZip(r.Context(), upload(w, r, service.MaxUpload))
 		if err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"imported": n})
+		writeJSON(w, http.StatusOK, res)
 	})
 }
 

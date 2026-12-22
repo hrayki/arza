@@ -49,7 +49,7 @@ func TestImageWithTooManyPixelsIsNotDecoded(t *testing.T) {
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	r := Analyze(context.Background(), path, "image/png", "bomb.png")
+	r, _ := Analyze(context.Background(), path, "image/png", "bomb.png", time.UTC)
 	runtime.ReadMemStats(&after)
 	if r.Thumb != nil {
 		t.Fatalf("a %dx%d image was decoded", side, side)
@@ -82,7 +82,10 @@ func TestHEICPhotoIsConvertedUprightWithItsDate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := Analyze(context.Background(), path, "image/heic", "phone.heic")
+	r, err := Analyze(context.Background(), path, "image/heic", "phone.heic", time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if r.Thumb == nil || r.Preview == nil {
 		t.Fatal("the photo wasn't decoded; on Ubuntu heif-convert reads HEIC only with the package libheif-plugin-libde265 installed")
 	}

@@ -177,8 +177,8 @@ func TestActivityUndoAndExportImportRoundTrip(t *testing.T) {
 		t.Fatalf("seed account 2: %v", err)
 	}
 	imported, err := svc2.ImportZip(uctx, bytes.NewReader(zipBytes))
-	if err != nil || imported == 0 {
-		t.Fatalf("import zip failed: imported=%d err=%v", imported, err)
+	if err != nil || imported.Imported == 0 {
+		t.Fatalf("import zip failed: %+v err=%v", imported, err)
 	}
 	restored, err := svc2.GetEntity(uctx, note.ID)
 	if err != nil || restored.Title != "Plan 800" || restored.Body == nil || *restored.Body != "initial body" {

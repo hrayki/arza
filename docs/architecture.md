@@ -6,12 +6,12 @@ How Arza is put together, and why. [Development](development.md) covers running 
 ## The pieces
 
 - **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the
-  MCP server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup
-  that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
-  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per data
-  directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does. The file says
-  whether the server is starting, serving or stopping. Commands that change the database beside a server do so only
-  while it serves, because it still saves what they change.
+  MCP server, background jobs (reminders, periodic show and podcast episode refreshes, reading new files, and a cleanup)
+  and the CLI (`serve`, `invite`, `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`).
+  Only one `arza serve` runs per data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run
+  while it does. The file says whether the server is starting, serving or stopping. Commands that change the database
+  beside a server do so only while it serves, because it still saves what they change. Unless `TMPDIR` is set, temporary
+  files go to `tmp/` in the data directory, which every start empties.
 - **SQLite:** Pure-Go SQLite in WAL mode. `arza.db` holds all user data and full-text search indexes (FTS5 with Porter
   stemming and trigram matching).
 - **Storage:** One storage configuration covers both files and database durability:
@@ -100,28 +100,50 @@ and background workers call into it so validation, activity logging and undo beh
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
-  went even when that failed; only you see those entries. Deletes move items to the trash first; deleting a folder takes
-  everything inside it along, and undo or restoring it brings it all back. Adding a catalog title that is in the trash
-  restores it. Items stay in the trash for 30 days, then they and their files are deleted for good.
+  went even when that failed; only you see those entries. An undo takes back only what that change changed, so what was
+  edited later stays. It is recorded too and can be undone. Deletes move items to the trash first; deleting a folder
+  takes everything inside it along, and undo or restoring it brings it all back. Adding a catalog title that is in the
+  trash restores it. Items stay in the trash for 30 days, then they and their files are deleted for good. A show or
+  podcast keeps a note of its episodes that were deleted for good, so a refresh doesn't bring them back.
+- **Nothing half-written:** New content is stored first, then the row that names it is committed, and only then is the
+  old content deleted. A crash or an error in between leaves the old file or the new one, and at most a stored file that
+  no row names. An upload remembers the file it became, so finishing it again, after a lost answer, gives the same file.
+  A cleanup runs a minute after the start and every six hours. It empties old trash and drops expired uploads, sessions
+  and sign-in links. It deletes a stored file that no row names only 30 days after it first found it, in case an older
+  snapshot that still names it is restored. It also compares the search index with the items and rebuilds what differs.
+- **Time:** Times are stored in UTC. Today, overdue, reminders, Up next, On this day and the calendar file use the
+  owner's time zone from Settings. The first browser that signs in sets it. Until then a client's own zone counts, or
+  else UTC. A photo's time is what the camera's clock showed, read in the owner's zone.
 - **Search and files:** A file is just a file in the UI — raw extracted text is never shown as a field on the item. In
-  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search.
-  Search also indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a
-  track's artist and album and the names of the series it belongs to, and ranks an exact title first, then title, people
-  and body matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an
-  AI reads a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools
-  (`create_file`, which also copies and zips, `fetch_file`, which saves from a URL, `inspect_file`, `pdf_render_pages`,
-  `pdf_extract_pages`, `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in
-  temp directories using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never
-  modified. The one exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps
-  the last 10 versions, so it can be undone. `download_link` and `upload_link` give an AI a one-time URL, valid 10
-  minutes, that downloads a file or uploads one into a folder, for working on it in the AI's own sandbox. Only its hash
-  is stored, it stops working when the token that made it expires or is revoked, it can't be made for a locked file or
-  folder (uploads need a token that may make changes), and making and using it both show in Recent activity. Images get
-  thumbnails, EXIF orientation/dates, and perceptual dHashes for duplicate review; rotating a photo writes fresh
-  versioned storage keys so immutable browser caches stay coherent. Stored files are served with a sandboxing CSP, and
-  anything other than images, audio, video, PDF and plain text downloads instead of opening. Exports support both a full
-  restorable backup archive and a readable archive (`?format=readable`) with Markdown notes, `.ics` calendar, and files
-  under their real names.
+  the background, readable documents (`pdf`, `docx`, `epub`, `txt`, `md`) are quietly indexed into FTS5 for search. When
+  reading a file fails for a passing reason, such as a bucket that doesn't answer, it is tried again after a minute, ten
+  minutes, an hour, six hours and a day, then left alone. A file that can't be read is left alone at once. Search also
+  indexes the people and makers in an item's catalog data (authors, developers, publishers, network), a track's artist
+  and album and the names of the series it belongs to, and ranks an exact title first, then title, people and body
+  matches. When nothing matches, it retries with trigrams so a typo still finds a title or a name. Over MCP, an AI reads
+  a file's text on demand with `read_file`, or a CSV or TSV file's rows. Built-in MCP file tools (`create_file`, which
+  also copies and zips, `fetch_file`, which saves from a URL, `inspect_file`, `pdf_render_pages`, `pdf_extract_pages`,
+  `pdf_merge`, `image_transform`, `archive_extract`, `media_transform`) operate on library files in temp directories
+  using pure Go plus `poppler-utils` and `ffmpeg`, always writing new files so originals are never modified. The one
+  exception is `edit_body` on a text file: each edit stores the new content under a new key and keeps the last 10
+  versions, so it can be undone. `download_link` and `upload_link` give an AI a one-time URL, valid 10 minutes, that
+  downloads a file or uploads one into a folder, for working on it in the AI's own sandbox. Only its hash is stored, it
+  stops working when the token that made it expires or is revoked, it can't be made for a locked file or folder (uploads
+  need a token that may make changes), and making and using it both show in Recent activity. Images get thumbnails, EXIF
+  orientation/dates, and perceptual dHashes for duplicate review, made when the file is read, not when the duplicates
+  are asked for. Rotating a photo stores the turned pictures under new keys, changes its version and keeps the uploaded
+  photo, which turning it back restores. Stored files are served with a sandboxing CSP, and anything other than images,
+  audio, video, PDF and plain text downloads instead of opening.
+- **Export and import:** An export is one zip with the library as it was at one moment.
+  - **It holds** every item, the trash and locked items included, with links, catalog ids, covers, saved articles, the
+    text and earlier versions of files, listens, notifications, Recent activity and the settings. Files it couldn't read
+    are listed in `MISSING.txt`.
+  - **It leaves out** the account, sessions, tokens, connected apps, phones, file links and unfinished uploads, because
+    they belong to one server.
+  - **Import** checks everything as any other write is checked, drops only what is wrong and answers how much and why.
+    Items the server already has are skipped. It reads exports of 0.4.0 and later.
+  - **The readable archive** (`?format=readable`) has Markdown notes, an `.ics` calendar and files under their real
+    names. It can't be imported.
 - **What a browser may do:** Every answer carries a Content-Security-Policy, and only the web app's own page gets one
   that lets anything run (`internal/httpapi/headers.go`): scripts, requests and frames from this server only, and images
   from any HTTPS address because notes, articles and catalog covers show them. Inline styles are allowed because the
@@ -131,11 +153,11 @@ and background workers call into it so validation, activity logging and undo beh
   clients over SSE. A stream closes as soon as its session is signed out, revoked or expired. The web refreshes only
   what the changed kind shows, and a task's reminder appears as a toast and under the bell.
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
-  them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail and
-  preview never change, so browsers keep them too, except for text files, which an AI can edit: browsers check those
-  again each time. The web app keeps what its main pages showed in the browser for a
-  week and draws that first, as out of date until it has refreshed, then asks the server whether the session still
-  stands; signing out, or a session the server no longer knows, erases it.
+  them for good; the page itself is revalidated on every visit. API answers are gzipped. Browsers also keep a file's
+  content, thumbnail and preview when the address carries the item's version (`?v=`), and check again each time when it
+  doesn't. The web app keeps what its main pages showed in the browser for a week and draws that first, as out of date
+  until it has refreshed, then asks the server whether the session still stands; signing out, or a session the server no
+  longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
   (no catch-all or deferred tool loaders), each does one kind of thing so an AI app can allow it or ask about it on its
   own, server instructions guide schema and editing habits, and pinned notes are exposed via the `arza://context`

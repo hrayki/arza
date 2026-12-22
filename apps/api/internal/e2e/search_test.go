@@ -121,7 +121,10 @@ func TestSearchFindsPeopleSeriesAndTypos(t *testing.T) {
 	}
 
 	asServer(t, svc, func(tx *store.Admin) error {
-		return tx.SetMetadata(context.Background(), mort.ID, map[string]any{"authors": []any{"Neil Gaiman"}}, "openlibrary")
+		return tx.ChangeMetadata(context.Background(), mort.ID, func(md map[string]any) error {
+			md["authors"] = []any{"Neil Gaiman"}
+			return nil
+		})
 	})
 	if got := ids(ctx, "gaiman"); len(got) != 1 || got[0] != mort.ID {
 		t.Fatalf("new metadata isn't searchable: %v", got)

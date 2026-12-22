@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func folder(t *testing.T, svc *service.Service, ctx context.Context, title string, parent *uuid.UUID) uuid.UUID {
@@ -66,7 +65,7 @@ func TestFolderCycleFromOldDataDoesNotHang(t *testing.T) {
 			done <- errors.New("an item inside a locked cycle is visible to AI clients")
 			return
 		}
-		_, err := svc.ListEntities(ai, store.ListFilter{Types: []string{"file_folder"}})
+		_, err := svc.ListEntities(ai, domain.ListFilter{Types: []string{"file_folder"}})
 		if err == nil {
 			_, err = svc.Search(ai, "inside", nil, 10)
 		}

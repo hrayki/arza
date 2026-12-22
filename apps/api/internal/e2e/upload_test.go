@@ -48,7 +48,7 @@ func TestPartsSentAtOnceAllArrive(t *testing.T) {
 		go func() {
 			defer sent.Done()
 			body := &heldReader{r: bytes.NewReader(chunk), started: reading.Done, release: release}
-			errs[n-1] = svc.PutUploadPart(ctx, up.ID, n, body, int64(len(chunk)))
+			errs[n-1] = svc.PutUploadPart(ctx, up.ID, n, body)
 		}()
 	}
 	reading.Wait()
@@ -83,13 +83,13 @@ func TestUploadMissingItsLastPartIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	if err := svc.PutUploadPart(ctx, up.ID, 1, bytes.NewReader(data[:service.DefaultChunkSize]), service.DefaultChunkSize); err != nil {
+	if err := svc.PutUploadPart(ctx, up.ID, 1, bytes.NewReader(data[:service.DefaultChunkSize])); err != nil {
 		t.Fatalf("part 1: %v", err)
 	}
 	if e, _, err := svc.FinishUpload(ctx, up.ID); err == nil {
 		t.Fatalf("a file missing its last part was stored as %v bytes", e.Metadata["size"])
 	}
-	if err := svc.PutUploadPart(ctx, up.ID, 2, bytes.NewReader(data[service.DefaultChunkSize:]), 1234); err != nil {
+	if err := svc.PutUploadPart(ctx, up.ID, 2, bytes.NewReader(data[service.DefaultChunkSize:])); err != nil {
 		t.Fatalf("the missing part can still be sent after a refused finish: %v", err)
 	}
 	if _, _, err := svc.FinishUpload(ctx, up.ID); err != nil {

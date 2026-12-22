@@ -2,14 +2,11 @@ package store
 
 import (
 	"context"
-	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
-
-const idsPerQuery = 500
 
 func lockedAbove(id string) string {
 	return `EXISTS (
@@ -51,16 +48,17 @@ func (q *Queries) seesID(id string) string {
 }
 
 func (q *Queries) visible(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
-	out := make(map[uuid.UUID]bool, len(ids))
-	for chunk := range slices.Chunk(ids, idsPerQuery) {
-		ph, args := idArgs(chunk)
-		found, err := scanIDs(q.db.QueryContext(ctx, `SELECT e.id FROM entities e WHERE e.id IN (`+ph+`) AND `+q.sees("e"), args...))
-		if err != nil {
-			return nil, err
-		}
-		for _, id := range found {
-			out[id] = true
-		}
+	in, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	found, err := scanIDs(q.db.QueryContext(ctx, `SELECT e.id FROM entities e WHERE e.id IN (SELECT value FROM json_each(?)) AND `+q.sees("e"), in))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]bool, len(found))
+	for _, id := range found {
+		out[id] = true
 	}
 	return out, nil
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func TestAToolThatDidNothingSaysSo(t *testing.T) {
@@ -136,7 +135,7 @@ func TestAnArchiveIsExtractedWholeOrNotAtAll(t *testing.T) {
 	if answer, failed := callTool(t, ai, "archive_extract", map[string]any{"id": z.ID.String(), "paths": []string{"trip/one.txt", "trip/three.txt"}}); !failed || !strings.Contains(answer, "trip/three.txt") {
 		t.Errorf("a path that isn't in the archive: failed %v, %s", failed, answer)
 	}
-	if folders, err := o.svc.ListEntities(owner, store.ListFilter{Types: []string{"file_folder"}}); err != nil || slices.ContainsFunc(folders, func(f domain.EntitySummary) bool { return f.Title == "trip" }) {
+	if folders, err := o.svc.ListEntities(owner, domain.ListFilter{Types: []string{"file_folder"}}); err != nil || slices.ContainsFunc(folders, func(f domain.EntitySummary) bool { return f.Title == "trip" }) {
 		t.Errorf("a refused extraction left a folder: %v", err)
 	}
 	answer, failed := callTool(t, ai, "archive_extract", map[string]any{"id": z.ID.String()})

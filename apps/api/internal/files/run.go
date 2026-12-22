@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +20,16 @@ const (
 	mediaLimit   = 2 * time.Minute
 	heicQuality  = "92"
 )
+
+type passing struct{ error }
+
+func (p passing) Unwrap() error { return p.error }
+
+func MayPass(err error) bool {
+	var p passing
+	var disk *fs.PathError
+	return errors.As(err, &p) || errors.As(err, &disk)
+}
 
 func Have(tool string) bool {
 	_, err := exec.LookPath(tool)
@@ -46,13 +57,16 @@ func run(ctx context.Context, limit time.Duration, program string, args ...strin
 	var said bytes.Buffer
 	cmd.Stderr = &said
 	out, err := cmd.Output()
+	var ended *exec.ExitError
 	switch {
 	case err == nil:
 		return out, nil
 	case ctx.Err() != nil:
-		return nil, ctx.Err()
+		return nil, passing{ctx.Err()}
 	case limited.Err() != nil:
-		return nil, fmt.Errorf("%s took longer than %s", program, limit)
+		return nil, passing{fmt.Errorf("%s took longer than %s", program, limit)}
+	case !errors.As(err, &ended) || !ended.Exited():
+		return nil, passing{fmt.Errorf("%s: %w", program, err)}
 	}
 	why := strings.TrimSpace(said.String())
 	for _, a := range args {

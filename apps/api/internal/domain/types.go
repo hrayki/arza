@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"regexp"
@@ -326,6 +327,40 @@ func (t *EntityType) ApplyProperties(current, patch map[string]any) (map[string]
 	return merged, nil
 }
 
+func (t *EntityType) Accept(props map[string]any) (kept map[string]any, dropped []string) {
+	kept = make(map[string]any, len(props))
+	for key, value := range props {
+		if value == nil {
+			continue
+		}
+		f, known := t.Field(key)
+		if !known {
+			dropped = append(dropped, key)
+			continue
+		}
+		v, err := normalizeValue(f, value)
+		if err != nil {
+			dropped = append(dropped, key)
+			continue
+		}
+		kept[key] = v
+	}
+	for t.normalize != nil {
+		var wrong *ValidationError
+		if !errors.As(t.normalize(kept), &wrong) {
+			break
+		}
+		key := strings.TrimPrefix(wrong.Field, "properties.")
+		if _, ok := kept[key]; !ok {
+			break
+		}
+		delete(kept, key)
+		dropped = append(dropped, key)
+	}
+	sort.Strings(dropped)
+	return kept, dropped
+}
+
 func RefFields(typ string) []Field {
 	t, err := LookupType(typ)
 	if err != nil {
@@ -469,6 +504,13 @@ func normalizeEvent(p map[string]any) error {
 	return normalizeRepeat(p)
 }
 
+const westernmost = 12 * time.Hour
+
+func text(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
 func normalizeRepeat(p map[string]any) error {
 	if _, ok := p["repeat"]; !ok {
 		delete(p, "repeat_every")
@@ -485,8 +527,8 @@ func normalizeRepeat(p map[string]any) error {
 	p["repeat_every"] = every
 	if until, ok := p["repeat_until"].(string); ok {
 		first, _ := p["start_date"].(string)
-		if start, ok := p["start"].(string); ok {
-			first = start[:10]
+		if start, err := time.Parse(instantLayout, text(p["start"])); err == nil {
+			first = start.Add(-westernmost).Format(dateLayout)
 		}
 		if first != "" && until < first {
 			return Invalid("properties.repeat_until", "must not be before the first occurrence")

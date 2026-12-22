@@ -19,6 +19,7 @@ pnpm --filter web exec playwright install --only-shell chromium
 | --- | --- |
 | `pnpm dev` | Run server (:7700) and web (:5173) |
 | `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
+| `pnpm dev:seed` | Add a large library to `.local/data`: 20,000 photos, 10,000 episodes, 5,000 files and tracks, 3,000 notes, tasks and events. Stop `pnpm dev` first |
 | `pnpm gen:api` | Regenerate `apps/web/src/api/openapi.json` and `schema.d.ts` from Go handlers |
 | `pnpm check` | Run every check at the same time and list the ones that failed |
 | `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does |
@@ -42,9 +43,10 @@ pnpm --filter web exec playwright install --only-shell chromium
 - **openapi, schema:** `apps/web/src/api` doesn't match the HTTP handlers. Run `pnpm gen:api` and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
 - **guard:** `scripts/guard.mjs` counts ignored Go errors, sleeps in Go tests (`synctest.Sleep` uses a fake clock and is
-  fine), programs the server starts outside `internal/files/run.go`, TypeScript casts that turn checking off, direct
-  browser storage, Kotlin `!!` and code comments, and compares each count with its number in `scripts/guard.json`. When
-  a count goes up, the check names the new places and what to write instead. When it goes down, lower the number. `node
+  fine), programs the server starts outside `internal/files/run.go`, SQL outside `internal/store` and `internal/db`,
+  `internal/store` imported by the HTTP API or MCP server, TypeScript casts that turn checking off, direct browser
+  storage, Kotlin `!!` and code comments, and compares each count with its number in `scripts/guard.json`. When a count
+  goes up, the check names the new places and what to write instead. When it goes down, lower the number. `node
   scripts/guard.mjs "Kotlin !!"` lists every place of one pattern.
 - **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
   `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
@@ -54,6 +56,11 @@ The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.tes
 
 The web is checked with TypeScript 7. The root `package.json` keeps TypeScript 5.9 for `openapi-typescript`, which needs
 the older compiler API.
+
+`internal/store/sql_test.go` calls every method of the store on the real schema, as the owner and as an AI client. It
+fails when SQLite doesn't understand a statement, when a piece of SQL never ran, and when a query for an AI client reads
+items without leaving out the hidden ones first. A new method that can't run on made-up arguments says there what to
+call it with. `internal/service/statements_test.go` fails when a page runs more statements in a larger library.
 
 Tests of the bucket use `internal/s3test`, an S3 server in the test's own process that can go away, ignore or refuse
 writes, lose answers, cut downloads short and move its clock. With `testing/synctest`, a two-minute outage takes no
@@ -72,8 +79,13 @@ nothing.
   workers only call into `service`.
 - Every write is validated against `internal/domain/types.go` and logged to `activity` with its actor so it can be
   undone.
-- A schema change adds the next entry to `migrations` in `internal/db/db.go`, bumps `CurrentSchemaVersion`, and edits
-  `schema.sql` to match, so new and existing databases end up the same.
+- A schema change adds the next entry to `migrations` in `internal/db/migrations.go`, bumps `CurrentSchemaVersion`, and
+  edits `schema.sql` to match, so new and existing databases end up the same.
+- A time stored as text is written with `domain.Timestamp`: UTC with a fixed width, so SQLite sorts and compares it
+  right. Days, "today" and "overdue" are worked out in the owner's time zone, never the server's.
+- `service` stores a file's content through `s.blobs.begin()`: put the new content, commit the row that names it, then
+  `settle`. What no row names after that is deleted, so an error at any point leaves the old file or the new one. A check
+  and the change it guards share one `Change`.
 - An error the caller should read says why in `internal/domain/errors.go` (`domain.Invalid`, `domain.Refuse`). HTTP and
   MCP both answer with what `Explain` in `internal/service/explain.go` makes of it, and `internal/httpapi/errors.go`
   turns the reason into a status. Any other error is unexpected: it goes to the server's log and the caller only hears

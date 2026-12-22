@@ -132,5 +132,6 @@ For a disk-less host, stop it and run the image anywhere with the same storage s
 docker run --rm --env-file .env ghcr.io/hrayki/arza restore snapshots/FILE
 ```
 
-You can also export all your data, files included, as a portable zip from **Settings → Account → Import and export**
-and import it into another server; items it already has are skipped.
+You can also export your whole library, files, trash and history included, as a zip from **Settings → Account → Import
+and export** and import it into another server. Items it already has are skipped, and it tells you what it left out. The
+account, sign-ins, tokens and connected apps are not in the zip.

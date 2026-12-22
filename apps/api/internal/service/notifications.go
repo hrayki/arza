@@ -5,11 +5,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/push"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
-func (s *Service) ListNotifications(ctx context.Context) ([]store.Notification, error) {
+func (s *Service) ListNotifications(ctx context.Context) ([]domain.Notification, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err

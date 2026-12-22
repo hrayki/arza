@@ -1,8 +1,10 @@
 package service
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,112 +78,84 @@ func (s *Service) MusicStats(ctx context.Context, days int) (*MusicStatsSummary,
 	if days < 0 {
 		return nil, domain.Invalid("days", "days can't be negative")
 	}
-	var since *time.Time
+	var since time.Time
 	if days > 0 {
-		t := time.Now().UTC().AddDate(0, 0, -days)
-		since = &t
+		since = time.Now().AddDate(0, 0, -days)
 	}
 	counts, err := view.MusicListenCounts(ctx, since)
 	if err != nil {
 		return nil, err
 	}
-	recentRows, err := view.RecentListens(ctx, since, 20)
+	recent, err := view.RecentListens(ctx, since, recentShown)
 	if err != nil {
 		return nil, err
 	}
-	tracks, err := view.AllOfTypes(ctx, "track")
-	if err != nil {
-		return nil, err
-	}
-	artists, err := view.AllOfTypes(ctx, "artist")
-	if err != nil {
-		return nil, err
-	}
-	albums, err := view.AllOfTypes(ctx, "album")
-	if err != nil {
-		return nil, err
-	}
-
-	trackByID := make(map[uuid.UUID]domain.EntitySummary, len(tracks))
-	for _, t := range tracks {
-		trackByID[t.ID] = t
-	}
-	artistByID := make(map[string]string, len(artists))
-	for _, a := range artists {
-		artistByID[a.ID.String()] = a.Title
-	}
-	albumByID := make(map[string]string, len(albums))
-	for _, a := range albums {
-		albumByID[a.ID.String()] = a.Title
-	}
-
 	out := &MusicStatsSummary{
-		Days:        days,
-		TrackCounts: map[string]int{},
-		TopTracks:   []TrackListenStat{},
-		TopArtists:  []ArtistListenStat{},
-		Recent:      []RecentListen{},
+		Days: days, UniqueTracks: len(counts), TrackCounts: make(map[string]int, len(counts)),
+		TopTracks: []TrackListenStat{}, TopArtists: []ArtistListenStat{}, Recent: []RecentListen{},
 	}
-	artistPlays := map[string]*ArtistListenStat{}
+	byArtist := map[uuid.UUID]int{}
 	for _, c := range counts {
-		tr, ok := trackByID[c.TrackID]
-		if !ok {
-			continue
-		}
 		out.TotalPlays += c.Plays
 		out.TotalSeconds += c.Seconds
-		out.UniqueTracks++
 		out.TrackCounts[c.TrackID.String()] = c.Plays
-
-		artistID, _ := tr.Properties["artist"].(string)
-		artistName := artistByID[artistID]
-		albumID, _ := tr.Properties["album"].(string)
-		albumName := albumByID[albumID]
-
-		if len(out.TopTracks) < 20 {
-			out.TopTracks = append(out.TopTracks, TrackListenStat{
-				TrackID:    c.TrackID,
-				Title:      tr.Title,
-				Artist:     artistName,
-				Album:      albumName,
-				Plays:      c.Plays,
-				Seconds:    c.Seconds,
-				LastPlayed: c.LastPlayed,
-			})
+		if c.ArtistID != nil {
+			byArtist[*c.ArtistID] += c.Plays
 		}
-		if artistName != "" {
-			st := artistPlays[artistID]
-			if st == nil {
-				st = &ArtistListenStat{ArtistID: artistID, Name: artistName}
-				artistPlays[artistID] = st
+	}
+	shown := counts[:min(len(counts), topTracks)]
+	var ids []uuid.UUID
+	for _, c := range shown {
+		ids = append(ids, c.TrackID)
+	}
+	for _, l := range recent {
+		ids = append(ids, l.TrackID)
+	}
+	tracks, err := view.SummariesOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	named := slices.Collect(maps.Keys(byArtist))
+	for _, t := range tracks {
+		for _, field := range []string{"artist", "album"} {
+			if id, err := uuid.Parse(metaString(t.Properties, field)); err == nil {
+				named = append(named, id)
 			}
-			st.Plays += c.Plays
 		}
 	}
-	for _, st := range artistPlays {
-		out.TopArtists = append(out.TopArtists, *st)
+	titles, err := view.TitlesOf(ctx, named)
+	if err != nil {
+		return nil, err
 	}
-	sort.Slice(out.TopArtists, func(i, j int) bool {
-		if out.TopArtists[i].Plays != out.TopArtists[j].Plays {
-			return out.TopArtists[i].Plays > out.TopArtists[j].Plays
-		}
-		return out.TopArtists[i].Name < out.TopArtists[j].Name
-	})
-	if len(out.TopArtists) > 15 {
-		out.TopArtists = out.TopArtists[:15]
+	title := func(t domain.EntitySummary, field string) string {
+		id, _ := uuid.Parse(metaString(t.Properties, field))
+		return titles[id]
 	}
-	for _, r := range recentRows {
-		tr, ok := trackByID[r.TrackID]
-		if !ok {
-			continue
-		}
-		artistID, _ := tr.Properties["artist"].(string)
-		out.Recent = append(out.Recent, RecentListen{
-			TrackID:  r.TrackID,
-			Title:    tr.Title,
-			Artist:   artistByID[artistID],
-			PlayedAt: r.PlayedAt,
+	for _, c := range shown {
+		t := tracks[c.TrackID]
+		out.TopTracks = append(out.TopTracks, TrackListenStat{
+			TrackID: c.TrackID, Title: t.Title, Artist: title(t, "artist"), Album: title(t, "album"),
+			Plays: c.Plays, Seconds: c.Seconds, LastPlayed: c.LastPlayed,
 		})
+	}
+	for id, plays := range byArtist {
+		if name := titles[id]; name != "" {
+			out.TopArtists = append(out.TopArtists, ArtistListenStat{ArtistID: id.String(), Name: name, Plays: plays})
+		}
+	}
+	slices.SortFunc(out.TopArtists, func(a, b ArtistListenStat) int {
+		return cmp.Or(cmp.Compare(b.Plays, a.Plays), cmp.Compare(a.Name, b.Name))
+	})
+	out.TopArtists = out.TopArtists[:min(len(out.TopArtists), topArtists)]
+	for _, l := range recent {
+		t := tracks[l.TrackID]
+		out.Recent = append(out.Recent, RecentListen{TrackID: l.TrackID, Title: t.Title, Artist: title(t, "artist"), PlayedAt: l.PlayedAt})
 	}
 	return out, nil
 }
+
+const (
+	topTracks   = 20
+	topArtists  = 15
+	recentShown = 20
+)

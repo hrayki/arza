@@ -12,6 +12,7 @@ import (
 
 type TrackListenCount struct {
 	TrackID    uuid.UUID
+	ArtistID   *uuid.UUID
 	Plays      int
 	Seconds    float64
 	LastPlayed time.Time
@@ -20,7 +21,6 @@ type TrackListenCount struct {
 type RecentListenRow struct {
 	TrackID  uuid.UUID
 	PlayedAt time.Time
-	Duration float64
 }
 
 func (q *Tx) InsertListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
@@ -32,84 +32,48 @@ func (q *Tx) InsertListen(ctx context.Context, trackID uuid.UUID, durationS floa
 	}
 	_, err := q.db.ExecContext(ctx,
 		`INSERT INTO music_listens (id, track_id, played_at, duration_s) VALUES (?, ?, ?, ?)`,
-		domain.NewID().String(), trackID.String(), formatTime(time.Now()), durationS)
+		domain.NewID().String(), trackID.String(), domain.Timestamp(time.Now()), durationS)
 	return err
 }
 
-func (q *Queries) MusicListenCounts(ctx context.Context, since *time.Time) ([]TrackListenCount, error) {
-	query := `SELECT ml.track_id, COUNT(*), COALESCE(SUM(ml.duration_s), 0), MAX(ml.played_at)
-		FROM music_listens ml
-		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL
-		WHERE ` + q.sees("e")
-	var args []any
-	if since != nil {
-		query += ` AND ml.played_at >= ?`
-		args = append(args, formatTime(*since))
-	}
-	query += ` GROUP BY ml.track_id ORDER BY COUNT(*) DESC, MAX(ml.played_at) DESC`
-	rows, err := q.db.QueryContext(ctx, query, args...)
+func (q *Queries) MusicListenCounts(ctx context.Context, since time.Time) ([]TrackListenCount, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT l.track_id, json_extract(e.properties, '$.artist'), l.plays, l.seconds, l.latest
+		FROM (SELECT track_id, COUNT(*) AS plays, SUM(duration_s) AS seconds, MAX(played_at) AS latest FROM music_listens WHERE played_at >= ? GROUP BY track_id) l
+		JOIN entities e ON e.id = l.track_id WHERE e.deleted_at IS NULL AND `+q.sees("e")+` ORDER BY l.plays DESC, l.latest DESC`, domain.Timestamp(since))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []TrackListenCount{}
 	for rows.Next() {
-		var idStr, lastStr string
-		var plays int
-		var secs float64
-		if err := rows.Scan(&idStr, &plays, &secs, &lastStr); err != nil {
+		var c TrackListenCount
+		var latest string
+		var artist sql.NullString
+		if err := rows.Scan(&c.TrackID, &artist, &c.Plays, &c.Seconds, &latest); err != nil {
 			return nil, err
 		}
-		tid, err := uuid.Parse(idStr)
-		if err != nil {
-			continue
-		}
-		out = append(out, TrackListenCount{
-			TrackID:    tid,
-			Plays:      plays,
-			Seconds:    secs,
-			LastPlayed: parseTime(lastStr),
-		})
+		c.ArtistID, c.LastPlayed = parseOptID(artist), parseTime(latest)
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }
 
-func (q *Queries) RecentListens(ctx context.Context, since *time.Time, limit int) ([]RecentListenRow, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	query := `SELECT ml.track_id, ml.played_at, ml.duration_s
-		FROM music_listens ml
-		JOIN entities e ON e.id = ml.track_id AND e.deleted_at IS NULL
-		WHERE ` + q.sees("e")
-	var args []any
-	if since != nil {
-		query += ` AND ml.played_at >= ?`
-		args = append(args, formatTime(*since))
-	}
-	query += ` ORDER BY ml.played_at DESC LIMIT ?`
-	args = append(args, limit)
-	rows, err := q.db.QueryContext(ctx, query, args...)
+func (q *Queries) RecentListens(ctx context.Context, since time.Time, limit int) ([]RecentListenRow, error) {
+	rows, err := q.db.QueryContext(ctx, `SELECT l.track_id, l.played_at FROM music_listens l JOIN entities e ON e.id = l.track_id
+		WHERE l.played_at >= ? AND e.deleted_at IS NULL AND `+q.sees("e")+` ORDER BY l.played_at DESC LIMIT ?`, domain.Timestamp(since), limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []RecentListenRow{}
 	for rows.Next() {
-		var idStr, playedStr string
-		var dur sql.NullFloat64
-		if err := rows.Scan(&idStr, &playedStr, &dur); err != nil {
+		var l RecentListenRow
+		var played string
+		if err := rows.Scan(&l.TrackID, &played); err != nil {
 			return nil, err
 		}
-		tid, err := uuid.Parse(idStr)
-		if err != nil {
-			continue
-		}
-		out = append(out, RecentListenRow{
-			TrackID:  tid,
-			PlayedAt: parseTime(playedStr),
-			Duration: dur.Float64,
-		})
+		l.PlayedAt = parseTime(played)
+		out = append(out, l)
 	}
 	return out, rows.Err()
 }

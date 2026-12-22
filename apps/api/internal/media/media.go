@@ -11,11 +11,12 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"io/fs"
+	"iter"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -32,21 +33,28 @@ var ErrStorage = errors.New("media storage")
 
 type Store interface {
 	Put(ctx context.Context, key string, data []byte, contentType string) error
-
 	PutStream(ctx context.Context, key string, r io.Reader, contentType string) error
 	Get(ctx context.Context, key string) (io.ReadCloser, int64, error)
 	Has(ctx context.Context, key string) (bool, error)
-
-	List(ctx context.Context, prefix string) ([]string, error)
-	Move(ctx context.Context, from, to string) error
+	List(ctx context.Context, prefix string) iter.Seq2[Stored, error]
 	Delete(ctx context.Context, key string) error
-
 	Open(ctx context.Context, key string) (Reader, error)
 
 	StartParts(ctx context.Context, key, contentType string) (string, error)
-	PutPart(ctx context.Context, key, upload string, n int, r io.Reader, size int64, last bool) (string, error)
+	PutPart(ctx context.Context, key, upload string, n int, r io.Reader, size int64) (string, error)
 	FinishParts(ctx context.Context, key, upload string, parts []string) error
 	AbortParts(ctx context.Context, key, upload string) error
+	Unfinished(ctx context.Context) ([]Unfinished, error)
+}
+
+type Stored struct {
+	Key     string
+	Changed time.Time
+}
+
+type Unfinished struct {
+	Key, Upload string
+	Started     time.Time
 }
 
 type Reader interface {
@@ -69,18 +77,37 @@ func createPrivate(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 }
 
-func (d Dir) Put(_ context.Context, key string, data []byte, _ string) error {
-	path, err := d.at(key)
+const Partial = ".tmp"
+
+func whole(path string, fill func(io.Writer) error) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "*"+Partial)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	err = errors.Join(fill(f), f.Sync(), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		return errors.Join(err, os.Remove(f.Name()))
+	}
+	return syncDir(dir)
+}
+
+func syncDir(dir string) error {
+	f, err := os.Open(dir)
+	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(path+".tmp", path)
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func (d Dir) Put(ctx context.Context, key string, data []byte, contentType string) error {
+	return d.PutStream(ctx, key, bytes.NewReader(data), contentType)
 }
 
 func (d Dir) PutStream(_ context.Context, key string, r io.Reader, _ string) error {
@@ -88,23 +115,10 @@ func (d Dir) PutStream(_ context.Context, key string, r io.Reader, _ string) err
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	return whole(path, func(w io.Writer) error {
+		_, err := io.Copy(w, r)
 		return err
-	}
-	f, err := createPrivate(path + ".tmp")
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, r); err != nil {
-		f.Close()
-		os.Remove(path + ".tmp")
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(path + ".tmp")
-		return err
-	}
-	return os.Rename(path+".tmp", path)
+	})
 }
 
 func (d Dir) Get(_ context.Context, key string) (io.ReadCloser, int64, error) {
@@ -139,41 +153,41 @@ func (d Dir) Has(_ context.Context, key string) (bool, error) {
 	return err == nil, err
 }
 
-func (d Dir) List(_ context.Context, prefix string) ([]string, error) {
-	var keys []string
-	root := string(d)
-	start := root
-	if prefix != "" {
-		var err error
-		if start, err = d.at(prefix); err != nil {
-			return nil, err
-		}
-	}
-	err := filepath.WalkDir(start, func(path string, e os.DirEntry, err error) error {
-		if err != nil || e.IsDir() || strings.HasSuffix(path, ".tmp") {
+func (d Dir) List(_ context.Context, prefix string) iter.Seq2[Stored, error] {
+	return func(yield func(Stored, error) bool) {
+		err := filepath.WalkDir(string(d), func(path string, e fs.DirEntry, err error) error {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if e.IsDir() {
+				if e.Name() == partsFolder {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			rel, err := filepath.Rel(string(d), path)
+			if err != nil {
+				return err
+			}
+			info, err := e.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if key := filepath.ToSlash(rel); strings.HasPrefix(key, prefix) && !yield(Stored{key, info.ModTime()}, nil) {
+				return filepath.SkipAll
+			}
 			return nil
+		})
+		if err != nil {
+			yield(Stored{}, err)
 		}
-		rel, _ := filepath.Rel(root, path)
-		keys = append(keys, filepath.ToSlash(rel))
-		return nil
-	})
-	sort.Strings(keys)
-	return keys, err
-}
-
-func (d Dir) Move(_ context.Context, from, to string) error {
-	src, err := d.at(from)
-	if err != nil {
-		return err
 	}
-	dst, err := d.at(to)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
-	}
-	return os.Rename(src, dst)
 }
 
 func (d Dir) Delete(_ context.Context, key string) error {
@@ -181,11 +195,13 @@ func (d Dir) Delete(_ context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	err = os.Remove(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
-	return err
+	if dir := filepath.Dir(path); dir != string(d) {
+		os.Remove(dir)
+	}
+	return nil
 }
 
 type dirFile struct {
@@ -216,8 +232,10 @@ func (d Dir) Open(_ context.Context, key string) (Reader, error) {
 	return dirFile{f, st}, nil
 }
 
+const partsFolder = ".uploads"
+
 func (d Dir) partsDir(upload string) string {
-	return filepath.Join(string(d), ".uploads", filepath.Base(upload))
+	return filepath.Join(string(d), partsFolder, filepath.Base(upload))
 }
 
 func (d Dir) StartParts(_ context.Context, _, _ string) (string, error) {
@@ -227,63 +245,61 @@ func (d Dir) StartParts(_ context.Context, _, _ string) (string, error) {
 	return id, os.MkdirAll(d.partsDir(id), 0o700)
 }
 
-func (d Dir) PutPart(_ context.Context, _, upload string, n int, r io.Reader, size int64, _ bool) (string, error) {
-	path := filepath.Join(d.partsDir(upload), fmt.Sprint(n))
-	f, err := createPrivate(path + ".tmp")
-	if err != nil {
-		return "", err
-	}
+func (d Dir) PutPart(_ context.Context, _, upload string, n int, r io.Reader, size int64) (string, error) {
 	h := sha256.New()
-	written, err := io.Copy(io.MultiWriter(f, h), r)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil && written != size {
-		err = fmt.Errorf("%w: part %d has %d bytes, expected %d", ErrStorage, n, written, size)
-	}
-	if err != nil {
-		os.Remove(path + ".tmp")
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), os.Rename(path+".tmp", path)
+	err := whole(filepath.Join(d.partsDir(upload), fmt.Sprint(n)), func(w io.Writer) error {
+		written, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(r, size))
+		if err == nil && written != size {
+			err = fmt.Errorf("%w: part %d has %d bytes, expected %d", ErrStorage, n, written, size)
+		}
+		return err
+	})
+	return hex.EncodeToString(h.Sum(nil)), err
 }
 
 func (d Dir) FinishParts(_ context.Context, key, upload string, parts []string) error {
-	dst, err := d.at(key)
+	path, err := d.at(key)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
-	}
-	out, err := createPrivate(dst + ".tmp")
+	return whole(path, func(w io.Writer) error {
+		for i := range parts {
+			if err := appendTo(w, filepath.Join(d.partsDir(upload), fmt.Sprint(i+1))); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func appendTo(w io.Writer, path string) error {
+	in, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	for i := range parts {
-		in, err := os.Open(filepath.Join(d.partsDir(upload), fmt.Sprint(i+1)))
-		if err == nil {
-			_, err = io.Copy(out, in)
-			in.Close()
-		}
-		if err != nil {
-			out.Close()
-			os.Remove(dst + ".tmp")
-			return err
-		}
-	}
-	if err := out.Close(); err != nil {
-		os.Remove(dst + ".tmp")
-		return err
-	}
-	if err := os.Rename(dst+".tmp", dst); err != nil {
-		return err
-	}
-	return os.RemoveAll(d.partsDir(upload))
+	defer in.Close()
+	_, err = io.Copy(w, in)
+	return err
 }
 
 func (d Dir) AbortParts(_ context.Context, _, upload string) error {
 	return os.RemoveAll(d.partsDir(upload))
+}
+
+func (d Dir) Unfinished(_ context.Context) ([]Unfinished, error) {
+	entries, err := os.ReadDir(filepath.Join(string(d), partsFolder))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	var out []Unfinished
+	for _, e := range entries {
+		info, err := e.Info()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Unfinished{Upload: e.Name(), Started: info.ModTime()})
+	}
+	return out, nil
 }
 
 var Sizes = map[string]int{"s": 342, "l": 780}

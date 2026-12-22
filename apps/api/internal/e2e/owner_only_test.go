@@ -31,7 +31,7 @@ var serviceMethods = map[caller]string{
 	theOwner: `AuthorizeOAuth ChangePassword CheckUpdate CreateAPIToken DisableTOTP EnableTOTP Events ExportReadableZip ExportZip ImportZip ListAPITokens ListOAuthGrants
 		ListSessions OAuthClientName RegisterPushDevice RevokeAPIToken RevokeOAuthGrant RevokeOtherSessions RevokeSession SetupTOTP TriggerUpdate UnregisterPushDevice`,
 	theConsole: `CountItems CreateAPITokenCLI CreatePasswordResetLink CreateSetupInvite EnsureDevAccount RunMaintenance Snapshot`,
-	readers: `CheckUpdateForAI Connections EntityLinks EntitySeries FileDownloadLink FileVariant GetArticleCopy GetEntity GetSeries GetSettings InspectFile ListActivity ListBookEditions ListEntities
+	readers: `CheckUpdateForAI Connections CountShows EntityLinks EntitySeries FileDownloadLink FileVariant FoldersIn GetArticleCopy GetEntity GetSeries GetSettings InspectFile ListActivity ListBookEditions ListEntities
 		ListNotifications ListPhotoDuplicates ListPhotos ListRelations ListSchedule ListSeries ListTrash MusicStats PhotosOnThisDay PinnedNotes ReadFileTable ReadFileText RenderPDFPages Rows
 		Search SearchCatalog ShowProgress SignOut TitlesInLibrary UpNext`,
 	writers: `AbortUpload AddCatalogTitle AddTitle AddTitleWith ApplyUpdate ChangeSeries CompleteTask CreateEntity CreateFileFromContent DeleteEntity

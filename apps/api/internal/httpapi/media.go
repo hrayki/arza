@@ -61,6 +61,7 @@ func (s *Server) registerMedia() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "mediaUpNext", Method: http.MethodGet, Path: "/api/v1/media/up-next"}, read(s, s.svc.UpNext))
+	huma.Register(s.api, huma.Operation{OperationID: "countShows", Method: http.MethodGet, Path: "/api/v1/media/progress"}, read(s, s.svc.CountShows))
 	huma.Register(s.api, huma.Operation{OperationID: "showProgress", Method: http.MethodGet, Path: "/api/v1/media/{id}/progress"}, readOne(s, s.svc.ShowProgress))
 
 	huma.Register(s.api, huma.Operation{OperationID: "getArticleCopy", Method: http.MethodGet, Path: "/api/v1/articles/{id}/copy"},

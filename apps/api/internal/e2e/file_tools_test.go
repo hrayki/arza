@@ -18,7 +18,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/config"
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
-	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
 func fileBytes(t *testing.T, svc *service.Service, id uuid.UUID) string {
@@ -208,7 +207,7 @@ func TestTheOwnerSeesEveryAddressAnAIChose(t *testing.T) {
 	if got := fetched(aiCtx("Another AI")); got != nil {
 		t.Errorf("an AI client reads which addresses were fetched: %v", got)
 	}
-	articles, err := o.svc.ListEntities(userCtx("dev"), store.ListFilter{Types: []string{"article"}})
+	articles, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []string{"article"}})
 	if err != nil || len(articles) != 1 {
 		t.Errorf("one article added with two tracking links is kept %d times: %v", len(articles), err)
 	}
@@ -218,7 +217,7 @@ func TestAFileIsMadeAndLinkedOrNotMade(t *testing.T) {
 	o, cookies := newOwnerServer(t)
 	ai := o.mcp(o.token(cookies, "write"))
 	count := func() int {
-		files, err := o.svc.ListEntities(userCtx("dev"), store.ListFilter{Types: []string{"file"}})
+		files, err := o.svc.ListEntities(userCtx("dev"), domain.ListFilter{Types: []string{"file"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -357,7 +356,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 	if code := put(up, "again\n"); code != http.StatusGone {
 		t.Fatalf("an upload link worked twice: %d", code)
 	}
-	kids, err := o.svc.ListEntities(owner, store.ListFilter{ParentID: &folder.ID})
+	kids, err := o.svc.ListEntities(owner, domain.ListFilter{ParentID: &folder.ID})
 	if err != nil {
 		t.Fatal(err)
 	}

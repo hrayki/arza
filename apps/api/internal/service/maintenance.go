@@ -3,12 +3,13 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/hrayki/arza/apps/api/internal/media"
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service/access"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
@@ -43,85 +44,134 @@ func (s *Service) RunMaintenance(ctx context.Context, now time.Time) error {
 		s.purgeTrash(ctx, now.Add(-TrashRetention)),
 		s.purgeUploads(ctx, now),
 		s.library.Server(ctx, func(tx *store.Admin) error { return tx.PurgeExpiredAccess(ctx, now) }),
+		s.repairSearch(ctx),
+		s.blobs.sweep(ctx, now),
 	)
 }
 
 func (s *Service) purgeTrash(ctx context.Context, cutoff time.Time) error {
 	for {
-		var batch []store.TrashedEntity
+		var gone []domain.Entity
 		if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
-			if batch, err = tx.TrashedBefore(ctx, cutoff, purgeBatch); err != nil {
+			if gone, err = tx.TrashedBefore(ctx, cutoff, purgeBatch); err != nil {
 				return err
 			}
-			ids := make([]uuid.UUID, 0, len(batch))
-			for _, e := range batch {
+			ids := make([]uuid.UUID, 0, len(gone))
+			for _, e := range gone {
 				ids = append(ids, e.ID)
+			}
+			if err := rememberRemovedEpisodes(ctx, tx, gone); err != nil {
+				return err
 			}
 			return tx.Purge(ctx, ids)
 		}); err != nil {
 			return err
 		}
-		for _, k := range blobKeys(batch) {
-			if err := s.dropBlob(ctx, k); err != nil {
-				s.log.Warn("delete purged file", "key", k, "err", err)
-			}
+		var keys []string
+		for _, e := range gone {
+			keys = append(keys, blobKeys(e)...)
 		}
-		if len(batch) < purgeBatch {
+		s.blobs.discard(ctx, keys...)
+		if len(gone) < purgeBatch {
 			return nil
 		}
 	}
 }
 
-func blobKeys(batch []store.TrashedEntity) []string {
+func rememberRemovedEpisodes(ctx context.Context, tx *store.Admin, gone []domain.Entity) error {
+	removed := map[uuid.UUID][]any{}
+	for _, e := range gone {
+		if key := metaString(e.Metadata, "provider_id"); e.Type == "episode" && e.ParentID != nil && key != "" {
+			removed[*e.ParentID] = append(removed[*e.ParentID], key)
+		}
+	}
+	for parent, keys := range removed {
+		err := tx.ChangeMetadata(ctx, parent, func(md map[string]any) error {
+			known, _ := md[store.RemovedEpisodes].([]any)
+			md[store.RemovedEpisodes] = append(known, keys...)
+			return nil
+		})
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+func blobKeys(e domain.Entity) []string {
+	if e.Type != "file" {
+		return nil
+	}
+	versions, _ := e.Metadata["versions"].([]any)
 	var keys []string
-	for _, e := range batch {
-		if e.Type != "file" {
-			continue
-		}
-		for _, field := range []string{"key", "thumb", "preview"} {
-			if k, ok := e.Metadata[field].(string); ok && importedFileKey.MatchString(k) {
-				keys = append(keys, k)
-			}
-		}
-		versions, _ := keepVersions(e.Metadata["versions"])
-		for _, k := range versions {
-			if importedFileKey.MatchString(k) && strings.HasPrefix(k, "files/"+e.ID.String()+"/") {
-				keys = append(keys, k)
-			}
+	for _, v := range append(slices.Clone(versions), e.Metadata["key"], e.Metadata["thumb"], e.Metadata["preview"]) {
+		if k, ok := v.(string); ok && ownBlob(e.ID, k) {
+			keys = append(keys, k)
 		}
 	}
 	return keys
 }
 
-func (s *Service) dropBlob(ctx context.Context, key string) error {
-	used := false
-	if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
-		used, err = tx.BlobInUse(ctx, key)
-		return err
-	}); err != nil || used {
-		return err
-	}
-	if err := s.storage.Files().Delete(ctx, key); err != nil && !errors.Is(err, media.ErrNotFound) {
-		return err
-	}
-	return nil
+func ownBlob(id uuid.UUID, key string) bool {
+	return fileBlobKey.MatchString(key) && strings.HasPrefix(key, "files/"+id.String()+"/")
 }
 
 func (s *Service) purgeUploads(ctx context.Context, now time.Time) error {
-	var uploads []store.Upload
+	var expired []domain.Upload
 	if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
-		uploads, err = tx.ExpiredUploads(ctx, now)
+		expired, err = tx.ExpiredUploads(ctx, now)
 		return err
 	}); err != nil {
 		return err
 	}
-	for _, u := range uploads {
-		if err := s.storage.Files().AbortParts(ctx, u.Key, u.StoreUpload); err != nil {
-			s.log.Warn("abort expired upload", "id", u.ID, "err", err)
-		}
-		if err := s.library.Server(ctx, func(tx *store.Admin) error { return tx.DeleteUpload(ctx, u.ID) }); err != nil {
+	for _, u := range expired {
+		if err := s.purgeUpload(ctx, u, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Service) purgeUpload(ctx context.Context, u domain.Upload, now time.Time) error {
+	release, err := s.oneFile.take(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	defer release()
+	expired := false
+	if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
+		expired, err = tx.PurgeUpload(ctx, u.ID, now)
+		return err
+	}); err != nil || !expired {
+		return err
+	}
+	s.dropParts(ctx, &u)
+	s.blobs.discard(ctx, u.Key)
+	return nil
+}
+
+const searchBatch = 200
+
+func (s *Service) repairSearch(ctx context.Context) error {
+	wrong := 0
+	for last := uuid.Nil; ; {
+		var repaired int
+		if err := s.library.Server(ctx, func(tx *store.Admin) (err error) {
+			last, repaired, err = tx.RepairSearch(ctx, last, searchBatch)
+			return err
+		}); err != nil {
+			return err
+		}
+		wrong += repaired
+		if last == uuid.Nil {
+			break
+		}
+	}
+	return s.library.Server(ctx, func(tx *store.Admin) error {
+		stray, err := tx.DropStraySearchRows(ctx)
+		if wrong+stray > 0 {
+			s.log.Warn("the search index didn't match the library and was repaired", "items", wrong, "stray", stray)
+		}
+		return err
+	})
 }

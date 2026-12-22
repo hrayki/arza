@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { useEffect, useRef } from "react"
 import { api, unwrap, type EntitySummary } from "@/api/client"
@@ -34,7 +34,6 @@ export const libraryKeys = {
   all: ["library"] as const,
   list: (kind: MediaKind) => ["library", "list", kind] as const,
   episodes: (id: string) => ["library", "episodes", id] as const,
-  allEpisodes: ["library", "episodes"] as const,
   upNext: ["library", "up-next"] as const,
 }
 
@@ -76,40 +75,26 @@ function progressOf(episodes: EpisodeItem[], on: string) {
   }
 }
 
-function fetchEpisodes(qc: QueryClient) {
-  return qc.fetchQuery({
-    queryKey: libraryKeys.allEpisodes,
-    queryFn: async () => (await listAll("episode")).map(toEpisode),
-    staleTime: 5_000,
-  })
-}
-
-function byShow(episodes: EpisodeItem[]) {
-  const map = new Map<string, EpisodeItem[]>()
-  for (const e of episodes) if (e.parent_id) map.set(e.parent_id, [...(map.get(e.parent_id) ?? []), e])
-  return map
-}
-
-function libraryList(qc: QueryClient, kind: MediaKind) {
+function libraryList(kind: MediaKind) {
   return {
     queryKey: libraryKeys.list(kind),
     queryFn: async (): Promise<LibraryItem[]> => {
-      const [items, episodes] = await Promise.all([listAll(kind), kind === "show" ? fetchEpisodes(qc) : Promise.resolve([])])
-      const shows = byShow(episodes)
-      const on = today()
+      const [items, shows] = await Promise.all([listAll(kind), kind === "show" ? unwrap(api.GET("/api/v1/media/progress")) : null])
+      const counts = new Map(shows?.map((s) => [s.id, s]))
       return items
-        .map((it) => {
-          const p = progressOf(shows.get(it.id) ?? [], on)
-          return { ...it, created_at: createdAt(it.id), episodes_aired: p.aired, episodes_watched: p.watched }
-        })
+        .map((it) => ({
+          ...it,
+          created_at: createdAt(it.id),
+          episodes_aired: counts.get(it.id)?.aired ?? 0,
+          episodes_watched: counts.get(it.id)?.watched ?? 0,
+        }))
         .sort((a, b) => b.created_at.localeCompare(a.created_at))
     },
   }
 }
 
 export function useLibrary(kind: MediaKind) {
-  const qc = useQueryClient()
-  return useQuery(libraryList(qc, kind))
+  return useQuery(libraryList(kind))
 }
 
 const combineLibraries = (results: { data?: LibraryItem[]; isLoading: boolean }[]) => ({
@@ -118,8 +103,7 @@ const combineLibraries = (results: { data?: LibraryItem[]; isLoading: boolean }[
 })
 
 export function useLibraries(kinds: readonly MediaKind[]) {
-  const qc = useQueryClient()
-  return useQueries({ queries: kinds.map((k) => libraryList(qc, k)), combine: combineLibraries })
+  return useQueries({ queries: kinds.map(libraryList), combine: combineLibraries })
 }
 
 export function useShowEpisodes(id: string, enabled = true) {

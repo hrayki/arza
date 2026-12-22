@@ -9,7 +9,7 @@ import { BackLink, BarButton, barButton, Page, TopBar } from "@/components/page"
 import { EntityLinksSection } from "@/components/entity-links"
 import { useFileFolders } from "./folders"
 import { Button } from "@/components/ui/button"
-import { fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText } from "./api"
+import { contentUrl, fileMeta, filesKey, fileUrl, formatDuration, formatSize, kindLabel, readText, thumbUrl } from "./api"
 import { KindIcon } from "./files-page"
 import { useDocumentTitle } from "@/lib/document-title"
 
@@ -115,9 +115,15 @@ export function FilePage() {
         {textOnly ? (
           <ExtractedText id={f.id} text={text} truncated={(fileMeta<number>(f, "size") ?? 0) > textPeek} />
         ) : kind === "audio" ? (
-          <Song id={f.id} tags={fileMeta<Record<string, string>>(f, "tags") ?? {}} hasCover={Boolean(fileMeta(f, "thumb"))} />
+          <Song
+            id={f.id}
+            version={f.version}
+            tags={fileMeta<Record<string, string>>(f, "tags") ?? {}}
+            hasCover={Boolean(fileMeta(f, "thumb"))}
+          />
         ) : (
           <Preview
+            version={f.version}
             id={f.id}
             kind={kind}
             mime={mime}
@@ -132,8 +138,22 @@ export function FilePage() {
   )
 }
 
-function Preview({ id, kind, mime, hasThumb, tall }: { id: string; kind: string; mime: string; hasThumb: boolean; tall: boolean }) {
-  const src = fileUrl(id)
+function Preview({
+  id,
+  version,
+  kind,
+  mime,
+  hasThumb,
+  tall,
+}: {
+  id: string
+  version: number
+  kind: string
+  mime: string
+  hasThumb: boolean
+  tall: boolean
+}) {
+  const src = contentUrl({ id, version })
   if (kind === "image" && tall && mime !== "image/heic" && mime !== "image/heif") {
     return (
       <div className="max-h-[75vh] overflow-y-auto rounded-xl border bg-muted">
@@ -145,7 +165,7 @@ function Preview({ id, kind, mime, hasThumb, tall }: { id: string; kind: string;
     return <img src={src} alt="" className="max-h-[75vh] w-full rounded-xl border bg-muted object-contain" />
   }
   if (kind === "image" && hasThumb) {
-    return <img src={fileUrl(id, "thumb")} alt="" className="max-h-[75vh] w-full rounded-xl border bg-muted object-contain" />
+    return <img src={thumbUrl({ id, version })} alt="" className="max-h-[75vh] w-full rounded-xl border bg-muted object-contain" />
   }
   if (kind === "pdf") {
     return <iframe src={src} title="PDF" className="h-[80vh] w-full rounded-xl border bg-muted" />
@@ -157,7 +177,7 @@ function Preview({ id, kind, mime, hasThumb, tall }: { id: string; kind: string;
     return <audio src={src} controls className="w-full" />
   }
   if (hasThumb) {
-    return <img src={fileUrl(id, "thumb")} alt="" className="max-h-[60vh] rounded-xl border" />
+    return <img src={thumbUrl({ id, version })} alt="" className="max-h-[60vh] rounded-xl border" />
   }
   return (
     <div className="flex h-40 items-center justify-center rounded-xl border bg-muted text-muted-foreground">
@@ -167,7 +187,7 @@ function Preview({ id, kind, mime, hasThumb, tall }: { id: string; kind: string;
 }
 
 /** A song: its cover and what its tags say, above the player. */
-function Song({ id, tags, hasCover }: { id: string; tags: Record<string, string>; hasCover: boolean }) {
+function Song({ id, version, tags, hasCover }: { id: string; version: number; tags: Record<string, string>; hasCover: boolean }) {
   const rows = [
     ["Artist", tags.artist || tags.album_artist],
     ["Album", tags.album],
@@ -179,7 +199,7 @@ function Song({ id, tags, hasCover }: { id: string; tags: Record<string, string>
     <div className="rounded-xl border p-4">
       <div className="flex gap-5 max-sm:flex-col">
         {hasCover ? (
-          <img src={fileUrl(id, "thumb")} alt="" className="size-40 shrink-0 rounded-xl object-cover shadow-sm" />
+          <img src={thumbUrl({ id, version })} alt="" className="size-40 shrink-0 rounded-xl object-cover shadow-sm" />
         ) : (
           <div className="flex size-40 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <KindIcon kind="audio" className="size-10 opacity-50" />
@@ -197,7 +217,7 @@ function Song({ id, tags, hasCover }: { id: string; tags: Record<string, string>
           </dl>
         </div>
       </div>
-      <audio src={fileUrl(id)} controls className="mt-4 w-full" />
+      <audio src={contentUrl({ id, version })} controls className="mt-4 w-full" />
     </div>
   )
 }

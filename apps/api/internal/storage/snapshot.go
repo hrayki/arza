@@ -38,13 +38,12 @@ func (m *Manager) snapshotsDir() string { return filepath.Join(m.dataDir, "snaps
 func (m *Manager) ListSnapshots(ctx context.Context) ([]string, error) {
 	var out []string
 	if m.Remote() {
-		keys, err := m.files.List(ctx, snapshotPrefix)
-		if err != nil {
-			return nil, err
-		}
-		for _, k := range keys {
-			if isSnapshot(k) {
-				out = append(out, k)
+		for blob, err := range m.files.List(ctx, snapshotPrefix) {
+			if err != nil {
+				return nil, err
+			}
+			if isSnapshot(blob.Key) {
+				out = append(out, blob.Key)
 			}
 		}
 	} else {

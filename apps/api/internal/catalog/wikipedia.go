@@ -528,7 +528,6 @@ func (w *Wikipedia) Fetch(ctx context.Context, kind Kind, id string) (*Title, er
 	t.Series.addTo(t.Extra)
 	if kind == KindMovie {
 		t.Runtime = e.minutes()
-		t.IMDbID = e.text("P345")
 		t.Genres = w.genres(ctx, e.items("P136"), " film")
 	} else {
 		t.Genres = w.genres(ctx, e.items("P136"), " game")

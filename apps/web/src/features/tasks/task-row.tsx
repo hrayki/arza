@@ -1,7 +1,8 @@
+import { parseISO } from "date-fns"
 import { Check, Repeat } from "lucide-react"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
-import { dueLabel, isDone, repeatLabel, tp, useCompleteTask, type TaskItem } from "./api"
+import { dueLabel, isDone, repeatLabel, tp, useCompleteTask, type TaskItem, ymd } from "./api"
 
 const ring: Record<string, string> = {
   high: "border-rubric hover:bg-rubric-soft",
@@ -15,7 +16,7 @@ export function TaskCheck({ task }: { task: Pick<TaskItem, "id" | "properties"> 
   const done = isDone(task)
   const toggle = () =>
     complete.mutate(
-      { id: task.id, done: !done },
+      { id: task.id, done: !done, due: typeof p.due_date === "string" ? p.due_date : undefined },
       {
         onSuccess: (e) => {
           if (done) return
@@ -81,7 +82,7 @@ export function TaskRow({
               {repeatLabel(p)}
             </span>
           )}
-          {done && typeof p.completed_at === "string" && <span>Done {dueLabel(p.completed_at.slice(0, 10))}</span>}
+          {done && typeof p.completed_at === "string" && <span>Done {dueLabel(ymd(parseISO(p.completed_at)))}</span>}
         </div>
       </div>
     </div>

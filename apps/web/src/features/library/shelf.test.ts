@@ -10,13 +10,14 @@ const book = (title: string, status: string, more: { year?: number; added?: stri
   properties: { status },
   metadata: more.year ? { year: more.year } : {},
   updated_at: "2026-01-01T00:00:00Z",
+  version: 1,
   created_at: more.added ?? "2026-01-01T00:00:00Z",
   episodes_aired: 0,
   episodes_watched: 0,
 })
 
 const series = (title: string, items: LibraryItem[], more: { collapse?: boolean; labels?: string[] } = {}): SeriesView => ({
-  series: { id: title, type: "series", title, properties: {}, updated_at: "2026-01-01T00:00:00Z" },
+  series: { id: title, type: "series", title, properties: {}, updated_at: "2026-01-01T00:00:00Z", version: 1 },
   kind: "book",
   collapse: more.collapse ?? true,
   items: items.map((item, i) => ({ item, position: i + 1, label: more.labels?.[i] })),

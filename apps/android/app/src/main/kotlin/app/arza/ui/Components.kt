@@ -408,6 +408,11 @@ fun formatBytes(bytes: Long): String =
         else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
     }
 
+fun localDay(iso: String): String = runCatching {
+    OffsetDateTime.parse(iso).atZoneSameInstant(ZoneId.systemDefault()).toLocalDate().toString()
+}
+    .getOrDefault(iso.take(10))
+
 fun formatShortDate(iso: String): String {
     if (iso.isBlank()) return ""
     runCatching {
