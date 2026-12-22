@@ -1,7 +1,6 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +29,7 @@ func add[In any](s *mcp.Server, svc *service.Service, tool *mcp.Tool, do func(ct
 		if !ok {
 			r.data = out
 		}
-		res, err := encoded(r)
+		res, err := encoded(tool, r)
 		if err == nil && r.viewData != nil && rendersApps(req) {
 			res.Meta, err = r.viewData()
 		}
@@ -56,28 +55,51 @@ func plain(ctx context.Context, svc *service.Service, tool string, err error) er
 	return errors.New(text)
 }
 
-func encoded(r reply) (*mcp.CallToolResult, error) {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(r.data); err != nil {
+func encoded(tool *mcp.Tool, r reply) (*mcp.CallToolResult, error) {
+	raw, err := compact(r.data)
+	if err != nil {
 		return nil, err
 	}
-	res := &mcp.CallToolResult{IsError: r.failed, Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSuffix(b.Bytes(), []byte("\n")))}}}
+	if most := roomFor(tool); len(raw) > most {
+		if tool.Annotations.ReadOnlyHint {
+			return nil, domain.Invalid("", "the answer is %d KB, and %d KB is the most this tool gives at once; ask for less", len(raw)/1000, most/1000)
+		}
+		raw = json.RawMessage(`{"done":true,"note":"The change was made. What it made is too long to list here, so look it up with a tool that reads."}`)
+	}
+	res := &mcp.CallToolResult{IsError: r.failed, Content: []mcp.Content{&mcp.TextContent{Text: string(raw)}}}
 	for _, img := range r.jpegs {
 		res.Content = append(res.Content, &mcp.ImageContent{Data: img, MIMEType: "image/jpeg"})
 	}
 	return res, nil
 }
 
-func eachOf[T any](items []T, do func(T) (result any, failed bool)) reply {
-	out, failed := make([]any, 0, len(items)), 0
+func roomFor(tool *mcp.Tool) int {
+	if appOnly(tool) {
+		return maxForView
+	}
+	return maxAnswer
+}
+
+type batch struct {
+	Items  []json.RawMessage `json:"items"`
+	Failed int               `json:"failed,omitempty"`
+}
+
+func eachOf[T any](items []T, most int, do func(T) (result any, failed bool)) (any, error) {
+	if len(items) > most {
+		return nil, domain.Invalid("items", "at most %d at once, and this has %d; nothing was changed", most, len(items))
+	}
+	out := batch{Items: make([]json.RawMessage, 0, len(items))}
 	for _, it := range items {
 		res, bad := do(it)
 		if bad {
-			failed++
+			out.Failed++
 		}
-		out = append(out, res)
+		row, err := shortened(res, (maxAnswer-envelope)/len(items)-1)
+		if err != nil {
+			return nil, err
+		}
+		out.Items = append(out.Items, row)
 	}
-	return reply{data: out, failed: failed == len(items)}
+	return reply{data: out, failed: out.Failed == len(items)}, nil
 }

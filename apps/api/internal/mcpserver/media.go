@@ -14,12 +14,12 @@ import (
 
 func registerMedia(s *mcp.Server, svc *service.Service) {
 	type catalogSearchIn struct {
-		Kind  string `json:"kind" jsonschema:"Catalog kind: movie, show, book, game, or podcast"`
-		Query string `json:"query" jsonschema:"Search query"`
+		Kind  string `json:"kind" jsonschema:"movie, show, book, game or podcast"`
+		Query string `json:"query"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "search_catalog",
-		Description: "Search open media catalogs (Open Library, Wikipedia/Wikidata for movies and games, TVmaze, Apple Podcasts) before adding a title. Articles have no catalog: add one with add_title and its URL.",
+		Description: "Find a movie, show, book, game or podcast in open catalogs, to add with add_title. Articles have no catalog: add one by its URL.",
 		Annotations: readsOutside,
 		Meta:        showsUI(pickerURI),
 	}, func(ctx context.Context, in catalogSearchIn) (any, error) {
@@ -30,27 +30,34 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		return reply{data: res, viewData: func() (mcp.Meta, error) { return pickerMeta(ctx, svc, res) }}, nil
+		found, err := listed(res, 0, false, "")
+		if err != nil {
+			return nil, err
+		}
+		if len(found.Items) < len(res) {
+			found.NextOffset, found.Note = 0, "Not every match fits here; search for more exact words to see fewer."
+		}
+		return reply{data: found, viewData: func() (mcp.Meta, error) { return pickerMeta(ctx, svc, res) }}, nil
 	})
 
 	type addEachIn struct {
 		Kind       string   `json:"kind"`
 		ProviderID string   `json:"provider_id"`
 		Status     string   `json:"status,omitempty"`
-		Title      string   `json:"title,omitempty" jsonschema:"Title to use instead of the catalog's"`
-		SeriesID   string   `json:"series_id,omitempty" jsonschema:"Series UUID to add it to, at position (default: the end) with label"`
+		Title      string   `json:"title,omitempty" jsonschema:"Instead of the catalog's title"`
+		SeriesID   string   `json:"series_id,omitempty" jsonschema:"Series to add it to, at the end unless position is given"`
 		Position   *float64 `json:"position,omitempty"`
 		Label      string   `json:"label,omitempty"`
 	}
 	type addTitleIn struct {
-		Kind       string      `json:"kind,omitempty" jsonschema:"Media kind: movie, show, book, game, podcast, or article"`
-		ProviderID string      `json:"provider_id,omitempty" jsonschema:"Catalog id from search_catalog (or article URL)"`
-		Status     string      `json:"status,omitempty" jsonschema:"Initial status: want, in_progress, done, or dropped"`
+		Kind       string      `json:"kind,omitempty" jsonschema:"movie, show, book, game, podcast or article"`
+		ProviderID string      `json:"provider_id,omitempty" jsonschema:"id from search_catalog, or an article's URL"`
+		Status     string      `json:"status,omitempty" jsonschema:"want (default), in_progress, done or dropped"`
 		Items      []addEachIn `json:"items,omitempty" jsonschema:"Instead of kind and provider_id: several titles; each succeeds or fails on its own"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "add_title",
-		Description: "Add a movie, show, book, game, podcast, or article from a catalog with automatic artwork, metadata, and episodes. A title in the trash is restored instead.",
+		Description: "Add a movie, show, book, game, podcast or article with its cover, details and episodes, or up to 25 at once. One that is in the trash is restored.",
 		Annotations: fetchesOnce,
 	}, func(ctx context.Context, in addTitleIn) (any, error) {
 		if len(in.Items) == 0 {
@@ -59,7 +66,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		if in.Kind != "" || in.ProviderID != "" || in.Status != "" {
 			return nil, domain.Invalid("items", "give each title its own kind, provider_id and status; nothing goes beside items")
 		}
-		return eachOf(in.Items, func(it addEachIn) (any, bool) {
+		return eachOf(in.Items, 25, func(it addEachIn) (any, bool) {
 			sid, err := domain.ParseOptionalID("series_id", it.SeriesID)
 			if err == nil {
 				var res *service.TitleResult
@@ -72,16 +79,16 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 			}
 			_, why := svc.Explain(ctx, "add_title", err)
 			return service.TitleResult{ProviderID: it.ProviderID, Error: why}, true
-		}), nil
+		})
 	})
 
 	type toggleEpIn struct {
-		ID   string `json:"id" jsonschema:"Episode UUID"`
-		Done bool   `json:"done" jsonschema:"Whether the episode has been watched or listened to"`
+		ID   string `json:"id"`
+		Done bool   `json:"done"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "toggle_episode",
-		Description: "Mark a TV show or podcast episode as done or not done.",
+		Description: "Mark a show or podcast episode as done or not done.",
 		Annotations: addsOnce,
 	}, func(ctx context.Context, in toggleEpIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -107,15 +114,23 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		Total   *int                  `json:"total,omitempty"`
 		Series  *service.UpNextSeries `json:"series,omitempty"`
 	}
+	type offsetIn struct {
+		Offset int `json:"offset,omitempty" jsonschema:"Entries to skip"`
+	}
 	add(s, svc, &mcp.Tool{
 		Name:        "up_next",
-		Description: "List what's next: the next episode of each active show and podcast, and the next title to start in each started series (in series order).",
+		Description: "List the next episode of each show and podcast in progress, and the next title of each started series.",
 		Annotations: reads,
-	}, func(ctx context.Context, _ struct{}) (any, error) {
+	}, func(ctx context.Context, in offsetIn) (any, error) {
+		offset, _, err := window(in.Offset, 0, 0, 0)
+		if err != nil {
+			return nil, err
+		}
 		res, err := svc.UpNext(ctx)
 		if err != nil {
 			return nil, err
 		}
+		res = after(res, offset)
 		items := make([]domain.EntitySummary, 0, len(res))
 		for _, u := range res {
 			items = append(items, u.Item)
@@ -134,12 +149,12 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 			}
 			out = append(out, r)
 		}
-		return out, nil
+		return listed(out, offset, false, "")
 	})
 
 	addByID(s, svc, &mcp.Tool{
 		Name:        "show_progress",
-		Description: "Get watched/total episode counts per season and the next episode for a TV show or podcast.",
+		Description: "Count watched and total episodes per season of a show or podcast, and get the next one.",
 		Annotations: reads,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		res, err := svc.ShowProgress(ctx, id)
@@ -156,7 +171,7 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 
 	addByID(s, svc, &mcp.Tool{
 		Name:        "refresh_media",
-		Description: "Fetch new episodes and updated air status for a TV show or podcast from its catalog source.",
+		Description: "Fetch new episodes and the air status of a show or podcast from its catalog.",
 		Annotations: fetchesOnce,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		res, err := svc.RefreshTitle(ctx, id, true)
@@ -166,25 +181,37 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		return res, nil
 	})
 
-	addByID(s, svc, &mcp.Tool{
+	type editionsIn struct {
+		ID     string `json:"id"`
+		Offset int    `json:"offset,omitempty" jsonschema:"Editions to skip"`
+	}
+	add(s, svc, &mcp.Tool{
 		Name:        "list_editions",
-		Description: "List available Open Library editions (covers, page counts, formats, ISBNs) for a book in your library.",
+		Description: "List a book's Open Library editions, with covers, pages, formats and ISBNs.",
 		Annotations: readsOutside,
-	}, func(ctx context.Context, id uuid.UUID) (any, error) {
+	}, func(ctx context.Context, in editionsIn) (any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, err
+		}
+		offset, _, err := window(in.Offset, 0, 0, 0)
+		if err != nil {
+			return nil, err
+		}
 		res, err := svc.ListBookEditions(ctx, id)
 		if err != nil {
 			return nil, err
 		}
-		return res, nil
+		return listed(after(res, offset), offset, false, "")
 	})
 
 	type setEditionIn struct {
 		ID        string `json:"id" jsonschema:"Book UUID"`
-		EditionID string `json:"edition_id" jsonschema:"Open Library edition id (e.g. OL12345M) from list_editions"`
+		EditionID string `json:"edition_id" jsonschema:"From list_editions, e.g. OL12345M"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "set_edition",
-		Description: "Apply an Open Library edition to a book, updating its title, year, cover, page count, ISBN, and edition_id.",
+		Description: "Set a book's edition, which replaces its title, year, cover, page count and ISBN.",
 		Annotations: replacesFromOutside,
 	}, func(ctx context.Context, in setEditionIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)

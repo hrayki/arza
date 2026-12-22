@@ -2,6 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -12,10 +15,10 @@ import (
 
 func registerFiles(s *mcp.Server, svc *service.Service) {
 	type readFileIn struct {
-		ID     string `json:"id" jsonschema:"File UUID"`
-		Offset int    `json:"offset,omitempty" jsonschema:"Byte offset (default 0)"`
-		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes to return (default 20000, max 30000)"`
-		Rows   string `json:"rows,omitempty" jsonschema:"For a CSV or TSV file: data rows to return as a table, e.g. '1-100' (at most 500)"`
+		ID     string `json:"id"`
+		Offset int    `json:"offset,omitempty" jsonschema:"next_offset from the last answer, to read on"`
+		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes (default 20000)"`
+		Rows   string `json:"rows,omitempty" jsonschema:"For CSV and TSV: rows to get, e.g. 1-100 (at most 500)"`
 	}
 	type filePage struct {
 		*service.FileTextPage
@@ -23,7 +26,7 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "read_file",
-		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks, or rows of a CSV or TSV file.",
+		Description: "Read the text of a stored document (PDF, DOCX, EPUB or plain text) in parts, or rows of a CSV or TSV file.",
 		Annotations: reads,
 	}, func(ctx context.Context, in readFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -38,36 +41,43 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 			if err != nil {
 				return nil, err
 			}
-			return table, nil
+			return tablePage(table)
 		}
 		page, err := svc.ReadFileText(ctx, id, in.Offset, in.Limit)
 		if err != nil {
 			return nil, err
 		}
+		part, end := textFrom(page.Text, 0, maxAnswer-envelope)
+		if end < len(page.Text) {
+			page.NextOffset = page.Offset + end
+		}
+		page.Text = part
 		out := filePage{FileTextPage: page}
 		switch {
+		case page.NextOffset > 0:
+			out.Note = fmt.Sprintf("Cut here, at %d of %d bytes: call again with offset %d for the rest.", page.NextOffset, page.Total, page.NextOffset)
 		case page.Total == 0:
 			out.Note = "No text could be read from this file. Look at a scanned PDF with pdf_render_pages, or at anything else with inspect_file."
-		case page.Clipped && page.NextOffset == 0:
+		case page.Clipped:
 			out.Note = "This may not be the end: only the first 200,000 bytes of a document's text are kept. Look at later pages of a PDF with pdf_render_pages."
 		}
 		return out, nil
 	})
 
 	type createFileIn struct {
-		Name     string   `json:"name,omitempty" jsonschema:"Filename including extension (e.g. report.md, table.csv, chart.svg)"`
-		Content  string   `json:"content,omitempty" jsonschema:"File contents as UTF-8 text or base64 (max 10 MB decoded)"`
-		Encoding string   `json:"encoding,omitempty" jsonschema:"Content encoding: utf8 (default) or base64"`
-		Mime     string   `json:"mime,omitempty" jsonschema:"Optional MIME type (detected from filename/content if omitted)"`
-		CopyOf   string   `json:"copy_of,omitempty" jsonschema:"Instead of content: file UUID to copy"`
-		ZipOf    []string `json:"zip_of,omitempty" jsonschema:"Instead of content: file and folder UUIDs to zip (up to 500 files / 250 MB)"`
-		FolderID string   `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
-		LinkTo   string   `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
-		Label    string   `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
+		Name     string   `json:"name,omitempty" jsonschema:"With its extension, e.g. report.md"`
+		Content  string   `json:"content,omitempty" jsonschema:"Text or base64, up to 10 MB"`
+		Encoding string   `json:"encoding,omitempty" jsonschema:"utf8 (default) or base64"`
+		Mime     string   `json:"mime,omitempty" jsonschema:"Default: found from the name and content"`
+		CopyOf   string   `json:"copy_of,omitempty" jsonschema:"Instead of content: file UUID"`
+		ZipOf    []string `json:"zip_of,omitempty" jsonschema:"Instead of content: file and folder UUIDs (up to 500 files, 250 MB)"`
+		FolderID string   `json:"folder_id,omitempty"`
+		LinkTo   string   `json:"link_to,omitempty" jsonschema:"UUID of an item to attach the file to"`
+		Label    string   `json:"label,omitempty" jsonschema:"Label of that link"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "create_file",
-		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), a copy of a file, or a zip of files and folders, optionally placing it in a folder and linking it to an item.",
+		Description: "Make a file from text or base64, a copy of a file, or a zip of files and folders.",
 		Annotations: adds,
 	}, func(ctx context.Context, in createFileIn) (any, error) {
 		place, err := placeOf(in.FolderID, in.LinkTo, in.Label)
@@ -89,15 +99,15 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	})
 
 	type fetchFileIn struct {
-		URL      string `json:"url" jsonschema:"Public http(s) URL"`
-		Name     string `json:"name,omitempty" jsonschema:"Filename including extension (taken from the URL if omitted)"`
-		FolderID string `json:"folder_id,omitempty" jsonschema:"Optional target file_folder UUID"`
-		LinkTo   string `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
-		Label    string `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
+		URL      string `json:"url"`
+		Name     string `json:"name,omitempty" jsonschema:"Default: taken from the URL"`
+		FolderID string `json:"folder_id,omitempty"`
+		LinkTo   string `json:"link_to,omitempty" jsonschema:"UUID of an item to attach the file to"`
+		Label    string `json:"label,omitempty" jsonschema:"Label of that link"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "fetch_file",
-		Description: "Download a file from a public URL (up to 100 MB) into the library. The user sees the URL in Recent activity.",
+		Description: "Download a public http(s) URL (up to 100 MB) into the library. The user sees the URL in Recent activity.",
 		Annotations: fetches,
 	}, func(ctx context.Context, in fetchFileIn) (any, error) {
 		place, err := placeOf(in.FolderID, in.LinkTo, in.Label)
@@ -109,19 +119,19 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 
 	addByID(s, svc, &mcp.Tool{
 		Name:        "download_link",
-		Description: "Get a one-time URL, valid 10 minutes without other credentials, that downloads a file, to work on it in your own sandbox.",
+		Description: "Get a URL that downloads a file once, within 10 minutes and without signing in, to work on it in your own sandbox.",
 		Annotations: adds,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		return svc.FileDownloadLink(ctx, id)
 	})
 
 	type uploadLinkIn struct {
-		FolderID string `json:"folder_id,omitempty" jsonschema:"Folder UUID to upload into (omit for the top level)"`
-		Name     string `json:"name" jsonschema:"Filename including extension"`
+		FolderID string `json:"folder_id,omitempty" jsonschema:"Default: the top level"`
+		Name     string `json:"name" jsonschema:"With its extension"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "upload_link",
-		Description: "Get a one-time URL, valid 10 minutes without other credentials, that takes one new file from your own sandbox (PUT the bytes or POST form field 'file').",
+		Description: "Get a URL that takes one new file from your own sandbox, within 10 minutes and without signing in: PUT the bytes, or POST them as form field 'file'.",
 		Annotations: adds,
 	}, func(ctx context.Context, in uploadLinkIn) (any, error) {
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
@@ -132,12 +142,20 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	})
 
 	type inspectFileIn struct {
-		ID           string `json:"id" jsonschema:"File UUID"`
-		IncludeImage *bool  `json:"include_image,omitempty" jsonschema:"For images, include a resized JPEG preview for visual inspection (default true)"`
+		ID           string `json:"id"`
+		IncludeImage *bool  `json:"include_image,omitempty" jsonschema:"Show the preview (default true)"`
+		Offset       int    `json:"offset,omitempty" jsonschema:"Zip entries to skip"`
+	}
+	type inspected struct {
+		*service.FileInspection
+		ArchiveEntries []json.RawMessage `json:"archive_entries,omitempty"`
+		ArchiveTotal   int               `json:"archive_total,omitempty"`
+		NextOffset     int               `json:"next_offset,omitempty"`
+		Note           string            `json:"note,omitempty"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "inspect_file",
-		Description: "Inspect a library file's metadata, PDF page count, audio tags, ZIP archive listing, and (for images) a resized preview for visual inspection.",
+		Description: "Get a file's size, dimensions, PDF page count, audio tags or zip contents, and see a preview of an image.",
 		Annotations: reads,
 	}, func(ctx context.Context, in inspectFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -148,11 +166,25 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		if in.IncludeImage != nil {
 			includeImg = *in.IncludeImage
 		}
+		offset, _, err := window(in.Offset, 0, 0, 0)
+		if err != nil {
+			return nil, err
+		}
 		info, err := svc.InspectFile(ctx, id, includeImg)
 		if err != nil {
 			return nil, err
 		}
-		out := reply{data: info}
+		entries := info.ArchiveEntries
+		info.Tags, _ = clipped(info.Tags, 500, 20).(map[string]any)
+		page := inspected{FileInspection: info, ArchiveTotal: len(entries)}
+		if page.ArchiveEntries, err = fitting(after(entries, offset), maxAnswer/2); err != nil {
+			return nil, err
+		}
+		if next := offset + len(page.ArchiveEntries); next < len(entries) {
+			page.NextOffset = next
+			page.Note = fmt.Sprintf("The archive has %d entries: call again with offset %d for the next ones.", len(entries), next)
+		}
+		out := reply{data: page}
 		if len(info.ImagePreview) > 0 {
 			out.jpegs = [][]byte{info.ImagePreview}
 		}
@@ -160,14 +192,14 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 	})
 
 	type archiveExtractIn struct {
-		ID        string   `json:"id" jsonschema:"Source .zip file UUID"`
-		FolderID  string   `json:"folder_id,omitempty" jsonschema:"Optional parent folder UUID (defaults to archive's folder)"`
-		Subfolder string   `json:"subfolder,omitempty" jsonschema:"Name of the new folder to extract into (defaults to archive name)"`
-		Paths     []string `json:"paths,omitempty" jsonschema:"Optional list of archive entry paths to extract (omit to extract all)"`
+		ID        string   `json:"id"`
+		FolderID  string   `json:"folder_id,omitempty" jsonschema:"Default: where the zip is"`
+		Subfolder string   `json:"subfolder,omitempty" jsonschema:"Name of the new folder (default: the zip's)"`
+		Paths     []string `json:"paths,omitempty" jsonschema:"Files and folders inside the zip (default: all)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "archive_extract",
-		Description: "Extract a library .zip archive (or selected paths inside it) into a new folder in Files (up to 100 files / 250 MB).",
+		Description: "Unpack a zip from the library, or some paths in it, into a new folder (up to 100 files, 250 MB).",
 		Annotations: adds,
 	}, func(ctx context.Context, in archiveExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -186,13 +218,86 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		for i := range res.Files {
 			files = append(files, fileBrief(&res.Files[i]))
 		}
-		out := map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}
+		kept, err := fitting(files, maxAnswer/2)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": kept}
+		var notes []string
+		if len(kept) < len(files) {
+			notes = append(notes, "Not every file is listed here: see them with list_items and the folder as parent_id.")
+		}
 		if len(res.Skipped) > 0 {
-			out["skipped"] = res.Skipped
-			out["note"] = "Skipped entries are empty, links, or have a path that points outside the archive."
+			out["skipped"] = clipped(res.Skipped, 200, 20)
+			notes = append(notes, "Skipped entries are empty, links, or have a path that points outside the archive.")
+		}
+		if len(notes) > 0 {
+			out["note"] = strings.Join(notes, " ")
 		}
 		return out, nil
 	})
+}
+
+func tablePage(table *service.FileTable) (any, error) {
+	room := maxAnswer - envelope
+	columns, cut, err := cellsOf(table.Columns, room/3)
+	if err != nil {
+		return nil, err
+	}
+	var notes []string
+	if cut {
+		notes = append(notes, "The column names are cut.")
+	}
+	room -= len(columns)
+	rows := make([]json.RawMessage, 0, len(table.Rows))
+	for _, cells := range table.Rows {
+		row, cut, err := cellsOf(cells, maxAnswer-envelope-len(columns))
+		if err != nil {
+			return nil, err
+		}
+		if len(row) > room {
+			break
+		}
+		if cut {
+			notes = append(notes, fmt.Sprintf("Row %d is cut: it is too long to show whole, and offset instead of rows reads the text as it is.", table.From+len(rows)))
+		}
+		room -= len(row) + 1
+		rows = append(rows, row)
+	}
+	out := map[string]any{"rows": rows, "from": table.From, "total_rows": table.TotalRows, "version": table.Version}
+	if len(table.Columns) > 0 {
+		out["columns"] = columns
+	}
+	next := table.NextRow
+	if len(rows) < len(table.Rows) {
+		next = table.From + len(rows)
+	}
+	if next > 0 {
+		out["next_row"] = next
+		notes = append(notes, fmt.Sprintf("There is more: ask for rows from %d on.", next))
+	}
+	if len(notes) > 0 {
+		out["note"] = strings.Join(notes, " ")
+	}
+	return out, nil
+}
+
+func cellsOf(cells []string, most int) (raw json.RawMessage, cut bool, err error) {
+	raw, err = compact(cells)
+	if err != nil || len(raw) <= most {
+		return raw, false, err
+	}
+	for _, longest := range []int{1000, 300, 100, 30, 10} {
+		short := make([]string, len(cells))
+		for i, cell := range cells {
+			short[i] = clip(cell, longest)
+		}
+		if raw, err = compact(short); err != nil || len(raw) <= most {
+			return raw, true, err
+		}
+	}
+	raw, err = shortened(cells, most)
+	return raw, true, err
 }
 
 func placeOf(folder, linkTo, label string) (service.FilePlace, error) {

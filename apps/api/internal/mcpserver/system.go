@@ -11,7 +11,7 @@ import (
 func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	add(s, svc, &mcp.Tool{
 		Name:        "settings",
-		Description: "Read Arza preferences (time zone, theme).",
+		Description: "Read the user's settings, such as the time zone.",
 		Annotations: reads,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		res, err := svc.GetSettings(ctx)
@@ -22,12 +22,12 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 	})
 
 	type changeSettingIn struct {
-		Key   string `json:"key" jsonschema:"Setting key (time_zone, theme)"`
-		Value any    `json:"value" jsonschema:"New setting value"`
+		Key   string `json:"key" jsonschema:"time_zone or theme"`
+		Value any    `json:"value" jsonschema:"An IANA time zone, or light, dark or system"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "change_setting",
-		Description: "Update a non-secret preference setting.",
+		Description: "Change a setting.",
 		Annotations: replaces,
 	}, func(ctx context.Context, in changeSettingIn) (any, error) {
 		if err := svc.UpdateSetting(ctx, in.Key, in.Value); err != nil {
@@ -38,7 +38,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 
 	add(s, svc, &mcp.Tool{
 		Name:        "check_update",
-		Description: "Check for a newer Arza release, whether this server can install it (or why not), whether apply_update is allowed, and how the last update went.",
+		Description: "Check for a newer Arza release, whether this server can install it, whether apply_update is allowed, and how the last update went.",
 		Annotations: readsOutside,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		res, err := svc.CheckUpdateForAI(ctx, version)
@@ -62,7 +62,7 @@ func registerSystem(s *mcp.Server, svc *service.Service, version string) {
 
 	add(s, svc, &mcp.Tool{
 		Name:        "apply_update",
-		Description: "Install the newer release check_update found and restart the server, if the owner allows it (apply_allowed).",
+		Description: "Install the release check_update found and restart the server, when apply_allowed is true.",
 		Annotations: installs,
 	}, func(ctx context.Context, _ struct{}) (any, error) {
 		info, err := svc.ApplyUpdate(ctx, version)

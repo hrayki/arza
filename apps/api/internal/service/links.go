@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -181,4 +182,50 @@ func (s *Service) EntityLinks(ctx context.Context, entityID uuid.UUID) (*EntityL
 		return nil, err
 	}
 	return &EntityLinks{Relations: linked, Backlinks: backlinks}, nil
+}
+
+type Connection struct {
+	ID        uuid.UUID `json:"id"`
+	Type      string    `json:"type"`
+	Title     string    `json:"title"`
+	Relation  string    `json:"relation"`
+	Direction string    `json:"direction"`
+	Label     string    `json:"label,omitempty"`
+	Position  *float64  `json:"position,omitempty"`
+}
+
+func (s *Service) Connections(ctx context.Context, id uuid.UUID) ([]Connection, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rels, err := view.ListRelations(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Connection, 0, len(rels))
+	ids := make([]uuid.UUID, 0, len(rels))
+	for _, r := range rels {
+		c := Connection{ID: r.TargetID, Relation: r.Type, Direction: "out", Label: r.Label, Position: r.Position}
+		if r.TargetID == id {
+			c.ID, c.Direction = r.SourceID, "in"
+		}
+		out, ids = append(out, c), append(ids, c.ID)
+	}
+	known, err := view.SummariesOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out = slices.DeleteFunc(out, func(c Connection) bool { return known[c.ID].ID != c.ID })
+	for i := range out {
+		out[i].Type, out[i].Title = known[out[i].ID].Type, known[out[i].ID].Title
+	}
+	mentions, err := view.ListBacklinks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range mentions {
+		out = append(out, Connection{ID: m.ID, Type: m.Type, Title: m.Title, Relation: "mentions", Direction: "in"})
+	}
+	return out, nil
 }

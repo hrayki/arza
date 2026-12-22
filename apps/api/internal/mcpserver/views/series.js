@@ -20,9 +20,20 @@ let ready = null
 function members(text) {
   const data = parseJSON(text)
   if (!data || typeof data !== "object" || !Array.isArray(data.members)) {
-    throw new Error("Arza answered in a way this view doesn't understand.")
+    throw new Error(unclear)
   }
   return data
+}
+
+async function readSeries() {
+  const view = members(await host.callTool("series_members", { id: series.id }))
+  while (view.next_offset) {
+    const page = members(await host.callTool("series_members", { id: series.id, offset: view.next_offset }))
+    const known = new Set(view.members.map((m) => m.id))
+    view.members.push(...page.members.filter((m) => !known.has(m.id)))
+    view.next_offset = page.next_offset
+  }
+  return view
 }
 
 function use(view) {
@@ -259,7 +270,7 @@ async function load() {
     return
   }
   try {
-    use(members(await host.callTool("series_members", { id: series.id })))
+    use(await readSeries())
     series.failed = ""
   } catch (err) {
     series.failed = friendly(err, "this series can't be shown")
@@ -273,7 +284,7 @@ async function save() {
   series.note = { text: "", tone: "" }
   draw()
   try {
-    const fresh = members(await host.callTool("series_members", { id: series.id }))
+    const fresh = await readSeries()
     const known = new Set(series.original.map((o) => o.id))
     const now = new Set(fresh.members.map((m) => m.id))
     if (known.size !== now.size || [...now].some((id) => !known.has(id))) {
@@ -295,7 +306,7 @@ async function save() {
       return item
     })
     await host.callTool("set_series", { id: series.id, items })
-    use(members(await host.callTool("series_members", { id: series.id })))
+    use(await readSeries())
     series.note = { text: "Saved.", tone: "done" }
     const lines = series.order.slice(0, 40).map((m, i) => `${i + 1}. ${str(m.title)}${m.label ? ` (${m.label})` : ""}`)
     host.tellModel(`The user reordered the series “${str(series.view.title)}” in Arza: ${lines.join("; ")}.`)

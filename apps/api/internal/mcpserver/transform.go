@@ -12,13 +12,13 @@ import (
 
 func registerTransform(s *mcp.Server, svc *service.Service) {
 	type pdfRenderIn struct {
-		ID    string `json:"id" jsonschema:"PDF file UUID"`
-		Pages string `json:"pages,omitempty" jsonschema:"Page numbers or ranges, e.g. '1-3' or '1,4' (default '1', max 5 pages per call)"`
-		DPI   int    `json:"dpi,omitempty" jsonschema:"Render resolution in DPI (72 to 220, default 150)"`
+		ID    string `json:"id"`
+		Pages string `json:"pages,omitempty" jsonschema:"e.g. 1-3 or 1,4 (default 1)"`
+		DPI   int    `json:"dpi,omitempty" jsonschema:"72 to 220 (default 150)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_render_pages",
-		Description: "Render up to 5 pages of a library PDF as JPEG images for visual inspection (useful for scanned PDFs, tables, diagrams, and receipts).",
+		Description: "See up to 5 pages of a PDF as images, for scans, tables and diagrams.",
 		Annotations: reads,
 	}, func(ctx context.Context, in pdfRenderIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -33,14 +33,14 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	})
 
 	type pdfExtractIn struct {
-		ID       string `json:"id" jsonschema:"Source PDF file UUID"`
-		Pages    string `json:"pages" jsonschema:"Pages or ranges to extract in order, e.g. '2-5' or '1,3,7'"`
-		Name     string `json:"name,omitempty" jsonschema:"Output filename (defaults to <source>-pages-<spec>.pdf)"`
-		FolderID string `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
+		ID       string `json:"id"`
+		Pages    string `json:"pages" jsonschema:"In the order wanted, e.g. 2-5 or 1,3,7"`
+		Name     string `json:"name,omitempty"`
+		FolderID string `json:"folder_id,omitempty" jsonschema:"Default: where the source is"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_extract_pages",
-		Description: "Extract selected pages from a library PDF into a new PDF file without modifying the original.",
+		Description: "Make a new PDF from some pages of a PDF.",
 		Annotations: adds,
 	}, func(ctx context.Context, in pdfExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -55,13 +55,13 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	})
 
 	type pdfMergeIn struct {
-		IDs      []string `json:"ids" jsonschema:"Ordered list of 2 to 20 library PDF file UUIDs to merge"`
-		Name     string   `json:"name" jsonschema:"Output filename (e.g. combined.pdf)"`
-		FolderID string   `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to first PDF's folder)"`
+		IDs      []string `json:"ids" jsonschema:"PDF file UUIDs"`
+		Name     string   `json:"name"`
+		FolderID string   `json:"folder_id,omitempty" jsonschema:"Default: where the first PDF is"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "pdf_merge",
-		Description: "Merge multiple library PDFs into a new PDF file in the given order without modifying the originals.",
+		Description: "Join 2 to 20 PDFs, in order, into a new PDF.",
 		Annotations: adds,
 	}, func(ctx context.Context, in pdfMergeIn) (any, error) {
 		ids, err := domain.ParseIDs("ids", in.IDs)
@@ -76,19 +76,19 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	})
 
 	type imageTransformIn struct {
-		ID        string          `json:"id" jsonschema:"Source image file UUID"`
-		Format    string          `json:"format,omitempty" jsonschema:"Target format: jpeg, png, or webp"`
-		MaxWidth  int             `json:"max_width,omitempty" jsonschema:"Optional maximum width in pixels (preserves aspect ratio)"`
-		MaxHeight int             `json:"max_height,omitempty" jsonschema:"Optional maximum height in pixels (preserves aspect ratio)"`
-		Rotate    int             `json:"rotate,omitempty" jsonschema:"Clockwise rotation in degrees: 0, 90, 180, or 270"`
-		Crop      *files.CropRect `json:"crop,omitempty" jsonschema:"Optional crop rectangle {x, y, width, height} in pixels"`
-		Quality   int             `json:"quality,omitempty" jsonschema:"Encoding quality 1-100 for jpeg/webp (default 88)"`
-		Name      string          `json:"name,omitempty" jsonschema:"Optional output filename"`
-		FolderID  string          `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
+		ID        string          `json:"id"`
+		Format    string          `json:"format,omitempty" jsonschema:"jpeg, png or webp"`
+		MaxWidth  int             `json:"max_width,omitempty" jsonschema:"Pixels; keeps the proportions"`
+		MaxHeight int             `json:"max_height,omitempty" jsonschema:"Pixels; keeps the proportions"`
+		Rotate    int             `json:"rotate,omitempty" jsonschema:"Clockwise: 90, 180 or 270"`
+		Crop      *files.CropRect `json:"crop,omitempty" jsonschema:"Pixels, taken before rotating and resizing"`
+		Quality   int             `json:"quality,omitempty" jsonschema:"1 to 100, for jpeg and webp (default 88)"`
+		Name      string          `json:"name,omitempty"`
+		FolderID  string          `json:"folder_id,omitempty" jsonschema:"Default: where the source is"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "image_transform",
-		Description: "Crop, rotate, resize, or convert a library image (including HEIC/HEIF) and save the result as a new file.",
+		Description: "Crop, rotate, resize or convert an image (also HEIC) into a new file.",
 		Annotations: adds,
 	}, func(ctx context.Context, in imageTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -110,16 +110,16 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 	})
 
 	type mediaTransformIn struct {
-		ID       string  `json:"id" jsonschema:"Source audio or video file UUID"`
-		Format   string  `json:"format" jsonschema:"Target format: mp3, m4a, wav, ogg, mp4, webm, or gif"`
-		Start    float64 `json:"start,omitempty" jsonschema:"Optional trim start time in seconds"`
-		Duration float64 `json:"duration,omitempty" jsonschema:"Optional clip length in seconds (max 1800)"`
-		Name     string  `json:"name,omitempty" jsonschema:"Optional output filename"`
-		FolderID string  `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
+		ID       string  `json:"id"`
+		Format   string  `json:"format" jsonschema:"mp3, m4a, wav, ogg, mp4, webm or gif"`
+		Start    float64 `json:"start,omitempty" jsonschema:"Seconds"`
+		Duration float64 `json:"duration,omitempty" jsonschema:"Seconds, at most 1800 (default: to the end)"`
+		Name     string  `json:"name,omitempty"`
+		FolderID string  `json:"folder_id,omitempty" jsonschema:"Default: where the source is"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "media_transform",
-		Description: "Trim, convert, or extract audio from a library audio/video file into a new file without modifying the original.",
+		Description: "Trim or convert an audio or video file, or take its sound, into a new file.",
 		Annotations: adds,
 	}, func(ctx context.Context, in mediaTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)

@@ -9,11 +9,15 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
-func rowsOrDetail(ctx context.Context, svc *service.Service, items []domain.EntitySummary, detail bool) (any, error) {
+func listedItems(ctx context.Context, svc *service.Service, items []domain.EntitySummary, detail bool, offset int, more bool, narrower string) (any, error) {
 	if detail {
-		return items, nil
+		return listed(items, offset, more, narrower)
 	}
-	return svc.Rows(ctx, items)
+	rows, err := svc.Rows(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	return listed(rows, offset, more, narrower)
 }
 
 type confirmation struct {
@@ -51,7 +55,7 @@ func changed(e *domain.Entity, title *string, props map[string]any) *confirmatio
 		out.Changed["title"] = e.Title
 	}
 	for k := range props {
-		out.Changed[k] = e.Properties[k]
+		out.Changed[k] = clipped(e.Properties[k], 200, 20)
 	}
 	return out
 }

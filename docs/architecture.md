@@ -5,11 +5,11 @@ How Arza is put together, and why. [Development](development.md) covers running 
 
 ## The pieces
 
-- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the
-  MCP server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup
-  that empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
-  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per data
-  directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does.
+- **The server (`apps/api`, Go):** One static binary (`CGO_ENABLED=0`) holding the HTTP API, the embedded web app, the MCP
+  server, background jobs (reminders, periodic show and podcast episode refreshes, document indexing, and a cleanup that
+  empties old trash and drops expired uploads, sessions and sign-in links) and the CLI (`serve`, `invite`,
+  `reset-password`, `token`, `snapshot`, `restore`, `status`, `openapi`, `version`). Only one `arza serve` runs per
+  data directory: it holds a lock on `arza.lock` there, and `arza restore` refuses to run while it does.
 - **SQLite:** Pure-Go SQLite in WAL mode. `arza.db` holds all user data and full-text search indexes (FTS5 with Porter
   stemming and trigram matching).
 - **Storage:** One storage configuration covers both files and database durability:
@@ -32,10 +32,10 @@ How Arza is put together, and why. [Development](development.md) covers running 
   built into the image, checked on download, when read back from the bucket and on every start, so the update path holds
   as long as either signature scheme does. It stops the server with SIGTERM so the last snapshot can upload.
 - **Outside services:** All optional and key-free where possible. Open catalogs (Open Library, Wikipedia/Wikidata,
-  TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless `ARZA_PUSH_RELAY=off`. The
-  server sends the relay only the phone's Firebase installation ID and whether something is new or was read; the app
-  then fetches its notifications from its own server. Devices whose session was signed out or expired are skipped and
-  removed, as is any the relay reports gone.
+  TVmaze, Apple Podcasts) are queried on demand. Phone wakeups use the push relay unless
+  `ARZA_PUSH_RELAY=off`. The server sends the relay only the phone's Firebase installation ID and whether something is
+  new or was read; the app then fetches its notifications from its own server. Devices whose session was signed out or
+  expired are skipped and removed, as is any the relay reports gone.
 
 ## Inside the server
 
@@ -111,17 +111,19 @@ and background workers call into it so validation, activity logging and undo beh
 - **Speed:** Scripts, styles and fonts carry a hash in their name, so the server sends them compressed and browsers keep
   them for good; the page itself is revalidated on every visit. API answers are gzipped. A file's content, thumbnail and
   preview never change, so browsers keep them too, except for text files, which an AI can edit: browsers check those
-  again each time. The web app keeps what its main pages showed in the browser for a week and draws that first, as out
-  of date until it has refreshed, then asks the server whether the session still stands; signing out, or a session the
-  server no longer knows, erases it.
+  again each time. The web app keeps what its main pages showed in the browser for a
+  week and draws that first, as out of date until it has refreshed, then asks the server whether the session still
+  stands; signing out, or a session the server no longer knows, erases it.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
   (no catch-all or deferred tool loaders), each does one kind of thing so an AI app can allow it or ask about it on its
   own, server instructions guide schema and editing habits, and pinned notes are exposed via the `arza://context`
-  resource. Answers are compact JSON: list and search tools return short rows unless asked for detail, write tools
-  confirm what changed, and adding titles, updating items and editing a series work on several at once. Every outbound
-  fetch to a user-influenced URL goes through `internal/netguard`, which blocks private addresses, and a read-only token
-  can't start one: articles are only added by their address, never searched for. Two tools also carry MCP Apps views
-  (`ui://` HTML resources an Apps host shows in the chat): `search_catalog` shows the title picker, which adds through
+  resource. Answers are compact JSON: list and search tools return short rows unless asked for detail, and write tools
+  confirm what changed. No answer is larger than 30 KB (200 KB for what a view reads): lists, links, long bodies and
+  files come in parts, and an answer that was cut says so and where to go on. Adding titles (25), updating items (100)
+  and editing a series or playlist (1,000) work on several at once, up to that many. Every outbound fetch to a
+  user-influenced URL goes through `internal/netguard`, which blocks private addresses, and a read-only token can't
+  start one: articles are only added by their address, never searched for. Two tools also carry MCP Apps views (`ui://`
+  HTML resources an Apps host shows in the chat): `search_catalog` shows the title picker, which adds through
   `add_title`, and `view_series` shows the series order view, which reads members through the app-only `series_members`
   and saves through `set_series`. The views are plain JavaScript and CSS in `internal/mcpserver/views`, put together
   into one HTML page each at startup; they can do only what the client's token can, never reach the server themselves,

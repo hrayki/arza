@@ -12,9 +12,17 @@ const rites = { id: "r", title: "Equal Rites", position: 3.5 }
 async function openSeries(members: Member[], canEdit = true) {
   const library = { members, down: false }
   const host = await openView("series", {
-    series_members: ({ id }: { id: string }) => {
+    series_members: ({ id, offset = 0 }: { id: string; offset?: number }) => {
       if (library.down) throw new Error("the server is restarting")
-      return { id, title: "Discworld", kind: "book", can_edit: canEdit, members: library.members }
+      const end = offset + 2
+      return {
+        id,
+        title: "Discworld",
+        kind: "book",
+        can_edit: canEdit,
+        members: library.members.slice(offset, end),
+        next_offset: end < library.members.length ? end : undefined,
+      }
     },
     set_series: ({ items }: Saved) => {
       library.members = items.map((item, i) => ({ ...library.members.find((m) => m.id === item.id)!, position: i + 1, ...item }))

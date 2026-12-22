@@ -173,6 +173,19 @@ function draw() {
   })
 }
 
+async function addTitles(items) {
+  let text
+  try {
+    text = await host.callTool("add_title", { items })
+  } catch (err) {
+    if (!rowsOf(err.message)) throw err
+    text = err.message
+  }
+  const rows = rowsOf(text)
+  if (!rows || !rows.length) throw new Error(unclear)
+  return rows
+}
+
 async function add() {
   const kind = pickerKind()
   const byId = new Map((picker.results || []).map((r) => [str(r.id), r]))
@@ -184,15 +197,11 @@ async function add() {
   draw()
   const status = picker.status
   try {
-    const text = await host.callTool("add_title", {
-      items: ids.map((id) => ({ kind: str(byId.get(id).kind) || kind, provider_id: id, status })),
-    })
-    const rows = parseJSON(text)
-    const list = Array.isArray(rows) ? rows : []
+    const list = await addTitles(ids.map((id) => ({ kind: str(byId.get(id).kind) || kind, provider_id: id, status })))
     const added = []
     let failed = 0
     for (const row of list) {
-      const id = str(row && row.provider_id)
+      const id = str(row.provider_id)
       if (!byId.has(id)) continue
       if (row.error) {
         picker.problems[id] = friendly(new Error(str(row.error)), "nothing can be added")
@@ -204,7 +213,6 @@ async function add() {
       picker.chosen.delete(id)
       added.push(`“${str(row.title) || str(byId.get(id).title)}”`)
     }
-    if (!list.length) throw new Error("Arza answered in a way this view doesn't understand.")
     picker.note = failed
       ? { text: `${added.length ? `Added ${added.length}. ` : ""}${plural(failed, kind)} couldn't be added.`, tone: "error" }
       : { text: added.length === 1 ? `Added ${added[0]}.` : `Added ${added.length}.`, tone: "done" }
@@ -233,8 +241,9 @@ host.on("ui/notifications/tool-result", (p) => {
   if (p.isError) {
     picker.failed = text || "The search didn't work."
   } else {
-    const rows = parseJSON(text)
-    picker.results = Array.isArray(rows) ? rows.filter((r) => r && typeof r === "object" && str(r.id)) : []
+    const rows = rowsOf(text)
+    if (rows) picker.results = rows.filter((r) => str(r.id))
+    else picker.failed = unclear
     const meta = (p._meta && p._meta["arza/picker"]) || {}
     if (meta.in_library && typeof meta.in_library === "object") picker.kept = meta.in_library
     if (typeof meta.can_add === "boolean") picker.canAdd = meta.can_add

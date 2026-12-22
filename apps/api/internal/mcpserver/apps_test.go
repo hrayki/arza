@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -207,15 +208,21 @@ func TestSeriesViewHidesLockedMembersAndShowsCachedCovers(t *testing.T) {
 	lock(t, svc, books[1])
 
 	for _, canWrite := range []bool{true, false} {
-		view, err := seriesMembers(ai(canWrite), svc, ser.ID, true)
+		view, err := seriesPage(ai(canWrite), svc, ser.ID.String(), 0, true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if view.CanEdit != canWrite || len(view.Members) != 2 || view.Members[0].ID != books[0].ID || view.Members[1].ID != books[2].ID {
-			t.Fatalf("series view for an AI (write %v): %+v", canWrite, view)
+		members := make([]seriesMember, len(view.Members))
+		for i, raw := range view.Members {
+			if err := json.Unmarshal(raw, &members[i]); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if !strings.HasPrefix(view.Members[0].Cover, "data:image/jpeg;base64,") || len(view.Members[0].Cover) > 8000 || view.Members[0].Label != "Book 1" {
-			t.Fatalf("first member: label %q, cover %d bytes", view.Members[0].Label, len(view.Members[0].Cover))
+		if view.CanEdit != canWrite || len(members) != 2 || members[0].ID != books[0].ID || members[1].ID != books[2].ID {
+			t.Fatalf("series view for an AI (write %v): %+v", canWrite, members)
+		}
+		if !strings.HasPrefix(members[0].Cover, "data:image/jpeg;base64,") || len(members[0].Cover) > 8000 || members[0].Label != "Book 1" {
+			t.Fatalf("first member: label %q, cover %d bytes", members[0].Label, len(members[0].Cover))
 		}
 	}
 }

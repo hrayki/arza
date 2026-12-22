@@ -11,7 +11,7 @@ type Added = { items: { provider_id: string; status: string }[] }
 async function searched(results: object[], picker: object, tools = {}, capabilities?: object) {
   const host = await openView("picker", tools, capabilities)
   await host.asked({ kind: "book", query: "dune" })
-  await host.answered(results, { "arza/picker": picker })
+  await host.answered({ items: results }, { "arza/picker": picker })
   return host
 }
 
@@ -19,7 +19,11 @@ test("the titles picked are added under the status picked, and the AI hears of i
   const { view, calls, toldModel } = await searched(
     [dune, messiah, emma],
     { can_add: true, in_library: {} },
-    { add_title: ({ items }: Added) => items.map((i) => ({ provider_id: i.provider_id, id: `new-${i.provider_id}`, status: i.status })) },
+    {
+      add_title: ({ items }: Added) => ({
+        items: items.map((i) => ({ provider_id: i.provider_id, id: `new-${i.provider_id}`, status: i.status })),
+      }),
+    },
   )
   await expect(view.getByText("3 books for “dune”")).toBeVisible()
   await expect(view.getByRole("button", { name: "Add", exact: true })).toBeDisabled()
@@ -61,10 +65,15 @@ test("when only some are added, the rest stay picked with the reason beside them
     [dune, emma],
     { can_add: true, in_library: {} },
     {
-      add_title: () => [
-        { provider_id: "OL1W", id: "new", status: "want" },
-        { provider_id: "OL3W", error: "the catalog didn't answer" },
-      ],
+      add_title: ({ items }: Added) => {
+        const answer = {
+          items: items.map(({ provider_id }) =>
+            provider_id === "OL1W" ? { provider_id, id: "new", status: "want" } : { provider_id, error: "the catalog didn't answer" },
+          ),
+        }
+        if (items.every((i) => i.provider_id === "OL3W")) throw new Error(JSON.stringify(answer))
+        return answer
+      },
     },
   )
   await view.getByRole("button", { name: /Dune/ }).click()
@@ -77,7 +86,8 @@ test("when only some are added, the rest stay picked with the reason beside them
   await expect(left).toHaveAttribute("aria-pressed", "true")
 
   await view.getByRole("button", { name: "Add", exact: true }).click()
-  await expect(view.getByRole("status")).toHaveText(/couldn't be added/)
+  await expect(view.getByRole("status")).toHaveText("1 book couldn't be added.")
+  await expect(left).toContainText("the catalog didn't answer")
   expect(calls[1].arguments).toEqual({ items: [{ kind: "book", provider_id: "OL3W", status: "want" }] })
 })
 

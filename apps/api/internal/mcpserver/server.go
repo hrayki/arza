@@ -9,14 +9,15 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
-const serverInstructions = `Arza is the user's self-hosted personal library covering notes, schedule (events and tasks), files and photos, media (books, movies, shows, games, podcasts, articles), and music.
+const serverInstructions = `Arza is the user's own library: notes, events and tasks, files and photos, books, movies, shows, games, podcasts, articles and music.
 
-- Read the arza://context resource (or call get_context) when you want the user's pinned context notes.
-- Call describe_types before creating or updating an item type whose property keys you are unsure of.
-- Link to any library item inside a Markdown body using [Title](arza:<uuid>).
-- Prefer edit_body over update_item when changing part of a note so you do not overwrite the whole body.
-- Locked items and locked folders are hidden from AI clients everywhere.
-- Most library changes are logged in recent_activity and can be reversed with undo_activity.`
+- get_context (or the arza://context resource) has the notes the user pinned for you.
+- Call describe_types before setting properties you are unsure of.
+- Link to an item in Markdown as [Title](arza:<id>).
+- Change part of a note with edit_body. update_item replaces the whole body.
+- An answer that was cut says so and how to get the rest.
+- Items the user locked are hidden from you everywhere.
+- recent_activity lists changes, and undo_activity reverses one.`
 
 var (
 	reads               = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: is(false)}
@@ -34,7 +35,7 @@ var (
 func is(b bool) *bool { return &b }
 
 type idIn struct {
-	ID string `json:"id" jsonschema:"Item UUID"`
+	ID string `json:"id"`
 }
 
 const (

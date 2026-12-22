@@ -270,9 +270,8 @@ func scanPhotoRows(rows *sql.Rows) ([]PhotoRow, error) {
 
 func (q *Queries) ListBacklinks(ctx context.Context, targetID uuid.UUID) ([]domain.EntitySummary, error) {
 	return q.queryEntities(ctx, entityQuery{
-		cond:  `e.id != ? AND e.body LIKE ?`,
-		args:  []any{targetID.String(), "%arza:" + targetID.String() + "%"},
-		limit: 100,
+		cond: `e.id != ? AND e.body LIKE ?`,
+		args: []any{targetID.String(), "%arza:" + targetID.String() + "%"},
 	})
 }
 
@@ -290,7 +289,7 @@ func (q *Queries) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
 	summaries, err := q.queryEntities(ctx, entityQuery{
 		types: []string{"note"},
 		cond:  `json_extract(e.properties, '$.pinned') = 1`,
-		limit: 20,
+		limit: 100,
 	})
 	if err != nil {
 		return nil, err

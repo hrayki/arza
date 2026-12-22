@@ -46,8 +46,8 @@ pnpm --filter web exec playwright install --only-shell chromium
   comments, and compares each count with its number in `scripts/guard.json`. When a count goes up, the check names the
   new places and what to write instead. When it goes down, lower the number. `node scripts/guard.mjs "Kotlin !!"` lists
   every place of one pattern.
-- **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason: `//
-  oxlint-disable-next-line react/exhaustive-deps -- the reason`.
+- **lint:** oxlint's rules are in `.oxlintrc.json`. An exception goes on the line above, with its reason:
+  `// oxlint-disable-next-line react/exhaustive-deps -- the reason`.
 
 The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
 `apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
@@ -71,7 +71,8 @@ nothing.
   turns the reason into a status. Any other error is unexpected: it goes to the server's log and the caller only hears
   that something broke.
 - MCP tools are added with `add` or `addByID` (`internal/mcpserver/tool.go`), which turn errors and answers into what
-  the client gets.
+  the client gets and refuse an answer over 30 KB. A tool whose answer can grow cuts it with `listed`, `fitting` or
+  `textFrom` (`internal/mcpserver/size.go`) and says how to get the rest.
 - Outbound fetches to user-influenced URLs go through `internal/netguard`.
 - Programs (`ffmpeg`, poppler, libheif) start through `run` in `internal/files/run.go`: they don't see the server's
   environment, which holds keys, and are stopped at a time limit.
@@ -79,10 +80,10 @@ nothing.
   from outside, because AI apps let their user allow or ask per tool. Its hints in `internal/mcpserver/server.go` are
   true: destructive means it can remove or overwrite something the user wrote or chose, idempotent that calling it again
   changes nothing more, and open world that it reaches a server outside.
-- AI clients must not be able to tell that a locked item exists ([how access works](architecture.md#inside-the-server)).
-  A new `service` method reads with `s.library.View` and writes with `s.library.Change`; `s.library.Owner` is for what
-  only the owner may do. Inside the function you pass to them use only the `tx` it gets: the database has one
-  connection, so asking `s.library` for another one there never returns.
+- AI clients must not be able to tell that a locked item exists
+  ([how access works](architecture.md#inside-the-server)). A new `service` method reads with `s.library.View` and writes
+  with `s.library.Change`; `s.library.Owner` is for what only the owner may do. Inside the function you pass to them use
+  only the `tx` it gets: the database has one connection, so asking `s.library` for another one there never returns.
 - In `internal/store`, a query that returns items ends in `q.sees` or `q.seesID` (`q.seesInScan` is quicker when it
   reads the whole library), and a write first calls `q.reach` with the items it changes.
 - A new route, MCP tool or `service` method fails the tests until it is in their tables:

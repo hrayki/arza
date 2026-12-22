@@ -138,6 +138,13 @@ function parseJSON(text) {
   }
 }
 
+function rowsOf(text) {
+  const answer = parseJSON(text)
+  return answer && Array.isArray(answer.items) ? answer.items.filter((r) => r && typeof r === "object") : null
+}
+
+const unclear = "Arza answered in a way this view doesn't understand."
+
 function str(value) {
   return typeof value === "string" ? value : typeof value === "number" ? String(value) : ""
 }

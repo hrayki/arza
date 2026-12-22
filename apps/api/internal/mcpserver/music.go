@@ -13,11 +13,11 @@ import (
 func registerMusic(s *mcp.Server, svc *service.Service) {
 	type setPlaylistIn struct {
 		ID       string   `json:"id" jsonschema:"Playlist UUID"`
-		TrackIDs []string `json:"track_ids" jsonschema:"Ordered list of track UUIDs to place in the playlist"`
+		TrackIDs []string `json:"track_ids" jsonschema:"At most 1000"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "set_playlist",
-		Description: "Set the ordered list of tracks in a music playlist.",
+		Description: "Set all tracks of a playlist, in order. Tracks left out are removed from it.",
 		Annotations: replaces,
 	}, func(ctx context.Context, in setPlaylistIn) (any, error) {
 		pid, err := domain.ParseID("id", in.ID)
@@ -27,6 +27,9 @@ func registerMusic(s *mcp.Server, svc *service.Service) {
 		tids, err := domain.ParseIDs("track_ids", in.TrackIDs)
 		if err != nil {
 			return nil, err
+		}
+		if len(tids) > maxEntries {
+			return nil, domain.Invalid("track_ids", "at most %d tracks, and this has %d; nothing was changed", maxEntries, len(tids))
 		}
 		if err := svc.SetPlaylistTracks(ctx, pid, tids); err != nil {
 			return nil, err
@@ -43,17 +46,20 @@ func registerMusic(s *mcp.Server, svc *service.Service) {
 	})
 
 	type musicStatsIn struct {
-		Days int `json:"days,omitempty" jsonschema:"Optional trailing day window (e.g. 30 or 365; omit or 0 for all time)"`
+		Days int `json:"days,omitempty" jsonschema:"Only the last days, e.g. 30 (default: all time)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "music_stats",
-		Description: "Get music listening stats: total plays, listening time, top tracks, top artists, and recent plays.",
+		Description: "Count plays and listening time, with top tracks, top artists and recent plays.",
 		Annotations: reads,
 	}, func(ctx context.Context, in musicStatsIn) (any, error) {
 		res, err := svc.MusicStats(ctx, in.Days)
 		if err != nil {
 			return nil, err
 		}
-		return res, nil
+		return shortened(map[string]any{
+			"days": res.Days, "total_plays": res.TotalPlays, "total_seconds": res.TotalSeconds, "unique_tracks": res.UniqueTracks,
+			"top_tracks": res.TopTracks, "top_artists": res.TopArtists, "recent": res.Recent,
+		}, maxAnswer)
 	})
 }

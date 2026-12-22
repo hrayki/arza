@@ -15,11 +15,11 @@ import (
 
 func registerItems(s *mcp.Server, svc *service.Service) {
 	type describeTypesIn struct {
-		Types []string `json:"types,omitempty" jsonschema:"Optional subset of type names to inspect (omit to list all types)"`
+		Types []string `json:"types,omitempty" jsonschema:"Default: all types"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "describe_types",
-		Description: "Inspect the schema (property keys, value kinds, enum options, and parent rules) for Arza item types.",
+		Description: "List item types with their property keys, allowed values and allowed parents.",
 		Annotations: reads,
 	}, func(ctx context.Context, in describeTypesIn) (any, error) {
 		if len(in.Types) == 0 {
@@ -37,36 +37,41 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type searchIn struct {
-		Query  string   `json:"query" jsonschema:"Words to search for across titles, people, series, notes, and indexed documents"`
-		Types  []string `json:"types,omitempty" jsonschema:"Optional list of item types to filter by (e.g. note, file, movie, book, game, task)"`
-		Limit  int      `json:"limit,omitempty" jsonschema:"Maximum results (default 30, at most 100)"`
-		Detail bool     `json:"detail,omitempty" jsonschema:"Return full properties and metadata"`
+		Query  string   `json:"query"`
+		Types  []string `json:"types,omitempty" jsonschema:"Only these types, e.g. note, file, movie, task"`
+		Limit  int      `json:"limit,omitempty" jsonschema:"Default 30, at most 100"`
+		Detail bool     `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "search",
-		Description: "Search across your Arza library (notes, schedule, media, music, and indexed PDF/DOCX/EPUB/text files). Locked files are never returned.",
+		Description: "Search the whole library: titles, people, series, notes and the text inside documents.",
 		Annotations: reads,
 	}, func(ctx context.Context, in searchIn) (any, error) {
 		if strings.TrimSpace(in.Query) == "" {
 			return nil, domain.Invalid("query", "say what to search for, or use list_items to list everything")
 		}
-		res, err := svc.Search(ctx, in.Query, in.Types, in.Limit)
+		_, limit, err := window(0, in.Limit, 30, 100)
 		if err != nil {
 			return nil, err
 		}
-		return rowsOrDetail(ctx, svc, res, in.Detail)
+		found, err := svc.Search(ctx, in.Query, in.Types, limit+1)
+		if err != nil {
+			return nil, err
+		}
+		found, more := upTo(found, limit)
+		return searched(ctx, svc, found, in.Detail, more)
 	})
 
 	type listIn struct {
-		Types    []string `json:"types,omitempty" jsonschema:"Item types to list (note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, episode, album, track, artist, playlist)"`
-		ParentID string   `json:"parent_id,omitempty" jsonschema:"Optional folder or parent item UUID"`
-		Limit    int      `json:"limit,omitempty" jsonschema:"Maximum items to return (default 200, at most 500)"`
-		Offset   int      `json:"offset,omitempty" jsonschema:"Number of items to skip for pagination (default 0)"`
-		Detail   bool     `json:"detail,omitempty" jsonschema:"Return full properties and metadata"`
+		Types    []string `json:"types,omitempty" jsonschema:"note, folder, event, task, file, file_folder, movie, show, book, game, podcast, article, series, episode, album, track, artist, playlist"`
+		ParentID string   `json:"parent_id,omitempty" jsonschema:"Folder or show UUID"`
+		Limit    int      `json:"limit,omitempty" jsonschema:"Default 100, at most 200"`
+		Offset   int      `json:"offset,omitempty" jsonschema:"Items to skip"`
+		Detail   bool     `json:"detail,omitempty" jsonschema:"Add all properties and metadata"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "list_items",
-		Description: "List items in your library by type or parent folder/show, with limit and offset pagination.",
+		Description: "List items by type, or by the folder or show they are in, last changed first.",
 		Annotations: reads,
 	}, func(ctx context.Context, in listIn) (any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -80,45 +85,45 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 				return nil, err
 			}
 		}
-		res, err := svc.ListEntities(ctx, store.ListFilter{
-			Types: in.Types, ParentID: pid, Limit: in.Limit, Offset: in.Offset,
-		})
+		offset, limit, err := window(in.Offset, in.Limit, 100, 200)
 		if err != nil {
 			return nil, err
 		}
-		return rowsOrDetail(ctx, svc, res, in.Detail)
+		found, err := svc.ListEntities(ctx, store.ListFilter{Types: in.Types, ParentID: pid, Limit: limit + 1, Offset: offset})
+		if err != nil {
+			return nil, err
+		}
+		found, more := upTo(found, limit)
+		return listedItems(ctx, svc, found, in.Detail, offset, more, ", or narrow it with types or parent_id")
 	})
 
-	addByID(s, svc, &mcp.Tool{
+	type getIn struct {
+		ID          string `json:"id"`
+		BodyOffset  int    `json:"body_offset,omitempty" jsonschema:"next_body_offset from the last answer, to read on"`
+		LinksOffset int    `json:"links_offset,omitempty" jsonschema:"next_links_offset from the last answer, to read on"`
+	}
+	add(s, svc, &mcp.Tool{
 		Name:        "get_item",
-		Description: "Get an item's full details, markdown body, typed properties, metadata, linked relations, and backlinks.",
+		Description: "Get one item: properties, metadata, Markdown body, and links to and from other items (relation mentions: that item's text links here).",
 		Annotations: reads,
-	}, func(ctx context.Context, id uuid.UUID) (any, error) {
-		e, err := svc.GetEntity(ctx, id)
+	}, func(ctx context.Context, in getIn) (any, error) {
+		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
 			return nil, err
 		}
-		rels, err := svc.ListRelations(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		links, err := svc.EntityLinks(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"item": e, "relations": rels, "linked_items": links.Relations, "backlinks": links.Backlinks}, nil
+		return wholeItem(ctx, svc, id, in.BodyOffset, in.LinksOffset)
 	})
 
 	type createIn struct {
-		Type       string         `json:"type" jsonschema:"Entity type from the library schema"`
-		Title      string         `json:"title" jsonschema:"Item title"`
-		Body       *string        `json:"body,omitempty" jsonschema:"Optional markdown body"`
-		Properties map[string]any `json:"properties,omitempty" jsonschema:"Typed properties for the entity type"`
-		ParentID   string         `json:"parent_id,omitempty" jsonschema:"Optional parent folder, task, or show UUID"`
+		Type       string         `json:"type" jsonschema:"See describe_types"`
+		Title      string         `json:"title"`
+		Body       *string        `json:"body,omitempty" jsonschema:"Markdown"`
+		Properties map[string]any `json:"properties,omitempty" jsonschema:"See describe_types"`
+		ParentID   string         `json:"parent_id,omitempty" jsonschema:"Folder, parent task or show UUID"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "create_item",
-		Description: "Create a new typed item in the library (note, folder, event, task, movie, show, book, game, podcast, article, series, playlist).",
+		Description: "Create an item. For a movie, show, book, game, podcast or article prefer add_title, which brings the cover, details and episodes.",
 		Annotations: adds,
 	}, func(ctx context.Context, in createIn) (any, error) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
@@ -140,31 +145,31 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		Properties map[string]any `json:"properties,omitempty"`
 	}
 	type updateIn struct {
-		ID          string         `json:"id,omitempty" jsonschema:"Item UUID"`
-		Title       *string        `json:"title,omitempty" jsonschema:"New title"`
-		Body        *string        `json:"body,omitempty" jsonschema:"New full markdown body (replaces existing body; prefer edit_body for partial edits)"`
-		Properties  map[string]any `json:"properties,omitempty" jsonschema:"Property updates (set a key to null to clear)"`
-		MoveTo      string         `json:"move_to,omitempty" jsonschema:"Move into folder or parent UUID"`
-		ClearParent bool           `json:"clear_parent,omitempty" jsonschema:"Move out of its current folder"`
-		Items       []updateEachIn `json:"items,omitempty" jsonschema:"Instead of id: several items, each with its own title and properties; each succeeds or fails on its own"`
+		ID          string         `json:"id,omitempty"`
+		Title       *string        `json:"title,omitempty"`
+		Body        *string        `json:"body,omitempty" jsonschema:"Replaces the whole body; to change part of it use edit_body"`
+		Properties  map[string]any `json:"properties,omitempty" jsonschema:"Only the keys to change; null clears one"`
+		MoveTo      string         `json:"move_to,omitempty" jsonschema:"Folder or parent UUID"`
+		ClearParent bool           `json:"clear_parent,omitempty" jsonschema:"Move it out of its folder"`
+		Items       []updateEachIn `json:"items,omitempty" jsonschema:"Instead of id: items with their own title and properties; each succeeds or fails on its own"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "update_item",
-		Description: "Update an existing item's title, full body, typed properties, or folder, or the title and properties of several items at once.",
+		Description: "Change an item's title, properties, folder or whole body, or the title and properties of up to 100 items at once.",
 		Annotations: replaces,
 	}, func(ctx context.Context, in updateIn) (any, error) {
 		if len(in.Items) > 0 {
 			if in.ID != "" || in.Title != nil || in.Body != nil || len(in.Properties) > 0 || in.MoveTo != "" || in.ClearParent {
 				return nil, domain.Invalid("items", "give each item its own title and properties; nothing else goes beside items")
 			}
-			return eachOf(in.Items, func(it updateEachIn) (any, bool) {
+			return eachOf(in.Items, 100, func(it updateEachIn) (any, bool) {
 				e, err := updateOne(ctx, svc, it.ID, service.UpdateEntityInput{Title: it.Title, Properties: it.Properties})
 				if err != nil {
 					_, why := svc.Explain(ctx, "update_item", err)
 					return map[string]any{"id": it.ID, "error": why}, true
 				}
 				return changed(e, it.Title, it.Properties), false
-			}), nil
+			})
 		}
 		moveTo, err := domain.ParseOptionalID("move_to", in.MoveTo)
 		if err != nil {
@@ -194,16 +199,16 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type editBodyIn struct {
-		ID         string `json:"id" jsonschema:"Item UUID"`
-		Mode       string `json:"mode,omitempty" jsonschema:"Edit mode: replace (default), append, prepend, or (text files only) overwrite"`
-		OldText    string `json:"old_text,omitempty" jsonschema:"Exact substring to replace (required for replace mode)"`
-		NewText    string `json:"new_text" jsonschema:"Replacement text, or text to append/prepend"`
-		ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"In replace mode, replace every occurrence instead of requiring a single unique match"`
-		Version    *int   `json:"version,omitempty" jsonschema:"Version from get_item or read_file; refuses the edit if it changed since (required to overwrite)"`
+		ID         string `json:"id"`
+		Mode       string `json:"mode,omitempty" jsonschema:"replace (default), append, prepend, or overwrite (text files only)"`
+		OldText    string `json:"old_text,omitempty" jsonschema:"For replace: the exact text to find"`
+		NewText    string `json:"new_text"`
+		ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"Replace every match; without it several matches are refused"`
+		Version    *int   `json:"version,omitempty" jsonschema:"From get_item or read_file: refuses the edit if it changed since (required to overwrite)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "edit_body",
-		Description: "Make a targeted replace, append, or prepend edit to an item's Markdown body, or to a text file's content, without rewriting all of it.",
+		Description: "Replace, append or prepend text in an item's Markdown body or in a text file, without sending all of it.",
 		Annotations: rewrites,
 	}, func(ctx context.Context, in editBodyIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
@@ -231,7 +236,7 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 
 	addByID(s, svc, &mcp.Tool{
 		Name:        "delete_item",
-		Description: "Move an item to the trash. Can be undone via undo_activity or restore_entity.",
+		Description: "Move an item, and everything inside it, to the trash. restore_entity or undo_activity brings it back within 30 days.",
 		Annotations: replaces,
 	}, func(ctx context.Context, id uuid.UUID) (any, error) {
 		if err := svc.DeleteEntity(ctx, id); err != nil {
@@ -241,13 +246,13 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type linkIn struct {
-		SourceID string `json:"source_id" jsonschema:"Source item UUID (e.g. a file)"`
-		TargetID string `json:"target_id" jsonschema:"Target item UUID (e.g. a book or game)"`
-		Label    string `json:"label,omitempty" jsonschema:"Optional label"`
+		SourceID string `json:"source_id" jsonschema:"e.g. the file"`
+		TargetID string `json:"target_id" jsonschema:"e.g. the book"`
+		Label    string `json:"label,omitempty"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "link_items",
-		Description: "Link two library items together (for example, attaching an EPUB file to a book or a mod archive to a game).",
+		Description: "Link one item to another, such as an EPUB file to a book.",
 		Annotations: addsOnce,
 	}, func(ctx context.Context, in linkIn) (any, error) {
 		src, err := domain.ParseID("source_id", in.SourceID)
@@ -265,13 +270,13 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 	})
 
 	type unlinkIn struct {
-		SourceID string `json:"source_id" jsonschema:"Source item UUID"`
-		TargetID string `json:"target_id" jsonschema:"Target item UUID"`
-		Type     string `json:"type,omitempty" jsonschema:"Relation type (defaults to attached_to)"`
+		SourceID string `json:"source_id" jsonschema:"The other item when get_item says direction in"`
+		TargetID string `json:"target_id" jsonschema:"The other item when get_item says direction out"`
+		Type     string `json:"type,omitempty" jsonschema:"The link's relation (default attached_to)"`
 	}
 	add(s, svc, &mcp.Tool{
 		Name:        "unlink_items",
-		Description: "Remove a link between two library items.",
+		Description: "Remove a link between two items.",
 		Annotations: replaces,
 	}, func(ctx context.Context, in unlinkIn) (any, error) {
 		src, err := domain.ParseID("source_id", in.SourceID)
@@ -302,4 +307,12 @@ func updateOne(ctx context.Context, svc *service.Service, rawID string, in servi
 		return nil, domain.Invalid("", "there is nothing to change: give a title, properties or something else to set")
 	}
 	return svc.UpdateEntity(ctx, id, in)
+}
+
+func searched(ctx context.Context, svc *service.Service, found []domain.EntitySummary, detail, more bool) (any, error) {
+	out, err := listedItems(ctx, svc, found, detail, 0, more, "")
+	if l, ok := out.(*listing); ok && l.NextOffset > 0 {
+		l.NextOffset, l.Note = 0, "There are more matches: narrow the search with types or more words, or raise limit (at most 100) without detail."
+	}
+	return out, err
 }
