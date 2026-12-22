@@ -13,8 +13,6 @@ import (
 	"github.com/hrayki/arza/apps/api/internal/domain"
 )
 
-const brokeDown = "The server ran into a problem. Its log says more."
-
 var statusOf = map[domain.Reason]int{
 	domain.BadInput:      http.StatusUnprocessableEntity,
 	domain.SignedOut:     http.StatusUnauthorized,
@@ -34,13 +32,11 @@ func (s *Server) explain(ctx context.Context, err error) (int, string) {
 	if errors.Is(err, os.ErrDeadlineExceeded) {
 		return http.StatusRequestTimeout, "the request stopped arriving"
 	}
-	if status, known := statusOf[domain.ReasonOf(err)]; known {
-		return status, err.Error()
+	why, text := s.svc.Explain(ctx, routeOf(ctx), err)
+	if status, known := statusOf[why]; known {
+		return status, text
 	}
-	if !errors.Is(err, context.Canceled) {
-		s.svc.Log().Error("a request failed", "route", routeOf(ctx), "err", err)
-	}
-	return http.StatusInternalServerError, brokeDown
+	return http.StatusInternalServerError, text
 }
 
 func (s *Server) refuse(ctx context.Context, err error) error {

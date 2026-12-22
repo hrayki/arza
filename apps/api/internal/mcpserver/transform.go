@@ -17,27 +17,20 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		Pages string `json:"pages,omitempty" jsonschema:"Page numbers or ranges, e.g. '1-3' or '1,4' (default '1', max 5 pages per call)"`
 		DPI   int    `json:"dpi,omitempty" jsonschema:"Render resolution in DPI (72 to 220, default 150)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "pdf_render_pages",
 		Description: "Render up to 5 pages of a library PDF as JPEG images for visual inspection (useful for scanned PDFs, tables, diagrams, and receipts).",
 		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pdfRenderIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in pdfRenderIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		rendered, err := svc.RenderPDFPages(ctx, id, in.Pages, in.DPI)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		res := jsonResult(rendered)
-		for _, img := range rendered.Images {
-			res.Content = append(res.Content, &mcp.ImageContent{
-				Data:     img,
-				MIMEType: "image/jpeg",
-			})
-		}
-		return res, nil, nil
+		return reply{data: rendered, jpegs: rendered.Images}, nil
 	})
 
 	type pdfExtractIn struct {
@@ -46,24 +39,24 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		Name     string `json:"name,omitempty" jsonschema:"Output filename (defaults to <source>-pages-<spec>.pdf)"`
 		FolderID string `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "pdf_extract_pages",
 		Description: "Extract selected pages from a library PDF into a new PDF file without modifying the original.",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pdfExtractIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in pdfExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		e, err := svc.ExtractPDFPages(ctx, id, in.Pages, in.Name, folderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(fileBrief(e)), nil, nil
+		return fileBrief(e), nil
 	})
 
 	type pdfMergeIn struct {
@@ -71,28 +64,28 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		Name     string   `json:"name" jsonschema:"Output filename (e.g. combined.pdf)"`
 		FolderID string   `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to first PDF's folder)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "pdf_merge",
 		Description: "Merge multiple library PDFs into a new PDF file in the given order without modifying the originals.",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in pdfMergeIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in pdfMergeIn) (any, error) {
 		ids := make([]uuid.UUID, 0, len(in.IDs))
 		for _, raw := range in.IDs {
 			id, err := domain.ParseID("ids", raw)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			ids = append(ids, id)
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		e, err := svc.MergePDFs(ctx, ids, in.Name, folderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(fileBrief(e)), nil, nil
+		return fileBrief(e), nil
 	})
 
 	type imageTransformIn struct {
@@ -106,18 +99,18 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		Name      string          `json:"name,omitempty" jsonschema:"Optional output filename"`
 		FolderID  string          `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "image_transform",
 		Description: "Crop, rotate, resize, or convert a library image (including HEIC/HEIF) and save the result as a new file.",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in imageTransformIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in imageTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		e, err := svc.TransformImageFile(ctx, id, files.ImageTransformSpec{
 			Format:    in.Format,
@@ -128,9 +121,9 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 			Quality:   in.Quality,
 		}, in.Name, folderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(fileBrief(e)), nil, nil
+		return fileBrief(e), nil
 	})
 
 	type mediaTransformIn struct {
@@ -141,18 +134,18 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 		Name     string  `json:"name,omitempty" jsonschema:"Optional output filename"`
 		FolderID string  `json:"folder_id,omitempty" jsonschema:"Optional target folder UUID (defaults to source file's folder)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "media_transform",
 		Description: "Trim, convert, or extract audio from a library audio/video file into a new file without modifying the original.",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mediaTransformIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in mediaTransformIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		e, err := svc.TransformMediaFile(ctx, id, files.MediaTransformSpec{
 			Format:   in.Format,
@@ -160,8 +153,8 @@ func registerTransform(s *mcp.Server, svc *service.Service) {
 			Duration: in.Duration,
 		}, in.Name, folderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(fileBrief(e)), nil, nil
+		return fileBrief(e), nil
 	})
 }

@@ -91,7 +91,6 @@ func userAgent(version string) string {
 
 func (s *Service) Storage() *storage.Manager { return s.storage }
 func (s *Service) Config() config.Config     { return s.cfg }
-func (s *Service) Log() *slog.Logger         { return s.log }
 
 func (s *Service) StartBackground(ctx context.Context) {
 	if err := s.EnsureBuiltins(ctx); err != nil {

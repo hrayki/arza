@@ -27,22 +27,22 @@ func registerSeries(s *mcp.Server, svc *service.Service) {
 		Move   []seriesEditIn  `json:"move,omitempty" jsonschema:"Members to give a new position or label"`
 		Remove []string        `json:"remove,omitempty" jsonschema:"Member UUIDs to take out"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "set_series",
 		Description: "Change the ordered entries and optional volume labels of a media series: replace them all with items, or add, move and remove some (every entry must match the series kind). With only id it changes nothing, and shows the user the series to reorder where the client can.",
 		Annotations: writeSafe,
 		Meta:        showsUI(seriesURI),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in setSeriesIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in setSeriesIn) (any, error) {
 		sid, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if in.Items == nil && len(in.Add)+len(in.Move)+len(in.Remove) == 0 {
 			d, err := svc.GetSeries(ctx, sid)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
-			return jsonResult(service.SeriesChangeResult{ID: sid, Title: d.Series.Title, Members: d.Total}), nil, nil
+			return service.SeriesChangeResult{ID: sid, Title: d.Series.Title, Members: d.Total}, nil
 		}
 		entries := func(field string, list []seriesEditIn) ([]service.SeriesEntryInput, error) {
 			out := make([]service.SeriesEntryInput, 0, len(list))
@@ -61,29 +61,29 @@ func registerSeries(s *mcp.Server, svc *service.Service) {
 		}
 		var ch service.SeriesChange
 		if ch.Replace, err = entries("items", items); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if ch.Add, err = entries("add", in.Add); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if ch.Move, err = entries("move", in.Move); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		for _, raw := range in.Remove {
 			id, err := domain.ParseID("remove", raw)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			ch.Remove = append(ch.Remove, id)
 		}
 		ch.ReplaceAll = in.Items != nil
 		if ch.ReplaceAll && len(ch.Add)+len(ch.Move)+len(ch.Remove) > 0 {
-			return nil, nil, domain.Invalid("items", "give either items or add, move and remove, not both")
+			return nil, domain.Invalid("items", "give either items or add, move and remove, not both")
 		}
 		res, err := svc.ChangeSeries(ctx, sid, ch)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(res), nil, nil
+		return res, nil
 	})
 }

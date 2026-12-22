@@ -46,15 +46,15 @@ func registerContext(s *mcp.Server, svc *service.Service) {
 		}, nil
 	})
 
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "get_context",
 		Description: "Read the user's pinned notes (same content as the arza://context resource) for standing context and preferences.",
 		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, _ struct{}) (any, error) {
 		notes, err := svc.PinnedNotes(ctx)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(notes), nil, nil
+		return notes, nil
 	})
 }

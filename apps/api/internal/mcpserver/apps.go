@@ -130,23 +130,23 @@ func registerApps(s *mcp.Server, svc *service.Service) {
 		})
 	}
 
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "series_members",
 		Description: "Read a series' members in order, with small covers, for the series order view.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolPtr(false)},
 		Meta:        mcp.Meta{"ui": map[string]any{"resourceUri": seriesURI, "visibility": []string{"app"}}},
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in struct {
+	}, func(ctx context.Context, in struct {
 		ID string `json:"id" jsonschema:"Series UUID"`
-	}) (*mcp.CallToolResult, any, error) {
+	}) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		out, err := seriesMembers(ctx, svc, id)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(out), nil, nil
+		return out, nil
 	})
 }
 

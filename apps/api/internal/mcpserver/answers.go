@@ -1,42 +1,19 @@
 package mcpserver
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
-func jsonResult(v any) *mcp.CallToolResult {
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprint(v)}},
-		}
-	}
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{&mcp.TextContent{Text: strings.TrimSuffix(b.String(), "\n")}},
-	}
-}
-
-func rowsResult(ctx context.Context, svc *service.Service, items []domain.EntitySummary, detail bool) (*mcp.CallToolResult, any, error) {
+func rowsOrDetail(ctx context.Context, svc *service.Service, items []domain.EntitySummary, detail bool) (any, error) {
 	if detail {
-		return jsonResult(items), nil, nil
+		return items, nil
 	}
-	rows, err := svc.Rows(ctx, items)
-	if err != nil {
-		return nil, nil, err
-	}
-	return jsonResult(rows), nil, nil
+	return svc.Rows(ctx, items)
 }
 
 type confirmation struct {

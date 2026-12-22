@@ -1,0 +1,70 @@
+package mcpserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/hrayki/arza/apps/api/internal/domain"
+	"github.com/hrayki/arza/apps/api/internal/service"
+)
+
+type reply struct {
+	data     any
+	jpegs    [][]byte
+	viewData func() (mcp.Meta, error)
+}
+
+func add[In any](s *mcp.Server, svc *service.Service, tool *mcp.Tool, do func(ctx context.Context, in In) (any, error)) {
+	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		out, err := do(ctx, in)
+		if err != nil {
+			return nil, nil, plain(ctx, svc, tool.Name, err)
+		}
+		r, ok := out.(reply)
+		if !ok {
+			r.data = out
+		}
+		res, err := encoded(r)
+		if err == nil && r.viewData != nil && rendersApps(req) {
+			res.Meta, err = r.viewData()
+		}
+		if err != nil {
+			return nil, nil, plain(ctx, svc, tool.Name, err)
+		}
+		return res, nil, nil
+	})
+}
+
+func addByID(s *mcp.Server, svc *service.Service, tool *mcp.Tool, do func(ctx context.Context, id uuid.UUID) (any, error)) {
+	add(s, svc, tool, func(ctx context.Context, in idIn) (any, error) {
+		id, err := domain.ParseID("id", in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return do(ctx, id)
+	})
+}
+
+func plain(ctx context.Context, svc *service.Service, tool string, err error) error {
+	_, text := svc.Explain(ctx, tool, err)
+	return errors.New(text)
+}
+
+func encoded(r reply) (*mcp.CallToolResult, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(r.data); err != nil {
+		return nil, err
+	}
+	res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSuffix(b.Bytes(), []byte("\n")))}}}
+	for _, img := range r.jpegs {
+		res.Content = append(res.Content, &mcp.ImageContent{Data: img, MIMEType: "image/jpeg"})
+	}
+	return res, nil
+}

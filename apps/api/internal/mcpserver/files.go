@@ -17,27 +17,27 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes to return (default 20000, max 30000)"`
 		Rows   string `json:"rows,omitempty" jsonschema:"For a CSV or TSV file: data rows to return as a table, e.g. '1-100' (at most 500)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "read_file",
 		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks, or rows of a CSV or TSV file.",
 		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readFileIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in readFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if in.Rows != "" {
 			table, err := svc.ReadFileTable(ctx, id, in.Rows)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
-			return jsonResult(table), nil, nil
+			return table, nil
 		}
 		page, err := svc.ReadFileText(ctx, id, in.Offset, in.Limit)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(page), nil, nil
+		return page, nil
 	})
 
 	type createFileIn struct {
@@ -52,28 +52,28 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		LinkTo   string   `json:"link_to,omitempty" jsonschema:"Optional library item UUID to attach the new file to"`
 		Label    string   `json:"label,omitempty" jsonschema:"Optional label for the link_to attachment"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "create_file",
 		Description: "Create a new file in the library from UTF-8 text or base64 data (up to 10 MB), a copy of a file, a zip of files and folders, or a URL, optionally placing it in a folder and linking it to an item.",
 		Annotations: writeWorld,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in createFileIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in createFileIn) (any, error) {
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		linkTo, err := domain.ParseOptionalID("link_to", in.LinkTo)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		copyOf, err := domain.ParseOptionalID("copy_of", in.CopyOf)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		zipOf := make([]uuid.UUID, 0, len(in.ZipOf))
 		for _, raw := range in.ZipOf {
 			id, err := domain.ParseID("zip_of", raw)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			zipOf = append(zipOf, id)
 		}
@@ -90,9 +90,9 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 			URL:      in.URL,
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(map[string]any{"file": fileBrief(e), "duplicate": dup}), nil, nil
+		return map[string]any{"file": fileBrief(e), "duplicate": dup}, nil
 	})
 
 	type fileLinkIn struct {
@@ -100,46 +100,46 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		FolderID string `json:"folder_id,omitempty" jsonschema:"Instead of id: folder UUID to upload into (omit both for the top level)"`
 		Name     string `json:"name,omitempty" jsonschema:"Filename for the upload"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "file_link",
 		Description: "Get a one-time URL, valid 10 minutes without other credentials, that downloads a file or uploads one (PUT the bytes or POST form field 'file'), to work on files in your own sandbox.",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fileLinkIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in fileLinkIn) (any, error) {
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		var link *service.FileLinkInfo
 		if in.ID != "" {
 			if folderID != nil || in.Name != "" {
-				return nil, nil, domain.Invalid("id", "give either id, or folder_id and name, not both")
+				return nil, domain.Invalid("id", "give either id, or folder_id and name, not both")
 			}
 			id, err := domain.ParseID("id", in.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			link, err = svc.FileDownloadLink(ctx, id)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		} else if link, err = svc.FileUploadLink(ctx, folderID, in.Name); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return jsonResult(link), nil, nil
+		return link, nil
 	})
 
 	type inspectFileIn struct {
 		ID           string `json:"id" jsonschema:"File UUID"`
 		IncludeImage *bool  `json:"include_image,omitempty" jsonschema:"For images, include a resized JPEG preview for visual inspection (default true)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "inspect_file",
 		Description: "Inspect a library file's metadata, PDF page count, audio tags, ZIP archive listing, and (for images) a resized preview for visual inspection.",
 		Annotations: ro,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in inspectFileIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in inspectFileIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		includeImg := true
 		if in.IncludeImage != nil {
@@ -147,16 +147,13 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		}
 		info, err := svc.InspectFile(ctx, id, includeImg)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		res := jsonResult(info)
+		out := reply{data: info}
 		if len(info.ImagePreview) > 0 {
-			res.Content = append(res.Content, &mcp.ImageContent{
-				Data:     info.ImagePreview,
-				MIMEType: "image/jpeg",
-			})
+			out.jpegs = [][]byte{info.ImagePreview}
 		}
-		return res, nil, nil
+		return out, nil
 	})
 
 	type archiveExtractIn struct {
@@ -165,27 +162,27 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		Subfolder string   `json:"subfolder,omitempty" jsonschema:"Name of the new folder to extract into (defaults to archive name)"`
 		Paths     []string `json:"paths,omitempty" jsonschema:"Optional list of archive entry paths to extract (omit to extract all)"`
 	}
-	mcp.AddTool(s, &mcp.Tool{
+	add(s, svc, &mcp.Tool{
 		Name:        "archive_extract",
 		Description: "Extract a library .zip archive (or selected paths inside it) into a new folder in Files (up to 100 files / 250 MB).",
 		Annotations: writeSafe,
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in archiveExtractIn) (*mcp.CallToolResult, any, error) {
+	}, func(ctx context.Context, in archiveExtractIn) (any, error) {
 		id, err := domain.ParseID("id", in.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		folderID, err := domain.ParseOptionalID("folder_id", in.FolderID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		res, err := svc.ExtractArchiveFile(ctx, id, folderID, in.Subfolder, in.Paths)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		files := make([]*confirmation, 0, len(res.Files))
 		for i := range res.Files {
 			files = append(files, fileBrief(&res.Files[i]))
 		}
-		return jsonResult(map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}), nil, nil
+		return map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}, nil
 	})
 }

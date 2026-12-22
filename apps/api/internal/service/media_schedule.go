@@ -1212,7 +1212,7 @@ func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResu
 	res := TitleResult{ProviderID: r.ProviderID}
 	e, outcome, err := s.AddCatalogTitle(ctx, r.Kind, strings.TrimSpace(r.ProviderID), r.Status)
 	if err != nil {
-		res.Error = err.Error()
+		_, res.Error = s.Explain(ctx, "add a title", err)
 		return res
 	}
 	res.ID, res.Title, res.Result = &e.ID, e.Title, outcome
