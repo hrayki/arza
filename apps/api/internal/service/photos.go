@@ -67,26 +67,6 @@ type PhotosQuery struct {
 	Limit     int
 }
 
-func (s *Service) photosRootID(ctx context.Context) (uuid.UUID, error) {
-	view, err := s.library.View(ctx)
-	if err != nil {
-		return uuid.Nil, err
-	}
-	f, err := view.BuiltinFolder(ctx, domain.BuiltinPhotos)
-	if errors.Is(err, domain.ErrNotFound) {
-		if err := s.EnsureBuiltins(ctx); err != nil {
-			return uuid.Nil, err
-		}
-		if f, err = view.BuiltinFolder(ctx, domain.BuiltinPhotos); errors.Is(err, domain.ErrNotFound) {
-			return uuid.Nil, nil
-		}
-	}
-	if err != nil {
-		return uuid.Nil, err
-	}
-	return f.ID, nil
-}
-
 func toPhotoItem(p store.Photo, rootID uuid.UUID) PhotoItem {
 	file := fileOf(p.Metadata)
 	item := PhotoItem{
@@ -116,7 +96,7 @@ func (s *Service) ListPhotos(ctx context.Context, q PhotosQuery) (*PhotosPage, e
 	if err != nil {
 		return nil, err
 	}
-	rootID, err := s.photosRootID(ctx)
+	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +231,7 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	if err != nil {
 		return nil, err
 	}
-	rootID, err := s.photosRootID(ctx)
+	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +267,7 @@ func (s *Service) RotatePhoto(ctx context.Context, id uuid.UUID, degrees int) (*
 	if err != nil {
 		return nil, err
 	}
-	rootID, err := s.photosRootID(ctx)
+	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
 	if err != nil {
 		return nil, err
 	}

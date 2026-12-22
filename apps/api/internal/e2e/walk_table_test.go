@@ -43,7 +43,7 @@ func byLink(calls ...[]call) route {
 
 var afterwards = at("/api/v1/entities?limit=500", "/api/v1/activity?limit=200", "/api/v1/trash", "/api/v1/series", "/api/v1/series/$saga", "/api/v1/entities/$saga",
 	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
-	"/api/v1/files", "/api/v1/tasks")
+	"/api/v1/files", "/api/v1/tasks", "/api/v1/music", "/api/v1/music/songs", "/api/v1/music/songs?playlist_id=$crate_mix")
 
 var walkedRoutes = map[string]route{
 	"/":                      tries(at("/")),
@@ -130,8 +130,12 @@ var walkedRoutes = map[string]route{
 	"POST /api/v1/uploads/{id}/finish": tries(at("/api/v1/uploads/$secret_upload/finish", "/api/v1/uploads/$hidden/finish", "/api/v1/uploads/$upload/finish")),
 	"DELETE /api/v1/uploads/{id}":      tries(at("/api/v1/uploads/$secret_upload", "/api/v1/uploads/$hidden", "/api/v1/uploads/$upload")),
 	"GET /api/v1/files": tries(at("/api/v1/files", "/api/v1/files?limit=3&offset=3", "/api/v1/files?top=true", "/api/v1/files?kind=text", "/api/v1/files?kind=audio&limit=2",
-		"/api/v1/files?folder_id=$hidden", "/api/v1/files?folder_id=$papers")),
-	"GET /api/v1/tasks":                  tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
+		"/api/v1/files?folder_id=$hidden", "/api/v1/files?folder_id=$papers", "/api/v1/files?folder_id=$crate")),
+	"GET /api/v1/tasks": tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
+	"GET /api/v1/music": tries(at("/api/v1/music")),
+	"GET /api/v1/music/songs": tries(at("/api/v1/music/songs", "/api/v1/music/songs?limit=2&offset=1", "/api/v1/music/songs?singles=true", "/api/v1/music/songs?ids=$hidden",
+		"/api/v1/music/songs?ids=$hidden_song,$encore,$stage", "/api/v1/music/songs?album_id=$hidden", "/api/v1/music/songs?artist_id=$hidden", "/api/v1/music/songs?playlist_id=$hidden",
+		"/api/v1/music/songs?album_id=$lp", "/api/v1/music/songs?artist_id=$band", "/api/v1/music/songs?playlist_id=$crate_mix")),
 	"GET /api/v1/files/folders":          tries(at("/api/v1/files/folders", "/api/v1/files/folders?parent_id=$hidden", "/api/v1/files/folders?parent_id=$beach")),
 	"GET /api/v1/files/{id}/content":     tries(at("/api/v1/files/$hidden/content", "/api/v1/files/$map/content")),
 	"GET /api/v1/files/{id}/thumb":       tries(at("/api/v1/files/$hidden/thumb", "/api/v1/files/$picture/thumb")),

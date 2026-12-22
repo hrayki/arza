@@ -798,6 +798,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/music": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what is in the music library: its albums, artists and playlists
+         * @description A song is a track whose file is in the Music folder or a folder inside it.
+         */
+        get: operations["getMusic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/music/listens": {
         parameters: {
             query?: never;
@@ -809,6 +829,26 @@ export interface paths {
         put?: never;
         /** Record that a track was played */
         post: operations["recordListen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/music/songs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List songs
+         * @description A playlist's songs come in its order, an album's by disc and track, all others by artist and album.
+         */
+        get: operations["listSongs"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2010,6 +2050,11 @@ export interface components {
              */
             width?: number;
         };
+        FilePicture: {
+            file_id: string;
+            /** Format: int32 */
+            version: number;
+        };
         FileProperties: {
             /** @description Starred photo or file. */
             favourite?: boolean;
@@ -2170,6 +2215,66 @@ export interface components {
             runtime?: number;
             /** @description Address of its article. */
             wikipedia?: string;
+        };
+        MusicAlbum: {
+            /** @description The album's artist, or else its first song's. */
+            artist?: string;
+            artist_id?: string;
+            id: string;
+            /** @description A song's file to take the thumbnail of, when no album cover is there. */
+            picture?: components["schemas"]["FilePicture"];
+            /** @description An album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description An album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** Format: int32 */
+            songs: number;
+            title: string;
+            /** Format: int32 */
+            year?: number;
+        };
+        MusicArtist: {
+            /**
+             * Format: int32
+             * @description Albums its songs are on.
+             */
+            albums: number;
+            id: string;
+            name: string;
+            /** @description A song's file to take the thumbnail of, when no album cover is there. */
+            picture?: components["schemas"]["FilePicture"];
+            /** @description An album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description An album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** Format: int32 */
+            songs: number;
+        };
+        MusicLibrary: {
+            /** @description By artist, year and title. */
+            albums: components["schemas"]["MusicAlbum"][];
+            /** @description By name. */
+            artists: components["schemas"]["MusicArtist"][];
+            /** @description The Music folder: what is uploaded there becomes songs. */
+            folder_id: string;
+            /** @description The last changed first. */
+            playlists: components["schemas"]["MusicPlaylist"][];
+            /**
+             * Format: int32
+             * @description How many songs have no album.
+             */
+            singles: number;
+            /**
+             * Format: int32
+             * @description How many songs there are.
+             */
+            songs: number;
+        };
+        MusicPlaylist: {
+            id: string;
+            /** Format: int32 */
+            songs: number;
+            title: string;
         };
         MusicStatsSummary: {
             /** Format: int32 */
@@ -2711,6 +2816,53 @@ export interface components {
             two_factor?: boolean;
             username?: string;
         };
+        Song: {
+            album?: string;
+            album_id?: string;
+            artist?: string;
+            artist_id?: string;
+            /** Format: int32 */
+            disc_number?: number;
+            /**
+             * Format: double
+             * @description Seconds.
+             */
+            duration: number;
+            file_id: string;
+            id: string;
+            /**
+             * Format: int32
+             * @description How often it was listened to.
+             */
+            plays: number;
+            /** @description Its album's cover, kept on this server. */
+            poster?: components["schemas"]["Cover"];
+            /** @description Its album's cover outside, when it couldn't be kept. */
+            poster_url?: string;
+            /** @description True when its file has a thumbnail. */
+            thumb: boolean;
+            title: string;
+            /** Format: int32 */
+            track_number?: number;
+            /**
+             * Format: int32
+             * @description The file's version, which changes when the file does.
+             */
+            version: number;
+        };
+        SongsPage: {
+            /**
+             * Format: double
+             * @description How long all that match play.
+             */
+            seconds: number;
+            songs: components["schemas"]["Song"][];
+            /**
+             * Format: int32
+             * @description How many songs match, not only the ones listed here.
+             */
+            total: number;
+        };
         StartUpdateResponse: {
             starting: boolean;
         };
@@ -3079,6 +3231,7 @@ export type FileFolderEntity = components['schemas']['FileFolderEntity'];
 export type FileFolderMetadata = components['schemas']['FileFolderMetadata'];
 export type FileKind = components['schemas']['FileKind'];
 export type FileMetadata = components['schemas']['FileMetadata'];
+export type FilePicture = components['schemas']['FilePicture'];
 export type FileProperties = components['schemas']['FileProperties'];
 export type FilesPage = components['schemas']['FilesPage'];
 export type FolderContents = components['schemas']['FolderContents'];
@@ -3104,6 +3257,10 @@ export type LiveTopic = components['schemas']['LiveTopic'];
 export type MemberBefore = components['schemas']['MemberBefore'];
 export type MovieEntity = components['schemas']['MovieEntity'];
 export type MovieMetadata = components['schemas']['MovieMetadata'];
+export type MusicAlbum = components['schemas']['MusicAlbum'];
+export type MusicArtist = components['schemas']['MusicArtist'];
+export type MusicLibrary = components['schemas']['MusicLibrary'];
+export type MusicPlaylist = components['schemas']['MusicPlaylist'];
 export type MusicStatsSummary = components['schemas']['MusicStatsSummary'];
 export type NewArticle = components['schemas']['NewArticle'];
 export type NewArtist = components['schemas']['NewArtist'];
@@ -3171,6 +3328,8 @@ export type ShowMetadata = components['schemas']['ShowMetadata'];
 export type ShowProgressSummary = components['schemas']['ShowProgressSummary'];
 export type SignInRequest = components['schemas']['SignInRequest'];
 export type SignInResponse = components['schemas']['SignInResponse'];
+export type Song = components['schemas']['Song'];
+export type SongsPage = components['schemas']['SongsPage'];
 export type StartUpdateResponse = components['schemas']['StartUpdateResponse'];
 export type StartUploadRequest = components['schemas']['StartUploadRequest'];
 export type StartUploadResponse = components['schemas']['StartUploadResponse'];
@@ -4844,6 +5003,35 @@ export interface operations {
             };
         };
     };
+    getMusic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicLibrary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     recordListen: {
         parameters: {
             query?: never;
@@ -4863,6 +5051,46 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listSongs: {
+        parameters: {
+            query?: {
+                album_id?: string;
+                artist_id?: string;
+                playlist_id?: string;
+                /** @description Only songs that have no album. */
+                singles?: boolean;
+                /** @description Only these, in this order; those that don't exist are left out. */
+                ids?: string[];
+                /** @description Defaults to 100, at most 500. */
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongsPage"];
+                };
             };
             /** @description Error */
             default: {

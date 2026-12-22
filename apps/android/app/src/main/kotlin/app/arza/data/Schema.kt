@@ -885,6 +885,12 @@ data class FileMetadata(
 )
 
 @Serializable
+data class FilePicture(
+    @SerialName("file_id") val fileId: String = "",
+    val version: Int = 0,
+)
+
+@Serializable
 data class FileProperties(
     /** Starred photo or file. */
     val favourite: Boolean = false,
@@ -1191,6 +1197,61 @@ data class MovieMetadata(
     /** Address of its article. */
     val wikipedia: String? = null,
 ) : AnyTitleMetadata
+
+@Serializable
+data class MusicAlbum(
+    /** The album's artist, or else its first song's. */
+    val artist: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+    val id: String = "",
+    /** A song's file to take the thumbnail of, when no album cover is there. */
+    val picture: FilePicture? = null,
+    /** An album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** An album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    val songs: Int = 0,
+    val title: String = "",
+    val year: Int? = null,
+)
+
+@Serializable
+data class MusicArtist(
+    /** Albums its songs are on. */
+    val albums: Int = 0,
+    val id: String = "",
+    val name: String = "",
+    /** A song's file to take the thumbnail of, when no album cover is there. */
+    val picture: FilePicture? = null,
+    /** An album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** An album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    val songs: Int = 0,
+)
+
+@Serializable
+data class MusicLibrary(
+    /** By artist, year and title. */
+    val albums: List<MusicAlbum> = emptyList(),
+    /** By name. */
+    val artists: List<MusicArtist> = emptyList(),
+    /** The Music folder: what is uploaded there becomes songs. */
+    @SerialName("folder_id") val folderId: String = "",
+    /** The last changed first. */
+    val playlists: List<MusicPlaylist> = emptyList(),
+    /** How many songs have no album. */
+    val singles: Int = 0,
+    /** How many songs there are. */
+    val songs: Int = 0,
+)
+
+@Serializable
+data class MusicPlaylist(
+    val id: String = "",
+    val songs: Int = 0,
+    val title: String = "",
+)
 
 @Serializable
 data class MusicStatsSummary(
@@ -1912,6 +1973,40 @@ data class SignInResponse(
 )
 
 @Serializable
+data class Song(
+    val album: String? = null,
+    @SerialName("album_id") val albumId: String? = null,
+    val artist: String? = null,
+    @SerialName("artist_id") val artistId: String? = null,
+    @SerialName("disc_number") val discNumber: Int? = null,
+    /** Seconds. */
+    val duration: Double = 0.0,
+    @SerialName("file_id") val fileId: String = "",
+    val id: String = "",
+    /** How often it was listened to. */
+    val plays: Int = 0,
+    /** Its album's cover, kept on this server. */
+    val poster: Cover? = null,
+    /** Its album's cover outside, when it couldn't be kept. */
+    @SerialName("poster_url") val posterUrl: String? = null,
+    /** True when its file has a thumbnail. */
+    val thumb: Boolean = false,
+    val title: String = "",
+    @SerialName("track_number") val trackNumber: Int? = null,
+    /** The file's version, which changes when the file does. */
+    val version: Int = 0,
+)
+
+@Serializable
+data class SongsPage(
+    /** How long all that match play. */
+    val seconds: Double = 0.0,
+    val songs: List<Song> = emptyList(),
+    /** How many songs match, not only the ones listed here. */
+    val total: Int = 0,
+)
+
+@Serializable
 data class StartUpdateResponse(
     val starting: Boolean = false,
 )
@@ -2527,10 +2622,16 @@ abstract class Endpoints {
     /** Fetch a title's details and new episodes again */
     suspend fun refreshTitle(id: String): RefreshResult = wire.decodeFromString(send("POST", address("/api/v1/media/${segment(id)}/refresh")))
 
+    /** Read what is in the music library: its albums, artists and playlists. A song is a track whose file is in the Music folder or a folder inside it. */
+    suspend fun getMusic(): MusicLibrary = wire.decodeFromString(send("GET", address("/api/v1/music")))
+
     /** Record that a track was played */
     suspend fun recordListen(body: RecordListenRequest) {
         send("POST", address("/api/v1/music/listens"), wire.encodeToString(body))
     }
+
+    /** List songs. A playlist's songs come in its order, an album's by disc and track, all others by artist and album. */
+    suspend fun listSongs(albumId: String? = null, artistId: String? = null, playlistId: String? = null, singles: Boolean? = null, ids: List<String>? = null, limit: Int? = null, offset: Int? = null): SongsPage = wire.decodeFromString(send("GET", address("/api/v1/music/songs", "album_id" to albumId, "artist_id" to artistId, "playlist_id" to playlistId, "singles" to singles, "ids" to ids, "limit" to limit, "offset" to offset)))
 
     /** Read what was played lately */
     suspend fun getMusicStats(days: Int? = null): MusicStatsSummary = wire.decodeFromString(send("GET", address("/api/v1/music/stats", "days" to days)))

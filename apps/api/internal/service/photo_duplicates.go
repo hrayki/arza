@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/store"
 )
 
@@ -22,7 +23,7 @@ func (s *Service) ListPhotoDuplicates(ctx context.Context) ([]PhotoDuplicateGrou
 	if err != nil {
 		return nil, err
 	}
-	rootID, err := s.photosRootID(ctx)
+	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
 	if err != nil {
 		return nil, err
 	}

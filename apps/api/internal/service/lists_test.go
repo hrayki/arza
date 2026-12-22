@@ -134,3 +134,80 @@ func TestSearchPicksAKindOfFileBeforeItCutsTheList(t *testing.T) {
 		}
 	}
 }
+
+func TestSongsAreSortedAsAPersonExpects(t *testing.T) {
+	l := newLibrary(t)
+	music := uuid.MustParse(l.one(`SELECT id FROM entities WHERE json_extract(metadata, '$.builtin') = 'music'`))
+	inner := l.put(domain.Entity{Type: domain.TypeFileFolder, Title: "Inner", ParentID: &music})
+	named := map[string]uuid.UUID{}
+	item := func(typ domain.Type, name string) domain.Ref {
+		if name == "" {
+			return ""
+		}
+		if _, ok := named[name]; !ok {
+			named[name] = l.put(domain.Entity{Type: typ, Title: name})
+		}
+		return domain.Ref(named[name].String())
+	}
+	song := func(title, artist, album string, disc, track int) {
+		folder := &music
+		if len(named)%2 == 0 {
+			folder = &inner
+		}
+		file := l.file(title+".mp3", domain.FileAudio, folder)
+		l.put(domain.Entity{Type: domain.TypeTrack, Title: title, Properties: domain.Fields(domain.TrackProperties{
+			File: domain.Ref(file.String()), Artist: item(domain.TypeArtist, artist), Album: item(domain.TypeAlbum, album),
+			DiscNumber: disc, TrackNumber: track, Duration: 10,
+		})})
+	}
+	song("Борис sings", "Борис", "", 0, 0)
+	song("абба sings", "абба", "", 0, 0)
+	song("Top", "zz top", "", 0, 0)
+	song("Fall", "Fall", "", 0, 0)
+	song("Rose", "Édith Piaf", "", 0, 0)
+	song("Eagle", "eagles", "", 0, 0)
+	song("On the second disc", "Fall", "apples", 2, 1)
+	song("Tenth", "Fall", "apples", 1, 10)
+	song("Second", "Fall", "apples", 1, 2)
+	song("béta", "Fall", "Élan", 0, 0)
+	song("Alpha", "Fall", "Élan", 0, 0)
+	song("bEtz", "Fall", "Élan", 0, 0)
+	song("Of no one", "", "", 0, 0)
+	song("In another folder", "", "", 0, 0)
+	l.put(domain.Entity{Type: domain.TypeTrack, Title: "Outside the Music folder", Properties: domain.Fields(domain.TrackProperties{
+		File: domain.Ref(l.file("outside.mp3", domain.FileAudio, nil).String()),
+	})})
+
+	read := func(q SongsQuery) (titles []string, total int) {
+		t.Helper()
+		page, err := l.ListSongs(owner, q)
+		l.ok(err)
+		for _, s := range page.Songs {
+			titles = append(titles, s.Title)
+		}
+		if page.Seconds != float64(10*page.Total) {
+			t.Errorf("%d songs play %v seconds", page.Total, page.Seconds)
+		}
+		return titles, page.Total
+	}
+	want := []string{"In another folder", "Of no one", "Eagle", "Rose", "Fall", "Second", "Tenth", "On the second disc", "Alpha", "béta", "bEtz",
+		"Top", "абба sings", "Борис sings"}
+	if got, _ := read(SongsQuery{}); !slices.Equal(got, want) {
+		t.Errorf("all songs: %q, want %q", got, want)
+	}
+	everyPage(t, want, func(limit, offset int) ([]string, int) { return read(SongsQuery{Limit: limit, Offset: offset}) })
+	album := named["apples"]
+	if got, _ := read(SongsQuery{AlbumID: &album}); !slices.Equal(got, []string{"Second", "Tenth", "On the second disc"}) {
+		t.Errorf("an album: %q", got)
+	}
+
+	library, err := l.GetMusic(owner)
+	l.ok(err)
+	var artists []string
+	for _, a := range library.Artists {
+		artists = append(artists, a.Name)
+	}
+	if want := []string{"eagles", "Édith Piaf", "Fall", "zz top", "абба", "Борис"}; !slices.Equal(artists, want) {
+		t.Errorf("artists: %q, want %q", artists, want)
+	}
+}

@@ -548,6 +548,26 @@ func detectMIME(name, contentType string, head []byte) string {
 	return contentType
 }
 
+func (s *Service) builtinRoot(ctx context.Context, name domain.BuiltinFolder) (uuid.UUID, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	f, err := view.BuiltinFolder(ctx, name)
+	if errors.Is(err, domain.ErrNotFound) {
+		if err := s.EnsureBuiltins(ctx); err != nil {
+			return uuid.Nil, err
+		}
+		if f, err = view.BuiltinFolder(ctx, name); errors.Is(err, domain.ErrNotFound) {
+			return uuid.Nil, nil
+		}
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return f.ID, nil
+}
+
 type FilesQuery struct {
 	FolderID *uuid.UUID
 	Top      bool

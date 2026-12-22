@@ -342,6 +342,26 @@ func (b *builder) music() {
 	song := b.hide("song", b.lock(track("Zanzibar song", singer, record, "")))
 	taped := b.hide("taped", track("Zanzibar tape", band, lp, "tape"))
 
+	root := uuid.MustParse(scan[string](b.t, b.svc, `SELECT id FROM entities WHERE json_extract(metadata, '$.builtin') = 'music'`))
+	crate := b.name("crate", b.item("file_folder", "Crate", &root, nil))
+	sealed := b.hide("sealed", b.lock(b.item("file_folder", "Zanzibar sealed", &root, nil)))
+	b.name("take", b.file("take.wav", buildTestWAV(0.5), &root))
+	b.name("crated", b.file("crated.wav", buildTestWAV(0.6), &crate))
+	b.name("another", b.file("another.wav", buildTestWAV(0.7), &crate))
+	b.hide("sealed_take", b.file("Zanzibar sealed take.wav", buildTestWAV(0.8), &sealed))
+	b.hide("locked_take", b.lock(b.file("Zanzibar locked take.wav", buildTestWAV(0.9), &root)))
+	stage := b.name("stage", track("Stage Fright", band, lp, "take"))
+	rag := b.name("rag", track("Rag Mama", singer, record, "crated"))
+	flip := b.hide("hidden_song", b.lock(track("Zanzibar flip side", band, lp, "another")))
+	encore := b.name("encore", track("Encore", band, record, "another"))
+	sealedSong := b.hide("sealed_song", track("Zanzibar encore", band, lp, "sealed_take"))
+	lockedSong := b.hide("locked_song", track("Zanzibar demo", band, lp, "locked_take"))
+	crateMix := b.name("crate_mix", b.item("playlist", "Crate mix", nil, nil))
+	b.ok(b.svc.SetPlaylistTracks(b.owner, crateMix, []uuid.UUID{sealedSong, encore, flip, rag, lockedSong, stage}))
+	for _, id := range []uuid.UUID{stage, rag, rag, flip, sealedSong} {
+		b.ok(b.svc.RecordListen(b.owner, id, 100))
+	}
+
 	mix := b.name("mix", b.item("playlist", "Mix", nil, nil))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, mix, []uuid.UUID{weight, song, fever}))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, mix, []uuid.UUID{weight, song, fever, taped, third}))
@@ -351,6 +371,7 @@ func (b *builder) music() {
 	for _, id := range append([]uuid.UUID{weight, fever, taped}, slices.Repeat([]uuid.UUID{song}, 25)...) {
 		b.ok(b.svc.RecordListen(b.owner, id, 100))
 	}
+	run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.poster', json(?)) WHERE id = ?`, `{"s":"`+b.lib.cover+`","l":"`+b.lib.cover+`"}`, record.String())
 }
 
 func (b *builder) schedule() {
