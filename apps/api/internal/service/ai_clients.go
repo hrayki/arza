@@ -39,9 +39,20 @@ func (s *Service) CreateAPITokenCLI(ctx context.Context, name string, scope doma
 	return raw, err
 }
 
+func askedScope(scope domain.Scope) (domain.Scope, error) {
+	if scope == "" {
+		return domain.ScopeWrite, nil
+	}
+	if known := scope.Values(); !slices.Contains(known, string(scope)) {
+		return "", domain.Invalid("scope", "expected one of: %s", strings.Join(known, ", "))
+	}
+	return scope, nil
+}
+
 func (s *Service) newAPIToken(ctx context.Context, by func(context.Context, func(*store.Admin) error) error, name string, scope domain.Scope) (string, *domain.APIToken, error) {
-	if scope != domain.ScopeRead && scope != domain.ScopeWrite {
-		scope = domain.ScopeWrite
+	scope, err := askedScope(scope)
+	if err != nil {
+		return "", nil, err
 	}
 	raw, hash, err := auth.RandomToken("arz_tok_")
 	if err != nil {
@@ -128,8 +139,8 @@ func (s *Service) AuthorizeOAuth(ctx context.Context, clientID, redirectURI stri
 		if !slices.Contains(client.RedirectURIs, redirectURI) {
 			return domain.Invalid("redirect_uri", "redirect_uri not registered")
 		}
-		if scope != domain.ScopeRead && scope != domain.ScopeWrite {
-			scope = domain.ScopeWrite
+		if scope, err = askedScope(scope); err != nil {
+			return err
 		}
 		if codeChallenge == "" {
 			return domain.Invalid("code_challenge", "PKCE code_challenge is required")
