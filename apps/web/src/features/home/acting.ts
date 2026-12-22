@@ -2,8 +2,8 @@ import { useMutation, useMutationState, useQueryClient, type InfiniteData, type 
 import { useMemo } from "react"
 import { toast } from "sonner"
 import { keepItem, keys, refresh } from "@/api/keys"
-import type { Entity, Home, TaskEntity, UpNextItem } from "@/api/schema"
-import { withItem, withTitle } from "./shown"
+import type { Entity, Home, ScheduleItem, TaskEntity, UpNextItem } from "@/api/schema"
+import { onSchedule, withItem, withTitle } from "./shown"
 
 export type Act = {
   ask: (signal: AbortSignal) => Promise<Entity[]>
@@ -39,9 +39,10 @@ async function settle(qc: QueryClient, { guess = [], upNext }: Act, now: Entity[
     return
   }
   const items = [...guess, ...now]
-  await Promise.all([keys.home, keys.upNext, keys.tasks].map((queryKey) => qc.cancelQueries({ queryKey })))
+  await Promise.all([keys.home, keys.upNext, keys.tasks, keys.calendar].map((queryKey) => qc.cancelQueries({ queryKey })))
   qc.setQueryData<Home>(keys.home, (home) => home && onHome(home, items, upNext))
   qc.setQueryData<UpNextItem[]>(keys.upNext, (list) => list && onShelf(list, items, upNext))
+  qc.setQueriesData<ScheduleItem[]>({ queryKey: keys.calendar }, (list) => list && items.reduce(onSchedule, list))
   const tasks = new Map(items.flatMap((item) => (item.type === "task" ? [[item.id, item] as const] : [])))
   if (tasks.size > 0)
     qc.setQueriesData<TaskPages>(
@@ -89,6 +90,11 @@ export function useActedHome(home: Home | undefined): Home | undefined {
 export function useActedShelf(list: UpNextItem[] | undefined): UpNextItem[] | undefined {
   const pending = usePending()
   return useMemo(() => list && pending.reduce((l, act) => onShelf(l, act.guess ?? [], act.upNext), list), [list, pending])
+}
+
+export function useActedSchedule(list: ScheduleItem[] | undefined): ScheduleItem[] | undefined {
+  const pending = usePending()
+  return useMemo(() => list && pending.flatMap((act) => act.guess ?? []).reduce(onSchedule, list), [list, pending])
 }
 
 export function useActedTask(task: TaskEntity): TaskEntity {

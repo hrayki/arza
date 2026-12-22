@@ -1,11 +1,12 @@
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { format, getYear, isSameDay, isYesterday, parseISO } from "date-fns"
+import { format, getYear, parseISO } from "date-fns"
 import { CalendarDays, FileText, ListTodo } from "lucide-react"
-import { lazy, Suspense, useEffect, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { keys } from "@/api/keys"
 import type { ArticleEntity, FileEntity, NoteEntity, PhotoItem, UpNextItem } from "@/api/schema"
-import { Masthead, Page, Section } from "@/components/page"
+import { listed, Masthead, Page, Section } from "@/components/page"
+import { Sideways } from "@/components/sideways"
 import { Button } from "@/components/ui/button"
 import { ZoneNotice } from "@/features/calendar/zone-notice"
 import { kindColor, KindIcon } from "@/features/files/kind-icon"
@@ -15,6 +16,7 @@ import { Poster, Progress } from "@/features/library/bits"
 import { MarkButton, useTold } from "@/features/library/up-next"
 import { Thumb } from "@/features/photos/thumb"
 import { useCameFrom } from "@/lib/back"
+import { moment, momentInWords, yearsAgo } from "@/lib/dates"
 import { useKeptScroll } from "@/lib/kept-scroll"
 import { useSteady } from "@/lib/steady"
 import { useToday } from "@/lib/today"
@@ -22,11 +24,12 @@ import { useMedia } from "@/lib/use-mobile"
 import { cn } from "@/lib/utils"
 import { ComingSection, DaySection, OverdueSection } from "./day-list"
 import { useHome, type ShownHome } from "./home"
+import { notesGoAside } from "./shown"
 import { Welcome } from "./welcome"
 
-const loadTask = () => import("@/features/tasks/tasks-page").then((m) => ({ default: m.TaskDetail }))
+const loadTask = () => import("@/features/tasks/task-dialog").then((m) => ({ default: m.TaskDialog }))
 const loadEvent = () => import("@/features/calendar/event-dialog").then((m) => ({ default: m.EventDialog }))
-const TaskDetail = lazy(loadTask)
+const TaskDialog = lazy(loadTask)
 const EventDialog = lazy(loadEvent)
 const PhotoViewer = lazy(() => import("@/features/photos/viewer").then((m) => ({ default: m.PhotoViewer })))
 
@@ -65,7 +68,7 @@ function Ways() {
         </Link>
       </Button>
       <Button size="sm" variant="ghost" className={cn(style, "-mr-2")} asChild>
-        <Link to="/calendar" search={{ tasks: "upcoming" }}>
+        <Link to="/calendar" search={{ view: "tasks" }}>
           <ListTodo className="max-md:hidden" /> Tasks
         </Link>
       </Button>
@@ -77,8 +80,7 @@ function AsOf({ at }: { at: number }) {
   const qc = useQueryClient()
   return (
     <p role="status" className="mb-4 text-[13px] text-muted-foreground">
-      The server can’t be reached. This is how things were {isSameDay(at, new Date()) ? "at" : format(at, "EEEE") + " at"}{" "}
-      {format(at, "HH:mm")}.{" "}
+      The server can’t be reached. This is how things were {momentInWords(new Date(at))}.{" "}
       <button
         className="underline underline-offset-2 hover:text-foreground"
         onClick={() => void qc.refetchQueries({ queryKey: keys.home })}
@@ -116,6 +118,7 @@ function Shown({ home, wide }: { home: ShownHome; wide: boolean }) {
   )
   const notes = <NotesSection notes={home.notes} />
   const files = <FilesSection files={home.files} />
+  const [notesAside] = useState(() => notesGoAside(home))
   const beside = wide && home.up_next.length + home.to_read.length + home.files.length > 0
   return (
     <>
@@ -123,10 +126,11 @@ function Shown({ home, wide }: { home: ShownHome; wide: boolean }) {
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,23rem)] gap-x-14">
           <div>
             {day}
-            {notes}
+            {!notesAside && notes}
           </div>
           <div>
             {media}
+            {notesAside && notes}
             {files}
           </div>
         </div>
@@ -185,7 +189,7 @@ function ToReadSection({ articles }: { articles: ArticleEntity[] }) {
           const begun = article.properties.status === "in_progress" && "Reading"
           return (
             <li key={article.id} className="flex items-center gap-3.5 py-1.5">
-              <Link to="/library/$id/read" params={{ id: article.id }} className="group/article min-w-0 flex-1">
+              <Link to="/library/$id/read" params={{ id: article.id }} className="group/article min-w-0 flex-1 max-md:py-0.5">
                 <span className="line-clamp-2 text-[15px] leading-5 font-medium group-hover/article:underline">
                   {article.title || "Untitled"}
                 </span>
@@ -202,21 +206,12 @@ function ToReadSection({ articles }: { articles: ArticleEntity[] }) {
   )
 }
 
-function dayOf(iso: string) {
-  const at = parseISO(iso)
-  if (isSameDay(at, new Date())) return format(at, "HH:mm")
-  if (isYesterday(at)) return "Yesterday"
-  return format(at, getYear(at) === getYear(new Date()) ? "d MMM" : "d MMM yyyy")
-}
-
-const listed = "-mx-2 flex min-h-9 items-center gap-3 rounded-md px-2 hover:bg-accent/50 max-md:min-h-11"
-
 function Listed({ icon, title, at }: { icon: ReactNode; title: string; at: string }) {
   return (
     <>
       {icon}
       <span className="min-w-0 flex-1 truncate text-[15px]">{title || "Untitled"}</span>
-      <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{dayOf(at)}</span>
+      <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{moment(at)}</span>
     </>
   )
 }
@@ -278,10 +273,10 @@ function OnThisDaySection({ photos, year }: { photos: PhotoItem[]; year: number 
   if (photos.length === 0) return null
   return (
     <Section title="On this day" to="/photos">
-      <div className="flex gap-5 overflow-x-auto pb-2 max-md:-mx-4 max-md:px-4">
+      <Sideways className="gap-5 pb-2 max-md:-mx-4 max-md:px-4">
         {byYear(photos).map(({ taken, photos: ofYear }) => (
           <div key={taken} className="shrink-0">
-            <p className="mb-1.5 text-[13px] text-muted-foreground">{year - taken === 1 ? "A year ago" : `${year - taken} years ago`}</p>
+            <p className="mb-1.5 text-[13px] text-muted-foreground">{yearsAgo(taken, year)}</p>
             <div className="flex gap-1.5">
               {ofYear.map((p) => (
                 <Link
@@ -298,7 +293,7 @@ function OnThisDaySection({ photos, year }: { photos: PhotoItem[]; year: number 
             </div>
           </div>
         ))}
-      </div>
+      </Sideways>
     </Section>
   )
 }
@@ -314,7 +309,7 @@ function Opened({ photos }: { photos: PhotoItem[] }) {
   const at = photos.findIndex((p) => p.id === photo)
   return (
     <Suspense>
-      {task && <TaskDetail key={task} id={task} onClose={close} />}
+      {task && <TaskDialog key={task} id={task} onClose={close} />}
       {event && <EventDialog target={{ kind: "edit", id: event }} onClose={close} />}
       {at >= 0 && (
         <PhotoViewer

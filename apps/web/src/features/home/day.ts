@@ -1,5 +1,6 @@
-import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns"
+import { differenceInCalendarDays, format, parseISO } from "date-fns"
 import type { EventEntity, Home, TaskEntity } from "@/api/schema"
+import { plusDays, shortDay } from "@/lib/dates"
 
 type LineState = "later" | "next" | "now" | "over" | "late"
 
@@ -43,9 +44,6 @@ function wall(zone: string, at: Date) {
   return { day: `${said.year}-${said.month}-${said.day}`, time: `${said.hour}:${said.minute}` }
 }
 
-const plus = (day: string, days: number) => format(addDays(parseISO(day), days), "yyyy-MM-dd")
-const short = (day: string) => format(parseISO(day), "d MMM")
-
 type Placed<T> = { at: string; it: T }
 
 type Span = { first: string; last: string; time: string; ends: string; start?: number; end?: number }
@@ -56,13 +54,13 @@ function spanOf({ item, start, end, date }: Home["schedule"][number], zone: stri
   if (p.all_day && p.start_date) {
     const first = date ?? p.start_date
     const days = p.end_date ? differenceInCalendarDays(parseISO(p.end_date), parseISO(p.start_date)) : 0
-    return { first, last: plus(first, days), time: "", ends: "" }
+    return { first, last: plusDays(first, days), time: "", ends: "" }
   }
   const from = start ?? p.start
   if (!from) return undefined
   const [begins, stops] = [new Date(from), new Date(end ?? p.end ?? from)]
   const [a, b] = [wall(zone, begins), wall(zone, stops)]
-  const last = b.time === "00:00" && stops > begins ? plus(b.day, -1) : b.day
+  const last = b.time === "00:00" && stops > begins ? plusDays(b.day, -1) : b.day
   return { first: a.day, last, time: a.time, ends: b.time, start: begins.getTime(), end: stops.getTime() }
 }
 
@@ -74,7 +72,7 @@ function startsIn(minutes: number) {
 }
 
 function dayName(day: string, today: string) {
-  return day === plus(today, 1) ? "Tomorrow" : format(parseISO(day), "EEE d")
+  return day === plusDays(today, 1) ? "Tomorrow" : format(parseISO(day), "EEE d")
 }
 
 function lateSince(due: string, today: string) {
@@ -91,12 +89,12 @@ function eventLine(entry: Home["schedule"][number], zone: string, day: string, n
   const { first, last, start = 0, end = 0 } = span
   const line = { key: `${item.id} ${first}`, item, until: "", hint: "" }
   if (!span.time || (first < day && last > day)) {
-    const until = last > day ? `until ${short(last)}` : ""
+    const until = last > day ? `until ${shortDay(last, parseISO(day))}` : ""
     return { at: "0", it: { ...line, time: "All day", until, state: "later" } }
   }
   const state = end <= now ? "over" : start <= now ? "now" : "later"
   if (first < day) return { at: "1", it: { ...line, time: `until ${span.ends}`, state } }
-  const until = end === start ? "" : `until ${last > day ? `${short(last)}, ` : ""}${span.ends}`
+  const until = end === start ? "" : `until ${last > day ? `${shortDay(last, parseISO(day))}, ` : ""}${span.ends}`
   return { at: `3${span.time}`, it: { ...line, time: span.time, until, state } }
 }
 
@@ -118,6 +116,20 @@ function withNext(lines: Line[], clock: string): Line[] {
   })
 }
 
+const byTime = (a: { at: string }, b: { at: string }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
+
+export function linesOf(schedule: Home["schedule"], zone: string, day: string, now: number): Line[] {
+  const { day: today, time } = wall(zone, new Date(now))
+  const at = day === today ? now : 0
+  const lines = schedule.flatMap((entry) => {
+    const { item } = entry
+    if (item.type === "task") return item.properties.due_date === day ? [taskLine(item, at ? time : "")] : []
+    return eventLine(entry, zone, day, at) ?? []
+  })
+  const sorted = lines.sort(byTime).map(({ it }) => it)
+  return at ? withNext(sorted, time) : sorted
+}
+
 export function planOf(home: Pick<Home, "schedule" | "overdue" | "time_zone">, now: number): Plan {
   const zone = home.time_zone
   const { day, time: clock } = wall(zone, new Date(now))
@@ -136,7 +148,7 @@ export function planOf(home: Pick<Home, "schedule" | "overdue" | "time_zone">, n
       continue
     }
     const span = spanOf(entry, zone)
-    if (span && span.first > day && span.first <= plus(day, daysAhead))
+    if (span && span.first > day && span.first <= plusDays(day, daysAhead))
       coming.push({ at: span.first + span.time, it: { key: item.id, item, day: dayName(span.first, day), time: span.time } })
   }
   const overdue: TaskEntity[] = []
@@ -146,7 +158,6 @@ export function planOf(home: Pick<Home, "schedule" | "overdue" | "time_zone">, n
     else if (due && due < day && !done) overdue.push(task)
   }
 
-  const byTime = (a: { at: string }, b: { at: string }) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)
   const dueAt = ({ properties: p }: TaskEntity) => `${p.due_date} ${p.due_time ?? ""}`
   const seen = new Set(lines.map(({ it }) => it.item.id))
   return {
