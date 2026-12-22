@@ -17,6 +17,10 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		Limit  int    `json:"limit,omitempty" jsonschema:"Bytes to return (default 20000, max 30000)"`
 		Rows   string `json:"rows,omitempty" jsonschema:"For a CSV or TSV file: data rows to return as a table, e.g. '1-100' (at most 500)"`
 	}
+	type filePage struct {
+		*service.FileTextPage
+		Note string `json:"note,omitempty"`
+	}
 	add(s, svc, &mcp.Tool{
 		Name:        "read_file",
 		Description: "Read text from a stored document file (PDF, DOCX, EPUB, TXT, MD) on demand in chunks, or rows of a CSV or TSV file.",
@@ -27,6 +31,9 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 			return nil, err
 		}
 		if in.Rows != "" {
+			if in.Offset != 0 || in.Limit != 0 {
+				return nil, domain.Invalid("rows", "give either rows, or offset and limit, not both")
+			}
 			table, err := svc.ReadFileTable(ctx, id, in.Rows)
 			if err != nil {
 				return nil, err
@@ -37,7 +44,14 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		return page, nil
+		out := filePage{FileTextPage: page}
+		switch {
+		case page.Total == 0:
+			out.Note = "No text could be read from this file. Look at a scanned PDF with pdf_render_pages, or at anything else with inspect_file."
+		case page.Clipped && page.NextOffset == 0:
+			out.Note = "This may not be the end: only the first 200,000 bytes of a document's text are kept. Look at later pages of a PDF with pdf_render_pages."
+		}
+		return out, nil
 	})
 
 	type createFileIn struct {
@@ -172,7 +186,12 @@ func registerFiles(s *mcp.Server, svc *service.Service) {
 		for i := range res.Files {
 			files = append(files, fileBrief(&res.Files[i]))
 		}
-		return map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}, nil
+		out := map[string]any{"folder_id": res.FolderID, "count": res.Count, "files": files}
+		if len(res.Skipped) > 0 {
+			out["skipped"] = res.Skipped
+			out["note"] = "Skipped entries are empty, links, or have a path that points outside the archive."
+		}
+		return out, nil
 	})
 }
 

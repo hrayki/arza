@@ -2,7 +2,8 @@ package mcpserver
 
 import (
 	"context"
-	"slices"
+	"errors"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -21,15 +22,16 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		Description: "Inspect the schema (property keys, value kinds, enum options, and parent rules) for Arza item types.",
 		Annotations: reads,
 	}, func(ctx context.Context, in describeTypesIn) (any, error) {
-		all := domain.Types()
 		if len(in.Types) == 0 {
-			return all, nil
+			return domain.Types(), nil
 		}
 		out := make([]*domain.EntityType, 0, len(in.Types))
-		for _, t := range all {
-			if slices.Contains(in.Types, t.Name) {
-				out = append(out, t)
+		for _, name := range in.Types {
+			t, err := domain.LookupType(name)
+			if err != nil {
+				return nil, err
 			}
+			out = append(out, t)
 		}
 		return out, nil
 	})
@@ -45,6 +47,9 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		Description: "Search across your Arza library (notes, schedule, media, music, and indexed PDF/DOCX/EPUB/text files). Locked files are never returned.",
 		Annotations: reads,
 	}, func(ctx context.Context, in searchIn) (any, error) {
+		if strings.TrimSpace(in.Query) == "" {
+			return nil, domain.Invalid("query", "say what to search for, or use list_items to list everything")
+		}
 		res, err := svc.Search(ctx, in.Query, in.Types, in.Limit)
 		if err != nil {
 			return nil, err
@@ -67,6 +72,13 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		pid, err := domain.ParseOptionalID("parent_id", in.ParentID)
 		if err != nil {
 			return nil, err
+		}
+		if pid != nil {
+			if _, err := svc.GetEntity(ctx, *pid); errors.Is(err, domain.ErrNotFound) {
+				return nil, domain.Invalid("parent_id", "no item with id %s", *pid)
+			} else if err != nil {
+				return nil, err
+			}
 		}
 		res, err := svc.ListEntities(ctx, store.ListFilter{
 			Types: in.Types, ParentID: pid, Limit: in.Limit, Offset: in.Offset,
@@ -142,32 +154,26 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		Annotations: replaces,
 	}, func(ctx context.Context, in updateIn) (any, error) {
 		if len(in.Items) > 0 {
-			if in.ID != "" {
-				return nil, domain.Invalid("items", "give either id or items, not both")
+			if in.ID != "" || in.Title != nil || in.Body != nil || len(in.Properties) > 0 || in.MoveTo != "" || in.ClearParent {
+				return nil, domain.Invalid("items", "give each item its own title and properties; nothing else goes beside items")
 			}
-			out := make([]any, 0, len(in.Items))
-			for _, it := range in.Items {
-				id, err := domain.ParseID("items.id", it.ID)
-				if err == nil {
-					var e *domain.Entity
-					if e, err = svc.UpdateEntity(ctx, id, service.UpdateEntityInput{Title: it.Title, Properties: it.Properties}); err == nil {
-						out = append(out, changed(e, it.Title, it.Properties))
-						continue
-					}
+			return eachOf(in.Items, func(it updateEachIn) (any, bool) {
+				e, err := updateOne(ctx, svc, it.ID, service.UpdateEntityInput{Title: it.Title, Properties: it.Properties})
+				if err != nil {
+					_, why := svc.Explain(ctx, "update_item", err)
+					return map[string]any{"id": it.ID, "error": why}, true
 				}
-				out = append(out, map[string]any{"id": it.ID, "error": err.Error()})
-			}
-			return out, nil
-		}
-		id, err := domain.ParseID("id", in.ID)
-		if err != nil {
-			return nil, err
+				return changed(e, it.Title, it.Properties), false
+			}), nil
 		}
 		moveTo, err := domain.ParseOptionalID("move_to", in.MoveTo)
 		if err != nil {
 			return nil, err
 		}
-		e, err := svc.UpdateEntity(ctx, id, service.UpdateEntityInput{
+		if moveTo != nil && in.ClearParent {
+			return nil, domain.Invalid("move_to", "give either move_to or clear_parent, not both")
+		}
+		e, err := updateOne(ctx, svc, in.ID, service.UpdateEntityInput{
 			Title: in.Title, Body: in.Body, Properties: in.Properties, MoveTo: moveTo, ClearParent: in.ClearParent,
 		})
 		if err != nil {
@@ -276,9 +282,24 @@ func registerItems(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		if err := svc.UnlinkEntities(ctx, src, dst, in.Type); err != nil {
+		removed, err := svc.UnlinkEntities(ctx, src, dst, in.Type)
+		if err != nil {
 			return nil, err
+		}
+		if !removed {
+			return nil, domain.Invalid("", "there is no such link from source_id to target_id")
 		}
 		return map[string]any{"unlinked": true}, nil
 	})
+}
+
+func updateOne(ctx context.Context, svc *service.Service, rawID string, in service.UpdateEntityInput) (*domain.Entity, error) {
+	id, err := domain.ParseID("id", rawID)
+	if err != nil {
+		return nil, err
+	}
+	if in.Title == nil && in.Body == nil && len(in.Properties) == 0 && in.MoveTo == nil && !in.ClearParent {
+		return nil, domain.Invalid("", "there is nothing to change: give a title, properties or something else to set")
+	}
+	return svc.UpdateEntity(ctx, id, in)
 }

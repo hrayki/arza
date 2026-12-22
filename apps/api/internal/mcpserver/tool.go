@@ -15,6 +15,7 @@ import (
 
 type reply struct {
 	data     any
+	failed   bool
 	jpegs    [][]byte
 	viewData func() (mcp.Meta, error)
 }
@@ -62,9 +63,21 @@ func encoded(r reply) (*mcp.CallToolResult, error) {
 	if err := enc.Encode(r.data); err != nil {
 		return nil, err
 	}
-	res := &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSuffix(b.Bytes(), []byte("\n")))}}}
+	res := &mcp.CallToolResult{IsError: r.failed, Content: []mcp.Content{&mcp.TextContent{Text: string(bytes.TrimSuffix(b.Bytes(), []byte("\n")))}}}
 	for _, img := range r.jpegs {
 		res.Content = append(res.Content, &mcp.ImageContent{Data: img, MIMEType: "image/jpeg"})
 	}
 	return res, nil
+}
+
+func eachOf[T any](items []T, do func(T) (result any, failed bool)) reply {
+	out, failed := make([]any, 0, len(items)), 0
+	for _, it := range items {
+		res, bad := do(it)
+		if bad {
+			failed++
+		}
+		out = append(out, res)
+	}
+	return reply{data: out, failed: failed == len(items)}
 }

@@ -90,35 +90,23 @@ func (s *Service) EditText(ctx context.Context, id uuid.UUID, in FileEditInput) 
 	if _, err := access.Writer(ctx); err != nil {
 		return nil, err
 	}
+	in.Mode = strings.ToLower(strings.TrimSpace(in.Mode))
 	e, err := s.GetEntity(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if e.Type == "file" {
-		return s.EditFileText(ctx, id, in)
+		return s.editFileText(ctx, e, in)
 	}
-	if in.Version != nil && *in.Version != e.Version {
-		return nil, &domain.ConflictError{Current: e.Version}
-	}
-	return s.EditEntityBody(ctx, id, in.OldText, in.NewText, in.ReplaceAll, in.Mode)
+	return s.editBody(ctx, id, in)
 }
 
-func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {
-	if _, err := access.Writer(ctx); err != nil {
-		return nil, err
-	}
-	e, err := s.GetEntity(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if e.Type != "file" {
-		return nil, domain.Invalid("id", "item is not a file")
-	}
+func (s *Service) editFileText(ctx context.Context, e *domain.Entity, in FileEditInput) (*domain.Entity, error) {
+	id := e.ID
 	if in.Version != nil && *in.Version != e.Version {
 		return nil, &domain.ConflictError{Current: e.Version}
 	}
-	mode := strings.ToLower(strings.TrimSpace(in.Mode))
-	switch mode {
+	switch in.Mode {
 	case "", "replace", "append", "prepend":
 	case "overwrite":
 		if in.Version == nil {
@@ -127,6 +115,7 @@ func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInp
 	default:
 		return nil, domain.Invalid("mode", "mode must be replace, append, prepend, or overwrite")
 	}
+	var err error
 	text, ok := "", false
 	if EditableFile(metaString(e.Metadata, "mime"), e.Title) {
 		if text, ok, err = s.fileText(ctx, e); err != nil {
@@ -136,7 +125,7 @@ func (s *Service) EditFileText(ctx context.Context, id uuid.UUID, in FileEditInp
 	if !ok {
 		return nil, domain.Invalid("id", "only UTF-8 text files up to %d MB can be edited", MaxInlineCreateFile>>20)
 	}
-	next, err := applyTextEdit(text, in.OldText, in.NewText, in.ReplaceAll, mode, "the file")
+	next, err := applyTextEdit(text, in, "the file")
 	if err != nil {
 		return nil, err
 	}

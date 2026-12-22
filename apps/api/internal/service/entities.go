@@ -50,6 +50,9 @@ func (s *Service) CreateEntity(ctx context.Context, in CreateEntityInput) (*doma
 	if err != nil {
 		return nil, err
 	}
+	if in.Body != nil && *in.Body != "" && !t.HasBody {
+		return nil, domain.Invalid("body", "%s items have no body", t.Name)
+	}
 	var body *string
 	if t.HasBody {
 		b := ""
@@ -144,6 +147,8 @@ func updateEntity(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateEnti
 	if in.Body != nil && t.HasBody {
 		b := *in.Body
 		cur.Body = &b
+	} else if in.Body != nil && *in.Body != "" {
+		return nil, domain.Invalid("body", "%s items have no body", t.Name)
 	}
 	if len(in.Properties) > 0 {
 		if cur.Properties, err = t.ApplyProperties(cur.Properties, in.Properties); err != nil {
@@ -215,7 +220,19 @@ func (s *Service) ListEntities(ctx context.Context, f store.ListFilter) ([]domai
 	if err != nil {
 		return nil, err
 	}
+	if err := knownTypes(f.Types); err != nil {
+		return nil, err
+	}
 	return view.ListEntities(ctx, f)
+}
+
+func knownTypes(names []string) error {
+	for _, name := range names {
+		if _, err := domain.LookupType(name); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) Search(ctx context.Context, query string, types []string, limit int) ([]domain.EntitySummary, error) {
@@ -223,10 +240,13 @@ func (s *Service) Search(ctx context.Context, query string, types []string, limi
 	if err != nil {
 		return nil, err
 	}
+	if err := knownTypes(types); err != nil {
+		return nil, err
+	}
 	return view.SearchEntities(ctx, query, types, limit)
 }
 
-func (s *Service) EditEntityBody(ctx context.Context, id uuid.UUID, oldText, newText string, replaceAll bool, mode string) (*domain.Entity, error) {
+func (s *Service) editBody(ctx context.Context, id uuid.UUID, in FileEditInput) (*domain.Entity, error) {
 	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
 		cur, err := tx.GetEntity(ctx, id, false)
 		if err != nil {
@@ -243,21 +263,23 @@ func (s *Service) EditEntityBody(ctx context.Context, id uuid.UUID, oldText, new
 		if cur.Body != nil {
 			body = *cur.Body
 		}
-		m := strings.ToLower(strings.TrimSpace(mode))
-		if m == "overwrite" {
+		if in.Mode == "overwrite" {
 			return nil, domain.Invalid("mode", "mode must be replace, append, or prepend")
 		}
-		next, err := applyTextEdit(body, oldText, newText, replaceAll, m, "body")
+		next, err := applyTextEdit(body, in, "body")
 		if err != nil {
 			return nil, err
 		}
-		return updateEntity(ctx, tx, id, UpdateEntityInput{Body: &next})
+		return updateEntity(ctx, tx, id, UpdateEntityInput{Body: &next, ExpectedVersion: in.Version})
 	})
 }
 
 func (s *Service) ListTrash(ctx context.Context, types []string, limit, offset int) ([]domain.EntitySummary, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := knownTypes(types); err != nil {
 		return nil, err
 	}
 	return view.ListTrash(ctx, types, limit, offset)
@@ -293,35 +315,40 @@ func (s *Service) PinnedNotes(ctx context.Context) ([]domain.Entity, error) {
 	return view.PinnedNotes(ctx)
 }
 
-func applyTextEdit(body, oldText, newText string, replaceAll bool, mode, where string) (string, error) {
-	switch mode {
+func applyTextEdit(body string, in FileEditInput, where string) (string, error) {
+	if in.Mode != "" && in.Mode != "replace" {
+		switch {
+		case in.OldText != "" || in.ReplaceAll:
+			return "", domain.Invalid("mode", "old_text and replace_all only go with mode replace")
+		case in.NewText == "":
+			return "", domain.Invalid("new_text", "there is no text to write")
+		}
+	}
+	switch in.Mode {
 	case "append":
 		if body == "" || strings.HasSuffix(body, "\n") {
-			return body + newText, nil
+			return body + in.NewText, nil
 		}
-		return body + "\n" + newText, nil
+		return body + "\n" + in.NewText, nil
 	case "prepend":
-		if body == "" || strings.HasSuffix(newText, "\n") {
-			return newText + body, nil
+		if body == "" || strings.HasSuffix(in.NewText, "\n") {
+			return in.NewText + body, nil
 		}
-		return newText + "\n" + body, nil
+		return in.NewText + "\n" + body, nil
 	case "overwrite":
-		return newText, nil
+		return in.NewText, nil
 	case "", "replace":
-		if oldText == "" {
+		if in.OldText == "" {
 			return "", domain.Invalid("old_text", "old_text is required for replace mode (or use mode append/prepend)")
 		}
-		count := strings.Count(body, oldText)
+		count := strings.Count(body, in.OldText)
 		if count == 0 {
 			return "", domain.Invalid("old_text", "text not found in %s", where)
 		}
-		if count > 1 && !replaceAll {
+		if count > 1 && !in.ReplaceAll {
 			return "", domain.Invalid("old_text", "text appears %d times in %s; provide more context or set replace_all=true", count, where)
 		}
-		if replaceAll {
-			return strings.ReplaceAll(body, oldText, newText), nil
-		}
-		return strings.Replace(body, oldText, newText, 1), nil
+		return strings.ReplaceAll(body, in.OldText, in.NewText), nil
 	}
 	return "", domain.Invalid("mode", "mode must be replace, append, or prepend")
 }

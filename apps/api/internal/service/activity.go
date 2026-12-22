@@ -50,7 +50,7 @@ func (s *Service) UndoActivity(ctx context.Context, activityID uuid.UUID) error 
 			return err
 		}
 		if act.UndoneAt != nil {
-			return domain.Invalid("id", "activity cannot be undone")
+			return domain.Invalid("id", "this change is already undone")
 		}
 		if act.EntityID == nil {
 			typ, err = "settings", undoSetting(ctx, tx, act)

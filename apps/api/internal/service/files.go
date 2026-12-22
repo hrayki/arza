@@ -355,6 +355,7 @@ type FileTextPage struct {
 	NextOffset int    `json:"next_offset,omitempty"`
 	Total      int    `json:"total"`
 	Version    int    `json:"version"`
+	Clipped    bool   `json:"-"`
 }
 
 func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit int) (*FileTextPage, error) {
@@ -400,7 +401,7 @@ func (s *Service) ReadFileText(ctx context.Context, id uuid.UUID, offset, limit 
 	for end < len(text) && !utf8.RuneStart(text[end]) {
 		end--
 	}
-	page := &FileTextPage{Text: text[offset:end], Offset: offset, Total: len(text), Version: e.Version}
+	page := &FileTextPage{Text: text[offset:end], Offset: offset, Total: len(text), Version: e.Version, Clipped: !isText && len(text) > files.MaxText-200}
 	if end < len(text) {
 		page.NextOffset = end
 	}

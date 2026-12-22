@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
@@ -30,7 +31,15 @@ func registerMusic(s *mcp.Server, svc *service.Service) {
 		if err := svc.SetPlaylistTracks(ctx, pid, tids); err != nil {
 			return nil, err
 		}
-		return map[string]any{"playlist_id": pid, "tracks": len(tids)}, nil
+		kept := map[uuid.UUID]bool{}
+		for _, id := range tids {
+			kept[id] = true
+		}
+		out := map[string]any{"playlist_id": pid, "tracks": len(kept)}
+		if len(kept) < len(tids) {
+			out["note"] = "a track given more than once is kept once, at its last place"
+		}
+		return out, nil
 	})
 
 	type musicStatsIn struct {

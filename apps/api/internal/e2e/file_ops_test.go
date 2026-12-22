@@ -224,8 +224,8 @@ func TestMCPFileOperationsTier1And2(t *testing.T) {
 	zipInsp := callRaw("inspect_file", map[string]any{"id": zipEntity.ID.String()})
 	var zipInfo service.FileInspection
 	_ = json.Unmarshal([]byte(callText(zipInsp)), &zipInfo)
-	if zipInfo.ArchiveTotal != 3 {
-		t.Fatalf("expected 3 zip entries listed, got %d", zipInfo.ArchiveTotal)
+	if len(zipInfo.ArchiveEntries) != 3 {
+		t.Fatalf("expected 3 zip entries listed, got %d", len(zipInfo.ArchiveEntries))
 	}
 
 	extRes := callRaw("archive_extract", map[string]any{

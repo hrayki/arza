@@ -81,7 +81,11 @@ func (b *builder) lock(id uuid.UUID) uuid.UUID {
 func (b *builder) item(typ, title string, parent *uuid.UUID, props map[string]any) uuid.UUID {
 	b.t.Helper()
 	body := title + " in full"
-	return add(b.t, b.svc, service.CreateEntityInput{Type: typ, Title: title, Body: &body, ParentID: parent, Properties: props})
+	in := service.CreateEntityInput{Type: typ, Title: title, ParentID: parent, Properties: props}
+	if known, err := domain.LookupType(typ); err == nil && known.HasBody {
+		in.Body = &body
+	}
+	return add(b.t, b.svc, in)
 }
 
 func (b *builder) file(name string, data []byte, parent *uuid.UUID) uuid.UUID {

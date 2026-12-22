@@ -2,7 +2,7 @@ package mcpserver
 
 import (
 	"context"
-	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,6 +23,9 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		Annotations: readsOutside,
 		Meta:        showsUI(pickerURI),
 	}, func(ctx context.Context, in catalogSearchIn) (any, error) {
+		if strings.TrimSpace(in.Query) == "" {
+			return nil, domain.Invalid("query", "say what to search for")
+		}
 		res, err := svc.SearchCatalog(ctx, catalog.Kind(in.Kind), in.Query)
 		if err != nil {
 			return nil, err
@@ -51,28 +54,25 @@ func registerMedia(s *mcp.Server, svc *service.Service) {
 		Annotations: fetchesOnce,
 	}, func(ctx context.Context, in addTitleIn) (any, error) {
 		if len(in.Items) == 0 {
-			res := svc.AddTitles(ctx, []service.TitleRequest{{Kind: catalog.Kind(in.Kind), ProviderID: in.ProviderID, Status: in.Status}})
-			if res[0].Error != "" {
-				return nil, fmt.Errorf("%s", res[0].Error)
-			}
-			return res[0], nil
+			return svc.AddTitleWith(ctx, service.TitleRequest{Kind: catalog.Kind(in.Kind), ProviderID: in.ProviderID, Status: in.Status})
 		}
-		if in.ProviderID != "" {
-			return nil, domain.Invalid("items", "give either provider_id or items, not both")
+		if in.Kind != "" || in.ProviderID != "" || in.Status != "" {
+			return nil, domain.Invalid("items", "give each title its own kind, provider_id and status; nothing goes beside items")
 		}
-		out := make([]service.TitleResult, 0, len(in.Items))
-		for _, it := range in.Items {
+		return eachOf(in.Items, func(it addEachIn) (any, bool) {
 			sid, err := domain.ParseOptionalID("series_id", it.SeriesID)
-			if err != nil {
-				out = append(out, service.TitleResult{ProviderID: it.ProviderID, Error: err.Error()})
-				continue
+			if err == nil {
+				var res *service.TitleResult
+				if res, err = svc.AddTitleWith(ctx, service.TitleRequest{
+					Kind: catalog.Kind(it.Kind), ProviderID: it.ProviderID, Status: it.Status, Title: it.Title,
+					SeriesID: sid, Position: it.Position, Label: it.Label,
+				}); err == nil {
+					return res, false
+				}
 			}
-			out = append(out, svc.AddTitles(ctx, []service.TitleRequest{{
-				Kind: catalog.Kind(it.Kind), ProviderID: it.ProviderID, Status: it.Status, Title: it.Title,
-				SeriesID: sid, Position: it.Position, Label: it.Label,
-			}})...)
-		}
-		return out, nil
+			_, why := svc.Explain(ctx, "add_title", err)
+			return service.TitleResult{ProviderID: it.ProviderID, Error: why}, true
+		}), nil
 	})
 
 	type toggleEpIn struct {

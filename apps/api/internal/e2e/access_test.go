@@ -233,8 +233,8 @@ func TestLinksToLockedItemsStayAsTheOwnerMadeThem(t *testing.T) {
 	}
 	setLock(t, svc, diary, true)
 	missing := domain.NewID()
-	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { return svc.UnlinkEntities(ai, note, id, "") })
-	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { return svc.UnlinkEntities(ai, id, note, "") })
+	sameAnswer(t, "unlink from an open item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, note, id, ""); return err })
+	sameAnswer(t, "unlink from the locked item", diary, missing, func(id uuid.UUID) error { _, err := svc.UnlinkEntities(ai, id, note, ""); return err })
 	sameAnswer(t, "link to the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, note, id, "", "x") })
 	sameAnswer(t, "link from the locked item", diary, missing, func(id uuid.UUID) error { return svc.LinkEntities(ai, id, note, "", "x") })
 	if rels, err := svc.ListRelations(owner, note); err != nil || len(rels) != 2 || rels[0].Label != "see" || rels[1].Label != "see" {
@@ -258,7 +258,7 @@ func TestLinksCannotReplaceTheRulesOfSeriesAndPlaylists(t *testing.T) {
 			t.Errorf("a movie was put in with a plain %s link: %v", rel, err)
 		}
 	}
-	if err := svc.UnlinkEntities(owner, series, book, "in_series"); !errors.As(err, &ve) {
+	if _, err := svc.UnlinkEntities(owner, series, book, "in_series"); !errors.As(err, &ve) {
 		t.Errorf("a series member was taken out with a plain unlink: %v", err)
 	}
 	if got := members(t, svc, series); !slices.Equal(got, []uuid.UUID{book}) {

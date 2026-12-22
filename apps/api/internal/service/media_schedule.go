@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -73,6 +74,14 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 	if prov == nil {
 		return nil, "", domain.Invalid("kind", "unsupported catalog kind %q", kind)
 	}
+	entityType, err := domain.LookupType(string(kind))
+	if err != nil {
+		return nil, "", err
+	}
+	props, err := entityType.ApplyProperties(map[string]any{}, map[string]any{"status": cmp.Or(status, "want")})
+	if err != nil {
+		return nil, "", err
+	}
 	if kind == catalog.KindArticle {
 		if providerID, err = catalog.CanonicalURL(providerID); err != nil {
 			return nil, "", err
@@ -131,17 +140,6 @@ func (s *Service) AddCatalogTitle(ctx context.Context, kind catalog.Kind, provid
 		} else {
 			md["poster_url"] = t.Poster
 		}
-	}
-	if status == "" {
-		status = "want"
-	}
-	entityType, err := domain.LookupType(string(kind))
-	if err != nil {
-		return nil, "", err
-	}
-	props, err := entityType.ApplyProperties(map[string]any{}, map[string]any{"status": status})
-	if err != nil {
-		return nil, "", err
 	}
 	empty := ""
 	src := prov.Name()
@@ -237,6 +235,8 @@ func episodeEntity(parentID uuid.UUID, ep catalog.Episode, number int) *domain.E
 	}
 }
 
+var errNoCatalog = domain.Invalid("id", "this wasn't added from a catalog, so there is nothing to look up")
+
 const podcastRefreshEvery = 30 * time.Minute
 
 func (s *Service) RefreshPodcast(ctx context.Context, id uuid.UUID) (int, error) {
@@ -261,6 +261,9 @@ func (s *Service) refreshPodcast(ctx context.Context, id uuid.UUID, force bool) 
 	feed, _ := e.Metadata["feed_url"].(string)
 	reader, ok := s.providerFor(catalog.KindPodcast).(catalog.FeedReader)
 	if feed == "" || !ok {
+		if force {
+			return 0, errNoCatalog
+		}
 		return 0, nil
 	}
 	if !force && e.MetadataFetchedAt != nil && time.Since(*e.MetadataFetchedAt) < podcastRefreshEvery {
@@ -327,11 +330,11 @@ func (s *Service) RefreshTitle(ctx context.Context, id uuid.UUID, force bool) (*
 		return &RefreshResult{Added: added}, nil
 	case "show":
 		provID, _ := e.Metadata["provider_id"].(string)
-		if provID == "" {
-			return &RefreshResult{}, nil
-		}
 		prov := s.providerFor(catalog.KindShow)
-		if prov == nil {
+		if provID == "" || prov == nil {
+			if force {
+				return nil, errNoCatalog
+			}
 			return &RefreshResult{}, nil
 		}
 		t, err := prov.Fetch(ctx, catalog.KindShow, provID)
@@ -751,12 +754,9 @@ func (s *Service) ListBookEditions(ctx context.Context, bookID uuid.UUID) ([]cat
 		return nil, domain.Invalid("id", "not a book")
 	}
 	workID, _ := e.Metadata["provider_id"].(string)
-	if workID == "" {
-		return []catalog.Edition{}, nil
-	}
 	ol, ok := s.providerFor(catalog.KindBook).(*catalog.OpenLibrary)
-	if !ok {
-		return []catalog.Edition{}, nil
+	if workID == "" || !ok {
+		return nil, errNoCatalog
 	}
 	editions, err := ol.Editions(ctx, workID)
 	return editions, outside(err)
@@ -837,8 +837,13 @@ func (s *Service) GetArticleCopy(ctx context.Context, id uuid.UUID) (string, err
 }
 
 func (s *Service) SetEpisodeDone(ctx context.Context, episodeID uuid.UUID, done bool) (*domain.Entity, error) {
-	return s.UpdateEntity(ctx, episodeID, UpdateEntityInput{
-		Properties: map[string]any{"done": done},
+	return s.changeEntity(ctx, func(tx *store.Tx) (*domain.Entity, error) {
+		if e, err := tx.GetEntity(ctx, episodeID, false); err != nil {
+			return nil, err
+		} else if e.Type != "episode" {
+			return nil, domain.Invalid("id", "not an episode")
+		}
+		return updateEntity(ctx, tx, episodeID, UpdateEntityInput{Properties: map[string]any{"done": done}})
 	})
 }
 
@@ -912,17 +917,11 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 	} else if loc, err = time.LoadLocation(timeZone); err != nil {
 		return nil, domain.Invalid("tz", "unknown time zone %q", timeZone)
 	}
-	if fromDate == "" {
-		fromDate = time.Now().UTC().AddDate(0, 0, -7).Format("2006-01-02")
+	fromT, toT, err := scheduleRange(fromDate, toDate, time.Now().UTC())
+	if err != nil {
+		return nil, err
 	}
-	if toDate == "" {
-		toDate = time.Now().UTC().AddDate(0, 1, 7).Format("2006-01-02")
-	}
-	fromT, err1 := time.Parse("2006-01-02", fromDate)
-	toT, err2 := time.Parse("2006-01-02", toDate)
-	if err1 != nil || err2 != nil {
-		return nil, domain.Invalid("date", "from and to must be YYYY-MM-DD")
-	}
+	fromDate, toDate = fromT.Format(time.DateOnly), toT.Format(time.DateOnly)
 
 	items, err := view.ScheduleCandidates(ctx, fromDate, toDate)
 	if err != nil {
@@ -967,6 +966,36 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 		return ti < tj
 	})
 	return out, nil
+}
+
+const maxScheduleYears = 2
+
+func scheduleRange(from, to string, now time.Time) (time.Time, time.Time, error) {
+	first, last := now.AddDate(0, 0, -7), now.AddDate(0, 1, 7)
+	var err error
+	if from != "" {
+		if first, err = time.Parse(time.DateOnly, from); err != nil {
+			return first, last, domain.Invalid("from", "must be a date like 2026-12-31")
+		}
+		if to == "" && first.After(now) {
+			last = first.AddDate(0, 1, 7)
+		}
+	}
+	if to != "" {
+		if last, err = time.Parse(time.DateOnly, to); err != nil {
+			return first, last, domain.Invalid("to", "must be a date like 2026-12-31")
+		}
+		if from == "" && last.Before(now) {
+			first = last.AddDate(0, -1, -7)
+		}
+	}
+	switch {
+	case last.Before(first):
+		return first, last, domain.Invalid("to", "is before from")
+	case last.After(first.AddDate(maxScheduleYears, 0, 0)):
+		return first, last, domain.Invalid("to", "a schedule covers at most %d years at a time", maxScheduleYears)
+	}
+	return dateOf(first), dateOf(last), nil
 }
 
 func expandEvent(it domain.EntitySummary, fromT, toT time.Time, loc *time.Location) []ScheduleItem {
@@ -1214,31 +1243,43 @@ type TitleResult struct {
 	Error      string     `json:"error,omitempty"`
 }
 
-func (s *Service) AddTitles(ctx context.Context, reqs []TitleRequest) []TitleResult {
-	out := make([]TitleResult, 0, len(reqs))
-	for _, r := range reqs {
-		out = append(out, s.addTitleRequest(ctx, r))
+func (s *Service) canFileUnder(ctx context.Context, r TitleRequest) error {
+	if r.SeriesID == nil {
+		if r.Position != nil || r.Label != "" {
+			return domain.Invalid("series_id", "position and label say where a title goes in a series, so give series_id as well")
+		}
+		return nil
 	}
-	return out
+	ser, err := s.GetEntity(ctx, *r.SeriesID)
+	if errors.Is(err, domain.ErrNotFound) || (err == nil && ser.Type != "series") {
+		return domain.Invalid("series_id", "no series with id %s", *r.SeriesID)
+	} else if err != nil {
+		return err
+	}
+	if kind, _ := ser.Properties["kind"].(string); kind != string(r.Kind) {
+		return domain.Invalid("series_id", "%q is a series of %ss, not of %ss", ser.Title, kind, r.Kind)
+	}
+	return nil
 }
 
-func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResult {
-	res := TitleResult{ProviderID: r.ProviderID}
+func (s *Service) AddTitleWith(ctx context.Context, r TitleRequest) (*TitleResult, error) {
+	if err := s.canFileUnder(ctx, r); err != nil {
+		return nil, err
+	}
 	e, outcome, err := s.AddCatalogTitle(ctx, r.Kind, strings.TrimSpace(r.ProviderID), r.Status)
 	if err != nil {
-		_, res.Error = s.Explain(ctx, "add a title", err)
-		return res
+		return nil, err
 	}
-	res.ID, res.Title, res.Result = &e.ID, e.Title, outcome
+	res := &TitleResult{ProviderID: r.ProviderID, ID: &e.ID, Title: e.Title, Result: outcome}
 	var notes []string
 	if title := strings.TrimSpace(r.Title); title != "" && title != e.Title {
 		if outcome == TitleExisting {
 			notes = append(notes, "title not changed")
-		} else if e, err = s.UpdateEntity(ctx, e.ID, UpdateEntityInput{Title: &title}); err != nil {
-			res.Error = err.Error()
-			return res
+		} else if renamed, err := s.UpdateEntity(ctx, e.ID, UpdateEntityInput{Title: &title}); err != nil {
+			_, why := s.Explain(ctx, "rename a new title", err)
+			notes = append(notes, "title not changed: "+why)
 		} else {
-			res.Title = e.Title
+			e, res.Title = renamed, renamed.Title
 		}
 	}
 	if outcome == TitleExisting {
@@ -1256,11 +1297,12 @@ func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResu
 		ch, err = s.fileUnderCatalogSeries(ctx, e)
 	}
 	if err != nil {
-		res.Series = "not added to the series: " + err.Error()
-		return res
+		_, why := s.Explain(ctx, "file a new title under its series", err)
+		res.Series = "not added to the series: " + why
+		return res, nil
 	}
 	if ch == nil {
-		return res
+		return res, nil
 	}
 	switch {
 	case len(ch.Notes) > 0:
@@ -1277,5 +1319,5 @@ func (s *Service) addTitleRequest(ctx context.Context, r TitleRequest) TitleResu
 			res.Series += "; " + c.Note
 		}
 	}
-	return res
+	return res, nil
 }

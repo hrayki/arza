@@ -43,7 +43,7 @@ func TestLinksPlaylistsAndSettingsCanBeUndone(t *testing.T) {
 	if err := svc.LinkEntities(ctx, note.ID, book.ID, "", "read first"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.UnlinkEntities(ctx, note.ID, book.ID, ""); err != nil {
+	if _, err := svc.UnlinkEntities(ctx, note.ID, book.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.UndoActivity(ctx, lastActivity(t, svc, ctx, &note.ID).ID); err != nil {

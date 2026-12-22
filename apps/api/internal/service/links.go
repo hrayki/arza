@@ -70,7 +70,7 @@ func linkEntities(ctx context.Context, tx *store.Tx, sourceID, targetID uuid.UUI
 	return src, tx.Record(ctx, &sourceID, domain.ActionLinked, changes)
 }
 
-func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) error {
+func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UUID, relType string) (bool, error) {
 	var src *domain.Entity
 	err := s.library.Change(ctx, func(tx *store.Tx) error {
 		relType, err := linkType(relType)
@@ -95,10 +95,10 @@ func (s *Service) UnlinkEntities(ctx context.Context, sourceID, targetID uuid.UU
 		})
 	})
 	if err != nil || src == nil {
-		return err
+		return false, err
 	}
 	s.publish(src.Type, sourceID, nil, domain.ActionUpdated)
-	return nil
+	return true, nil
 }
 
 func undoLink(ctx context.Context, tx *store.Tx, source uuid.UUID, act *domain.Activity) error {

@@ -99,7 +99,7 @@ func (s *Server) registerItems() {
 		}) (*nothing, error) {
 			source, target, err := linkEnds(in.SourceID, in.TargetID)
 			if err == nil {
-				err = s.svc.UnlinkEntities(ctx, source, target, in.Type)
+				_, err = s.svc.UnlinkEntities(ctx, source, target, in.Type)
 			}
 			return done(ctx, s, err)
 		})
