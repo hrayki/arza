@@ -3,12 +3,16 @@ package app.arza.music
 import android.content.ComponentName
 import android.content.Context
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.arza.arza
+import app.arza.data.Account
 import app.arza.data.Api
+import app.arza.data.Connection
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,8 +44,8 @@ data class NowPlaying(
     val queue: List<QueueEntry>,
 )
 
-class Music(context: Context, api: Api) {
-    val store = MusicStore(context, api)
+class Music(context: Context, api: Api, account: Account) {
+    val store = MusicStore(context, api, account)
     val player = MusicPlayer(context, api)
 }
 
@@ -76,6 +80,11 @@ class MusicPlayer(private val context: Context, private val api: Api) {
                 c.addListener(
                     object : Player.Listener {
                         override fun onEvents(player: Player, events: Player.Events) = refresh()
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            val title = c.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled" }
+                            context.arza.notify("“$title” couldn't be played: ${whyNot(error)}")
+                        }
                     }
                 )
                 run?.invoke(c)
@@ -84,6 +93,16 @@ class MusicPlayer(private val context: Context, private val api: Api) {
             MoreExecutors.directExecutor(),
         )
     }
+
+    private fun whyNot(error: PlaybackException): String =
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                if (Connection.online.value) "The server can't be reached" else "There's no connection"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The server doesn't have its file"
+            else -> "This phone can't play its file"
+        }
 
     fun pollPosition() {
         val c = controller ?: return

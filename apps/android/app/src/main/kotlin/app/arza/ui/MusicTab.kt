@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -37,33 +39,40 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.arza.ArzaApp
 import app.arza.arza
+import app.arza.data.MusicPlaylist
 import app.arza.data.MusicStatsSummary
-import app.arza.data.PlaylistEntity
+import app.arza.data.Song
+import app.arza.data.attempt
 import app.arza.data.userMessage
+import app.arza.data.values
 import app.arza.music.MusicMedia
+import app.arza.music.MusicStore
 import app.arza.music.Track
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 
 private data class AlbumGroup(
     val id: String,
@@ -89,30 +98,67 @@ private data class SheetPlaylist(
     val parentId: String? = null,
 )
 
+const val SONGS = 0
+const val ALBUMS = 1
+const val ARTISTS = 2
+const val PLAYLISTS = 3
+private const val OFFLINE = 4
+
+@Serializable data class MusicAt(val section: Int = SONGS, val open: String? = null, val song: String? = null)
+
+private const val PAGE = 500
+private const val MARKED = 2_000L
+
+private suspend fun songsOf(app: ArzaApp, playlist: String): List<Track> {
+    val songs = mutableListOf<Song>()
+    do {
+        val page = app.api.listSongs(playlistId = playlist, limit = PAGE, offset = songs.size)
+        songs += page.songs
+    } while (page.songs.isNotEmpty() && songs.size < page.total)
+    return songs.map { app.music.store.track(it.id) ?: MusicStore.trackOf(it, null) }
+}
+
+private fun songsCount(n: Int) = if (n == 1) "1 song" else "$n songs"
+
+private fun albumsCount(n: Int) = if (n == 1) "1 album" else "$n albums"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MusicTab(refreshSignal: Int) {
+fun MusicTab(refreshSignal: Int, at: MusicAt, onGo: (MusicAt) -> Unit) {
     val app = LocalContext.current.arza
-    val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
     val music by app.music.store.state.collectAsState()
     val now by app.music.player.now.collectAsState()
 
-    var section by rememberSaveable { mutableIntStateOf(0) }
-    var playlists by remember { mutableStateOf<List<PlaylistEntity>>(emptyList()) }
-    var stats by remember { mutableStateOf<MusicStatsSummary?>(null) }
-    var error by remember { mutableStateOf("") }
-    var openCollection by remember { mutableStateOf<SheetPlaylist?>(null) }
+    val section = at.section
+    var playlists by rememberShown("playlists") { mutableStateOf<List<MusicPlaylist>?>(null) }
+    var playlist by remember { mutableStateOf<Pair<String, List<Track>>?>(null) }
+    var stats by rememberShown("music stats") { mutableStateOf<MusicStatsSummary?>(null) }
+    var refreshed by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloads by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(refreshSignal) {
-        runCatching { app.music.store.refresh() }
+    LaunchedEffect(refreshSignal, reloads) {
+        attempt {
+            app.music.store.refresh()
+            playlists = app.api.getMusic().playlists
+        }
             .onSuccess {
-                error = ""
+                error = null
                 app.music.store.downloadMissing()
             }
-            .onFailure { if (music.tracks.isEmpty()) error = it.userMessage() }
-        runCatching { app.api.listAll<PlaylistEntity>() }.onSuccess { playlists = it }
-        runCatching { app.api.getMusicStats(days = 30) }.onSuccess { stats = it }
+            .onFailure { error = it.userMessage() }
+        refreshed = true
+        attempt { app.api.getMusicStats(days = 30) }.onSuccess { stats = it }
+    }
+    LaunchedEffect(at, refreshSignal) {
+        val id = at.open?.takeIf { at.section == PLAYLISTS } ?: return@LaunchedEffect
+        attempt { songsOf(app, id) }
+            .onSuccess { playlist = id to it }
+            .onFailure {
+                app.failed("The playlist couldn't be opened: ${it.userMessage()}") { onGo(at) }
+                onGo(at.copy(open = null))
+            }
     }
 
     val albums =
@@ -153,6 +199,62 @@ fun MusicTab(refreshSignal: Int) {
                 .sortedBy { it.name.lowercase() }
         }
 
+    val openCollection =
+        at.open?.let { id ->
+            when (section) {
+                ALBUMS ->
+                    albums
+                        .firstOrNull { it.id == id }
+                        ?.let { album ->
+                            SheetPlaylist(
+                                title = album.title,
+                                subtitle = listOfNotNull(album.artist, album.year.takeIf { it > 0 }?.toString()).joinToString(" · "),
+                                coverUrl = album.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) },
+                                tracks = album.tracks,
+                                parentId = "album:$id",
+                            )
+                        }
+                ARTISTS ->
+                    artists
+                        .firstOrNull { it.id == id }
+                        ?.let { artist ->
+                            SheetPlaylist(
+                                title = artist.name,
+                                subtitle = "${songsCount(artist.tracks.size)} · ${albumsCount(artist.albumCount)}",
+                                coverUrl = artist.tracks.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
+                                tracks = artist.tracks,
+                                parentId = "artist:$id",
+                            )
+                        }
+                PLAYLISTS ->
+                    playlist
+                        ?.takeIf { it.first == id }
+                        ?.let { (_, tracks) ->
+                            SheetPlaylist(
+                                title = playlists?.firstOrNull { it.id == id }?.title.orEmpty(),
+                                subtitle = songsCount(tracks.size),
+                                coverUrl = tracks.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
+                                tracks = tracks,
+                            )
+                        }
+                else -> null
+            }
+        }
+    val nothingThere = at.open != null && section != PLAYLISTS && openCollection == null && refreshed
+    LaunchedEffect(nothingThere) {
+        if (!nothingThere) return@LaunchedEffect
+        app.notify("It has no songs")
+        onGo(at.copy(open = null))
+    }
+    val songs = rememberLazyListState()
+    LaunchedEffect(at.song, music.tracks) {
+        val index = music.tracks.indexOfFirst { it.id == at.song }
+        if (index < 0) return@LaunchedEffect
+        songs.scrollToItem(index)
+        delay(MARKED)
+        onGo(at.copy(song = null))
+    }
+
     val offlineTracks = remember(music) { music.tracks.filter { music.isOffline(it) } }
     val offlineSize = remember(music.downloaded) { app.music.store.offlineBytes() }
 
@@ -162,11 +264,11 @@ fun MusicTab(refreshSignal: Int) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf("Songs", "Albums", "Artists", "Playlists", "Offline").forEachIndexed { idx, label ->
-                item(key = label) { FilterChip(selected = section == idx, onClick = { section = idx }, label = { Text(label) }) }
+                item(key = label) { FilterChip(selected = section == idx, onClick = { onGo(MusicAt(idx)) }, label = { Text(label) }) }
             }
         }
 
-        if (music.tracks.isNotEmpty() && section != 4) {
+        if (music.tracks.isNotEmpty() && section != OFFLINE) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -196,46 +298,49 @@ fun MusicTab(refreshSignal: Int) {
                     Text(if (music.keepAll) "Offline $ready/${kept.size}" else "Keep all")
                 }
                 if (music.downloading) {
-                    Text("Syncing...", style = MaterialTheme.typography.labelSmall, color = colors.earth)
+                    Text("Downloading…", style = MaterialTheme.typography.labelSmall, color = colors.earth)
                 }
             }
         }
 
-        if (stats != null && stats!!.totalPlays > 0 && section == 0) {
-            val mins = (stats!!.totalSeconds / 60.0).toInt()
-            val timeStr = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
-            val topArtist = stats!!.topArtists.firstOrNull()?.name.orEmpty()
-            val summary =
-                listOfNotNull(
-                        "${stats!!.totalPlays} plays in 30d",
-                        timeStr,
-                        topArtist.takeIf { it.isNotBlank() }?.let { "Top: $it" },
-                    )
-                    .joinToString(" · ")
-            Text(
-                summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.mutedText,
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        stats
+            ?.takeIf { it.totalPlays > 0 && section == SONGS }
+            ?.let { stat ->
+                val mins = (stat.totalSeconds / 60.0).toInt()
+                val timeStr = if (mins >= 60) "${mins / 60}h ${mins % 60}m" else "${mins}m"
+                val topArtist = stat.topArtists.firstOrNull()?.name.orEmpty()
+                val summary =
+                    listOfNotNull(
+                            "${stat.totalPlays} plays in 30 days",
+                            timeStr,
+                            topArtist.takeIf { it.isNotBlank() }?.let { "Top: $it" },
+                        )
+                        .joinToString(" · ")
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.mutedText,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-        if (error.isNotBlank()) {
-            Text(error, style = MaterialTheme.typography.bodySmall, color = colors.rubric, modifier = Modifier.padding(horizontal = 16.dp))
-        }
+        error?.let { InlineNotice(it, Modifier.padding(horizontal = 16.dp)) { reloads++ } }
 
         when (section) {
-            0 -> {
-                if (music.tracks.isEmpty()) {
+            SONGS -> {
+                if (music.tracks.isEmpty() && !refreshed) {
+                    LoadingState()
+                } else if (music.tracks.isEmpty()) {
                     EmptyPlaceholder(
                         icon = Icons.Default.MusicNote,
-                        title = "Your music shelf is empty",
-                        subtitle = "Upload audio files into the Music folder to stream and keep them offline.",
+                        title = "No music yet",
+                        subtitle = "Upload songs on the web, or into the Music folder in Files.",
                     )
                 } else {
                     LazyColumn(
+                        state = songs,
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 148.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -244,6 +349,7 @@ fun MusicTab(refreshSignal: Int) {
                             TrackRow(
                                 track = tr,
                                 isPlaying = now?.id == tr.id,
+                                isMarked = at.song == tr.id,
                                 isOffline = music.isOffline(tr),
                                 isKept = music.kept(tr),
                                 keepAll = music.keepAll,
@@ -256,7 +362,7 @@ fun MusicTab(refreshSignal: Int) {
                 }
             }
 
-            1 -> {
+            ALBUMS -> {
                 if (albums.isEmpty()) {
                     EmptyPlaceholder(
                         icon = Icons.Default.MusicNote,
@@ -274,19 +380,7 @@ fun MusicTab(refreshSignal: Int) {
                         items(albums, key = { it.id }) { alb ->
                             val coverUrl = alb.cover.takeIf { it.isNotBlank() }?.let { app.api.url(it) }
                             ArzaCard(
-                                onClick = {
-                                    openCollection =
-                                        SheetPlaylist(
-                                            title = alb.title,
-                                            subtitle =
-                                                listOf(alb.artist, alb.year.takeIf { it > 0 }?.toString())
-                                                    .filterNotNull()
-                                                    .joinToString(" · "),
-                                            coverUrl = coverUrl,
-                                            tracks = alb.tracks,
-                                            parentId = "album:${alb.id}",
-                                        )
-                                },
+                                onClick = { onGo(at.copy(open = alb.id)) },
                                 padding = PaddingValues(0.dp),
                             ) {
                                 ArtworkBox(
@@ -316,25 +410,14 @@ fun MusicTab(refreshSignal: Int) {
                 }
             }
 
-            2 -> {
+            ARTISTS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 148.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(artists, key = { it.id }) { artist ->
-                        ArzaCard(
-                            onClick = {
-                                openCollection =
-                                    SheetPlaylist(
-                                        title = artist.name,
-                                        subtitle = "${artist.tracks.size} tracks · ${artist.albumCount} albums",
-                                        coverUrl = artist.tracks.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
-                                        tracks = artist.tracks,
-                                        parentId = "artist:${artist.id}",
-                                    )
-                            }
-                        ) {
+                        ArzaCard(onClick = { onGo(at.copy(open = artist.id)) }) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 ArtworkBox(
                                     imageUrl = null,
@@ -345,7 +428,7 @@ fun MusicTab(refreshSignal: Int) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(artist.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
                                     Text(
-                                        "${artist.tracks.size} tracks · ${artist.albumCount} albums",
+                                        "${songsCount(artist.tracks.size)} · ${albumsCount(artist.albumCount)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.mutedText,
                                     )
@@ -356,8 +439,11 @@ fun MusicTab(refreshSignal: Int) {
                 }
             }
 
-            3 -> {
-                if (playlists.isEmpty()) {
+            PLAYLISTS -> {
+                val shown = playlists
+                if (shown == null) {
+                    if (error == null) LoadingState()
+                } else if (shown.isEmpty()) {
                     EmptyPlaceholder(
                         icon = Icons.AutoMirrored.Filled.QueueMusic,
                         title = "No playlists yet",
@@ -369,23 +455,8 @@ fun MusicTab(refreshSignal: Int) {
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 148.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(playlists, key = { it.id }) { pl ->
-                            ArzaCard(
-                                onClick = {
-                                    scope.launch {
-                                        val ids = runCatching { app.api.playlistTrackIds(pl.id) }.getOrDefault(emptyList())
-                                        val byId = music.tracks.associateBy { it.id }
-                                        val ordered = ids.mapNotNull { byId[it] }
-                                        openCollection =
-                                            SheetPlaylist(
-                                                title = pl.title,
-                                                subtitle = "${ordered.size} tracks",
-                                                coverUrl = ordered.firstOrNull { it.cover.isNotBlank() }?.cover?.let { app.api.url(it) },
-                                                tracks = ordered,
-                                            )
-                                    }
-                                }
-                            ) {
+                        items(shown, key = { it.id }) { pl ->
+                            ArzaCard(onClick = { onGo(at.copy(open = pl.id)) }) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Box(
                                         modifier =
@@ -418,18 +489,19 @@ fun MusicTab(refreshSignal: Int) {
                         ArzaCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column {
-                                    Text("${offlineTracks.size} songs on this phone", style = MaterialTheme.typography.titleMedium)
+                                    Text("${songsCount(offlineTracks.size)} on this phone", style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        "${formatBytes(offlineSize)} cached locally",
+                                        formatBytes(offlineSize),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.mutedText,
                                     )
                                 }
-                                Switch(checked = music.keepAll, onCheckedChange = { app.music.store.setKeepAll(it) })
+                                Spacer(Modifier.weight(1f))
+                                Text("Keep all", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 10.dp))
+                                OnOff(music.keepAll, onChange = { app.music.store.setKeepAll(it) })
                             }
                         }
                     }
@@ -463,7 +535,7 @@ fun MusicTab(refreshSignal: Int) {
     openCollection?.let { col ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { openCollection = null },
+            onDismissRequest = { onGo(at.copy(open = null)) },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.background,
         ) {
@@ -495,7 +567,7 @@ fun MusicTab(refreshSignal: Int) {
                         enabled = col.tracks.isNotEmpty(),
                         onClick = { app.music.player.playShuffled(col.tracks) },
                     ) {
-                        Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(18.dp))
                     }
                     OutlinedButton(
                         enabled = col.tracks.isNotEmpty() && !music.keepAll,
@@ -535,6 +607,7 @@ fun MusicTab(refreshSignal: Int) {
 private fun TrackRow(
     track: Track,
     isPlaying: Boolean,
+    isMarked: Boolean = false,
     isOffline: Boolean,
     isKept: Boolean,
     keepAll: Boolean,
@@ -545,7 +618,7 @@ private fun TrackRow(
     val colors = LocalArzaColors.current
     ArzaCard(
         onClick = onPlay,
-        containerColor = if (isPlaying) colors.surfaceRaised else colors.surfaceCard,
+        containerColor = if (isPlaying || isMarked) colors.surfaceRaised else colors.surfaceCard,
         padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

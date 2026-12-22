@@ -1,5 +1,6 @@
 package app.arza.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,18 +25,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -47,11 +53,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,8 +70,8 @@ import androidx.core.content.FileProvider
 import app.arza.ArzaApp
 import app.arza.data.Entity
 import app.arza.data.EntityLinks
-import app.arza.data.SyncState
 import app.arza.data.TitleStatus
+import app.arza.data.Unreadable
 import coil3.compose.AsyncImage
 import java.io.File
 import java.time.Instant
@@ -74,6 +82,21 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+
+@Composable
+fun OnOff(on: Boolean, onChange: ((Boolean) -> Unit)?) {
+    val colors = LocalArzaColors.current
+    Switch(
+        checked = on,
+        onCheckedChange = onChange,
+        colors =
+            SwitchDefaults.colors(
+                uncheckedThumbColor = colors.mutedText,
+                uncheckedTrackColor = colors.surfaceRaised,
+                uncheckedBorderColor = colors.mutedText,
+            ),
+    )
+}
 
 @Composable
 fun ArzaCard(
@@ -379,16 +402,26 @@ fun formatShortDate(iso: String): String {
     return iso.take(10)
 }
 
+fun fileType(name: String, mime: String): String {
+    val ending = name.substringAfterLast('.', "")
+    return ending.takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase()
+        ?: mime.substringBefore('/').replaceFirstChar(Char::uppercase)
+}
+
 fun formatRelativeTime(iso: String): String {
     val instant =
         runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrElse { runCatching { Instant.parse(iso) }.getOrNull() } ?: return ""
     val mins = ((Instant.now().toEpochMilli() - instant.toEpochMilli()) / 60_000L).coerceAtLeast(0L)
+    fun ago(n: Long, unit: String) = "$n $unit${if (n == 1L) "" else "s"} ago"
     return when {
-        mins < 1 -> "Just now"
-        mins < 60 -> "${mins}m ago"
-        mins < 60 * 24 -> "${mins / 60}h ago"
-        mins < 60 * 24 * 7 -> "${mins / (60 * 24)}d ago"
-        else -> instant.atZone(ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofPattern("d MMM"))
+        mins < 1 -> "less than a minute ago"
+        mins < 60 -> ago(mins, "minute")
+        mins < 60 * 24 -> ago(mins / 60, "hour")
+        mins < 60 * 24 * 7 -> ago(mins / (60 * 24), "day")
+        else -> {
+            val day = instant.atZone(ZoneId.systemDefault()).toLocalDate()
+            day.format(DateTimeFormatter.ofPattern(if (day.year == LocalDate.now().year) "d MMM" else "d MMM yyyy"))
+        }
     }
 }
 
@@ -431,42 +464,10 @@ suspend fun downloadAndShareFile(
                 fileName,
             )
         }
-    context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-}
-
-@Composable
-fun SaveIndicator(state: SyncState, modifier: Modifier = Modifier) {
-    val colors = LocalArzaColors.current
-    val (label, tint) =
-        when (state) {
-            SyncState.Saved -> "Saved" to colors.subtleText
-            SyncState.Pending -> "Editing…" to colors.mutedText
-            SyncState.Saving -> "Saving…" to colors.mutedText
-            is SyncState.Failed -> "Not saved" to colors.rubric
-            is SyncState.Conflict -> "Not saved" to colors.rubric
-        }
-    Text(label, style = MaterialTheme.typography.labelMedium, color = tint, modifier = modifier)
-}
-
-@Composable
-fun ConflictBanner(text: String, onUseTheirs: () -> Unit, onKeepMine: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = LocalArzaColors.current
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.ochre.copy(alpha = 0.12f))
-                .border(1.dp, colors.ochre.copy(alpha = 0.4f), shape)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
-            OutlinedButton(onClick = onUseTheirs) { Text("Use their version") }
-            Button(onClick = onKeepMine) { Text("Keep mine") }
-        }
+    try {
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (e: ActivityNotFoundException) {
+        throw Unreadable("No app on this phone opens this kind of file", e)
     }
 }
 
@@ -631,7 +632,11 @@ fun formatLongDate(iso: String): String = runCatching {
 fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
     val colors = LocalArzaColors.current
     val shape = RoundedCornerShape(6.dp)
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         options.forEach { (value, label) ->
             val on = value == selected
             Box(
@@ -648,6 +653,33 @@ fun <T> ChoiceRow(options: List<Pair<T, String>>, selected: T?, onSelect: (T) ->
                     label,
                     style = MaterialTheme.typography.labelLarge,
                     color = if (on) MaterialTheme.colorScheme.onBackground else colors.mutedText,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun <T> PickField(label: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        PickerField(
+            label = label,
+            text = options.firstOrNull { it.first == selected }?.second.orEmpty(),
+            empty = false,
+            onOpen = { open = true },
+            onClear = null,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for ((value, words) in options) {
+                DropdownMenuItem(
+                    text = { Text(words) },
+                    trailingIcon = { if (value == selected) Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp)) },
+                    onClick = {
+                        open = false
+                        onSelect(value)
+                    },
                 )
             }
         }

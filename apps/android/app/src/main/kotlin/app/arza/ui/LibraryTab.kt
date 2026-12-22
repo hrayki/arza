@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,25 +37,24 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,8 +66,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,10 +80,11 @@ import androidx.core.content.edit
 import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.AddTitleRequest
+import app.arza.data.ApiException
 import app.arza.data.ArticleEntity
 import app.arza.data.BookEntity
 import app.arza.data.CatalogTitle
-import app.arza.data.Edit
+import app.arza.data.EntityChange
 import app.arza.data.EntityType
 import app.arza.data.EpisodeEntity
 import app.arza.data.PodcastEntity
@@ -93,44 +97,52 @@ import app.arza.data.TitleKind
 import app.arza.data.TitleStatus
 import app.arza.data.UpNextItem
 import app.arza.data.asA
+import app.arza.data.attempt
 import app.arza.data.titleChange
 import app.arza.data.userMessage
+import app.arza.push.await
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val shelfTabs = listOf(null to "All") + TitleKind.entries.map { it to kindInfo(it).plural }
 
 private fun settings(context: Context) = context.getSharedPreferences("library", Context.MODE_PRIVATE)
 
+fun lastKind(context: Context): TitleKind? =
+    settings(context).getString("kind", null).let { last -> TitleKind.entries.find { it.value == last } }
+
+fun keepKind(context: Context, kind: TitleKind?) = settings(context).edit { putString("kind", kind?.value ?: "all") }
+
 suspend fun setMediaStatus(app: ArzaApp, id: String, status: TitleStatus): Boolean =
-    app.change(id, Edit(properties = titleChange { this.status = status }))
+    app.change(id, EntityChange(properties = titleChange { this.status = status })) != null
 
 fun seasonOf(e: EpisodeEntity) = e.properties.season ?: 0
 
 fun aired(e: EpisodeEntity, on: String) = e.metadata.aired?.let { it <= on } ?: false
 
-suspend fun markEpisodes(app: ArzaApp, ids: List<String>, done: Boolean): Boolean = runCatching {
+suspend fun markEpisodes(app: ArzaApp, ids: List<String>, done: Boolean): Boolean = attempt {
     ids.forEach { app.api.setEpisodeDone(it, SetEpisodeDoneRequest(done)) }
 }
     .onFailure { app.notify(it.userMessage()) }
     .isSuccess
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
+fun LibraryTab(
+    refreshSignal: Int,
+    kind: TitleKind?,
+    onKind: (TitleKind?) -> Unit,
+    onOpenTitle: (String) -> Unit,
+    onSheet: (Sheet) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
 
-    var chosen by rememberSaveable {
-        val last = settings(context).getString("kind", null)
-        mutableStateOf(TitleKind.entries.find { it.value == last })
-    }
-    val kind = chosen
     val media = kind != TitleKind.Article
     val sortKey = "sort.${kind?.value ?: "all"}"
     var sort by
@@ -141,17 +153,17 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
         }
     var status by rememberSaveable(kind) { mutableStateOf<TitleStatus?>(null) }
     var openSeriesId by rememberSaveable(kind) { mutableStateOf<String?>(null) }
-    var items by remember(kind) { mutableStateOf<List<ShelfItem>?>(null) }
-    var series by remember(kind) { mutableStateOf<List<SeriesView>>(emptyList()) }
-    var upNext by remember { mutableStateOf<List<UpNextItem>>(emptyList()) }
+    var items by rememberShown("titles $kind") { mutableStateOf<List<ShelfItem>?>(null) }
+    var series by rememberShown("series $kind") { mutableStateOf<List<SeriesView>>(emptyList()) }
+    var upNext by rememberShown("up next") { mutableStateOf<List<UpNextItem>>(emptyList()) }
     var error by remember(kind) { mutableStateOf<String?>(null) }
     var reloads by remember { mutableIntStateOf(0) }
-    var showAdd by rememberSaveable { mutableStateOf(false) }
-    var seriesPage by remember { mutableStateOf<SeriesView?>(null) }
     var sortMenu by remember { mutableStateOf(false) }
 
+    fun add() = onSheet(Sheet.LookUp(kind ?: TitleKind.Movie))
+
     LaunchedEffect(refreshSignal, kind, reloads) {
-        runCatching {
+        attempt {
             coroutineScope {
                 val lists =
                     (kind?.let(::listOf) ?: mixedKinds).map { k ->
@@ -159,7 +171,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                     }
                 val counts = async { if (kind == null || kind == TitleKind.Show) app.api.listShowCounts() else emptyList() }
                 val s = async { if (media) app.api.listSeries(kind?.asA<SeriesKind>()) else emptyList() }
-                val u = async { if (media) runCatching { app.api.listUpNext() }.getOrDefault(emptyList()) else emptyList() }
+                val u = async { if (media) attempt { app.api.listUpNext() }.getOrDefault(emptyList()) else emptyList() }
                 Triple(shelfItems(lists.awaitAll().flatten(), counts.await()), s.await(), u.await())
             }
         }
@@ -201,14 +213,9 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
             item(key = "kinds") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(shelfTabs, key = { it.second }) { (k, label) ->
-                            TabText(label, selected = kind == k) {
-                                chosen = k
-                                settings(context).edit { putString("kind", k?.value ?: "all") }
-                            }
-                        }
+                        items(shelfTabs, key = { it.second }) { (k, label) -> TabText(label, selected = kind == k) { onKind(k) } }
                     }
-                    IconButton(onClick = { showAdd = true }) {
+                    IconButton(onClick = ::add) {
                         Icon(Icons.Default.Add, contentDescription = kind?.let { "Add ${kindInfo(it).noun}" } ?: "Add")
                     }
                 }
@@ -297,7 +304,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(colors.surfaceCard)
                                             .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                                            .clickable { seriesPage = s }
+                                            .clickable { onSheet(Sheet.Series(s.series.id)) }
                                             .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -320,8 +327,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
             item(key = "gap") { Spacer(Modifier.height(18.dp)) }
 
             when {
-                items == null && error != null -> item(key = "error") { ErrorState(error!!, onRetry = { reloads++ }) }
-                items == null -> item(key = "loading") { LoadingState() }
+                items == null -> item(key = "loading") { error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState() }
                 all.isEmpty() -> {
                     item(key = "empty") {
                         val info = kind?.let(::kindInfo)
@@ -330,7 +336,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                             title = if (info == null) "Nothing here yet" else "No ${info.plural.lowercase()} yet",
                             subtitle = info?.teach ?: "The movies, shows, books, games and podcasts you keep track of.",
                             action = {
-                                OutlinedButton(onClick = { showAdd = true }) {
+                                OutlinedButton(onClick = ::add) {
                                     Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (info == null) "Add" else "Add ${info.noun}")
@@ -344,7 +350,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                         Text("Nothing with this status.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
                     }
                 else -> {
-                    if (error != null) item(key = "stale") { InlineNotice(error!!) { reloads++ } }
+                    error?.let { why -> item(key = "stale") { InlineNotice(why) { reloads++ } } }
                     rows.forEachIndexed { r, row ->
                         item(key = "row-$r-${row.first().key()}") {
                             Row(
@@ -383,7 +389,7 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                                     filtered,
                                     columns = columnsFor(inner - 32.dp, 96.dp, 12.dp, 3),
                                     onOpenTitle = onOpenTitle,
-                                    onSeriesPage = { seriesPage = here.view },
+                                    onSeriesPage = { onSheet(Sheet.Series(here.view.series.id)) },
                                     onClose = { openSeriesId = null },
                                 )
                             }
@@ -391,42 +397,6 @@ fun LibraryTab(refreshSignal: Int, onOpenTitle: (String) -> Unit) {
                     }
                 }
             }
-        }
-    }
-
-    if (showAdd) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showAdd = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            AddCatalogSheet(
-                initialKind = kind ?: TitleKind.Movie,
-                kept = all.map { it.entity },
-                onOpen = { id ->
-                    showAdd = false
-                    reloads++
-                    onOpenTitle(id)
-                },
-            )
-        }
-    }
-
-    seriesPage?.let { s ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { seriesPage = null },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            SeriesDetailSheet(
-                series = s,
-                onOpenTitle = { id ->
-                    seriesPage = null
-                    onOpenTitle(id)
-                },
-            )
         }
     }
 }
@@ -757,7 +727,7 @@ private fun UpNextCard(entry: UpNextItem, onOpen: () -> Unit, onDone: () -> Unit
             ep == null && (entry.item is ShowEntity || entry.item is PodcastEntity) -> null
             ep == null -> "Mark ${entry.item.title} ${doneVerb(entry.item.kind).lowercase()}"
             entry.item is PodcastEntity -> "Mark ${ep.title} listened"
-            else -> "Mark ${ep.title} watched today"
+            else -> "Mark ${ep.title} watched"
         }
     Row(
         modifier =
@@ -799,7 +769,22 @@ private fun UpNextCard(entry: UpNextItem, onOpen: () -> Unit, onDone: () -> Unit
 }
 
 @Composable
-fun SeriesDetailSheet(series: SeriesView, onOpenTitle: (String) -> Unit) {
+fun SeriesSheet(id: String, onOpenTitle: (String) -> Unit) {
+    val app = LocalContext.current.arza
+    var series by remember { mutableStateOf<SeriesView?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reloads by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, reloads) {
+        error = null
+        attempt { app.api.getSeries(id) }
+            .onSuccess { series = it }
+            .onFailure { error = if (it is ApiException && it.code == 404) "This series no longer exists." else it.userMessage() }
+    }
+    series?.let { SeriesDetails(it, onOpenTitle) } ?: error?.let { ErrorState(it, onRetry = { reloads++ }) } ?: LoadingState()
+}
+
+@Composable
+private fun SeriesDetails(series: SeriesView, onOpenTitle: (String) -> Unit) {
     val colors = LocalArzaColors.current
     val plural = series.titleKind?.let { kindInfo(it).plural } ?: "Titles"
     Column(
@@ -863,40 +848,50 @@ fun SeriesDetailSheet(series: SeriesView, onOpenTitle: (String) -> Unit) {
     }
 }
 
+private const val SHORTEST = 2
+private const val PAUSE = 300L
+
+private data class Answer(val kind: TitleKind, val words: String, val found: List<CatalogTitle>, val error: Throwable? = null)
+
 @Composable
-private fun AddCatalogSheet(initialKind: TitleKind, kept: List<TitleEntity>, onOpen: (String) -> Unit) {
+fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen: (String) -> Unit) {
     val app = LocalContext.current.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
-    val articles = initialKind == TitleKind.Article
-    var kind by rememberSaveable { mutableStateOf(initialKind) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<CatalogTitle>>(emptyList()) }
-    var searched by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
+    val articles = asked == TitleKind.Article
+    var kind by rememberSaveable { mutableStateOf(asked) }
+    var query by rememberSaveable { mutableStateOf(words) }
+    var answer by remember { mutableStateOf<Answer?>(null) }
+    var kept by remember { mutableStateOf<List<TitleEntity>>(emptyList()) }
+    var tries by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val info = kindInfo(kind)
-    val inLibrary = { providerId: String -> kept.firstOrNull { it.kind == kind && it.metadata.providerId == providerId }?.id }
+    val typed = query.trim()
+    val focus = remember { FocusRequester() }
+    val now = answer?.takeIf { it.kind == kind && it.words == typed }
+    val shown = answer?.takeIf { it.kind == kind && typed.length >= SHORTEST }
+    val searching = typed.length >= SHORTEST && now == null
 
-    LaunchedEffect(query, kind) {
-        val q = query.trim()
-        if (q.length < 2) {
-            results = emptyList()
-            searched = ""
-            error = null
-            return@LaunchedEffect
+    LaunchedEffect(Unit) { if (words.isEmpty()) runCatching { focus.requestFocus() } }
+    LaunchedEffect(kind) { attempt { app.api.listAll<TitleEntity>(listOfNotNull(kind.asA<EntityType>())) }.onSuccess { kept = it } }
+    LaunchedEffect(typed, kind, tries) {
+        if (typed.length < SHORTEST) return@LaunchedEffect
+        if (typed != words) delay(PAUSE)
+        attempt { app.api.searchCatalog(kind, typed) }
+            .onSuccess { answer = Answer(kind, typed, it) }
+            .onFailure { answer = Answer(kind, typed, emptyList(), it) }
+    }
+
+    fun add(title: CatalogTitle) {
+        adding = title.id
+        app.scope.launch {
+            attempt { app.api.addTitle(AddTitleRequest(kind = kind, providerId = title.id)) }
+                .onSuccess {
+                    onClose()
+                    app.notify("Added “${it.entity.title}”", "Open") { onOpen(it.entity.id) }
+                }
+                .onFailure { app.notify("“${title.title}” wasn't added: ${it.userMessage()}") }
+            adding = null
         }
-        delay(300)
-        searching = true
-        runCatching { app.api.searchCatalog(kind, q) }
-            .onSuccess {
-                results = it
-                searched = q
-                error = null
-            }
-            .onFailure { error = it.userMessage() }
-        searching = false
     }
 
     Column(
@@ -916,24 +911,30 @@ private fun AddCatalogSheet(initialKind: TitleKind, kept: List<TitleEntity>, onO
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = { if (searching) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         when {
-            error != null -> Text(error!!, style = MaterialTheme.typography.bodySmall, color = colors.rubric)
-            query.trim().length < 2 ->
-                Text(
+            typed.length < SHORTEST ->
+                Hint(
                     if (articles) "Paste the article's link; Arza reads its title, image and length."
-                    else "Type a title to search ${sourceName(kind)}.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText,
+                    else "Type a title to search ${sourceName(kind)}."
                 )
-            !searching && searched.isNotEmpty() && results.isEmpty() ->
-                Text("No matches.", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+            shown == null -> Hint("Looking…")
+            shown.error != null -> Unanswered(shown.error, if (articles) "That page" else sourceName(kind)) { tries++ }
+            shown.found.isEmpty() ->
+                Hint(
+                    when {
+                        searching -> "Looking…"
+                        articles -> "That isn't a link to a page."
+                        else -> "${sourceName(kind)} knows no ${kindInfo(kind).noun} by that name."
+                    }
+                )
         }
+        val results = shown?.found.orEmpty()
         if (results.isNotEmpty()) {
-            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp)) {
                 items(results, key = { "${it.provider}:${it.id}" }) { r ->
-                    val had = inLibrary(r.id)
+                    val had = kept.firstOrNull { it.kind == kind && it.metadata.providerId == r.id }?.id
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -990,18 +991,7 @@ private fun AddCatalogSheet(initialKind: TitleKind, kept: List<TitleEntity>, onO
                         } else {
                             OutlinedButton(
                                 enabled = adding == null,
-                                onClick = {
-                                    adding = r.id
-                                    scope.launch {
-                                        runCatching { app.api.addTitle(AddTitleRequest(kind = kind, providerId = r.id)) }
-                                            .onSuccess {
-                                                app.notify("Added “${it.entity.title}”")
-                                                onOpen(it.entity.id)
-                                            }
-                                            .onFailure { app.notify(it.userMessage()) }
-                                        adding = null
-                                    }
-                                },
+                                onClick = { add(r) },
                             ) {
                                 if (adding == r.id) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                                 else Icon(Icons.Default.Add, null, modifier = Modifier.size(14.dp))
@@ -1013,6 +1003,19 @@ private fun AddCatalogSheet(initialKind: TitleKind, kept: List<TitleEntity>, onO
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
+
+@Composable
+private fun Unanswered(error: Throwable, source: String, onAgain: () -> Unit) {
+    val ours = error !is ApiException
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(if (ours) "${error.userMessage()}." else "$source can't be reached right now.", style = MaterialTheme.typography.bodyMedium)
+        if (!ours) Hint(error.userMessage())
+        OutlinedButton(onClick = onAgain) { Text("Try again") }
     }
 }
 

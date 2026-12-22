@@ -1,5 +1,6 @@
 package app.arza.ui
 
+import app.arza.data.EntityChange
 import app.arza.data.EventEntity
 import app.arza.data.EventProperties
 import app.arza.data.Repeat
@@ -15,6 +16,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 private val en = Locale.ENGLISH
@@ -53,18 +55,6 @@ fun repeatLabel(repeat: Repeat?, every: Int?): String =
         every == null || every <= 1 -> "Every ${repeat.unit}"
         else -> "Every $every ${repeat.unit}s"
     }
-
-fun openTasksInOrder(all: List<TaskEntity>): List<TaskEntity> =
-    all.filter { !it.properties.done }
-        .sortedWith(
-            compareBy<TaskEntity, String?>(nullsLast()) { it.properties.dueDate }
-                .thenBy(nullsLast()) { it.properties.dueTime }
-                .thenByDescending { it.properties.priority?.ordinal ?: -1 }
-                .thenByDescending { it.updatedAt }
-        )
-
-fun doneTasksInOrder(all: List<TaskEntity>): List<TaskEntity> =
-    all.filter { it.properties.done }.sortedByDescending { it.properties.completedAt.orEmpty() }.take(200)
 
 data class CalEvent(
     val key: String,
@@ -174,6 +164,34 @@ fun eventWhen(e: CalEvent, day: LocalDate): String {
     }
 }
 
+const val USUAL_REMINDER = 30
+const val ON_THE_DAY = 0
+private const val HOUR = 60
+private const val DAY = 24 * HOUR
+
+fun remindLabel(minutes: Int?, allDay: Boolean): String {
+    fun count(n: Int, unit: String) = "$n $unit${if (n == 1) "" else "s"} before"
+    return when {
+        minutes == null -> "No reminder"
+        allDay && minutes == ON_THE_DAY -> "On the day at 09:00"
+        allDay && minutes == DAY -> "The day before at 09:00"
+        minutes == 0 -> "At the start"
+        minutes % DAY == 0 -> count(minutes / DAY, "day")
+        minutes % HOUR == 0 -> count(minutes / HOUR, "hour")
+        else -> count(minutes, "minute")
+    }
+}
+
+private fun usualReminder(allDay: Boolean) = if (allDay) ON_THE_DAY else USUAL_REMINDER
+
+private fun remindersOf(allDay: Boolean) = if (allDay) listOf(ON_THE_DAY, DAY) else listOf(0, 10, 30, HOUR, DAY)
+
+fun reminderChoices(allDay: Boolean, chosen: Int?, saved: Int?): List<Pair<Int?, String>> {
+    val own = saved.takeIf { it !in remindersOf(true) && it !in remindersOf(false) }
+    val minutes = (remindersOf(allDay) + listOfNotNull(chosen, own)).distinct().sorted()
+    return (listOf<Int?>(null) + minutes).map { it to remindLabel(it, allDay) }
+}
+
 @Serializable
 data class EventForm(
     val title: String = "",
@@ -187,11 +205,19 @@ data class EventForm(
     val repeat: Repeat? = null,
     val repeatEvery: Int = 1,
     val repeatUntil: String? = null,
+    val remind: Int? = null,
 ) {
+    fun switched(allDay: Boolean): EventForm {
+        val onlyThere = remind in remindersOf(this.allDay) && remind !in remindersOf(allDay)
+        val moves = allDay != this.allDay && (remind == usualReminder(this.allDay) || onlyThere)
+        return copy(allDay = allDay, remind = if (moves) usualReminder(allDay) else remind)
+    }
+
     fun properties(zone: ZoneId = ZoneId.systemDefault()): EventProperties {
         val common =
             EventProperties(
                 location = location.trim().ifBlank { null },
+                remindMinutesBefore = remind,
                 repeat = repeat,
                 repeatEvery = if (repeat != null) repeatEvery.coerceAtLeast(1) else null,
                 repeatUntil = if (repeat != null) repeatUntil else null,
@@ -205,16 +231,34 @@ data class EventForm(
         )
     }
 
-    fun change(zone: ZoneId = ZoneId.systemDefault()): JsonObject {
+    fun changesTo(after: EventForm, zone: ZoneId = ZoneId.systemDefault()): EntityChange? {
+        val was = change(zone)
+        val changed = after.change(zone).filter { (key, value) -> was[key] != value }
+        val change =
+            EntityChange(
+                title = after.title.trim().takeIf { after.title != title },
+                body = after.notes.takeIf { it != notes },
+                properties = if (changed.isEmpty()) null else JsonObject(changed),
+            )
+        return change.takeIf { it != EntityChange() }
+    }
+
+    fun withChanges(before: EventForm, after: EventForm): EventForm {
+        fun fields(form: EventForm) = everyField.encodeToJsonElement(serializer(), form) as JsonObject
+        val was = fields(before)
+        val changed = fields(after).filter { (key, value) -> was[key] != value }
+        return everyField.decodeFromJsonElement(serializer(), JsonObject(fields(this) + changed))
+    }
+
+    private fun change(zone: ZoneId): JsonObject {
         val now = properties(zone)
         return eventChange {
             allDay = now.allDay
             location = now.location
+            remindMinutesBefore = now.remindMinutesBefore
             repeat = now.repeat
-            if (now.repeat != null) {
-                repeatEvery = now.repeatEvery
-                repeatUntil = now.repeatUntil
-            }
+            repeatEvery = now.repeatEvery
+            repeatUntil = now.repeatUntil
             if (now.allDay) {
                 startDate = now.startDate
                 endDate = now.endDate
@@ -226,7 +270,20 @@ data class EventForm(
     }
 
     companion object {
-        fun blank(day: LocalDate): EventForm = EventForm(startDate = day.toString(), endDate = day.toString())
+        private val everyField = Json { encodeDefaults = true }
+
+        fun blank(day: LocalDate, start: LocalTime? = null): EventForm {
+            val from = day.atTime(start ?: LocalTime.of(9, 0))
+            val to = from.plusHours(1)
+            return EventForm(
+                allDay = start == null,
+                startDate = from.toLocalDate().toString(),
+                startTime = hhmm(from),
+                endDate = to.toLocalDate().toString(),
+                endTime = hhmm(to),
+                remind = if (start == null) ON_THE_DAY else USUAL_REMINDER,
+            )
+        }
 
         fun from(event: EventEntity, zone: ZoneId = ZoneId.systemDefault()): EventForm {
             val p = event.properties
@@ -245,6 +302,7 @@ data class EventForm(
                 repeat = p.repeat,
                 repeatEvery = p.repeatEvery ?: 1,
                 repeatUntil = p.repeatUntil,
+                remind = p.remindMinutesBefore,
             )
         }
     }

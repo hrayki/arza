@@ -15,6 +15,9 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.arza.R
 import app.arza.arza
+import app.arza.data.attempt
+import app.arza.data.patient
+import kotlin.coroutines.cancellation.CancellationException
 
 object MusicDownloads {
     private const val WORK = "music-downloads"
@@ -25,6 +28,7 @@ object MusicDownloads {
         val work =
             OneTimeWorkRequestBuilder<MusicDownloadWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .patient()
                 .build()
         WorkManager.getInstance(context).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, work)
     }
@@ -36,32 +40,35 @@ object MusicDownloads {
 
 class MusicDownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        val account = applicationContext.arza.account
+        return try {
+            account.run { if (download() == 0 || runAttemptCount >= 5) Result.success() else Result.retry() }
+        } catch (e: CancellationException) {
+            if (isStopped) throw e
+            Result.success()
+        }
+    }
+
+    private suspend fun download(): Int {
         val app = applicationContext.arza
-        if (!app.session.state.value.signedIn) return Result.success()
         val store = app.music.store
-        runCatching { store.refresh() }
-        if (!app.session.state.value.signedIn) return Result.success()
+        attempt { store.refresh() }
         store.dropUnwanted()
         val todo = store.wanted().filter { !store.localFile(it.fileId).exists() }.distinctBy { it.fileId }
-        if (todo.isEmpty()) return Result.success()
-        runCatching { setForeground(info(0, todo.size)) }
+        if (todo.isEmpty()) return 0
+        attempt { setForeground(info(0, todo.size)) }
         store.setDownloading(true)
         var failed = 0
         try {
             for ((i, t) in todo.withIndex()) {
-                if (isStopped || !app.session.state.value.signedIn) break
-                runCatching { app.api.downloadTo(app.api.contentUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
+                attempt { app.api.downloadTo(app.api.contentUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
                 store.rescan()
-                runCatching { setForeground(info(i + 1, todo.size)) }
+                attempt { setForeground(info(i + 1, todo.size)) }
             }
         } finally {
             store.setDownloading(false)
         }
-        return when {
-            !app.session.state.value.signedIn -> Result.success()
-            failed > 0 && runAttemptCount < 5 -> Result.retry()
-            else -> Result.success()
-        }
+        return failed
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo = info(0, 0)
