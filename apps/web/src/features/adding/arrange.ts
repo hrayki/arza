@@ -1,37 +1,57 @@
-export type Row = { key: string; label: string }
+export type Row = { key: string; label: string; words?: string }
+
+export type Group<R extends Row> = { heading: string; rows: R[]; inRow?: boolean }
 
 export type Offers<R extends Row> = {
   pages: R[]
   commands: R[]
-  found: R[]
+  found: Group<R>[]
   article?: R
+  note: R
   task: R
-  others: R[]
+  event: R
   lookUps: R[]
 }
 
-export type Group<R extends Row> = { heading: string; rows: R[] }
+const most = 8
+const mostOfAPart = 3
+
+export function best<T, Part>(hits: T[], partOf: (hit: T) => Part) {
+  const parts = new Map<Part, T[]>()
+  for (const hit of hits) parts.set(partOf(hit), [...(parts.get(partOf(hit)) ?? []), hit])
+  const few = parts.size === 1 ? most : mostOfAPart
+  const shown = new Set(hits.filter((hit) => parts.get(partOf(hit))!.indexOf(hit) < few).slice(0, most))
+  return [...parts]
+    .map(([part, all]) => ({ part, items: all.filter((hit) => shown.has(hit)), all: all.length }))
+    .filter(({ items }) => items.length > 0)
+}
 
 const plain = (s: string) => s.trim().toLowerCase()
 
 export function arrange<R extends Row>(typed: string, dated: boolean, offers: Offers<R>): Group<R>[] {
-  const { pages, commands, found, article, task, others, lookUps } = offers
+  const { pages, commands, found, article, note, task, event, lookUps } = offers
   const asked = plain(typed)
   const words = asked.split(/\s+/)
   const begins = (row: R) => plain(row.label).startsWith(asked) || (asked.length > 1 && plain(row.label).startsWith(`new ${asked}`))
-  const holds = (row: R) => !begins(row) && words.every((w) => plain(row.label).includes(w))
+  const about = (row: R) => plain(`${row.label} ${row.words ?? ""}`).split(/\s+/)
+  const holds = (row: R) => !begins(row) && words.every((w) => about(row).some((said) => said.startsWith(w)))
   const goTo = { heading: "Go to", rows: pages.filter(begins) }
   const act = { heading: "Actions", rows: commands.filter(begins) }
-  const library = { heading: "In your library", rows: found }
-  const add = { heading: "Add", rows: dated ? [task, ...others] : [...others.slice(0, 1), task, ...others.slice(1)] }
-  const saveFirst = { heading: "Add", rows: article ? [article] : [] }
-  const known = found.some((row) => plain(row.label) === asked)
+  const known = found.some(({ rows }) => rows.some((row) => plain(row.label) === asked))
+  const first = { heading: "Add", rows: article ? [article] : dated ? [task] : [] }
+  const others = article ? [note, task] : dated ? [note, event] : [note, task, event]
+  const nearest = article
+    ? [first, goTo, act, ...found]
+    : known
+      ? [goTo, ...found, act, first]
+      : dated
+        ? [goTo, act, first, ...found]
+        : [goTo, act, ...found]
   return [
-    saveFirst,
-    goTo,
-    ...(known ? [library, act, add] : dated ? [act, add, library] : [act, library, add]),
-    { heading: "Look up", rows: lookUps },
+    ...nearest,
     { heading: "More", rows: [...pages, ...commands].filter(holds) },
+    { heading: first.rows.length > 0 ? "Or add it as" : "Add it as", rows: others, inRow: true },
+    { heading: "Look it up as", rows: lookUps, inRow: true },
   ].filter((group) => group.rows.length > 0)
 }
 
