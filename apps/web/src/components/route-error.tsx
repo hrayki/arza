@@ -42,7 +42,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   const offline = typeof navigator !== "undefined" && !navigator.onLine
   const stale = isStaleBuild(error)
   useEffect(() => {
-    if (stale) reloadForNewVersion()
+    if (stale) void reloadForNewVersion()
     else if (!offline) reportError(error)
   }, [error, offline, stale])
   return (
