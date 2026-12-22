@@ -1,5 +1,3 @@
-// Keeps pages on the shared pieces and the scales: fails the check when one grows its own title, tabs, chips or
-// colours, or sets a type size or a corner that isn't on the scale.
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 
@@ -46,7 +44,6 @@ const rules = [
 const sizes = [10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 24, 32]
 const corners = ["none", "md", "xl", "2xl", "full", "[3px]", "[1px]", "[inherit]", "[2px_5px_5px_2px]"]
 
-/** A type size or a corner outside the scale (design.md): sizes of 40 px and up are a page's one big number or date. */
 function offScale(line) {
   const out = []
   for (const m of line.matchAll(/(?<![\w-])text-\[(\d+(?:\.\d+)?)(px|rem)\]/g)) {

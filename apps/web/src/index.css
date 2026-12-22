@@ -3,8 +3,6 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* size-adjust evens the two faces out against the sizes the app was drawn at: Source Sans and Garamond both sit
-   smaller on the line than the face they replace. */
 @font-face {
   font-family: "Source Sans 3";
   font-style: normal;
@@ -94,15 +92,11 @@
     U+0490-0491, U+04B0-04B1, U+2116;
 }
 
-/* Paper and ink. The pigments are the fresco's hues, each one thing's colour everywhere: vermilion is today and what
-   needs you, azurite time, ochre files, slate articles, indigo media, verdigris music, sap photos, tyrian and gold
-   Arza's own hand. */
 :root {
   --radius: 0.5rem;
   --background: #faf6ee;
   --foreground: #1c1814;
   --card: #fffdf8;
-  --card-foreground: #1c1814;
   --popover: #fffdf8;
   --popover-foreground: #1c1814;
   --primary: #1c1814;
@@ -117,10 +111,7 @@
   --border: #e6dece;
   --input: #dcd2bf;
   --ring: #b8ad99;
-  --sidebar: #f3ede0;
-  --sidebar-foreground: #463e35;
   --sidebar-accent: #e9e0cd;
-  --sidebar-border: #e6dece;
   --faint: #a89f90;
   --rule-2: #d6ccb8;
   --rubric: #b93e27;
@@ -141,8 +132,6 @@
   --event-soft: #e2eaf3;
   --today: #b93e27;
   --lift: 0 1px 2px rgb(60 40 20 / 0.06), 0 8px 28px rgb(60 40 20 / 0.1);
-  /* The pigments as categorical slots in a fixed order (azurite, earth, tyrian, ochre, madder), stepped so neighbours
-     stay apart for colour-blind readers, light and dark. */
   --chart-1: #2b65a2;
   --chart-2: #3b8349;
   --chart-3: #803764;
@@ -155,7 +144,6 @@
   --background: #15120f;
   --foreground: #f1e8d8;
   --card: #1d1915;
-  --card-foreground: #f1e8d8;
   --popover: #221d18;
   --popover-foreground: #f1e8d8;
   --primary: #f1e8d8;
@@ -170,10 +158,7 @@
   --border: #2e2822;
   --input: #3a332b;
   --ring: #6b6052;
-  --sidebar: #110e0c;
-  --sidebar-foreground: #d6ccbb;
   --sidebar-accent: #27211b;
-  --sidebar-border: #2a241e;
   --faint: #74695b;
   --rule-2: #3b332b;
   --rubric: #ec6f50;
@@ -200,19 +185,12 @@
 }
 
 @theme inline {
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
@@ -227,10 +205,7 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-border: var(--sidebar-border);
   --color-faint: var(--faint);
   --color-rule-2: var(--rule-2);
   --color-rubric: var(--rubric);
@@ -242,7 +217,6 @@
   --color-earth: var(--earth);
   --color-seal: var(--seal);
   --color-seal-gold: var(--seal-gold);
-  --color-link: var(--link);
   --color-event: var(--event);
   --color-event-soft: var(--event-soft);
   --color-today: var(--today);
@@ -318,7 +292,6 @@
   }
 }
 
-/* Small capitals for the few labels that are set in the serif: the headings of the list beside the page, a day's name. */
 .small-caps {
   font-family: var(--font-serif);
   font-variant-caps: all-small-caps;
@@ -461,7 +434,6 @@
   }
 }
 
-/* Printing a page prints the page: the frame around it stays behind and nothing is cut at the window's edge. */
 @media print {
   html,
   body,

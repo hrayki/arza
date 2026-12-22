@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils"
 
-/** Arza's seal: the mark, where you speak to Arza, and how you say yes. Plain is the flat one that sits beside the name. */
 export function Seal({ className, plain }: { className?: string; plain?: boolean }) {
   return (
     <svg viewBox="0 0 64 64" className={cn("shrink-0", className)} aria-hidden="true">
