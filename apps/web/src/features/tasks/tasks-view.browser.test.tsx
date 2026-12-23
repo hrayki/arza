@@ -68,5 +68,5 @@ test("a list left open moves on at midnight, and after the computer slept throug
   await act(() => vi.advanceTimersByTimeAsync(60_000))
   await settle()
   await expect.element(page.getByText("Overdue")).toBeVisible()
-  reads("Overdue 1 22 Dec Water plants Today")
+  reads("Overdue 1 Yesterday Water plants Today")
 })

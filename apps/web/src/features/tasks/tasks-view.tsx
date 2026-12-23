@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Rows } from "@/components/virtual"
 import { Row, ShowMore } from "@/features/calendar/rows"
 import { useActedTask } from "@/features/home/acting"
-import { dayName, fullDay, moment, shortDay } from "@/lib/dates"
+import { dayName, daysAgo, fullDay, moment, shortDay } from "@/lib/dates"
 import { useToday } from "@/lib/today"
 import { cn, counted } from "@/lib/utils"
 import { useTaskActs } from "./acts"
@@ -99,7 +99,7 @@ function Overdue({ tasks, total = 0, loadMore }: Tasks) {
           <TaskLine
             key={task.id}
             task={task}
-            time={shortDay(task.properties.due_date ?? today)}
+            time={daysAgo(task.properties.due_date ?? today)}
             timeClass="text-rubric whitespace-nowrap"
             end={
               <Button

@@ -1,6 +1,6 @@
 import { differenceInCalendarDays, format, parseISO } from "date-fns"
 import type { EventEntity, Home, TaskEntity } from "@/api/schema"
-import { plusDays, shortDay } from "@/lib/dates"
+import { daysAgo, plusDays, shortDay } from "@/lib/dates"
 import { wall } from "@/lib/zone"
 
 type LineState = "later" | "next" | "now" | "over" | "late"
@@ -53,13 +53,6 @@ function startsIn(minutes: number) {
 
 function dayName(day: string, today: string) {
   return day === plusDays(today, 1) ? "Tomorrow" : format(parseISO(day), "EEE d")
-}
-
-function lateSince(due: string, today: string) {
-  const days = differenceInCalendarDays(parseISO(today), parseISO(due))
-  if (days === 1) return "Yesterday"
-  if (days < 7) return `${days} days ago`
-  return format(parseISO(due), due.slice(0, 4) === today.slice(0, 4) ? "d MMM" : "MMM yyyy")
 }
 
 function eventLine(entry: Home["schedule"][number], zone: string, day: string, now: number): Placed<Line> | undefined {
@@ -148,7 +141,7 @@ export function planOf(home: Pick<Home, "schedule" | "overdue" | "time_zone">, n
     ),
     overdue: overdue
       .sort((a, b) => (dueAt(a) < dueAt(b) ? 1 : dueAt(a) > dueAt(b) ? -1 : 0))
-      .map((task) => ({ task, due: lateSince(task.properties.due_date ?? day, day) })),
+      .map((task) => ({ task, due: daysAgo(task.properties.due_date ?? day, parseISO(day)) })),
     coming: coming
       .sort(byTime)
       .map(({ it }) => it)

@@ -159,7 +159,7 @@ what it means.
 
 - Dates and times come from `lib/dates.ts`: the day before the month, 24 hours, the year only when it isn't this one.
   Today, Tomorrow and Yesterday are said in words. A thing's time is the clock's ("13:46", "Yesterday", "4 Jun 2025"),
-  never "about 4 hours ago".
+  never "about 4 hours ago". How late a task is reads "Yesterday", "3 days ago", then the date (`daysAgo`).
 - Counts come from `counted` and `plural` in `lib/utils.ts`, with separators in thousands.
 - Buttons say what they do, and the message after says that it is done. A thing has one name everywhere.
 - Only others are named. What you did has no name on it; what an AI did carries its name on a green mark (`ByAI`).

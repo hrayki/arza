@@ -38,6 +38,13 @@ export function dayInWords(when: When, now = new Date()) {
   return near(d, now) ?? `${format(d, "EEEE")}, ${fullDay(d, now)}`
 }
 
+export function daysAgo(when: When, now = new Date()) {
+  const d = read(when)
+  const days = differenceInCalendarDays(now, d)
+  if (days > 1 && days < 7) return `${days} days ago`
+  return near(d, now) ?? format(d, d.getFullYear() === now.getFullYear() ? "d MMM" : "MMM yyyy")
+}
+
 export function moment(when: When, now = new Date()) {
   const d = read(when)
   const ago = differenceInCalendarDays(now, d)
