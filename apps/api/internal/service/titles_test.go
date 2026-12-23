@@ -189,7 +189,7 @@ func TestUpNextFollowsTheOwnersDay(t *testing.T) {
 	})
 }
 
-func TestTheScheduleFollowsTheOwnersZone(t *testing.T) {
+func TestARepeatKeepsTheOwnersClockOnTheDaysOfTheDevice(t *testing.T) {
 	l := newLibrary(t)
 	l.ok(l.UpdateSettings(owner, SettingsChange{TimeZone: new("Europe/Berlin")}))
 	l.item("event", "Class", map[string]any{"start": "2026-10-19T07:00:00Z", "end": "2026-10-19T08:00:00Z", "repeat": "weekly"})
@@ -200,7 +200,7 @@ func TestTheScheduleFollowsTheOwnersZone(t *testing.T) {
 	for _, item := range list {
 		got = append(got, fmt.Sprint(item.Date, " ", item.Start, " ", item.Item.Title))
 	}
-	want := "2026-10-26 2026-10-26T08:00:00Z Class, 2026-11-01 2026-10-31T23:30:00Z Late show"
+	want := "2026-10-26 2026-10-26T08:00:00Z Class, 2026-10-31 2026-10-31T23:30:00Z Late show"
 	if s := strings.Join(got, ", "); s != want {
 		t.Fatalf("the week is\n%s\nwant\n%s", s, want)
 	}
@@ -216,7 +216,7 @@ func TestPhotosBelongToTheYearTheOwnerTookThem(t *testing.T) {
 	if len(page.Photos) != 1 || page.Total != 1 || len(page.Years) != 1 || page.Years[0] != 2019 {
 		t.Fatalf("a photo taken at 22:00 on New Year's Eve: %+v", page)
 	}
-	if days := thisDayInEarlierYears(time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC)); days[0].From.Year() != 2020 {
+	if days := thisDayInEarlierYears(time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC), time.UTC); days[0].From.Year() != 2020 {
 		t.Fatalf("the last 29 February before 2024 was in %d", days[0].From.Year())
 	}
 }

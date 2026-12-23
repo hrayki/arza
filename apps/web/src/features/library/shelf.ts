@@ -1,9 +1,9 @@
-import type { SeriesView, TitleStatus } from "@/api/schema"
+import type { SeriesView, TitleEntity, TitleStatus } from "@/api/schema"
 import type { LibraryItem } from "./api"
 
 export type Sort = "added" | "title" | "year"
 
-export type Member = { item: LibraryItem; number: string }
+type Member = { item: LibraryItem; number: string }
 
 export type ShelfSeries = {
   view: SeriesView
@@ -76,7 +76,31 @@ export function buildShelf(items: LibraryItem[], series: SeriesView[], status: T
   return keyed.map((x) => x.e)
 }
 
-export const seriesOnShelf = (series: SeriesView[], items: LibraryItem[]) => {
+export function allSeries(series: SeriesView[], items: LibraryItem[], sort: Sort): ShelfSeries[] {
   const byId = new Map(items.map((it) => [it.id, it]))
-  return new Set(series.filter((s) => s.collapse && membersOf(s, byId).length >= 2).map((s) => s.series.id))
+  return series
+    .map((view) => {
+      const members = membersOf(view, byId)
+      return {
+        view,
+        members,
+        matching: members,
+        current: currentOf(members),
+        done: members.filter((m) => statusOf(m.item) === "done").length,
+      }
+    })
+    .map((s) => ({ s, k: sort === "added" ? s.view.series.created_at : s.view.series.title }))
+    .sort((a, b) => (sort === "added" ? b.k.localeCompare(a.k) : a.k.localeCompare(b.k, undefined, { numeric: true })))
+    .map(({ s }) => s)
+}
+
+export function byYearFinished<T extends TitleEntity>(items: T[]) {
+  const done = items.filter((it) => it.properties.status === "done")
+  const day = (it: T) => it.properties.finished_on ?? ""
+  const years = new Map<string, T[]>()
+  for (const it of done.sort((a, b) => day(b).localeCompare(day(a)) || b.created_at.localeCompare(a.created_at))) {
+    const year = day(it).slice(0, 4)
+    years.set(year, [...(years.get(year) ?? []), it])
+  }
+  return [...years].map(([year, items]) => ({ year, items }))
 }

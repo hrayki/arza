@@ -1,16 +1,17 @@
 import { describe, expect, test } from "vitest"
-import { arrange, linkIn } from "./arrange"
+import { arrange, best, linkIn } from "./arrange"
 
 const row = (label: string) => ({ key: label, label })
 
 const offered = (typed: string, found: string[] = [], { dated = false, link = false } = {}) =>
   arrange(typed, dated, {
     pages: ["Calendar", "Music", "Notes"].map(row),
-    commands: ["New note", "New folder", "Light or dark"].map(row),
-    found: found.map(row),
+    commands: [row("New note"), row("New folder"), { ...row("Change password"), words: "account" }],
+    found: [{ heading: "Found", rows: found.map(row) }],
     article: link ? row("Save article") : undefined,
+    note: row("note"),
     task: row("task"),
-    others: ["note", "event"].map(row),
+    event: row("event"),
     lookUps: ["movie", "book"].map(row),
   }).flatMap((group) => group.rows.map((r) => r.label))
 
@@ -27,6 +28,7 @@ describe("what Enter does with what was typed", () => {
     ["goes to a page by the start of its name", offered("cal", ["Calorie list"]), "Calendar"],
     ["runs a command by its name", offered("new note", ["A new note about notes"]), "New note"],
     ["runs a command by what it makes", offered("folder", ["A folder of maps"]), "New folder"],
+    ["goes to a setting by what it is about", offered("account"), "Change password"],
     ["saves a link", offered("https://example.com/a", ["https://example.com/a"], { link: true }), "Save article"],
   ])("%s", (_, rows, first) => {
     expect(rows[0]).toBe(first)
@@ -35,6 +37,15 @@ describe("what Enter does with what was typed", () => {
   test("and every way to add is still offered below what was found", () => {
     expect(offered("dune", ["Dune"])).toEqual(["Dune", "note", "task", "event", "movie", "book"])
   })
+})
+
+test("a few of each part are shown, in the order of their best, with how many there are", () => {
+  const hits = ["b1", "a1", "b2", "b3", "b4", "a2", "c1", "a3", "c2", "c3"]
+  expect(best(hits, (hit) => hit[0])).toEqual([
+    { part: "b", items: ["b1", "b2", "b3"], all: 4 },
+    { part: "a", items: ["a1", "a2", "a3"], all: 3 },
+    { part: "c", items: ["c1", "c2"], all: 3 },
+  ])
 })
 
 test.each([

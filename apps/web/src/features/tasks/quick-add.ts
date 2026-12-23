@@ -1,7 +1,7 @@
 import { addDays, format, isValid, nextDay, parseISO, startOfWeek, type Day } from "date-fns"
 import type { Priority, TaskProperties } from "@/api/schema"
 import { WEEK_STARTS_ON } from "@/features/calendar/events"
-import { deviceTimeZone } from "@/lib/settings"
+import { deviceZone } from "@/lib/zone"
 
 export type NewTask = { title: string; properties: TaskProperties }
 
@@ -137,7 +137,7 @@ export function parseQuickAdd(input: string, now = new Date()): NewTask {
   if (properties.due_time || properties.repeat) properties.due_date ??= ymd(passed ? addDays(now, 1) : now)
   if (properties.repeat && passed && properties.due_date === ymd(now))
     properties.due_date = ymd(addDays(now, properties.repeat === "weekly" ? 7 : 1))
-  if (properties.due_time) properties.time_zone = deviceTimeZone
+  if (properties.due_time) properties.time_zone = deviceZone()
 
   const title = typed
     .filter((_, i) => !read[i])

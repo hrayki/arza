@@ -324,8 +324,8 @@ func (b *builder) media() {
 		return e.ID
 	}
 	b.name("article", article("/bees"))
-	wasps, title := b.hide("quiet_article", b.lock(article("/hidden"))), "Zanzibar wasps"
-	b.change(wasps, service.UpdateEntityInput{Title: &title})
+	wasps, title, quote := b.hide("quiet_article", b.lock(article("/hidden"))), "Zanzibar wasps", "> zanzibar wasps are quiet"
+	b.change(wasps, service.UpdateEntityInput{Title: &title, Body: &quote})
 	cover := b.lib.cover
 	run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.poster', json(?)) WHERE id IN (?, ?)`, `{"s":"`+cover+`","l":"`+cover+`"}`, b.lib.names["film"], b.lib.names["aliens"])
 }

@@ -460,7 +460,7 @@ func (w *Wikipedia) genres(ctx context.Context, ids []string, suffix string) []s
 	}
 	var out []string
 	for _, id := range ids {
-		g := strings.TrimSuffix(ents[id].label(), suffix)
+		g := strings.TrimSuffix(strings.TrimSuffix(ents[id].label(), suffix), " video")
 		if g == "" || strings.Contains(g, strings.TrimSpace(suffix)) {
 			continue
 		}

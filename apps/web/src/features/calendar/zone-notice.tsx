@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button"
-import { deviceTimeZone, sameClock, useChangeSettings, useSettings } from "@/lib/settings"
+import { useChangeSettings, useSettings } from "@/lib/settings"
 import { stored } from "@/lib/stored"
+import { deviceZone, sameClock } from "@/lib/zone"
 
 const answered = stored("arza.zone.answered", (kept) => (typeof kept === "string" ? kept : ""))
 
@@ -10,17 +11,18 @@ export function ZoneNotice() {
   const { data } = useSettings()
   const change = useChangeSettings()
   const setting = data?.time_zone
-  const question = `${deviceTimeZone} ${setting}`
+  const device = deviceZone()
+  const question = `${device} ${setting}`
   const known = answered.use() === question
-  if (!setting || !deviceTimeZone || known || sameClock(setting, deviceTimeZone)) return null
+  if (!setting || known || sameClock(setting, device)) return null
   return (
     <div role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
       <span className="min-w-0">
-        This device is on {cityOf(deviceTimeZone)} time. Home, your AI and reminders go by {cityOf(setting)} time.
+        This device is on {cityOf(device)} time. Your AI and reminders go by {cityOf(setting)} time.
       </span>
       <span className="flex gap-2">
-        <Button size="sm" variant="outline" disabled={change.isPending} onClick={() => change.mutate({ time_zone: deviceTimeZone })}>
-          Use {cityOf(deviceTimeZone)}
+        <Button size="sm" variant="outline" disabled={change.isPending} onClick={() => change.mutate({ time_zone: device })}>
+          Use {cityOf(device)}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => answered.set(question)}>
           Keep {cityOf(setting)}

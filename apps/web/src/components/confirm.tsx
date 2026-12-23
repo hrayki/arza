@@ -98,7 +98,7 @@ export function Dialogs() {
                 />
               </div>
             )}
-            <AlertDialogFooter className="mt-5">
+            <AlertDialogFooter className="mt-5 max-sm:[&>*]:h-11">
               <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
               {ask.choices ? (
                 ask.choices.map((c, i) => (

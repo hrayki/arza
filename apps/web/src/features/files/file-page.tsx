@@ -1,205 +1,106 @@
-import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams } from "@tanstack/react-router"
-import { format } from "date-fns"
-import { Download, ExternalLink, Loader2, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Download, ExternalLink, Loader2, MoreHorizontal } from "lucide-react"
+import { ApiError } from "@/api/client"
 import { useEntity } from "@/api/hooks"
-import { keys } from "@/api/keys"
-import type { FileKind } from "@/api/schema"
-import { BackLink, BarButton, barButton, Page, TopBar } from "@/components/page"
-import { EntityLinksSection } from "@/components/entity-links"
-import { useFileFolders } from "./folders"
-import { Button } from "@/components/ui/button"
-import { clock } from "@/lib/clock"
-import { contentUrl, downloadUrl, formatSize, kindLabel, readText, thumbUrl } from "./api"
-import { KindIcon } from "./kind-icon"
+import type { FileEntity } from "@/api/schema"
+import { EntityLinks } from "@/components/entity-links"
+import { BackLink, barButton, Page, TopBar } from "@/components/page"
+import { useBelongsTo } from "@/components/places"
+import { Missing } from "@/components/route-error"
 import { TitleField } from "@/components/saving"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { dropdownParts } from "@/components/ui/menu-parts"
+import { clock } from "@/lib/clock"
+import { fullDay, momentInWords } from "@/lib/dates"
+import { useOwnersZone } from "@/lib/settings"
+import { wallTime } from "@/lib/zone"
 import { useDocumentTitle } from "@/lib/document-title"
-import { useRemove } from "@/lib/remove"
-
-const textPeek = 1 << 16
+import { plural } from "@/lib/utils"
+import { contentUrl, downloadUrl, formatSize, kindOf } from "./api"
+import { FileMenu, useFileFolders } from "./folders"
+import { opensPdf, Viewer } from "./viewers"
 
 export function FilePage() {
   const { id } = useParams({ from: "/app/files/$id" })
-  const { data: item, isLoading } = useEntity(id)
-  const f = item?.type === "file" ? item : undefined
+  const { data: item, error } = useEntity(id)
+  useBelongsTo("/files")
   useDocumentTitle(item?.title)
+  const bar = <TopBar back={<BackLink to="/files" label="Files" />} />
+  if ((error instanceof ApiError && error.status === 404) || (item && item.type !== "file"))
+    return (
+      <Page bar={bar}>
+        <Missing what="file" to="/files" place="Files" />
+      </Page>
+    )
+  if (!item) return <Page bar={bar}>{null}</Page>
+  return <Shown key={item.id} file={item} />
+}
+
+function Shown({ file: f }: { file: FileEntity }) {
   const { data: folders = [] } = useFileFolders()
+  const zone = useOwnersZone()
   const navigate = useNavigate()
-  const remove = useRemove()
-  const { data: text } = useQuery({
-    queryKey: [...keys.files, "text", id],
-    enabled: f?.metadata.kind === "text",
-    queryFn: () => readText(id, textPeek),
-  })
-  const reading = f && !f.metadata.indexed
-  if (isLoading) return null
-  if (!f) {
-    return <div className="p-10 text-sm text-muted-foreground">This file no longer exists.</div>
-  }
-  const { kind = "other", mime = "", size, width = 0, height = 0, pages, duration, taken_at: taken, tags = {}, thumb } = f.metadata
-  const textOnly = Boolean(text) && !["image", "pdf", "video", "audio"].includes(kind) && !thumb
+  const inFolder = f.parent_id ? { folder: f.parent_id } : {}
+  const { kind, size, width = 0, height = 0, pages, duration, taken_at: taken, indexed } = f.metadata
   const facts = [
-    kindLabel[kind],
+    kindOf(f),
     formatSize(size),
     kind !== "audio" && width ? `${width} × ${height}` : "",
-    pages ? `${pages} pages` : "",
+    pages && plural(pages, "page"),
     duration && clock(duration),
+    taken ? `taken ${momentInWords(wallTime(zone, taken))}` : `added ${fullDay(f.created_at)}`,
   ].filter(Boolean)
 
-  const folderName = f.parent_id ? folders.find((x) => x.id === f.parent_id)?.title : undefined
-  const bar = (
-    <TopBar back={<BackLink to="/files" search={f.parent_id ? { folder: f.parent_id } : undefined} label={folderName ?? "Files"} />}>
-      <a href={downloadUrl(f.id)} className={barButton} title="Download">
-        <Download /> <span className="max-md:hidden">Download</span>
-      </a>
-      <a href={contentUrl({ id: f.id })} target="_blank" rel="noreferrer" className={barButton} title="Open in a new tab">
-        <ExternalLink /> <span className="max-md:hidden">Open</span>
-      </a>
-      <BarButton
-        icon={<Trash2 />}
-        label="Delete"
-        showLabel={false}
-        className="hover:text-destructive"
-        onClick={() => void remove(f, () => void navigate({ to: "/files", search: f.parent_id ? { folder: f.parent_id } : {} }))}
-      />
-    </TopBar>
-  )
-
   return (
-    <Page bar={bar} className="pt-2">
-      <TitleField item={f} required className="font-serif text-[32px] leading-tight font-medium tracking-tight max-md:text-[24px]" />
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-        <span>{facts.join(" · ")}</span>
-        {taken && <span>Taken {format(new Date(taken), "d MMM yyyy, HH:mm")}</span>}
-        <span>Uploaded {format(new Date(f.created_at), "d MMM yyyy")}</span>
+    <Page
+      className="flex min-h-full flex-col pt-3"
+      bar={
+        <TopBar back={<BackLink to="/files" search={inFolder} label={folders.find((x) => x.id === f.parent_id)?.title ?? "Files"} />}>
+          <a href={downloadUrl(f.id)} className={barButton} title="Download" aria-label="Download">
+            <Download /> <span className="max-md:hidden">Download</span>
+          </a>
+          {!(kind === "pdf" && opensPdf) && (
+            <a
+              href={contentUrl({ id: f.id })}
+              target="_blank"
+              rel="noreferrer"
+              className={barButton}
+              title="Open in a new tab"
+              aria-label="Open in a new tab"
+            >
+              <ExternalLink /> <span className="max-md:hidden">Open</span>
+            </a>
+          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className={barButton} title="More" aria-label="More">
+                <MoreHorizontal />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <FileMenu parts={dropdownParts} file={f} all={folders} gone={() => void navigate({ to: "/files", search: inFolder })} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </TopBar>
+      }
+    >
+      <div>
+        <TitleField
+          item={f}
+          required
+          className="block font-serif text-[32px] leading-[1.25] font-medium tracking-tight max-md:text-[24px]"
+        />
       </div>
-      {reading && (
-        <p className="mt-3 flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-3.5 animate-spin" /> Reading the file…
+      <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">{facts.join(" · ")}</p>
+      {!indexed && (
+        <p role="status" className="mt-2 flex items-center gap-2 text-[13px] text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" /> Arza is reading it, so you can find it by what it says.
         </p>
       )}
-
-      <div className="mt-6">
-        {textOnly ? (
-          <ExtractedText id={f.id} text={text} truncated={(size ?? 0) > textPeek} />
-        ) : kind === "audio" ? (
-          <Song id={f.id} version={f.version} tags={tags} hasCover={Boolean(thumb)} />
-        ) : (
-          <Preview
-            version={f.version}
-            id={f.id}
-            kind={kind}
-            mime={mime}
-            hasThumb={Boolean(thumb)}
-            tall={width > 0 && height > 2.5 * width}
-          />
-        )}
+      <div className="mt-5 flex flex-col has-[iframe]:flex-1">
+        <Viewer file={f} />
       </div>
-
-      <EntityLinksSection entityId={f.id} className="mt-10" />
+      <EntityLinks entityId={f.id} className="mt-6" />
     </Page>
-  )
-}
-
-function Preview({
-  id,
-  version,
-  kind,
-  mime,
-  hasThumb,
-  tall,
-}: {
-  id: string
-  version: number
-  kind: FileKind
-  mime: string
-  hasThumb: boolean
-  tall: boolean
-}) {
-  const src = contentUrl({ id, version })
-  if (kind === "image" && tall && mime !== "image/heic" && mime !== "image/heif") {
-    return (
-      <div className="max-h-[75vh] overflow-y-auto rounded-xl border bg-muted">
-        <img src={src} alt="" className="w-full" />
-      </div>
-    )
-  }
-  if (kind === "image" && mime !== "image/heic" && mime !== "image/heif") {
-    return <img src={src} alt="" className="max-h-[75vh] w-full rounded-xl border bg-muted object-contain" />
-  }
-  if (kind === "image" && hasThumb) {
-    return <img src={thumbUrl({ id, version })} alt="" className="max-h-[75vh] w-full rounded-xl border bg-muted object-contain" />
-  }
-  if (kind === "pdf") {
-    return <iframe src={src} title="PDF" className="h-[80vh] w-full rounded-xl border bg-muted" />
-  }
-  if (kind === "video") {
-    return <video src={src} controls preload="metadata" className="max-h-[75vh] w-full rounded-xl border bg-black" />
-  }
-  if (kind === "audio") {
-    return <audio src={src} controls className="w-full" />
-  }
-  if (hasThumb) {
-    return <img src={thumbUrl({ id, version })} alt="" className="max-h-[60vh] rounded-xl border" />
-  }
-  return (
-    <div className="flex h-40 items-center justify-center rounded-xl border bg-muted text-muted-foreground">
-      <KindIcon kind={kind} className="size-10 opacity-50" />
-    </div>
-  )
-}
-
-function Song({ id, version, tags, hasCover }: { id: string; version: number; tags: Record<string, string>; hasCover: boolean }) {
-  const rows = [
-    ["Artist", tags.artist || tags.album_artist],
-    ["Album", tags.album],
-    ["Year", (tags.date || tags.year || "").slice(0, 4)],
-    ["Genre", tags.genre],
-    ["Track", tags.track],
-  ].filter(([, v]) => v)
-  return (
-    <div className="rounded-xl border p-4">
-      <div className="flex gap-5 max-sm:flex-col">
-        {hasCover ? (
-          <img src={thumbUrl({ id, version })} alt="" className="size-40 shrink-0 rounded-xl object-cover shadow-sm" />
-        ) : (
-          <div className="flex size-40 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-            <KindIcon kind="audio" className="size-10 opacity-50" />
-          </div>
-        )}
-        <div className="min-w-0 flex-1 self-center">
-          {tags.title && <div className="truncate text-lg font-semibold">{tags.title}</div>}
-          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-            {rows.map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="text-muted-foreground">{k}</dt>
-                <dd className="truncate">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-      <audio src={contentUrl({ id, version })} controls className="mt-4 w-full" />
-    </div>
-  )
-}
-
-function ExtractedText({ id, text, truncated }: { id: string; text?: string; truncated: boolean }) {
-  const [full, setFull] = useState<string | null>(null)
-  if (!text) return null
-  const shown = full ?? text
-  const loadAll = async () => setFull(await readText(id))
-  return (
-    <div>
-      <pre className="max-h-[75vh] overflow-auto rounded-xl border bg-card p-5 font-sans text-sm leading-relaxed whitespace-pre-wrap">
-        {shown}
-      </pre>
-      {truncated && full === null && (
-        <Button variant="ghost" size="sm" className="mt-2" onClick={loadAll}>
-          Show all
-        </Button>
-      )}
-    </div>
   )
 }

@@ -311,6 +311,21 @@ describe("a change made somewhere else", () => {
     expect(edits.replaced).toBeGreaterThan(shown)
   })
 
+  test("or put in here by something other than the editor tells the editor, and typing doesn't", async () => {
+    const edits = opened()
+    const shown = edits.replaced
+    type(edits, "milk, eggs")
+    expect(edits.replaced).toBe(shown)
+    edits.rewrite({ body: "milk, eggs\n\n> said by somebody" })
+    expect(edits.replaced).toBeGreaterThan(shown)
+    server.broken = "gone"
+    await pass(600)
+    const kept = edits.replaced
+    edits.drop()
+    expect(edits.text("body")).toBe("milk")
+    expect(edits.replaced).toBeGreaterThan(kept)
+  })
+
   test("is asked about, with every word of mine kept, even those typed since", async () => {
     const edits = opened()
     server.change({ body: "theirs" })
@@ -349,6 +364,19 @@ describe("a change made somewhere else", () => {
     edits.edit(mine)
     await pass(600)
     expect(server.item.body).toBe("mine")
+  })
+
+  test("to how far an article was read wins over a place that couldn't be saved here", async () => {
+    server.item = note("", 1, { type: "article", properties: { status: "want", read_to: 0 } })
+    const edits = opened()
+    server.broken = "passing"
+    edits.rewrite({ body: "> said", properties: { read_to: 20, status: "in_progress" } })
+    await pass(600)
+    server.broken = null
+    server.change({ properties: { read_to: 100, status: "done" } })
+    await pass(60_000)
+    expect(server.item).toMatchObject({ body: "> said", properties: { read_to: 100, status: "done" } })
+    expect(edits.state.is).toBe("saved")
   })
 
   test("that can't be read at first is tried again until it can", async () => {

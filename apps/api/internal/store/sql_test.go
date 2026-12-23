@@ -51,6 +51,12 @@ func (c *caller) sample(typ reflect.Type, turn int) reflect.Value {
 		return reflect.ValueOf(c.ids[turn%len(c.ids)])
 	case *time.Time:
 		return reflect.ValueOf(time.Now())
+	case *domain.FileSort:
+		sorts := domain.FileSort("").Values()
+		return reflect.ValueOf(domain.FileSort(sorts[turn%len(sorts)]))
+	case *domain.TaskWhen:
+		groups := domain.TaskWhen("").Values()
+		return reflect.ValueOf(domain.TaskWhen(groups[turn%len(groups)]))
 	}
 	switch typ.Kind() {
 	case reflect.Bool:

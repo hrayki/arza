@@ -213,7 +213,7 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 	if _, err := svc.UpdateEntity(uctx, note.ID, service.UpdateEntityInput{Locked: &locked}); err != nil {
 		t.Fatalf("lock note: %v", err)
 	}
-	acts, err := svc.ListActivity(actx, nil, "", 50, 0)
+	acts, err := svc.ListActivity(actx, domain.ActivityFilter{}, 50, 0)
 	if err != nil {
 		t.Fatalf("AI activity: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestLockedItemsStayHiddenFromAIActivityAndUndo(t *testing.T) {
 			t.Fatalf("AI sees activity of a locked note: %+v", a)
 		}
 	}
-	all, _ := svc.ListActivity(uctx, &note.ID, domain.ActionUpdated, 1, 0)
+	all, _ := svc.ListActivity(uctx, domain.ActivityFilter{EntityID: &note.ID, Action: domain.ActionUpdated}, 1, 0)
 	if len(all) != 1 {
 		t.Fatalf("owner can't see the lock change")
 	}
@@ -264,7 +264,7 @@ func TestAICannotUndoTheOwnersChangeToAnOwnerOnlySetting(t *testing.T) {
 	if err := svc.UpdateSettings(uctx, service.SettingsChange{AllowAIUpdates: new(false)}); err != nil {
 		t.Fatalf("turn off: %v", err)
 	}
-	acts, err := svc.ListActivity(uctx, nil, domain.ActionUpdated, 1, 0)
+	acts, err := svc.ListActivity(uctx, domain.ActivityFilter{Action: domain.ActionUpdated}, 1, 0)
 	if err != nil || len(acts) != 1 || acts[0].Changes["setting"] != "allow_ai_updates" {
 		t.Fatalf("owner's change wasn't logged: %+v err=%v", acts, err)
 	}
@@ -357,7 +357,7 @@ func TestAIRelationsLeaveOutLockedAndTrashedItems(t *testing.T) {
 	if len(rels) != 1 || rels[0].TargetID != visible.ID {
 		t.Fatalf("an AI sees relations to hidden items: %+v", rels)
 	}
-	acts, err := svc.ListActivity(actx, nil, "", 50, 0)
+	acts, err := svc.ListActivity(actx, domain.ActivityFilter{}, 50, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

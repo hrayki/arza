@@ -83,6 +83,28 @@ func (q *Queries) CountPhotos(ctx context.Context, f PhotoFilter) (n int, err er
 	return n, err
 }
 
+func (q *Queries) PhotosByMinute(ctx context.Context, f PhotoFilter) (map[string]int, error) {
+	query, args, err := q.chosenPhotos(f)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.db.QueryContext(ctx, `SELECT substr(`+photoTaken+`, 1, 16), COUNT(*)`+query+` GROUP BY 1`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var minute string
+		var n int
+		if err := rows.Scan(&minute, &n); err != nil {
+			return nil, err
+		}
+		out[minute] = n
+	}
+	return out, rows.Err()
+}
+
 func (q *Queries) PhotosTakenIn(ctx context.Context, folders []uuid.UUID, spans []Span, atMost int) ([]Photo, error) {
 	in, err := jsonList(folders)
 	if err != nil {

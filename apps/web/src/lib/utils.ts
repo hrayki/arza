@@ -5,4 +5,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
-export const plural = (n: number, one: string, more = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : more}`
+const numbers = new Intl.NumberFormat("en")
+
+export const counted = (n: number) => numbers.format(n)
+
+export const plural = (n: number, one: string, more = one + "s") => `${counted(n)} ${n === 1 ? one : more}`

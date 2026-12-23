@@ -1,6 +1,11 @@
 package e2e
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
+
+var today = time.Now().UTC().Format(time.DateOnly)
 
 type route struct {
 	calls         []call
@@ -42,8 +47,8 @@ func byLink(calls ...[]call) route {
 }
 
 var afterwards = at("/api/v1/entities?limit=500", "/api/v1/activity?limit=200", "/api/v1/trash", "/api/v1/series", "/api/v1/series/$saga", "/api/v1/entities/$saga",
-	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/home", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
-	"/api/v1/files", "/api/v1/tasks", "/api/v1/music", "/api/v1/music/songs", "/api/v1/music/songs?playlist_id=$crate_mix")
+	"/api/v1/entities/$mix", "/api/v1/media/up-next", "/api/v1/photos", "/api/v1/notifications", "/api/v1/schedule", "/api/v1/home", "/api/v1/days/"+today, "/api/v1/tasks?when=someday", "/api/v1/music/stats", "/api/v1/search?q=zanzi",
+	"/api/v1/files", "/api/v1/notes", "/api/v1/tasks", "/api/v1/music", "/api/v1/music/songs", "/api/v1/music/songs?playlist_id=$crate_mix")
 
 var walkedRoutes = map[string]route{
 	"/":                      tries(at("/")),
@@ -129,15 +134,19 @@ var walkedRoutes = map[string]route{
 		with("/api/v1/uploads/$hidden/parts/1", "hello"), with("/api/v1/uploads/$upload/parts/1", "hello")),
 	"POST /api/v1/uploads/{id}/finish": tries(at("/api/v1/uploads/$secret_upload/finish", "/api/v1/uploads/$hidden/finish", "/api/v1/uploads/$upload/finish")),
 	"DELETE /api/v1/uploads/{id}":      tries(at("/api/v1/uploads/$secret_upload", "/api/v1/uploads/$hidden", "/api/v1/uploads/$upload")),
-	"GET /api/v1/files": tries(at("/api/v1/files", "/api/v1/files?limit=3&offset=3", "/api/v1/files?top=true", "/api/v1/files?kind=text", "/api/v1/files?kind=audio&limit=2",
+	"GET /api/v1/files": tries(at("/api/v1/files", "/api/v1/files?limit=3&offset=3", "/api/v1/files?top=true", "/api/v1/files?kind=text", "/api/v1/files?kind=audio&limit=2", "/api/v1/files?sort=name", "/api/v1/files?kind=text&sort=largest",
 		"/api/v1/files?folder_id=$hidden", "/api/v1/files?folder_id=$papers", "/api/v1/files?folder_id=$crate")),
-	"GET /api/v1/home":  tries(at("/api/v1/home", "/api/v1/home?tz=Europe/Lisbon")),
-	"GET /api/v1/tasks": tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
-	"GET /api/v1/music": tries(at("/api/v1/music")),
-	"GET /api/v1/music/songs": tries(at("/api/v1/music/songs", "/api/v1/music/songs?limit=2&offset=1", "/api/v1/music/songs?singles=true", "/api/v1/music/songs?ids=$hidden",
+	"GET /api/v1/days/{date}": tries(at("/api/v1/days/"+today, "/api/v1/days/2026-01-01")),
+	"GET /api/v1/home":        tries(at("/api/v1/home", "/api/v1/home?tz=Europe/Lisbon")),
+	"GET /api/v1/notes":       tries(at("/api/v1/notes", "/api/v1/notes?folder_id=$hidden", "/api/v1/notes?limit=1&offset=1")),
+	"GET /api/v1/tasks":       tries(at("/api/v1/tasks", "/api/v1/tasks?done=true", "/api/v1/tasks?limit=1&offset=1")),
+	"GET /api/v1/music":       tries(at("/api/v1/music")),
+	"GET /api/v1/music/songs": tries(at("/api/v1/music/songs", "/api/v1/music/songs?limit=2&offset=1", "/api/v1/music/songs?singles=true", "/api/v1/music/songs?sort=title", "/api/v1/music/songs?sort=newest", "/api/v1/music/songs?sort=plays", "/api/v1/music/songs?ids=$hidden",
 		"/api/v1/music/songs?ids=$hidden_song,$encore,$stage", "/api/v1/music/songs?album_id=$hidden", "/api/v1/music/songs?artist_id=$hidden", "/api/v1/music/songs?playlist_id=$hidden",
 		"/api/v1/music/songs?album_id=$lp", "/api/v1/music/songs?artist_id=$band", "/api/v1/music/songs?playlist_id=$crate_mix")),
 	"GET /api/v1/files/folders":          tries(at("/api/v1/files/folders", "/api/v1/files/folders?parent_id=$hidden", "/api/v1/files/folders?parent_id=$beach")),
+	"GET /api/v1/files/{id}/table":       tries(at("/api/v1/files/$hidden/table", "/api/v1/files/$map/table")),
+	"GET /api/v1/files/{id}/text":        tries(at("/api/v1/files/$hidden/text", "/api/v1/files/$map/text")),
 	"GET /api/v1/files/{id}/content":     tries(at("/api/v1/files/$hidden/content", "/api/v1/files/$map/content")),
 	"GET /api/v1/files/{id}/thumb":       tries(at("/api/v1/files/$hidden/thumb", "/api/v1/files/$picture/thumb")),
 	"GET /api/v1/files/{id}/preview":     tries(at("/api/v1/files/$hidden/preview", "/api/v1/files/$picture/preview")),
@@ -145,6 +154,8 @@ var walkedRoutes = map[string]route{
 	"PUT /api/v1/file-links/{token}":     byLink(with("/api/v1/file-links/$secret_upload_here", "hello"), with("/api/v1/file-links/$secret_download", "hello"), with("/api/v1/file-links/$upload_here", "hello")),
 	"POST /api/v1/file-links/{token}":    byLink(with("/api/v1/file-links/$secret_upload_here", "form:|hello"), with("/api/v1/file-links/$upload_here", "form:|hello")),
 	"GET /api/v1/photos":                 tries(at("/api/v1/photos", "/api/v1/photos?limit=1", "/api/v1/photos?loose=true", "/api/v1/photos?favourite=true", "/api/v1/photos?album_id=$hidden", "/api/v1/photos?album_id=$beach")),
+	"GET /api/v1/photos/months":          tries(at("/api/v1/photos/months", "/api/v1/photos/months?loose=true", "/api/v1/photos/months?favourite=true", "/api/v1/photos/months?album_id=$hidden", "/api/v1/photos/months?album_id=$beach")),
+	"GET /api/v1/photos/months/{month}":  tries(at("/api/v1/photos/months/"+today[:7], "/api/v1/photos/months/"+today[:7]+"?album_id=$hidden")),
 	"GET /api/v1/photos/on-this-day":     tries(at("/api/v1/photos/on-this-day", "/api/v1/photos/on-this-day?tz=UTC")),
 	"GET /api/v1/photos/duplicates":      tries(at("/api/v1/photos/duplicates")),
 	"POST /api/v1/photos/{id}/rotate":    tries(with("/api/v1/photos/$hidden/rotate", `{"degrees":90}`), with("/api/v1/photos/$wave/rotate", `{"degrees":90}`)),
@@ -157,6 +168,7 @@ var walkedRoutes = map[string]route{
 	"POST /api/v1/catalog/add":           tries(with("/api/v1/catalog/add", `{"kind":"article","provider_id":"$web/hidden"}`, `{"kind":"article","provider_id":"$web/hidden"}`, `{"kind":"article","provider_id":"$web/bees"}`)),
 	"POST /api/v1/podcasts/{id}/refresh": tries(at("/api/v1/podcasts/$hidden/refresh", "/api/v1/podcasts/$podcast/refresh")),
 	"POST /api/v1/episodes/{id}/done":    tries(with("/api/v1/episodes/$hidden/done", `{"done":true}`), with("/api/v1/episodes/$perpetuity/done", `{"done":true}`)),
+	"GET /api/v1/articles/highlights":    tries(at("/api/v1/articles/highlights")),
 	"GET /api/v1/articles/{id}/copy":     tries(at("/api/v1/articles/$hidden/copy", "/api/v1/articles/$article/copy")),
 	"PUT /api/v1/playlists/{id}/tracks": tries(with("/api/v1/playlists/$hidden/tracks", `{"track_ids":["$weight"]}`),
 		with("/api/v1/playlists/$mix/tracks", `{"track_ids":["$weight","$hidden"]}`, `{"track_ids":["$chest","$weight"]}`)),

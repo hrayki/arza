@@ -1,96 +1,106 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUpRight, Link2, Plus, Search, Unlink } from "lucide-react"
+import { Link2, Search, Unlink } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { keys } from "@/api/keys"
 import { searchItems } from "@/api/items"
-import { Section } from "@/components/page"
-import { Button } from "@/components/ui/button"
+import type { Entity } from "@/api/schema"
+import { listed, Section } from "@/components/page"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { useOpenEntity } from "@/lib/open-entity"
 import { lookOf } from "@/lib/type-icon"
+import { cn } from "@/lib/utils"
 
-export function EntityLinksSection({ entityId, className }: { entityId: string; className: string }) {
-  const qc = useQueryClient()
+type Linked = { key: string; item: Entity; label?: string; unlink?: () => void }
+
+function Rows({ rows }: { rows: Linked[] }) {
   const open = useOpenEntity()
+  return (
+    <ul>
+      {rows.map(({ key, item, label, unlink }) => {
+        const { icon: Icon, name, color } = lookOf(item.type)
+        return (
+          <li key={key} className={cn(listed, "group pr-1")}>
+            <button onClick={() => void open(item)} className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left text-sm">
+              <Icon className="size-4 shrink-0" style={{ color }} />
+              <span className="truncate">{item.title || "Untitled"}</span>
+              <span className="shrink-0 text-[13px] text-muted-foreground">{label || name}</span>
+            </button>
+            {unlink && (
+              <button
+                aria-label={`Unlink ${item.title}`}
+                title="Unlink"
+                onClick={unlink}
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover:opacity-100 hover:bg-accent hover:text-destructive focus-visible:opacity-100 max-md:size-11 max-md:opacity-100"
+              >
+                <Unlink className="size-3.5" />
+              </button>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function EntityLinks({ entityId, className }: { entityId: string; className?: string }) {
+  const qc = useQueryClient()
   const [picking, setPicking] = useState(false)
 
   const { data } = useQuery({
     queryKey: [...keys.links, entityId],
     queryFn: () => unwrap(api.GET("/api/v1/entities/{id}/links", { params: { path: { id: entityId } } })),
   })
+  if (!data) return null
+  const again = () => void qc.invalidateQueries({ queryKey: keys.links })
 
-  const unlink = useMutation({
-    mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) =>
-      unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: sourceId, target_id: targetId } } })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: keys.links })
-      toast.success("Unlinked")
-    },
-  })
+  const unlink = async (sourceId: string, targetId: string, label?: string) => {
+    await unwrap(api.DELETE("/api/v1/relations", { params: { query: { source_id: sourceId, target_id: targetId } } }))
+    again()
+    toast.success("Unlinked", {
+      action: {
+        label: "Undo",
+        onClick: () =>
+          void unwrap(
+            api.POST("/api/v1/relations", { body: { source_id: sourceId, target_id: targetId, label: label || undefined } }),
+          ).then(again),
+      },
+    })
+  }
 
-  const relations = data?.relations ?? []
-  const backlinks = data?.backlinks ?? []
+  const linked = data.relations.map(({ direction, item, label }) => ({
+    key: `${direction}-${item.id}`,
+    item,
+    label,
+    unlink: () => void (direction === "out" ? unlink(entityId, item.id, label) : unlink(item.id, entityId, label)),
+  }))
+  const mentions = data.backlinks.map((item) => ({ key: item.id, item }))
+
+  const add = (
+    <button
+      onClick={() => setPicking(true)}
+      className="-ml-2 flex h-8 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-11"
+    >
+      <Link2 className="size-4" /> Link something
+    </button>
+  )
 
   return (
-    <div className={className}>
-      <Section
-        title="Links"
-        action={
-          <Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" onClick={() => setPicking(true)}>
-            <Plus className="size-3.5" /> Link item
-          </Button>
-        }
-      >
-        {relations.length === 0 ? (
-          <p className="text-xs text-muted-foreground">No linked files or items yet.</p>
-        ) : (
-          <ul className="divide-y rounded-xl border">
-            {relations.map((r) => {
-              const sourceId = r.direction === "out" ? entityId : r.item.id
-              const targetId = r.direction === "out" ? r.item.id : entityId
-              return (
-                <li key={`${r.direction}-${r.item.id}`} className="group flex items-center gap-2 px-3 py-2 text-sm">
-                  <Link2 className="size-3.5 shrink-0 text-muted-foreground" />
-                  <button onClick={() => void open(r.item)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left hover:underline">
-                    <span className="truncate font-medium">{r.item.title || "Untitled"}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{lookOf(r.item.type).name}</span>
-                    {r.label && <span className="truncate text-xs text-muted-foreground">· {r.label}</span>}
-                  </button>
-                  <button
-                    aria-label={`Unlink ${r.item.title}`}
-                    title="Unlink"
-                    disabled={unlink.isPending}
-                    onClick={() => unlink.mutate({ sourceId, targetId })}
-                    className="rounded-md p-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-accent hover:text-destructive max-md:opacity-100"
-                  >
-                    <Unlink className="size-3.5" />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </Section>
-
-      {backlinks.length > 0 && (
-        <Section title="Mentioned in" className="mt-6">
-          <ul className="divide-y rounded-xl border">
-            {backlinks.map((b) => (
-              <li key={b.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-                <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
-                <button onClick={() => void open(b)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left hover:underline">
-                  <span className="truncate font-medium">{b.title || "Untitled"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{lookOf(b.type).name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+    <div className={cn("print:hidden", className)}>
+      {linked.length > 0 ? (
+        <Section title="Linked" action={add}>
+          <Rows rows={linked} />
+        </Section>
+      ) : (
+        add
+      )}
+      {mentions.length > 0 && (
+        <Section title="Mentioned in" className={linked.length > 0 ? "mt-6" : "mt-4"}>
+          <Rows rows={mentions} />
         </Section>
       )}
-
       <LinkPickerDialog open={picking} onOpenChange={setPicking} entityId={entityId} />
     </div>
   )
@@ -127,7 +137,7 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Link to an item or file</DialogTitle>
+          <DialogTitle>Link something</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div className="relative">
@@ -145,23 +155,27 @@ function LinkPickerDialog({ open, onOpenChange, entityId }: { open: boolean; onO
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             aria-label="Label"
-            placeholder="Optional label (e.g. EPUB, receipt)"
+            placeholder="How it belongs, if you like: receipt, recipe…"
           />
-          <div className="max-h-64 divide-y overflow-y-auto rounded-xl border">
+          <div className="max-h-72 overflow-y-auto">
             {candidates.length === 0 ? (
-              <p className="p-4 text-center text-sm text-muted-foreground">No matching items.</p>
+              <p className="py-3 text-sm text-muted-foreground">{hits.isFetching ? "Looking…" : "Nothing found."}</p>
             ) : (
-              candidates.map((it) => (
-                <button
-                  key={it.id}
-                  disabled={link.isPending}
-                  onClick={() => link.mutate(it.id)}
-                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-accent"
-                >
-                  <span className="truncate font-medium">{it.title || "Untitled"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{lookOf(it.type).name}</span>
-                </button>
-              ))
+              candidates.map((it) => {
+                const { icon: Icon, name, color } = lookOf(it.type)
+                return (
+                  <button
+                    key={it.id}
+                    disabled={link.isPending}
+                    onClick={() => link.mutate(it.id)}
+                    className={cn(listed, "mx-0 w-full text-left text-sm")}
+                  >
+                    <Icon className="size-4 shrink-0" style={{ color }} />
+                    <span className="min-w-0 flex-1 truncate">{it.title || "Untitled"}</span>
+                    <span className="shrink-0 text-[13px] text-muted-foreground">{name}</span>
+                  </button>
+                )
+              })
             )}
           </div>
         </div>

@@ -40,7 +40,7 @@ func TestUndoRefusesASettingThatNoLongerExists(t *testing.T) {
 		return tx.Record(ctx, nil, domain.ActionUpdated,
 			domain.Changes{Type: domain.SubjectSettings, Title: "Retired", Setting: "retired_setting", Before: true, After: false})
 	})
-	acts, err := svc.ListActivity(ctx, nil, "", 1, 0)
+	acts, err := svc.ListActivity(ctx, domain.ActivityFilter{}, 1, 0)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("list activity: %+v %v", acts, err)
 	}

@@ -45,14 +45,26 @@ func (s *Server) registerSchedule() {
 			return answer(ctx, s, res, err)
 		})
 
+	huma.Register(s.api, op("getDay", "GET /api/v1/days/{date}", "Read one day",
+		"What was planned, done, finished, written and photographed on it."),
+		func(ctx context.Context, in *struct {
+			Date domain.Date `path:"date" doc:"YYYY-MM-DD"`
+			TZ   string      `query:"tz" doc:"IANA time zone the day is in. Defaults to the time_zone setting."`
+		}) (*out[*service.Day], error) {
+			res, err := s.svc.GetDay(ctx, in.Date, in.TZ)
+			return answer(ctx, s, res, err)
+		})
+
 	huma.Register(s.api, op("listTasks", "GET /api/v1/tasks", "List tasks in the order to do them",
 		"Open ones by due date, time and priority; completed ones with the latest first."),
 		func(ctx context.Context, in *struct {
-			Done   bool `query:"done" doc:"List the completed tasks, not the open ones."`
-			Limit  int  `query:"limit" doc:"Defaults to 100, at most 500."`
-			Offset int  `query:"offset"`
+			Done   bool            `query:"done" doc:"List the completed tasks, not the open ones."`
+			When   domain.TaskWhen `query:"when" doc:"Only the overdue ones, with the last due first; the ones due today or later; or the ones without a date. Defaults to all."`
+			TZ     string          `query:"tz" doc:"IANA time zone today is in. Defaults to the time_zone setting."`
+			Limit  int             `query:"limit" doc:"Defaults to 100, at most 500."`
+			Offset int             `query:"offset"`
 		}) (*out[*service.TasksPage], error) {
-			res, err := s.svc.ListTasks(ctx, in.Done, in.Limit, in.Offset)
+			res, err := s.svc.ListTasks(ctx, service.TasksQuery{Done: in.Done, When: in.When, TimeZone: in.TZ, Limit: in.Limit, Offset: in.Offset})
 			return answer(ctx, s, res, err)
 		})
 
@@ -67,7 +79,7 @@ func (s *Server) registerSchedule() {
 		"Their times and repeats stay. Either all of them move or none, and the ones that are gone are left out of the answer."),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Tasks []service.DueChange `json:"tasks" doc:"At most 200."`
+				Tasks []service.DueChange `json:"tasks" doc:"At most 1000."`
 			}
 		}) (*out[[]*domain.Entity], error) {
 			res, err := s.svc.RescheduleTasks(ctx, in.Body.Tasks)

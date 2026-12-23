@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { formatDistanceToNow } from "date-fns"
-import { BadgeCheck } from "lucide-react"
+import { Laptop, Smartphone } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { encode } from "uqr"
@@ -8,82 +7,34 @@ import { api, unwrap } from "@/api/client"
 import { meQuery } from "@/api/hooks"
 import { keys } from "@/api/keys"
 import { confirmAction } from "@/components/confirm"
+import { leave } from "@/components/sign-out"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { SegmentedControl, Select } from "@/components/ui/select"
-import { setTheme, themeChoices, useTheme } from "@/lib/theme"
-import { deviceTimeZone, useChangeSettings, useSettings } from "@/lib/settings"
-import { cn } from "@/lib/utils"
-import { ImportExport } from "./import-settings"
+import { Password } from "@/components/ui/password"
+import { momentInWords } from "@/lib/dates"
+import { counted } from "@/lib/utils"
+import { Part, Row, Side } from "./row"
 
-export function AccountSettings() {
-  return (
-    <div className="space-y-8">
-      <Profile />
-      <Sessions />
-      <Preferences />
-      <ImportExport />
-    </div>
-  )
-}
-
-export function Line({
-  label,
-  detail,
-  action,
-  first,
-  children,
-}: {
-  label: string
-  detail?: React.ReactNode
-  action?: React.ReactNode
-  first?: boolean
-  children?: React.ReactNode
-}) {
-  return (
-    <div className={cn(!first && "mt-4 border-t pt-4")}>
-      <div className="flex items-center justify-between gap-4 text-sm">
-        <div className="min-w-0">
-          <div>{label}</div>
-          {detail && <div className="mt-0.5 text-xs text-muted-foreground">{detail}</div>}
-        </div>
-        {action && <div className="flex shrink-0 items-center gap-2">{action}</div>}
-      </div>
-      {children && <div className="mt-4">{children}</div>}
-    </div>
-  )
-}
-
-export function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="rounded-xl border p-5">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {action}
-      </div>
-      <div className="mt-4">{children}</div>
-    </section>
-  )
-}
-
-function Profile() {
+export function Account() {
+  const qc = useQueryClient()
   const { data: me } = useQuery(meQuery)
-
   return (
-    <Section title="Profile">
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label>Username</Label>
-          <div className="flex h-9 items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm">
-            <span className="truncate">{me?.username}</span>
-          </div>
-        </div>
-      </div>
-      <Line label="Password" action={<ChangePassword />} />
+    <Part id="you">
+      <Row
+        id="username"
+        detail={me?.username}
+        action={
+          <Button size="sm" variant="outline" onClick={() => void leave(qc)}>
+            Sign out
+          </Button>
+        }
+      />
+      <Row id="password" label="Password" action={<ChangePassword />} />
       <TwoFactor />
-    </Section>
+      <Devices />
+    </Part>
   )
 }
 
@@ -114,7 +65,9 @@ function deviceName(ua: string) {
   return browser ?? os ?? ua.slice(0, 60)
 }
 
-function Sessions() {
+const few = 4
+
+function Devices() {
   const qc = useQueryClient()
   const { data } = useQuery({
     queryKey: keys.sessions,
@@ -130,14 +83,16 @@ function Sessions() {
     onSuccess: () => toast.success("Signed out everywhere else"),
     onSettled: refresh,
   })
-  const sessions = data ?? []
-  const others = sessions.filter((s) => !s.current)
+  const sessions = [...(data ?? [])].sort((a, b) => Number(b.current) - Number(a.current))
+  const others = sessions.some((s) => !s.current)
+  const [all, setAll] = useState(false)
+  const shown = all ? sessions : sessions.slice(0, few)
 
   return (
-    <Section
-      title="Signed in"
+    <Row
+      id="devices"
       action={
-        others.length > 0 && (
+        others && (
           <Button
             variant="outline"
             size="sm"
@@ -155,84 +110,50 @@ function Sessions() {
         )
       }
     >
-      {sessions.map((s, i) => (
-        <Line
-          key={s.id}
-          first={i === 0}
-          label={deviceName(s.user_agent)}
-          detail={s.current ? "This browser" : `Active ${formatDistanceToNow(new Date(s.last_seen_at), { addSuffix: true })}`}
-          action={
-            !s.current && (
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={revoke.isPending}
-                onClick={() =>
-                  confirmAction(`Sign out ${deviceName(s.user_agent)}?`, { action: "Sign out", destructive: true }).then(
-                    (ok) => ok && revoke.mutate(s.id),
-                  )
-                }
-              >
-                Sign out
-              </Button>
-            )
-          }
-        />
-      ))}
-    </Section>
-  )
-}
-
-function Preferences() {
-  const { preference } = useTheme()
-  return (
-    <Section title="Preferences">
-      <Line first label="Theme" action={<SegmentedControl value={preference} onChange={setTheme} options={themeChoices} size="sm" />} />
-      <TimeZone />
-    </Section>
-  )
-}
-
-const zones = (() => {
-  const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : []
-  return [...new Set(["UTC", ...all, deviceTimeZone])].filter(Boolean)
-})()
-
-const zoneName = (z: string) => z.replace(/_/g, " ").replace(/\//g, " / ")
-
-function TimeZone() {
-  const { data } = useSettings()
-  const set = useChangeSettings()
-  const zone = data?.time_zone ?? ""
-  return (
-    <Line
-      label="Time zone"
-      detail={
-        zone && zone !== deviceTimeZone ? (
-          <>
-            Tasks remind you at their time here. This device is in {zoneName(deviceTimeZone)}.{" "}
-            <button className="text-foreground underline underline-offset-2" onClick={() => set.mutate({ time_zone: deviceTimeZone })}>
-              Use it
-            </button>
-          </>
-        ) : (
-          "Tasks remind you at their time here."
-        )
-      }
-      action={
-        <Select
-          key={zone ? "set" : "unset"}
-          value={zone}
-          onChange={(z) => z && set.mutate({ time_zone: z })}
-          options={zones.map((z) => ({ value: z, label: zoneName(z) }))}
-          placeholder="Not set"
-          size="sm"
-          align="end"
-          className="max-w-56"
-          aria-label="Time zone"
-        />
-      }
-    />
+      <ul className="space-y-1">
+        {shown.map((s) => {
+          const name = deviceName(s.user_agent)
+          const Icon = /Android|iOS/.test(name) ? Smartphone : Laptop
+          return (
+            <li key={s.id} className="flex items-center gap-3">
+              <Icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.7} />
+              <div className="min-w-0 flex-1">
+                <Side
+                  action={
+                    !s.current && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="-mr-2.5"
+                        disabled={revoke.isPending}
+                        aria-label={`Sign out ${name}`}
+                        onClick={() =>
+                          confirmAction(`Sign out ${name}?`, { action: "Sign out", destructive: true }).then(
+                            (ok) => ok && revoke.mutate(s.id),
+                          )
+                        }
+                      >
+                        Sign out
+                      </Button>
+                    )
+                  }
+                >
+                  <span className="text-sm">{name}</span>
+                  <span className="ml-2 text-[13px] text-muted-foreground tabular-nums">
+                    {s.current ? "This browser" : momentInWords(s.last_seen_at)}
+                  </span>
+                </Side>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {sessions.length > shown.length && (
+        <Button variant="ghost" size="sm" className="mt-1 -ml-2.5 text-muted-foreground" onClick={() => setAll(true)}>
+          Show {counted(sessions.length - shown.length)} more
+        </Button>
+      )}
+    </Row>
   )
 }
 
@@ -262,7 +183,9 @@ function ChangePassword() {
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">Change password…</Button>
+        <Button size="sm" variant="outline">
+          Change password
+        </Button>
       </DialogTrigger>
       <DialogContent className="max-w-sm" aria-describedby={undefined}>
         <DialogHeader>
@@ -277,19 +200,12 @@ function ChangePassword() {
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="current-password">Current password</Label>
-            <Input
-              id="current-password"
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={(e) => setCurrent(e.target.value)}
-            />
+            <Password id="current-password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-password">New password</Label>
-            <Input
+            <Password
               id="new-password"
-              type="password"
               autoComplete="new-password"
               minLength={8}
               required
@@ -343,8 +259,8 @@ function TwoFactor() {
 
   if (codes) {
     return (
-      <Line
-        label="Two-factor sign-in"
+      <Row
+        id="two-factor"
         detail="Save these recovery codes somewhere safe. Each works once, in place of a code, if you lose your phone. They won't be shown again."
       >
         <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-md border bg-muted/40 p-4 font-mono text-sm sm:grid-cols-5">
@@ -364,13 +280,13 @@ function TwoFactor() {
           </Button>
           <Button onClick={() => setCodes(null)}>I've saved them</Button>
         </div>
-      </Line>
+      </Row>
     )
   }
 
   if (setup) {
     return (
-      <Line label="Two-factor sign-in" detail="Scan this with your authenticator app, then enter the code it shows.">
+      <Row id="two-factor" detail="Scan this with your authenticator app, then enter the code it shows.">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
           <QRCode value={setup.uri} />
           <form
@@ -405,17 +321,17 @@ function TwoFactor() {
             </div>
           </form>
         </div>
-      </Line>
+      </Row>
     )
   }
 
   if (!me?.two_factor) {
     return (
-      <Line
-        label="Two-factor sign-in"
-        detail="Off"
+      <Row
+        id="two-factor"
+        detail="Off. Turned on, signing in also asks for a code from your phone."
         action={
-          <Button variant="outline" disabled={!me || start.isPending} onClick={() => start.mutate()}>
+          <Button size="sm" variant="outline" disabled={!me || start.isPending} onClick={() => start.mutate()}>
             Set up
           </Button>
         }
@@ -424,16 +340,12 @@ function TwoFactor() {
   }
 
   return (
-    <Line
-      label="Two-factor sign-in"
-      detail={
-        <span className="flex items-center gap-1.5">
-          <BadgeCheck className="size-3.5 text-foreground" /> On
-        </span>
-      }
+    <Row
+      id="two-factor"
+      detail="On. Signing in also asks for a code from your phone."
       action={
         mode === null && (
-          <Button variant="outline" onClick={() => setMode("off")}>
+          <Button size="sm" variant="outline" onClick={() => setMode("off")}>
             Turn off
           </Button>
         )
@@ -449,13 +361,7 @@ function TwoFactor() {
         >
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="tf-password">Password</Label>
-            <Input
-              id="tf-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <Password id="tf-password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <div className="flex gap-2">
             <Button type="submit" variant="destructive" disabled={!password || disable.isPending}>
@@ -467,7 +373,7 @@ function TwoFactor() {
           </div>
         </form>
       )}
-    </Line>
+    </Row>
   )
 }
 

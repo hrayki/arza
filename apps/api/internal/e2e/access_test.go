@@ -194,7 +194,7 @@ func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
 	})
 	t.Run("undo of a create", func(t *testing.T) {
 		l := build(t, ai)
-		acts, err := l.svc.ListActivity(ai, &l.folder, domain.ActionCreated, 1, 0)
+		acts, err := l.svc.ListActivity(ai, domain.ActivityFilter{EntityID: &l.folder, Action: domain.ActionCreated}, 1, 0)
 		if err != nil || len(acts) != 1 {
 			t.Fatalf("the create isn't in activity: %v %v", acts, err)
 		}
@@ -207,7 +207,7 @@ func TestAICannotMoveLockedItemsWithTheirFolder(t *testing.T) {
 		}
 		_, err := l.svc.RestoreEntity(ai, l.folder)
 		refused(t, l, "restoring the folder", err, true)
-		acts, err := l.svc.ListActivity(ai, &l.folder, domain.ActionDeleted, 1, 0)
+		acts, err := l.svc.ListActivity(ai, domain.ActivityFilter{EntityID: &l.folder, Action: domain.ActionDeleted}, 1, 0)
 		if err != nil || len(acts) != 1 {
 			t.Fatalf("the delete isn't in activity: %v %v", acts, err)
 		}
@@ -381,7 +381,7 @@ func TestUndoDoesNotPutItemsBackInAHiddenOrTrashedFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := lastActivity(t, svc, owner, &note).ID
-	acts, err := svc.ListActivity(ai, nil, "", 50, 0)
+	acts, err := svc.ListActivity(ai, domain.ActivityFilter{}, 50, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestActivityPagesForAnAILeaveNothingOutAndRepeatNothing(t *testing.T) {
 	}
 	var got []uuid.UUID
 	for offset := 0; offset < 12; offset += 2 {
-		page, err := svc.ListActivity(ai, nil, "", 2, offset)
+		page, err := svc.ListActivity(ai, domain.ActivityFilter{}, 2, offset)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -11,16 +11,17 @@ import (
 func (s *Server) registerHistory() {
 	huma.Register(s.api, op("listActivity", "GET /api/v1/activity", "List changes", "The latest first."),
 		func(ctx context.Context, in *struct {
-			EntityID string        `query:"entity_id"`
-			Action   domain.Action `query:"action" doc:"Only changes of this kind that haven't been undone."`
-			Limit    int           `query:"limit"`
-			Offset   int           `query:"offset"`
+			EntityID string           `query:"entity_id"`
+			Action   domain.Action    `query:"action" doc:"Only changes of this kind that haven't been undone."`
+			By       domain.ActorKind `query:"by" doc:"Only what the owner, an AI client or the server did."`
+			Limit    int              `query:"limit"`
+			Offset   int              `query:"offset"`
 		}) (*out[[]domain.Activity], error) {
 			eid, err := domain.ParseOptionalID("entity_id", in.EntityID)
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			res, err := s.svc.ListActivity(ctx, eid, in.Action, in.Limit, in.Offset)
+			res, err := s.svc.ListActivity(ctx, domain.ActivityFilter{EntityID: eid, Action: in.Action, By: in.By}, in.Limit, in.Offset)
 			return answer(ctx, s, res, err)
 		})
 

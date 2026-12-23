@@ -63,7 +63,7 @@ func TestAIEditsATextFileWithoutLosingAChange(t *testing.T) {
 	if _, err := svc.EditText(ai, f.ID, service.FileEditInput{Mode: "overwrite", NewText: "fresh\n", Version: &cur}); err != nil {
 		t.Fatalf("overwrite: %v", err)
 	}
-	acts, err := svc.ListActivity(ai, &f.ID, domain.ActionUpdated, 1, 0)
+	acts, err := svc.ListActivity(ai, domain.ActivityFilter{EntityID: &f.ID, Action: domain.ActionUpdated}, 1, 0)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("the overwrite isn't in activity: %+v %v", acts, err)
 	}
@@ -190,7 +190,7 @@ func TestTheOwnerSeesEveryAddressAnAIChose(t *testing.T) {
 		}
 	}
 	fetched := func(ctx context.Context) (out []string) {
-		acts, err := o.svc.ListActivity(ctx, nil, "", 100, 0)
+		acts, err := o.svc.ListActivity(ctx, domain.ActivityFilter{}, 100, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -369,7 +369,7 @@ func TestFileLinksPermissionEdges(t *testing.T) {
 	if uploaded == nil || fileBytes(t, o.svc, uploaded.ID) != "a,b\n1,2\n" {
 		t.Fatalf("the upload isn't in the folder: %+v", kids)
 	}
-	acts, err := o.svc.ListActivity(owner, &uploaded.ID, domain.ActionCreated, 1, 0)
+	acts, err := o.svc.ListActivity(owner, domain.ActivityFilter{EntityID: &uploaded.ID, Action: domain.ActionCreated}, 1, 0)
 	if err != nil || len(acts) != 1 || acts[0].ActorLabel != "Claude" {
 		t.Fatalf("the upload isn't in activity as the AI's: %+v %v", acts, err)
 	}

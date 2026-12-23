@@ -14,17 +14,18 @@ func (s *Server) registerMusic() {
 		"A song is a track whose file is in the Music folder or a folder inside it."), read(s, s.svc.GetMusic))
 
 	huma.Register(s.api, op("listSongs", "GET /api/v1/music/songs", "List songs",
-		"A playlist's songs come in its order, an album's by disc and track, all others by artist and album."),
+		"A playlist's songs come in its order, an album's by disc and track, all others by artist and album unless you say."),
 		func(ctx context.Context, in *struct {
-			AlbumID    string   `query:"album_id"`
-			ArtistID   string   `query:"artist_id"`
-			PlaylistID string   `query:"playlist_id"`
-			Singles    bool     `query:"singles" doc:"Only songs that have no album."`
-			IDs        []string `query:"ids" doc:"Only these, in this order; those that don't exist are left out."`
-			Limit      int      `query:"limit" doc:"Defaults to 100, at most 500."`
-			Offset     int      `query:"offset"`
+			AlbumID    string          `query:"album_id"`
+			ArtistID   string          `query:"artist_id"`
+			PlaylistID string          `query:"playlist_id"`
+			Singles    bool            `query:"singles" doc:"Only songs that have no album."`
+			IDs        []string        `query:"ids" doc:"Only these, in this order; those that don't exist are left out."`
+			Sort       domain.SongSort `query:"sort" doc:"For what isn't a playlist or an album. Defaults to artist."`
+			Limit      int             `query:"limit" doc:"Defaults to 100, at most 500."`
+			Offset     int             `query:"offset"`
 		}) (*out[*service.SongsPage], error) {
-			query := service.SongsQuery{Singles: in.Singles, Limit: in.Limit, Offset: in.Offset}
+			query := service.SongsQuery{Singles: in.Singles, Sort: in.Sort, Limit: in.Limit, Offset: in.Offset}
 			var err error
 			if query.AlbumID, err = domain.ParseOptionalID("album_id", in.AlbumID); err != nil {
 				return nil, s.refuse(ctx, err)

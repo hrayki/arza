@@ -54,6 +54,7 @@ func TestUpNextFollowsSeriesOrder(t *testing.T) {
 	sourcery := item("book", "Sourcery", "want", true)
 	wyrd := item("book", "Wyrd Sisters", "want", false)
 	discworld := series("book", "Discworld", mort, sourcery, wyrd)
+	series("book", "Death and wizards", mort, sourcery)
 	series("book", "Unstarted", item("book", "One", "want", false), item("book", "Two", "want", false))
 
 	first := item("show", "First season", "done", false)

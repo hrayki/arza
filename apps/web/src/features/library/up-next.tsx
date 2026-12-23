@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router"
 import { Check } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import type { BookEntity, UpNextItem, UpNextSeries } from "@/api/schema"
+import { Section } from "@/components/page"
+import { Button } from "@/components/ui/button"
 import { useActedShelf } from "@/features/home/acting"
 import { upNext } from "@/features/home/shown"
 import { useSteady } from "@/lib/steady"
@@ -9,6 +11,7 @@ import { cn } from "@/lib/utils"
 import { episodeCode, useTitleActs } from "./acts"
 import { coverOf, statusLabel, useUpNext, type MediaKind } from "./api"
 import { Poster, Progress } from "./bits"
+import { kindInfo } from "./kinds"
 
 const numberOf = (s: UpNextSeries) => (s.label ? (/^\d+$/.test(s.label) ? `#${s.label}` : s.label) : `#${s.position}`)
 
@@ -20,7 +23,7 @@ export function MarkButton({ label, done, onClick }: { label: string; done?: boo
       disabled={done}
       onClick={onClick}
       className={cn(
-        "relative flex size-8 shrink-0 items-center justify-center rounded-full border text-muted-foreground transition-colors before:absolute before:-inset-1.5",
+        "relative flex size-8 shrink-0 items-center justify-center rounded-full border text-muted-foreground transition-colors before:absolute before:-inset-[7px]",
         done ? "border-foreground/40 bg-foreground/40 text-background" : "hover:bg-accent hover:text-foreground active:bg-accent",
       )}
     >
@@ -42,7 +45,7 @@ function BookPage({ book }: { book: BookEntity }) {
     setTyped(null)
   }
   return (
-    <label className="flex items-baseline gap-1">
+    <label className="relative flex items-baseline gap-1 max-md:before:absolute max-md:before:-inset-y-2 max-md:before:inset-x-0">
       Page
       <input
         type="number"
@@ -68,7 +71,14 @@ function BookPage({ book }: { book: BookEntity }) {
   )
 }
 
-type Told = { name: ReactNode; about: ReactNode; done: number; total: number; mark?: { label: string; done?: boolean; run: () => void } }
+type Told = {
+  name: ReactNode
+  about: ReactNode
+  done: number
+  total: number
+  counted?: boolean
+  mark?: { label: string; done?: boolean; run: () => void }
+}
 
 export function useTold(u: UpNextItem): Told {
   const { watched, finish } = useTitleActs()
@@ -100,6 +110,7 @@ export function useTold(u: UpNextItem): Told {
       about: <BookPage book={item} />,
       done: item.properties.current_page ?? 0,
       total: item.metadata.pages ?? 0,
+      counted: true,
       mark,
     }
   if (!series) return { name: page(item.title), about: statusLabel(item.properties.status, item.type), done: 0, total: 0, mark }
@@ -122,41 +133,69 @@ export function useTold(u: UpNextItem): Told {
 
 const markLabel = (item: UpNextItem["item"]) => `Mark ${item.title} ${statusLabel("done", item.type).toLowerCase()}`
 
+const atFirst = 6
+const onPhone = 3
+
 export function UpNext({ kind }: { kind?: MediaKind }) {
   const { data } = useUpNext()
   const acted = useActedShelf(data)
   const steady = useSteady(upNext(acted ?? []), (u) => u.item.id)
-  const shown = steady.filter((u) => !kind || u.item.type === kind)
-  if (!shown.length) return null
+  const [all, setAll] = useState(false)
+  const every = steady.filter((u) => !kind || u.item.type === kind)
+  if (!every.length) return null
+  const shown = all ? every : every.slice(0, atFirst)
+  const more = every.length > atFirst ? "" : "md:hidden"
   return (
-    <section className="mt-6">
-      <h2 className="mb-2 text-sm font-semibold">Up next</h2>
-      <div className="flex gap-3 overflow-x-auto pb-2">
-        {shown.map((u) => (
-          <Shelved key={u.item.id} u={u} />
+    <Section
+      title="Up next"
+      className="mb-9"
+      action={
+        every.length > onPhone && (
+          <Button size="sm" variant="ghost" className={cn("-mr-2", more)} onClick={() => setAll(!all)}>
+            {all ? "Show fewer" : `Show all ${every.length}`}
+          </Button>
+        )
+      }
+    >
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3 max-md:grid-cols-1 max-md:gap-0 max-md:divide-y">
+        {shown.map((u, i) => (
+          <Next key={u.item.id} u={u} className={cn(!all && i >= onPhone && "max-md:hidden")} />
         ))}
-      </div>
-    </section>
+      </ul>
+    </Section>
   )
 }
 
-function Shelved({ u }: { u: UpNextItem }) {
-  const { name, about, done, total, mark } = useTold(u)
+function Next({ u, className }: { u: UpNextItem; className?: string }) {
+  const { name, about, done, total, counted, mark } = useTold(u)
+  const { doneVerb } = kindInfo(u.item.type)
   return (
-    <div className="flex w-72 shrink-0 gap-3 rounded-xl border p-2.5">
-      <Link to="/library/$id" params={{ id: u.item.id }} className="w-14 shrink-0" tabIndex={-1}>
-        <Poster src={coverOf(u.item)} title={u.item.title} kind={u.item.type} />
-      </Link>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="truncate text-sm font-medium">{name}</div>
-        <div className="truncate text-xs text-muted-foreground">{about}</div>
-        {total > 0 && <Progress done={done} total={total} className="mt-auto" />}
-      </div>
-      {mark && (
-        <div className="self-center">
-          <MarkButton label={mark.label} done={mark.done} onClick={mark.run} />
-        </div>
+    <li
+      className={cn(
+        "flex min-w-0 gap-4 rounded-xl border bg-card p-3 max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:px-0 max-md:py-3.5",
+        className,
       )}
-    </div>
+    >
+      <Link to="/library/$id" params={{ id: u.item.id }} className="flex w-20 shrink-0 items-center" tabIndex={-1} aria-hidden>
+        <Poster src={coverOf(u.item)} title={u.item.title} kind={u.item.type} className="w-full shadow-sm" />
+      </Link>
+      <div className="flex min-h-30 min-w-0 flex-1 flex-col">
+        <div className="line-clamp-2 font-serif text-[18px] leading-6 font-medium">{name}</div>
+        <div className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground">{about}</div>
+        <div className="mt-auto flex items-center gap-3 pt-2">
+          {mark && (
+            <Button size="sm" variant="outline" disabled={mark.done} aria-label={mark.label} title={mark.label} onClick={mark.run}>
+              <Check className="size-3.5" /> {doneVerb}
+            </Button>
+          )}
+          {total > 0 && !counted && (
+            <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+              {done} of {total}
+            </span>
+          )}
+        </div>
+        {total > 0 && <Progress done={done} total={total} className="mt-2.5" />}
+      </div>
+    </li>
   )
 }

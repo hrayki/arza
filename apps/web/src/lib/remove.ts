@@ -3,10 +3,11 @@ import { useCallback } from "react"
 import { toast } from "sonner"
 import { restoreDeleted, useDeleteEntity } from "@/api/hooks"
 import type { Entity } from "@/api/schema"
+import { counted } from "@/lib/utils"
 
 function andInside(inside: number) {
   if (inside === 0) return ""
-  return inside === 1 ? " and the item in it" : ` and the ${inside.toLocaleString()} items in it`
+  return inside === 1 ? " and the item in it" : ` and the ${counted(inside)} items in it`
 }
 
 const soon = 400

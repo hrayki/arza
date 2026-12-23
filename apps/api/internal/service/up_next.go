@@ -201,8 +201,12 @@ func inSeriesOrder(ctx context.Context, view *store.Queries, underway []UpNextIt
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.After(out[j].at) })
 	res := make([]UpNextItem, 0, len(out))
+	listed := map[uuid.UUID]bool{}
 	for _, e := range out {
-		res = append(res, e.UpNextItem)
+		if !listed[e.Item.ID] {
+			res = append(res, e.UpNextItem)
+		}
+		listed[e.Item.ID] = true
 	}
 	return res, nil
 }

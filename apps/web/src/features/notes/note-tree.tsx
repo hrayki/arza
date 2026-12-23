@@ -1,26 +1,27 @@
 import { useQueries } from "@tanstack/react-query"
-import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router"
-import { ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Lock, MoreHorizontal, Plus } from "lucide-react"
-import { useEffect, useMemo, useState, type DragEvent } from "react"
-import { useAILock, useCreateEntity, useNoteFolders, useUpdateEntity } from "@/api/hooks"
-import { listAll } from "@/api/items"
+import { Link, useLocation, useParams, useSearch, type LinkProps } from "@tanstack/react-router"
+import { ChevronRight, FileText, Folder, FolderOpen, FolderPlus, Lock, MoreHorizontal, NotebookPen, Pin, Plus, Search } from "lucide-react"
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from "react"
+import { useCreateEntity, useEntity, useNoteFolders, useSearch as useWords, useUpdateEntity } from "@/api/hooks"
+import { getItem, listAll } from "@/api/items"
 import { keys } from "@/api/keys"
-import type { FolderEntity, NoteEntity } from "@/api/schema"
-import { PageHeader } from "@/components/page"
+import type { FolderEntity } from "@/api/schema"
+import { askValue } from "@/components/confirm"
+import { barButton, PageHeader } from "@/components/page"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
 import { Rows } from "@/components/virtual"
-import { useRemove } from "@/lib/remove"
+import { useSettled } from "@/lib/settled"
 import { stored, strings } from "@/lib/stored"
 import { cn } from "@/lib/utils"
-import { folderPaths, isWithin, pathTo } from "./folders"
+import { byTitle, pathTo } from "./folders"
 import { useNewNote } from "./new-note"
+import { DRAG_NOTE, dragged, NoteMenu, useMoveNote, type Item } from "./note-menu"
 
-type Item = NoteEntity | FolderEntity
 type Line = { item: Item; depth: number }
 
-const DRAG_TYPE = "application/x-arza-entity"
 const TOP = "top"
 
 const unfolded = stored("arza.tree.expanded", strings)
@@ -29,8 +30,6 @@ function unfold(ids: string[], open = true) {
   const others = unfolded.get().filter((id) => !ids.includes(id))
   unfolded.set(open ? [...others, ...ids] : others)
 }
-
-const byTitle = (a: Item, b: Item) => (a.title || "Untitled").localeCompare(b.title || "Untitled", undefined, { numeric: true })
 
 function useLines() {
   const folders = useNoteFolders()
@@ -66,44 +65,141 @@ function useLines() {
   return { folders: all, lines, ready: folders.isSuccess && notes[0] !== undefined }
 }
 
-const headButton = "rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+export function useNewFolder() {
+  const create = useCreateEntity()
+  return async (parent?: string) => {
+    const title = (await askValue("New folder", { label: "Name", action: "Create" }))?.trim()
+    if (title) create.mutate({ type: "folder", title, parent_id: parent }, { onSuccess: () => parent && unfold([parent]) })
+  }
+}
 
-export function NoteTree() {
+export function NotesPanel() {
+  const newFolder = useNewFolder()
+  const { folder } = useSearch({ strict: false })
+  const { pathname } = useLocation()
+  return (
+    <>
+      <div className="shrink-0 px-4 pt-5">
+        <PageHeader
+          className="mb-3"
+          title="Notes"
+          tools={
+            <button title="New folder" aria-label="New folder" className={barButton} onClick={() => void newFolder(folder)}>
+              <FolderPlus />
+            </button>
+          }
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-6">
+        <NoteTree>
+          <Link to="/notes" className={cn(row, "px-1.5", pathname === "/notes" && !folder ? on : off)}>
+            <NotebookPen className="mr-0.5 ml-0.5 size-3.5 shrink-0 opacity-70" />
+            Recent
+          </Link>
+        </NoteTree>
+      </div>
+    </>
+  )
+}
+
+const row = "group flex h-7 items-center gap-1 rounded-md pr-1 text-[13px] select-none max-md:h-11 max-md:text-[15px]"
+const on = "bg-accent text-foreground"
+const off = "hover:bg-accent/60"
+const mostFound = 40
+
+export function NoteTree({ children }: { children?: ReactNode }) {
+  const [words, setWords] = useState("")
+  const asked = useSettled(words.trim())
+  return (
+    <div className="max-md:-mx-2">
+      <div className="relative mb-2 max-md:mx-2 max-md:mb-3">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={words}
+          onChange={(e) => setWords(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setWords("")}
+          aria-label="Find a folder or note"
+          placeholder="Find a folder or note"
+          className="h-8 pl-8 text-[13px] max-md:h-11"
+        />
+      </div>
+      {asked ? (
+        <Found words={asked} />
+      ) : (
+        <>
+          {children}
+          <Tree />
+        </>
+      )}
+    </div>
+  )
+}
+
+function Found({ words }: { words: string }) {
+  const { data: folders = [] } = useNoteFolders()
+  const { data: notes = [], isFetching } = useWords(words, ["note"], true, mostFound)
+  const wanted = words.toLowerCase()
+  const found = [...folders.filter((f) => f.title.toLowerCase().includes(wanted)).sort(byTitle), ...notes].filter(
+    (item) => item.type === "folder" || item.type === "note",
+  )
+  if (found.length === 0)
+    return <p className="px-2 py-1.5 text-[13px] text-muted-foreground">{isFetching ? "Looking…" : "Nothing by that name."}</p>
+  return (
+    <ul>
+      {found.map((item) => {
+        const above = pathTo(folders, item.parent_id)
+        return (
+          <li key={item.id}>
+            <Link
+              {...placeOf(item)}
+              className="flex items-start gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-accent/60 max-md:min-h-11 max-md:text-[15px]"
+            >
+              {item.type === "folder" ? (
+                <Folder className="mt-0.5 size-3.5 shrink-0 text-(--chart-3)" />
+              ) : (
+                <FileText className="mt-0.5 size-3.5 shrink-0 opacity-50" />
+              )}
+              <span className="min-w-0">
+                <span className="block truncate">{item.title || "Untitled"}</span>
+                {above.length > 0 && (
+                  <span className="block truncate text-[12px] text-muted-foreground">
+                    {above.map((f) => f.title || "Untitled").join(" / ")}
+                  </span>
+                )}
+              </span>
+            </Link>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Tree() {
   const { folders, lines, ready } = useLines()
   const open = unfolded.use()
   const [renaming, setRenaming] = useState<string | null>(null)
   const [dropAt, setDropAt] = useState<string | null>(null)
-  const params = useParams({ strict: false })
+  const { noteId } = useParams({ strict: false })
   const { folder: asked } = useSearch({ strict: false })
-  const create = useCreateEntity()
-  const update = useUpdateEntity()
   const createNote = useNewNote()
+  const newFolder = useNewFolder()
+  const move = useMoveNote(folders)
+  const { data: note } = useEntity(noteId ?? "", Boolean(noteId))
+  const home = noteId ? note?.parent_id : asked
+  const here = noteId ?? asked
 
   useEffect(() => {
-    if (asked && folders.length) unfold(pathTo(folders, asked).map((f) => f.id))
-  }, [asked, folders])
+    if (home && folders.length) unfold(pathTo(folders, home).map((f) => f.id))
+  }, [home, folders])
 
-  const move = (id: string, to: string | null) => {
-    if (id === to) return
-    update.mutate({ id, parent_id: to ?? "" }, { onSuccess: () => to && unfold([to]) })
-  }
-  const newNote = (parent?: string) => {
-    if (parent) unfold([parent])
+  const newNote = (parent: string) => {
+    unfold([parent])
     void createNote(parent)
   }
-  const newFolder = (parent?: string) =>
-    create.mutate(
-      { type: "folder", title: "New folder", parent_id: parent },
-      {
-        onSuccess: (folder) => {
-          if (parent) unfold([parent])
-          setRenaming(folder.id)
-        },
-      },
-    )
   const drop = (target: string | null) => ({
     onDragOver: (e: DragEvent) => {
-      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return
+      if (!e.dataTransfer.types.includes(DRAG_NOTE)) return
       e.preventDefault()
       e.stopPropagation()
       setDropAt(target ?? TOP)
@@ -113,71 +209,53 @@ export function NoteTree() {
       e.preventDefault()
       e.stopPropagation()
       setDropAt(null)
-      const id = e.dataTransfer.getData(DRAG_TYPE)
-      if (id) move(id, target)
+      const id = e.dataTransfer.getData(DRAG_NOTE)
+      if (!id) return
+      void getItem(id).then((item) => {
+        if (item.type !== "note" && item.type !== "folder") return
+        void move(item, target)
+        if (target) unfold([target])
+      })
     },
   })
 
   return (
-    <div className="pb-6">
-      <div className="px-4 pt-5 max-md:pt-2">
-        <PageHeader
-          className="mb-3"
-          title="Notes"
-          actions={
-            <>
-              <button title="New folder" aria-label="New folder" className={headButton} onClick={() => newFolder()}>
-                <FolderPlus className="size-4" />
-              </button>
-              <button title="New note (Alt+N)" aria-label="New note" className={headButton} onClick={() => newNote()}>
-                <Plus className="size-4" />
-              </button>
-            </>
-          }
-        />
-      </div>
-      <div {...drop(null)} className={cn("min-h-12 px-1.5", dropAt === TOP && "bg-sidebar-accent/40")}>
-        {ready && lines.length === 0 && (
-          <button
-            onClick={() => newNote()}
-            className="w-full rounded-md px-2 py-1.5 text-left text-[13px] text-muted-foreground hover:bg-sidebar-accent/60"
-          >
-            Create your first note
-          </button>
-        )}
-        <Rows
-          count={lines.length}
-          height={28}
-          keyOf={(i) => lines[i].item.id}
-          held={renaming ? lines.findIndex((l) => l.item.id === renaming) : undefined}
-          reveal={asked || renaming ? lines.findIndex((l) => l.item.id === (renaming ?? asked)) : undefined}
-        >
-          {(i) => {
-            const { item, depth } = lines[i]
-            return (
-              <Row
-                item={item}
-                depth={depth}
-                folders={folders}
-                open={open.includes(item.id)}
-                active={params.noteId === item.id || asked === item.id}
-                dropping={dropAt === item.id}
-                drop={item.type === "folder" ? drop(item.id) : {}}
-                renaming={renaming === item.id}
-                onRenaming={(on) => setRenaming(on ? item.id : null)}
-                onNewNote={() => newNote(item.id)}
-                onNewFolder={() => newFolder(item.id)}
-                onMove={(to) => move(item.id, to)}
-              />
-            )
-          }}
-        </Rows>
-      </div>
+    <div {...drop(null)} className={cn("min-h-12 rounded-md", dropAt === TOP && "bg-accent/40")}>
+      {ready && lines.length === 0 && <p className="px-2 py-1.5 text-[13px] text-muted-foreground">Folders and notes show here.</p>}
+      <Rows
+        count={lines.length}
+        height={28}
+        keyOf={(i) => lines[i].item.id}
+        held={renaming ? lines.findIndex((l) => l.item.id === renaming) : undefined}
+        reveal={here || renaming ? lines.findIndex((l) => l.item.id === (renaming ?? here)) : undefined}
+      >
+        {(i) => {
+          const { item, depth } = lines[i]
+          return (
+            <Row
+              item={item}
+              depth={depth}
+              folders={folders}
+              open={open.includes(item.id)}
+              active={here === item.id}
+              dropping={dropAt === item.id}
+              drop={item.type === "folder" ? drop(item.id) : {}}
+              renaming={renaming === item.id}
+              onRenaming={(renames) => setRenaming(renames ? item.id : null)}
+              onNewNote={() => newNote(item.id)}
+              onNewFolder={() => void newFolder(item.id)}
+            />
+          )
+        }}
+      </Rows>
     </div>
   )
 }
 
-const small = "rounded-[3px] p-0.5 hover:bg-background/70 max-md:p-2"
+const small = "rounded-[3px] p-0.5 hover:bg-background/70 max-md:p-3"
+
+const placeOf = (item: Item): Pick<LinkProps, "to" | "params" | "search"> =>
+  item.type === "folder" ? { to: "/notes", search: { folder: item.id } } : { to: "/notes/$noteId", params: { noteId: item.id } }
 
 function Row({
   item,
@@ -191,7 +269,6 @@ function Row({
   onRenaming,
   onNewNote,
   onNewFolder,
-  onMove,
 }: {
   item: Item
   depth: number
@@ -204,74 +281,84 @@ function Row({
   onRenaming: (on: boolean) => void
   onNewNote: () => void
   onNewFolder: () => void
-  onMove: (to: string | null) => void
 }) {
   const isFolder = item.type === "folder"
   const name = item.title || "Untitled"
-  const menu = (parts: MenuParts) => (
-    <RowMenu
-      parts={parts}
-      item={item}
-      folders={folders}
-      onRename={() => onRenaming(true)}
-      onNewNote={onNewNote}
-      onNewFolder={onNewFolder}
-      onMove={onMove}
-    />
+  const menu = (P: MenuParts) => (
+    <NoteMenu parts={P} item={item} folders={folders}>
+      {isFolder && (
+        <>
+          <P.Item onSelect={onNewNote}>New note</P.Item>
+          <P.Item onSelect={onNewFolder}>New folder</P.Item>
+        </>
+      )}
+      <P.Item onSelect={() => onRenaming(true)}>Rename</P.Item>
+    </NoteMenu>
   )
-  const label = <span className={cn("min-w-0 flex-1 truncate text-left", !item.title && "text-muted-foreground")}>{name}</span>
-  const opener = "flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md outline-offset-[-2px]"
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div
-          draggable={!renaming}
-          onDragStart={(e) => {
-            e.dataTransfer.setData(DRAG_TYPE, item.id)
-            e.dataTransfer.effectAllowed = "move"
-          }}
+          {...(renaming ? {} : dragged(item))}
           {...drop}
-          className={cn(
-            "group flex h-7 items-center gap-1 rounded-md pr-1 text-[13px] select-none max-md:h-11 max-md:text-[15px]",
-            active ? "bg-sidebar-accent text-foreground" : "hover:bg-sidebar-accent/60",
-            dropping && "ring-1 ring-ring",
-          )}
-          style={{ paddingLeft: 6 + depth * 14 }}
+          className={cn(row, active ? on : off, dropping && "ring-1 ring-ring")}
+          style={{ paddingLeft: 2 + depth * 14 }}
         >
-          {renaming ? (
-            <Rename item={item} onDone={() => onRenaming(false)} />
-          ) : isFolder ? (
-            <button className={opener} aria-expanded={open} onClick={() => unfold([item.id], !open)}>
-              <ChevronRight className={cn("size-3.5 shrink-0 opacity-50 transition-transform", open && "rotate-90")} />
-              {open ? <FolderOpen className="size-3.5 shrink-0 opacity-70" /> : <Folder className="size-3.5 shrink-0 opacity-70" />}
-              {label}
+          {isFolder ? (
+            <button
+              className="flex h-full w-5 shrink-0 items-center justify-center rounded-md max-md:w-9"
+              aria-label={`${open ? "Fold" : "Unfold"} ${name}`}
+              aria-expanded={open}
+              onClick={() => unfold([item.id], !open)}
+            >
+              <ChevronRight className={cn("size-3.5 opacity-50 transition-transform", open && "rotate-90")} />
             </button>
           ) : (
-            <Link to="/notes/$noteId" params={{ noteId: item.id }} draggable={false} className={opener}>
-              <FileText className="ml-5 size-3.5 shrink-0 opacity-50" />
-              {label}
+            <span className="w-5 shrink-0 max-md:w-9" />
+          )}
+          {renaming ? (
+            <Rename item={item} onDone={() => onRenaming(false)} />
+          ) : (
+            <Link
+              {...placeOf(item)}
+              onClick={() => isFolder && unfold([item.id])}
+              draggable={false}
+              className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-md outline-offset-[-2px]"
+            >
+              {!isFolder ? (
+                <FileText className="size-3.5 shrink-0 opacity-50" />
+              ) : open ? (
+                <FolderOpen className="size-3.5 shrink-0 text-(--chart-3)" />
+              ) : (
+                <Folder className="size-3.5 shrink-0 text-(--chart-3)" />
+              )}
+              <span className={cn("min-w-0 flex-1 truncate", !item.title && "text-muted-foreground")}>{name}</span>
             </Link>
           )}
-          {item.locked && (
-            <span title="Hidden from AI" className="shrink-0">
-              <Lock className="size-3 opacity-60" />
-            </span>
-          )}
-          <div className="flex shrink-0 items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 pointer-coarse:opacity-60">
+          {item.type === "note" && item.properties.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0 opacity-60" />}
+          {item.locked && <Lock aria-label="Hidden from AI" className="size-3 shrink-0 opacity-60" />}
+          <div className="flex shrink-0 items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100 max-md:hidden">
             {isFolder && (
               <button title="New note here" aria-label={`New note in ${name}`} className={small} onClick={onNewNote}>
                 <Plus className="size-3.5" />
               </button>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button title="More" aria-label={`More for ${name}`} className={small}>
-                  <MoreHorizontal className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">{menu(dropdownParts)}</DropdownMenuContent>
-            </DropdownMenu>
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                title="More"
+                aria-label={`More for ${name}`}
+                className={cn(
+                  small,
+                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-60",
+                )}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">{menu(dropdownParts)}</DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>{menu(contextParts)}</ContextMenuContent>
@@ -299,65 +386,7 @@ function Rename({ item, onDone }: { item: Item; onDone: () => void }) {
           onDone()
         }
       }}
-      className="ml-5 h-5 min-w-0 flex-1 rounded-[3px] bg-background px-1 ring-1 ring-ring outline-none max-md:h-8"
+      className="h-5 min-w-0 flex-1 rounded-[3px] bg-background px-1 ring-1 ring-ring outline-none max-md:h-8"
     />
-  )
-}
-
-function RowMenu({
-  parts: P,
-  item,
-  folders,
-  onRename,
-  onNewNote,
-  onNewFolder,
-  onMove,
-}: {
-  parts: MenuParts
-  item: Item
-  folders: FolderEntity[]
-  onRename: () => void
-  onNewNote: () => void
-  onNewFolder: () => void
-  onMove: (to: string | null) => void
-}) {
-  const aiLock = useAILock()
-  const remove = useRemove()
-  const navigate = useNavigate()
-  const { noteId } = useParams({ strict: false })
-  const isFolder = item.type === "folder"
-  const targets = folderPaths(folders).filter((f) => f.id !== item.parent_id && !(isFolder && isWithin(folders, f.id, item.id)))
-  const leaves = () => {
-    if (noteId === item.id) void navigate({ to: "/notes" })
-  }
-  return (
-    <>
-      {isFolder && (
-        <>
-          <P.Item onSelect={onNewNote}>New note</P.Item>
-          <P.Item onSelect={onNewFolder}>New folder</P.Item>
-        </>
-      )}
-      <P.Item onSelect={onRename}>Rename</P.Item>
-      <P.Sub>
-        <P.SubTrigger>Move to</P.SubTrigger>
-        <P.SubContent className="max-h-80 max-w-[min(20rem,70vw)] overflow-y-auto">
-          {item.parent_id && <P.Item onSelect={() => onMove(null)}>Notes (top)</P.Item>}
-          {targets.map((f) => (
-            <P.Item key={f.id} onSelect={() => onMove(f.id)}>
-              <span className="truncate">{f.path}</span>
-            </P.Item>
-          ))}
-          {!item.parent_id && targets.length === 0 && <P.Item disabled>No folders yet</P.Item>}
-        </P.SubContent>
-      </P.Sub>
-      <P.Item onSelect={() => aiLock.mutate({ id: item.id, locked: !item.locked })}>
-        {item.locked ? "Show to AI" : isFolder ? "Hide folder from AI" : "Hide from AI"}
-      </P.Item>
-      <P.Separator />
-      <P.Item variant="destructive" onSelect={() => remove(item, leaves)}>
-        Delete
-      </P.Item>
-    </>
   )
 }

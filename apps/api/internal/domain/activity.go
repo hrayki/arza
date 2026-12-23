@@ -47,9 +47,22 @@ type Activity struct {
 	ActorLabel string         `json:"actor_label"`
 	Action     Action         `json:"action"`
 	Changes    map[string]any `json:"changes"`
+	Changed    []ChangedPart  `json:"changed,omitempty" doc:"What an edit changed, in the order to say it."`
 	UndoneAt   *time.Time     `json:"undone_at,omitempty"`
 	CreatedAt  time.Time      `json:"created_at"`
 	withheld   map[string]any
+}
+
+type ActivityFilter struct {
+	EntityID *uuid.UUID
+	Action   Action
+	By       ActorKind
+}
+
+type ChangedPart struct {
+	What string `json:"what" doc:"title, words, folder, locked, turned, content, tracks, titles, details, restored, or the property or setting that changed."`
+	From string `json:"from,omitempty" doc:"What it was. For words, how many there were; for a folder or another item, its title."`
+	To   string `json:"to,omitempty" doc:"What it became."`
 }
 
 type Changes struct {

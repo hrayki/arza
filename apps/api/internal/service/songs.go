@@ -44,9 +44,10 @@ type MusicArtist struct {
 }
 
 type MusicPlaylist struct {
-	ID    uuid.UUID `json:"id"`
-	Title string    `json:"title"`
-	Songs int       `json:"songs"`
+	ID     uuid.UUID    `json:"id"`
+	Title  string       `json:"title"`
+	Songs  int          `json:"songs"`
+	Covers []MusicCover `json:"covers" doc:"Those of its first songs, at most four, each once."`
 }
 
 type MusicLibrary struct {
@@ -82,6 +83,7 @@ type SongsQuery struct {
 	PlaylistID *uuid.UUID
 	Singles    bool
 	IDs        []uuid.UUID
+	Sort       domain.SongSort
 	Limit      int
 	Offset     int
 }
@@ -222,6 +224,10 @@ func (c *collation) byArtist(a, b placed) int {
 	return c.byTrack(a, b)
 }
 
+func (c *collation) byTitle(a, b placed) int {
+	return cmp.Or(c.compare(a.Title, b.Title), c.byArtist(a, b))
+}
+
 func (s *musicShelf) inOrder(c *collation, songs []store.Song, order func(a, b placed) int) []store.Song {
 	list := make([]placed, len(songs))
 	for i, song := range songs {
@@ -261,6 +267,14 @@ func playlistTracks(ctx context.Context, view *store.Queries) (map[uuid.UUID][]u
 	return out, nil
 }
 
+func idsOf(songs []store.Song) []uuid.UUID {
+	ids := make([]uuid.UUID, len(songs))
+	for i, song := range songs {
+		ids[i] = song.ID
+	}
+	return ids
+}
+
 func (s *Service) ListSongs(ctx context.Context, in SongsQuery) (*SongsPage, error) {
 	view, music, err := s.musicShelf(ctx)
 	if err != nil {
@@ -284,8 +298,19 @@ func (s *Service) ListSongs(ctx context.Context, in SongsQuery) (*SongsPage, err
 	if in.PlaylistID == nil && in.IDs == nil {
 		names := newCollation()
 		order := names.byArtist
-		if in.AlbumID != nil {
+		switch {
+		case in.AlbumID != nil:
 			order = names.byTrack
+		case in.Sort == domain.SongsByTitle:
+			order = names.byTitle
+		case in.Sort == domain.SongsNewest:
+			order = func(a, b placed) int { return bytes.Compare(b.ID[:], a.ID[:]) }
+		case in.Sort == domain.SongsByPlays:
+			plays, err := view.PlaysOf(ctx, idsOf(found))
+			if err != nil {
+				return nil, err
+			}
+			order = func(a, b placed) int { return cmp.Or(cmp.Compare(plays[b.ID], plays[a.ID]), names.byArtist(a, b)) }
 		}
 		found = music.inOrder(names, found, order)
 	}
@@ -295,11 +320,7 @@ func (s *Service) ListSongs(ctx context.Context, in SongsQuery) (*SongsPage, err
 		page.Seconds += song.Duration
 	}
 	found = pageIn(found, in.Limit, in.Offset)
-	ids := make([]uuid.UUID, len(found))
-	for i, song := range found {
-		ids[i] = song.ID
-	}
-	plays, err := view.PlaysOf(ctx, ids)
+	plays, err := view.PlaysOf(ctx, idsOf(found))
 	if err != nil {
 		return nil, err
 	}
@@ -390,6 +411,31 @@ func (s *musicShelf) listArtists(c *collation) []MusicArtist {
 	return out
 }
 
+const mostCovers = 4
+
+func (s *musicShelf) coversOf(songs []store.Song) []MusicCover {
+	covers, shown := []MusicCover{}, map[uuid.UUID]bool{}
+	for _, song := range songs {
+		album := s.albumOf(song.Album)
+		cover := MusicCover{Poster: album.poster, PosterURL: album.posterURL}
+		if !cover.covered() {
+			cover.takePicture(song)
+		}
+		of := song.File
+		if song.Album != nil {
+			of = *song.Album
+		}
+		if shown[of] || (!cover.covered() && cover.Picture == nil) {
+			continue
+		}
+		shown[of] = true
+		if covers = append(covers, cover); len(covers) == mostCovers {
+			break
+		}
+	}
+	return covers
+}
+
 func (s *Service) GetMusic(ctx context.Context) (*MusicLibrary, error) {
 	view, music, err := s.musicShelf(ctx)
 	if err != nil {
@@ -400,9 +446,9 @@ func (s *Service) GetMusic(ctx context.Context) (*MusicLibrary, error) {
 		FolderID: music.folder, Songs: len(music.songs), Albums: music.listAlbums(names), Artists: music.listArtists(names),
 		Playlists: []MusicPlaylist{},
 	}
-	inLibrary := map[uuid.UUID]bool{}
+	inLibrary := map[uuid.UUID]store.Song{}
 	for _, song := range music.songs {
-		inLibrary[song.ID] = true
+		inLibrary[song.ID] = song
 		if song.Album == nil {
 			out.Singles++
 		}
@@ -416,8 +462,13 @@ func (s *Service) GetMusic(ctx context.Context) (*MusicLibrary, error) {
 		return nil, err
 	}
 	for _, playlist := range playlists {
-		songs := slices.DeleteFunc(entries[playlist.ID], func(id uuid.UUID) bool { return !inLibrary[id] })
-		out.Playlists = append(out.Playlists, MusicPlaylist{ID: playlist.ID, Title: playlist.Title, Songs: len(songs)})
+		var songs []store.Song
+		for _, id := range entries[playlist.ID] {
+			if song, ok := inLibrary[id]; ok {
+				songs = append(songs, song)
+			}
+		}
+		out.Playlists = append(out.Playlists, MusicPlaylist{ID: playlist.ID, Title: playlist.Title, Songs: len(songs), Covers: music.coversOf(songs)})
 	}
 	return out, nil
 }

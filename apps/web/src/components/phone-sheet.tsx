@@ -1,4 +1,8 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
+import { useLayer } from "@/lib/layers"
+
+export const headButton =
+  "relative flex size-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
 
 export function PhoneSheet({
   label,
@@ -18,6 +22,7 @@ export function PhoneSheet({
   const drag = useRef<{ y: number; at: number; lastY: number; lastAt: number; speed: number; moved: boolean } | null>(null)
   const dragged = useRef(false)
   const closing = useRef(false)
+  useLayer(true, onClose)
 
   useLayoutEffect(() => {
     closing.current = false
@@ -47,6 +52,8 @@ export function PhoneSheet({
       <div ref={shade} className="absolute inset-0 animate-in bg-black/35 duration-200 fade-in" onClick={close} />
       <section
         ref={sheet}
+        role="dialog"
+        aria-modal
         aria-label={label}
         className={
           "absolute inset-x-0 bottom-0 flex animate-in flex-col overflow-hidden rounded-t-2xl border-t bg-background shadow-lift duration-200 ease-out slide-in-from-bottom-6 " +

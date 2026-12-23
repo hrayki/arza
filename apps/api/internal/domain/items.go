@@ -72,13 +72,19 @@ type FileFolderMetadata struct {
 }
 
 type TitleProperties struct {
-	Status Status `json:"status,omitempty" doc:"Where you are with it."`
+	Status     Status `json:"status,omitempty" doc:"Where you are with it."`
+	FinishedOn Date   `json:"finished_on,omitempty" doc:"The day it was finished. Set to today when status becomes done, and gone when it no longer is."`
 }
 
 type BookProperties struct {
 	TitleProperties
 	CurrentPage int    `json:"current_page,omitempty" min:"0" doc:"Current reading page."`
 	EditionID   string `json:"edition_id,omitempty" doc:"Open Library edition id."`
+}
+
+type ArticleProperties struct {
+	TitleProperties
+	ReadTo int `json:"read_to,omitempty" min:"0" max:"100" doc:"How far it was read, in percent."`
 }
 
 type GameProperties struct {
@@ -272,7 +278,7 @@ var registry = []*EntityType{
 		Name:        TypePodcast,
 		Description: "A podcast show with child episodes tracking progress.",
 	}),
-	describe[TitleProperties, ArticleMetadata](EntityType{
+	describe[ArticleProperties, ArticleMetadata](EntityType{
 		Name:        TypeArticle,
 		Description: "A saved web article or essay.",
 		HasBody:     true,

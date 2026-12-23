@@ -19,6 +19,15 @@ type ScheduleItem struct {
 	Occurrence bool                 `json:"occurrence,omitempty" doc:"True for a repeat after the first."`
 }
 
+func (i ScheduleItem) overBy(at time.Time) bool {
+	start, err := i.Start.Time()
+	if err != nil || !start.Before(at) {
+		return false
+	}
+	end, err := i.End.Time()
+	return err == nil && !end.After(at)
+}
+
 func (i ScheduleItem) clock() string {
 	if i.Item.Type == domain.TypeTask {
 		return string(domain.Read[domain.TaskProperties](i.Item.Properties).DueTime)
@@ -39,10 +48,12 @@ func (s *Service) ListSchedule(ctx context.Context, fromDate, toDate, timeZone s
 	if err != nil {
 		return nil, err
 	}
-	return schedule(ctx, view, fromT, toT, loc)
+	return schedule(ctx, view, fromT, toT, zones{owners: s.ownersZone(ctx), shown: loc})
 }
 
-func schedule(ctx context.Context, view *store.Queries, from, to time.Time, zone *time.Location) ([]ScheduleItem, error) {
+type zones struct{ owners, shown *time.Location }
+
+func schedule(ctx context.Context, view *store.Queries, from, to time.Time, in zones) ([]ScheduleItem, error) {
 	days := store.Span{From: from.AddDate(0, 0, -2), To: to.AddDate(0, 0, 2)}
 	items, err := view.ScheduleCandidates(ctx, from.Format(time.DateOnly), to.Format(time.DateOnly), days)
 	if err != nil {
@@ -54,7 +65,7 @@ func schedule(ctx context.Context, view *store.Queries, from, to time.Time, zone
 			out = append(out, ScheduleItem{Item: it, Date: domain.Read[domain.TaskProperties](it.Properties).DueDate})
 			continue
 		}
-		out = append(out, expandEvent(it, from, to, zone)...)
+		out = append(out, occurrences(it, from, to, in)...)
 	}
 	slices.SortStableFunc(out, func(a, b ScheduleItem) int {
 		if (a.Date == "") != (b.Date == "") {
@@ -98,6 +109,27 @@ func scheduleRange(from, to string, now time.Time) (time.Time, time.Time, error)
 		return first, last, domain.Invalid("to", "a schedule covers at most %d years at a time", maxScheduleYears)
 	}
 	return dateOf(first), dateOf(last), nil
+}
+
+func occurrences(it domain.EntitySummary, from, to time.Time, in zones) []ScheduleItem {
+	if in.owners.String() == in.shown.String() || domain.Read[domain.EventProperties](it.Properties).AllDay {
+		return expandEvent(it, from, to, in.owners)
+	}
+	var out []ScheduleItem
+	for _, o := range expandEvent(it, from.AddDate(0, 0, -2), to.AddDate(0, 0, 2), in.owners) {
+		start, noStart := o.Start.Time()
+		end, noEnd := o.End.Time()
+		if noStart != nil || noEnd != nil {
+			continue
+		}
+		first, last := dateOf(start.In(in.shown)), dateOf(end.In(in.shown))
+		if first.After(to) || last.Before(from) {
+			continue
+		}
+		o.Date = domain.Date(first.Format(time.DateOnly))
+		out = append(out, o)
+	}
+	return out
 }
 
 func expandEvent(it domain.EntitySummary, fromT, toT time.Time, loc *time.Location) []ScheduleItem {

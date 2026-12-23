@@ -1,5 +1,6 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { letGoOf, saveFirst } from "@/lib/editing"
+import { deviceZone } from "@/lib/zone"
 import { api, ApiError, unwrap } from "./client"
 import { getItem, listAll, searchItems } from "./items"
 import { keepItem, keys, refresh } from "./keys"
@@ -15,23 +16,16 @@ export const meQuery = queryOptions({
   staleTime: 5 * 60_000,
 })
 
-const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-
 export const useNoteFolders = () => useQuery({ queryKey: keys.treeFolders, queryFn: () => listAll(["folder"]) })
 
 export const entityQuery = (id: string) => queryOptions({ queryKey: keys.entity(id), queryFn: () => getItem(id) })
 
-export const useEntity = (id: string) => useQuery(entityQuery(id))
+export const useEntity = (id: string, enabled = true) => useQuery({ ...entityQuery(id), enabled })
 
-async function searchEntities(q: string, types: readonly EntityType[] = [], limit = 20) {
-  if (types.length <= 1) return searchItems(q, types, limit)
-  return (await Promise.all(types.map((t) => searchItems(q, [t], limit)))).flat().slice(0, limit)
-}
-
-export function useSearch(q: string, types: readonly EntityType[] = [], enabled = true) {
+export function useSearch(q: string, types: readonly EntityType[] = [], enabled = true, limit = 20) {
   return useQuery({
-    queryKey: [...keys.search, q, types],
-    queryFn: () => searchEntities(q, types),
+    queryKey: [...keys.search, q, types, limit],
+    queryFn: () => searchItems(q, types, limit),
     placeholderData: keepPreviousData,
     enabled,
   })
@@ -40,10 +34,16 @@ export function useSearch(q: string, types: readonly EntityType[] = [], enabled 
 export function useCalendar(from: string, to: string) {
   return useQuery({
     queryKey: [...keys.calendar, from, to],
-    queryFn: () => unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to, tz: timeZone } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to, tz: deviceZone() } } })),
     placeholderData: keepPreviousData,
   })
 }
+
+export const useDay = (date: string) =>
+  useQuery({
+    queryKey: [...keys.days, date],
+    queryFn: () => unwrap(api.GET("/api/v1/days/{date}", { params: { path: { date }, query: { tz: deviceZone() } } })),
+  })
 
 export function useCreateEntity({ quiet = false } = {}) {
   const qc = useQueryClient()

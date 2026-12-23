@@ -34,7 +34,7 @@ var migrations = map[int]func(*sql.Tx) error{9: fromRelease050}
 
 func fromRelease050(tx *sql.Tx) error {
 	for _, part := range []func(*sql.Tx) error{
-		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), run(FillOccasions), splitAlbums, run(rebuildSearch),
+		run(dropRemovedFeatures), run(dropUnused), fixedWidthTimes, photosInOwnersZone, run(readFilesAgain), run(addNew), run(FillOccasions), finishedDays, titlesWithoutSites, splitAlbums, run(rebuildSearch),
 	} {
 		if err := part(tx); err != nil {
 			return err
@@ -106,17 +106,73 @@ func fixedWidthTimes(tx *sql.Tx) error {
 	return nil
 }
 
-func photosInOwnersZone(tx *sql.Tx) error {
-	owners := time.UTC
+func ownersZone(tx *sql.Tx) (*time.Location, error) {
 	var name string
 	err := tx.QueryRow(`SELECT json_extract(value_json, '$') FROM settings WHERE key = 'time_zone'`).Scan(&name)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
+		return nil, err
 	}
 	if zone, err := time.LoadLocation(name); err == nil && name != "" {
-		owners = zone
+		return zone, nil
 	}
-	taken, err := takenTimes(tx)
+	return time.UTC, nil
+}
+
+func finishedDays(tx *sql.Tx) error {
+	owners, err := ownersZone(tx)
+	if err != nil {
+		return err
+	}
+	finished, err := timesBy(tx, `SELECT e.id, MAX(a.created_at) FROM entities e JOIN activity a ON a.entity_id = e.id
+		WHERE e.type IN ('movie', 'show', 'book', 'game', 'podcast', 'article') AND json_extract(e.properties, '$.status') = 'done'
+			AND a.action = 'updated' AND json_type(a.changes_json, '$.before.properties') = 'object'
+			AND COALESCE(json_extract(a.changes_json, '$.before.properties.status'), '') != 'done'
+		GROUP BY e.id`)
+	if err != nil {
+		return err
+	}
+	for id, at := range finished {
+		if _, err := tx.Exec(`UPDATE entities SET properties = json_set(properties, '$.finished_on', ?) WHERE id = ?`, at.In(owners).Format(time.DateOnly), id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func titlesWithoutSites(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT id, title, json_extract(metadata, '$.site') FROM entities WHERE type = 'article' AND json_extract(metadata, '$.site') != ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	type article struct{ id, title, site string }
+	var changed []article
+	for rows.Next() {
+		var a article
+		if err := rows.Scan(&a.id, &a.title, &a.site); err != nil {
+			return err
+		}
+		if title, site := domain.TitleWithoutSite(a.title, a.site); title != a.title {
+			changed = append(changed, article{a.id, title, site})
+		}
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, a := range changed {
+		if _, err := tx.Exec(`UPDATE entities SET title = ?, metadata = json_set(metadata, '$.site', ?) WHERE id = ?`, a.title, a.site, a.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func photosInOwnersZone(tx *sql.Tx) error {
+	owners, err := ownersZone(tx)
+	if err != nil {
+		return err
+	}
+	taken, err := timesBy(tx, `SELECT id, json_extract(metadata, '$.taken_at') FROM entities WHERE type = 'file' AND json_type(metadata, '$.taken_at') = 'text'`)
 	if err != nil {
 		return err
 	}
@@ -129,23 +185,23 @@ func photosInOwnersZone(tx *sql.Tx) error {
 	return nil
 }
 
-func takenTimes(tx *sql.Tx) (map[string]time.Time, error) {
-	rows, err := tx.Query(`SELECT id, json_extract(metadata, '$.taken_at') FROM entities WHERE type = 'file' AND json_type(metadata, '$.taken_at') = 'text'`)
+func timesBy(tx *sql.Tx, query string) (map[string]time.Time, error) {
+	rows, err := tx.Query(query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	taken := map[string]time.Time{}
+	times := map[string]time.Time{}
 	for rows.Next() {
 		var id, at string
 		if err := rows.Scan(&id, &at); err != nil {
 			return nil, err
 		}
 		if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
-			taken[id] = t
+			times[id] = t
 		}
 	}
-	return taken, rows.Err()
+	return times, rows.Err()
 }
 
 const addNew = `

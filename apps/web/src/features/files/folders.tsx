@@ -1,20 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
-import { ChevronRight, Folder, Lock, MoreHorizontal } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { MoreHorizontal } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { useAILock, useUpdateEntity } from "@/api/hooks"
 import { listAll } from "@/api/items"
 import { keepItem, keys, refresh } from "@/api/keys"
-import type { Entity, FileEntity, FileFolderEntity, FolderContents, Picture } from "@/api/schema"
+import type { Entity, FileEntity, FileFolderEntity, FolderContents } from "@/api/schema"
 import { askValue } from "@/components/confirm"
+import { FolderFace, folderCell } from "@/components/folder-links"
+import { HideOrDelete } from "@/components/item-menu"
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { contextParts, dropdownParts, type MenuParts } from "@/components/ui/menu-parts"
 import { useRemove } from "@/lib/remove"
-import { cn } from "@/lib/utils"
-import { thumbUrl } from "./api"
+import { cn, counted } from "@/lib/utils"
 
 const DRAG_FILE = "application/x-arza-file"
 
@@ -58,7 +59,7 @@ export function useFolderActions() {
   return { move, newFolder }
 }
 
-function dropTarget(folder: string | null, move: (id: string, to: string | null) => void, setOver: (v: boolean) => void) {
+export function dropTarget(folder: string | null, move: (id: string, to: string | null) => void, setOver: (v: boolean) => void) {
   return {
     onDragOver: (e: React.DragEvent) => {
       if (e.dataTransfer.types.includes(DRAG_FILE)) {
@@ -79,50 +80,6 @@ function dropTarget(folder: string | null, move: (id: string, to: string | null)
   }
 }
 
-export function Breadcrumb({ path, onMove }: { path: FileFolderEntity[]; onMove: (id: string, to: string | null) => void }) {
-  const steps: { id: string | null; title: string }[] = [{ id: null, title: "Files" }, ...path.map((f) => ({ id: f.id, title: f.title }))]
-  return (
-    <nav className="flex min-w-0 flex-wrap items-center gap-1">
-      {steps.map((s, i) => (
-        <Step key={s.id ?? "top"} id={s.id} title={s.title} last={i === steps.length - 1} onMove={onMove} first={i === 0} />
-      ))}
-    </nav>
-  )
-}
-
-function Step({
-  id,
-  title,
-  last,
-  first,
-  onMove,
-}: {
-  id: string | null
-  title: string
-  last: boolean
-  first: boolean
-  onMove: (id: string, to: string | null) => void
-}) {
-  const [over, setOver] = useState(false)
-  return (
-    <>
-      {!first && <ChevronRight className="size-5 self-center text-muted-foreground" />}
-      {last ? (
-        <h1 className="truncate">{title}</h1>
-      ) : (
-        <Link
-          to="/files"
-          search={id ? { folder: id } : {}}
-          className={cn("truncate text-muted-foreground hover:text-foreground", over && "rounded-[3px] ring-1 ring-ring")}
-          {...dropTarget(id, onMove, setOver)}
-        >
-          {title}
-        </Link>
-      )}
-    </>
-  )
-}
-
 export function useFoldersIn(parent: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: [...keys.files, "folders", parent ?? "root"],
@@ -134,65 +91,31 @@ export function useFoldersIn(parent: string | undefined, enabled: boolean) {
   })
 }
 
-export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; all: FileFolderEntity[]; inside?: FolderContents }) {
-  const navigate = useNavigate()
+export function FolderCell({ folder, all, inside }: { folder: FileFolderEntity; all: FileFolderEntity[]; inside?: FolderContents }) {
   const { move } = useFolderActions()
   const [over, setOver] = useState(false)
   const count = (inside?.files ?? 0) + all.filter((f) => f.parent_id === folder.id).length
-  const pictures = inside?.pictures ?? []
-  const open = () => navigate({ to: "/files", search: { folder: folder.id } })
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
-        <div
-          role="button"
-          tabIndex={0}
+        <Link
+          to="/files"
+          search={{ folder: folder.id }}
           draggable={!folder.metadata.builtin}
           onDragStart={(e) => {
             e.dataTransfer.setData(DRAG_FILE, folder.id)
             e.dataTransfer.effectAllowed = "move"
           }}
-          onClick={open}
-          onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
           {...dropTarget(folder.id, move, setOver)}
-          className="group block cursor-pointer"
+          className={cn(folderCell, over && "bg-ochre-soft ring-1 ring-ring")}
         >
-          <div className={cn("relative aspect-square overflow-hidden rounded-xl border bg-muted", over && "ring-2 ring-ring")}>
-            <Collage pictures={pictures} />
-            <div
-              className={cn(
-                "absolute inset-x-0 bottom-0 flex items-center gap-1.5 px-2.5 pt-6 pb-2",
-                pictures.length > 0 ? "bg-gradient-to-t from-black/60 to-transparent text-white" : "text-ochre",
-              )}
-            >
-              <Folder className="size-4 shrink-0" />
-              {folder.locked && (
-                <span title="Hidden from AI">
-                  <Lock className="size-3.5" />
-                </span>
-              )}
-            </div>
-            <div className="absolute top-1.5 right-1.5" onClick={(e) => e.stopPropagation()}>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <button
-                    className="rounded-md bg-background/80 p-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:bg-background data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-                    aria-label="Folder actions"
-                  >
-                    <MoreHorizontal className="size-4" />
-                  </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <FolderMenu parts={dropdownParts} folder={folder} all={all} />
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </div>
-          <div className="mt-1.5 truncate text-sm group-hover:underline">{folder.title || "Untitled"}</div>
-          <div className="text-xs text-muted-foreground">
-            {!inside ? "\u00a0" : count === 0 ? "Empty" : count === 1 ? "1 item" : `${count.toLocaleString()} items`}
-          </div>
-        </div>
+          <FolderFace
+            name={folder.title || "Untitled"}
+            locked={folder.locked}
+            color="var(--ochre)"
+            count={inside && count > 0 ? counted(count) : undefined}
+          />
+        </Link>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <FolderMenu parts={contextParts} folder={folder} all={all} />
@@ -201,33 +124,17 @@ export function FolderTile({ folder, all, inside }: { folder: FileFolderEntity; 
   )
 }
 
-function Collage({ pictures }: { pictures: Picture[] }) {
-  if (pictures.length === 0)
-    return (
-      <div
-        className="absolute inset-0 flex items-center justify-center text-ochre"
-        style={{ backgroundColor: "color-mix(in oklab, var(--ochre) 12%, var(--muted))" }}
-      >
-        <Folder className="size-14 fill-current opacity-25" strokeWidth={1.25} />
-      </div>
-    )
-  const n = pictures.length
-  return (
-    <div className={cn("absolute inset-0 grid gap-0.5", n === 1 ? "grid-cols-1" : "grid-cols-2", n >= 3 && "grid-rows-2")}>
-      {pictures.map((p, i) => (
-        <img
-          key={p.id}
-          src={thumbUrl(p)}
-          alt=""
-          loading="lazy"
-          className={cn("size-full object-cover", n === 3 && i === 0 && "row-span-2")}
-        />
-      ))}
-    </div>
-  )
-}
-
-function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: FileFolderEntity; all: FileFolderEntity[] }) {
+export function FolderMenu({
+  parts: P,
+  folder,
+  all,
+  gone,
+}: {
+  parts: MenuParts
+  folder: FileFolderEntity
+  all: FileFolderEntity[]
+  gone?: () => void
+}) {
   const { move, newFolder } = useFolderActions()
   const update = useUpdateEntity()
   const remove = useRemove()
@@ -251,7 +158,7 @@ function FolderMenu({ parts: P, folder, all }: { parts: MenuParts; folder: FileF
       </P.Item>
       {!folder.metadata.builtin && <P.Separator />}
       {!folder.metadata.builtin && (
-        <P.Item variant="destructive" onSelect={() => void remove(folder)}>
+        <P.Item variant="destructive" onSelect={() => void remove(folder, gone)}>
           Delete
         </P.Item>
       )}
@@ -295,7 +202,7 @@ const label = (all: FileFolderEntity[], f: FileFolderEntity) =>
     .map((p) => p.title || "Untitled")
     .join(" / ")
 
-export function FileTileMenu({ file, all, children }: { file: FileEntity; all: FileFolderEntity[]; children: ReactNode }) {
+export function WithFileMenu({ file, all, children }: { file: FileEntity; all: FileFolderEntity[]; children: ReactNode }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -308,21 +215,6 @@ export function FileTileMenu({ file, all, children }: { file: FileEntity; all: F
           }}
         >
           {children}
-          <div className="absolute top-1.5 right-1.5" onClick={(e) => e.preventDefault()}>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  className="rounded-md bg-background/80 p-1 opacity-0 group-focus-within/file:opacity-100 group-hover/file:opacity-100 hover:bg-background data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-                  aria-label="File actions"
-                >
-                  <MoreHorizontal className="size-4" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <FileMenu parts={dropdownParts} file={file} all={all} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
         </div>
       </ContextMenuTrigger>
       <ContextMenuContent>
@@ -332,11 +224,41 @@ export function FileTileMenu({ file, all, children }: { file: FileEntity; all: F
   )
 }
 
-function FileMenu({ parts: P, file, all }: { parts: MenuParts; file: FileEntity; all: FileFolderEntity[] }) {
+export function FileMenuButton({ file, all, className }: { file: FileEntity; all: FileFolderEntity[]; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label={`More for ${file.title}`}
+          title="More"
+          className={cn(
+            "flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 group-hover/file:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:size-11 pointer-coarse:opacity-100",
+            className,
+          )}
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <FileMenu parts={dropdownParts} file={file} all={all} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+export function FileMenu({
+  parts: P,
+  file,
+  all,
+  gone,
+}: {
+  parts: MenuParts
+  file: FileEntity
+  all: FileFolderEntity[]
+  gone?: () => void
+}) {
   const { move } = useFolderActions()
   const update = useUpdateEntity()
-  const remove = useRemove()
-  const aiLock = useAILock()
   return (
     <>
       <P.Item
@@ -348,11 +270,7 @@ function FileMenu({ parts: P, file, all }: { parts: MenuParts; file: FileEntity;
         Rename
       </P.Item>
       <MoveTo parts={P} id={file.id} current={file.parent_id ?? null} all={all} onMove={move} />
-      <P.Item onSelect={() => aiLock.mutate({ id: file.id, locked: !file.locked })}>{file.locked ? "Show to AI" : "Hide from AI"}</P.Item>
-      <P.Separator />
-      <P.Item variant="destructive" onSelect={() => void remove(file)}>
-        Delete
-      </P.Item>
+      <HideOrDelete parts={P} item={file} gone={gone} />
     </>
   )
 }

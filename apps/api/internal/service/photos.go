@@ -156,6 +156,78 @@ func yearIn(zone *time.Location, year int) store.Span {
 	return store.Span{From: time.Date(year, 1, 1, 0, 0, 0, 0, zone), To: time.Date(year+1, 1, 1, 0, 0, 0, 0, zone)}
 }
 
+type PhotoMonth struct {
+	Month string `json:"month" doc:"Like 2026-05."`
+	Count int    `json:"count"`
+}
+
+const (
+	yearAndMonth = "2006-01"
+	everyPhoto   = -1
+)
+
+func (s *Service) PhotoMonths(ctx context.Context, q PhotosQuery) ([]PhotoMonth, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	zone := s.ownersZone(ctx)
+	filter, _, err := s.photosIn(ctx, view, q)
+	if err != nil {
+		return nil, err
+	}
+	taken, err := view.PhotosByMinute(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]int{}
+	for minute, n := range taken {
+		if at, err := time.Parse("2006-01-02T15:04", minute); err == nil {
+			counts[at.In(zone).Format(yearAndMonth)] += n
+		}
+	}
+	out := make([]PhotoMonth, 0, len(counts))
+	for _, month := range slices.Backward(slices.Sorted(maps.Keys(counts))) {
+		out = append(out, PhotoMonth{Month: month, Count: counts[month]})
+	}
+	return out, nil
+}
+
+func (s *Service) PhotosOfMonth(ctx context.Context, month string, q PhotosQuery) ([]PhotoItem, error) {
+	view, err := s.library.View(ctx)
+	if err != nil {
+		return nil, err
+	}
+	zone := s.ownersZone(ctx)
+	first, err := time.ParseInLocation(yearAndMonth, month, zone)
+	if err != nil {
+		return nil, domain.Invalid("month", "expected a month like 2026-05")
+	}
+	filter, rootID, err := s.photosIn(ctx, view, q)
+	if err != nil {
+		return nil, err
+	}
+	filter.Taken, filter.Limit = store.Span{From: first, To: first.AddDate(0, 1, 0)}, everyPhoto
+	rows, err := view.Photos(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PhotoItem, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, toPhotoItem(r, rootID))
+	}
+	return out, nil
+}
+
+func (s *Service) photosIn(ctx context.Context, view *store.Queries, q PhotosQuery) (store.PhotoFilter, uuid.UUID, error) {
+	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
+	if err != nil {
+		return store.PhotoFilter{}, rootID, err
+	}
+	folders, err := view.FileFolders(ctx)
+	return store.PhotoFilter{Folders: chosenFolders(q, rootID, folders), Favourite: q.Favourite}, rootID, err
+}
+
 func insideOf(root uuid.UUID, folders []domain.EntitySummary) []uuid.UUID {
 	inside := map[uuid.UUID]bool{root: true}
 	for grew := true; grew; {
@@ -231,6 +303,10 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	if err != nil {
 		return nil, err
 	}
+	return s.photosTakenIn(ctx, view, thisDayInEarlierYears(time.Now().In(zone), s.ownersZone(ctx)), maxOnThisDay)
+}
+
+func (s *Service) photosTakenIn(ctx context.Context, view *store.Queries, spans []store.Span, atMost int) ([]PhotoItem, error) {
 	rootID, err := s.builtinRoot(ctx, domain.BuiltinPhotos)
 	if err != nil {
 		return nil, err
@@ -239,7 +315,7 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := view.PhotosTakenIn(ctx, insideOf(rootID, folders), thisDayInEarlierYears(time.Now().In(zone)), maxOnThisDay)
+	rows, err := view.PhotosTakenIn(ctx, insideOf(rootID, folders), spans, atMost)
 	if err != nil {
 		return nil, err
 	}
@@ -252,11 +328,11 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 
 const maxOnThisDay = 60
 
-func thisDayInEarlierYears(now time.Time) []store.Span {
+func thisDayInEarlierYears(today time.Time, owners *time.Location) []store.Span {
 	var days []store.Span
-	for year := now.Year() - 1; year > firstPhotoYear; year-- {
-		if day := time.Date(year, now.Month(), now.Day(), 0, 0, 0, 0, now.Location()); day.Day() == now.Day() {
-			days = append(days, store.Span{From: day, To: day.AddDate(0, 0, 1)})
+	for year := today.Year() - 1; year > firstPhotoYear; year-- {
+		if day := time.Date(year, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC); day.Day() == today.Day() {
+			days = append(days, dayIn(owners, day))
 		}
 	}
 	return days

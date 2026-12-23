@@ -1,24 +1,31 @@
-import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate, useSearch } from "@tanstack/react-router"
-import { format } from "date-fns"
-import { File as FileIcon, FolderPlus, FolderUp, Loader2, Lock, Search, Upload } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react"
+import type { PageAct } from "@/components/page-acts"
+import { useNavigate, useSearch } from "@tanstack/react-router"
+import { FolderPlus, FolderUp, LayoutGrid, List, MoreHorizontal, Search, Upload, X } from "lucide-react"
+import { useEffect, useState } from "react"
 import { api, unwrap } from "@/api/client"
-import { isOneOf, type EntityOf } from "@/api/items"
+import { isOneOf } from "@/api/items"
 import { keys } from "@/api/keys"
-import type { FileFolderEntity, FileKind } from "@/api/schema"
-import { FilterChips, PageHeader, PageTools } from "@/components/page"
+import type { FileEntity, FileFolderEntity, FileKind, FileSort } from "@/api/schema"
+import { folderGrid } from "@/components/folder-links"
+import { Crumbs, FilterChips, Page, PageHeader, PageTools, SortBy } from "@/components/page"
+import { Teach } from "@/components/teach"
 import { Button } from "@/components/ui/button"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
-import { Tiles } from "@/components/virtual"
-import { clock } from "@/lib/clock"
-import { usePaged, type Page } from "@/lib/paged"
-import { usePicture } from "@/lib/picture"
+import { dropdownParts } from "@/components/ui/menu-parts"
+import { SegmentedControl } from "@/components/ui/select"
+import { fitting, Rows, Tiles } from "@/components/virtual"
+import { useKeptScroll } from "@/lib/kept-scroll"
+import { usePaged, type Page as Loaded } from "@/lib/paged"
+import { pickFiles } from "@/lib/pick-files"
+import { useSettled } from "@/lib/settled"
+import { oneOf, stored } from "@/lib/stored"
+import { useTyped } from "@/lib/typed"
+import { useIsMobile } from "@/lib/use-mobile"
 import { plural } from "@/lib/utils"
-import { canPickFolders, kindLabel, pickedFromDrop, pickedFromInput, readText, thumbUrl } from "./api"
-import { Breadcrumb, FileTileMenu, FolderTile, folderPath, useFileFolders, useFolderActions, useFoldersIn } from "./folders"
-import { kindColor, KindIcon } from "./kind-icon"
+import { canPickFolders, pickedFromDrop, pickedFromInput } from "./api"
+import { FileRow, FileTile } from "./file-face"
+import { dropTarget, FolderCell, FolderMenu, folderPath, useFileFolders, useFolderActions, useFoldersIn } from "./folders"
 import { useUpload } from "./uploads"
 
 const filters: { id: FileKind | ""; label: string }[] = [
@@ -32,13 +39,18 @@ const filters: { id: FileKind | ""; label: string }[] = [
   { id: "other", label: "Other" },
 ]
 
+const looks = ["list", "grid"] as const
+const look = stored("arza.files.look", oneOf(looks, "list"))
+
+const sorts = ["newest", "name", "largest"] as const satisfies FileSort[]
+const order = stored("arza.files.sort", oneOf(sorts, "newest"))
+const sortNames: Record<FileSort, string> = { newest: "Newest first", name: "Name", largest: "Largest first" }
+
 const mostFound = 100
-const pause = 200
 
-type FileItem = EntityOf<"file">
-type View = { folder?: string; kind: FileKind | ""; words: string }
+type Asked = { folder?: string; kind: FileKind | ""; words: string; sort: FileSort }
 
-async function loadFiles({ folder, kind, words }: View, limit: number, offset: number): Promise<Page<FileItem>> {
+async function loadFiles({ folder, kind, words, sort }: Asked, limit: number, offset: number): Promise<Loaded<FileEntity>> {
   const only = kind || undefined
   if (words) {
     const found = await unwrap(api.GET("/api/v1/search", { params: { query: { q: words, type: ["file"], kind: only, limit: mostFound } } }))
@@ -46,52 +58,49 @@ async function loadFiles({ folder, kind, words }: View, limit: number, offset: n
     return { rows, total: rows.length }
   }
   const place = kind ? { kind } : folder ? { folder_id: folder } : { top: true }
-  const { files, total } = await unwrap(api.GET("/api/v1/files", { params: { query: { ...place, limit, offset } } }))
+  const { files, total } = await unwrap(api.GET("/api/v1/files", { params: { query: { ...place, sort, limit, offset } } }))
   return { rows: files, total }
 }
 
 export function FilesPage() {
-  const [kind, setKind] = useState<FileKind | "">("")
-  const [q, setQ] = useState("")
-  const [words, setWords] = useState("")
-  const [dragging, setDragging] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
-  const folderInput = useRef<HTMLInputElement>(null)
-  const { folder } = useSearch({ from: "/app/files" })
+  const { folder, find = "" } = useSearch({ from: "/app/files" })
   const navigate = useNavigate()
+  const scroller = useKeptScroll()
+  const [kind, setKind] = useState<FileKind | "">("")
+  const [dragging, setDragging] = useState(false)
+  const [over, setOver] = useState<string>()
   const upload = useUpload(folder)
   const { data: folders = [], isSuccess: foldersLoaded } = useFileFolders()
   const { move, newFolder } = useFolderActions()
   const path = folderPath(folders, folder)
-  const current = path.at(-1)
-  const gone = Boolean(folder && foldersLoaded && !current)
+  const here = path.at(-1)
+  const sort = order.use()
+  const shown = look.use()
+  const words = useSettled(find.trim())
+  const gone = Boolean(folder && foldersLoaded && !here)
   useEffect(() => {
     if (gone) void navigate({ to: "/files", replace: true })
   }, [gone, navigate])
-  useEffect(() => {
-    const t = setTimeout(() => setWords(q.trim()), q ? pause : 0)
-    return () => clearTimeout(t)
-  }, [q])
 
-  const pick = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) upload(pickedFromInput(e.target.files))
-    e.target.value = ""
-  }
-  const uploadLabel = (
-    <>
-      <Upload className="size-3.5" />
-      Upload
-    </>
-  )
+  const looking = (words: string) => void navigate({ to: "/files", search: { folder, find: words || undefined }, replace: true })
+  const add = (folder: boolean) => () => void pickFiles({ folder }).then((files) => upload(pickedFromInput(files)))
+  const sending: PageAct = { key: "upload", label: "Upload", icon: Upload, color: "var(--ochre)", run: add(false) }
+  const above = [undefined, ...path.slice(0, -1)].map((f) => ({
+    key: f?.id ?? "top",
+    title: f ? f.title || "Untitled" : "Files",
+    to: "/files" as const,
+    search: f ? { folder: f.id } : {},
+    className: over === (f?.id ?? "top") ? "bg-ochre-soft ring-1 ring-ring" : undefined,
+    ...dropTarget(f?.id ?? null, move, (on) => setOver(on ? (f?.id ?? "top") : undefined)),
+  }))
 
   return (
     <div
       className="relative h-full"
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes("Files")) {
-          e.preventDefault()
-          setDragging(true)
-        }
+        if (!e.dataTransfer.types.includes("Files")) return
+        e.preventDefault()
+        setDragging(true)
       }}
       onDragLeave={(e) => {
         if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false)
@@ -102,213 +111,196 @@ export function FilesPage() {
         if (e.dataTransfer.types.includes("Files")) upload(pickedFromDrop(e.dataTransfer))
       }}
     >
-      <div className="h-full overflow-y-auto">
-        <div className="w-full px-10 pt-5 pb-16 max-md:px-4 max-md:pt-2 max-md:pb-10">
-          <PageHeader
-            plain
-            repeats={path.length === 0}
-            title={
-              <>
-                <Breadcrumb path={path} onMove={move} />
-                {current?.locked && (
-                  <span
-                    title="Hidden from AI"
-                    className="flex items-center gap-1 self-center font-sans text-xs font-normal tracking-normal text-muted-foreground"
-                  >
-                    <Lock className="size-3.5" /> Hidden from AI
-                  </span>
-                )}
-              </>
-            }
-            actions={
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8"
-                  onClick={() => void newFolder(folder)}
-                  title="New folder"
-                  aria-label="New folder"
-                >
-                  <FolderPlus className="size-3.5" />
-                  <span className="max-md:hidden">New folder</span>
-                </Button>
-                {canPickFolders ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="sm" className="h-8">
-                        {uploadLabel}
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onSelect={() => input.current?.click()}>
-                        <FileIcon className="size-3.5" />
-                        Files
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => folderInput.current?.click()}>
-                        <FolderUp className="size-3.5" />
-                        Folder
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : (
-                  <Button size="sm" className="h-8" onClick={() => input.current?.click()}>
-                    {uploadLabel}
-                  </Button>
-                )}
-                <input ref={input} type="file" multiple hidden onChange={pick} />
-                <input ref={folderInput} type="file" multiple hidden onChange={pick} {...{ webkitdirectory: "" }} />
-              </>
-            }
-          />
-          <PageTools
-            className="mb-0"
-            right={
-              <div className="relative w-64 max-md:w-full">
-                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={q}
-                  onChange={(e) => setQ(e.target.value)}
-                  aria-label="Search files"
-                  placeholder="Search names and text inside…"
-                  className="h-8 pl-8"
-                />
+      <Page scroller={scroller}>
+        <PageHeader
+          title={here ? <Crumbs above={above} title={here.title || "Untitled"} /> : "Files"}
+          acts={[
+            sending,
+            { key: "folder", label: "New folder", icon: FolderPlus, color: "var(--ochre)", run: () => void newFolder(folder) },
+            ...(canPickFolders ? [{ key: "tree", label: "Upload a folder", icon: FolderUp, color: "var(--ochre)", run: add(true) }] : []),
+          ]}
+          tools={here && <ThisFolder folder={here} all={folders} />}
+        />
+        <PageTools
+          className="max-md:flex-wrap max-md:gap-x-1"
+          right={
+            <>
+              <div className="relative w-52 max-lg:w-44 max-md:hidden">
+                <Finding find={find} onFind={looking} />
               </div>
-            }
-          >
-            <FilterChips value={kind} onChange={setKind} options={filters} />
-          </PageTools>
-          <Contents
-            key={`${kind} ${words} ${folder}`}
-            view={{ folder, kind, words }}
-            folders={folders}
-            onUpload={() => input.current?.click()}
-          />
-        </div>
-      </div>
+              {!words && <SortBy value={sort} onChange={order.set} options={sorts.map((value) => ({ value, label: sortNames[value] }))} />}
+              <SegmentedControl
+                aria-label="Show as"
+                value={shown}
+                onChange={look.set}
+                options={[
+                  { value: "list", label: <List aria-label="List" />, title: "List" },
+                  { value: "grid", label: <LayoutGrid aria-label="Grid" />, title: "Grid" },
+                ]}
+              />
+            </>
+          }
+        >
+          {find !== "" && (
+            <div className="relative w-full md:hidden">
+              <Finding find={find} onFind={looking} />
+            </div>
+          )}
+          <FilterChips value={kind} onChange={setKind} options={filters} />
+        </PageTools>
+        <Contents
+          key={`${kind} ${words} ${folder} ${sort}`}
+          asked={{ folder, kind, words, sort }}
+          folders={folders}
+          grid={shown === "grid"}
+          upload={sending}
+        />
+      </Page>
       {dragging && (
-        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-2xl border-2 border-dashed border-foreground/40 bg-background/80 text-sm font-medium">
-          Drop to upload
+        <div className="pointer-events-none absolute inset-3 flex items-center justify-center rounded-2xl border-2 border-dashed border-foreground/40 bg-background/85 font-serif text-[24px] font-medium">
+          {here ? `Drop to put it in ${here.title}` : "Drop to upload"}
         </div>
       )}
     </div>
   )
 }
 
-const across = (width: number) => (width < 560 ? 2 : width < 620 ? 3 : width < 700 ? 4 : 5)
-const captions = 44
-
-function Contents({ view, folders, onUpload }: { view: View; folders: FileFolderEntity[]; onUpload: () => void }) {
-  const { folder, kind, words } = view
-  const browsing = !words && !kind
-  const { total, at, show } = usePaged([...keys.files, "list", kind, words, browsing ? (folder ?? "top") : "all"], (limit, offset) =>
-    loadFiles(view, limit, offset),
-  )
-  const { data: inside } = useFoldersIn(folder, browsing)
-  const here = useMemo(
-    () =>
-      browsing
-        ? folders
-            .filter((f) => (f.parent_id ?? undefined) === folder)
-            .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
-        : [],
-    [browsing, folders, folder],
-  )
-  const count = here.length + (total ?? 0)
-  const sections = useMemo(() => [{ key: "all", count }], [count])
-
-  if (total === undefined) return null
-  if (count === 0)
-    return (
-      <button
-        onClick={onUpload}
-        className="mt-10 flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed py-20 text-sm text-muted-foreground hover:bg-accent/30"
-      >
-        <Upload className="size-6" />
-        {browsing ? "Drop photos, PDFs and documents here, or click to upload." : "Nothing matches."}
-        {browsing && (
-          <span className="max-w-md text-xs">Arza reads the text in documents and images so you can search for what's inside them.</span>
-        )}
-      </button>
-    )
+function Finding({ find, onFind }: { find: string; onFind: (words: string) => void }) {
+  const [words, setWords] = useTyped(find, onFind)
   return (
     <>
-      {total > 0 && (
-        <p role="status" className="mt-5 text-xs text-muted-foreground tabular-nums">
-          {words && total === mostFound ? `The ${mostFound} best matches` : plural(total, "file")}
-        </p>
+      <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={words}
+        onChange={(e) => setWords(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setWords("")}
+        aria-label="Find by name or by the words inside"
+        placeholder="Find in files"
+        className="h-8 pr-8 pl-8 max-md:h-11"
+      />
+      {words && (
+        <button
+          aria-label="Clear"
+          onClick={() => setWords("")}
+          className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground max-md:size-10"
+        >
+          <X className="size-3.5" />
+        </button>
       )}
-      <Tiles
-        className="mt-3"
-        sections={sections}
-        across={across}
-        gap={16}
-        height={(width) => width + captions}
-        keyOf={(i) => here[i]?.id ?? at(i - here.length)?.id ?? i}
-        onRange={(from, to) => show(from - here.length, to - here.length)}
-      >
-        {(i) => {
-          if (i < here.length) return <FolderTile folder={here[i]} all={folders} inside={inside?.get(here[i].id)} />
-          const f = at(i - here.length)
-          if (!f) return <div className="aspect-square rounded-xl border bg-muted" />
-          return (
-            <FileTileMenu file={f} all={folders}>
-              <FileTile f={f} />
-            </FileTileMenu>
-          )
-        }}
-      </Tiles>
     </>
   )
 }
 
-function FileTile({ f }: { f: FileItem }) {
-  const { kind = "other", thumb, indexed, taken_at: taken, duration } = f.metadata
-  const { data: textStart } = useQuery({
-    queryKey: [...keys.files, "text-start", f.id],
-    enabled: kind === "text" && !thumb,
-    staleTime: Infinity,
-    queryFn: async () => (await readText(f.id, 1600)).slice(0, 400),
-  })
-  const picture = usePicture(thumb ? thumbUrl(f) : undefined)
+function ThisFolder({ folder, all }: { folder: FileFolderEntity; all: FileFolderEntity[] }) {
+  const navigate = useNavigate()
   return (
-    <Link to="/files/$id" params={{ id: f.id }} draggable={false} className="group block">
-      <div className="relative aspect-square overflow-hidden rounded-xl border bg-muted">
-        {picture.src ? (
-          <img
-            {...picture}
-            alt=""
-            loading="lazy"
-            className="absolute inset-0 size-full object-cover transition-transform group-hover:scale-[1.02]"
-          />
-        ) : textStart ? (
-          <div className="absolute inset-0 overflow-hidden bg-background p-3 text-[10px] leading-snug whitespace-pre-wrap text-muted-foreground [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
-            {textStart}
-          </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="More for this folder"
+          title="More for this folder"
+          className="size-8 max-md:size-11"
+        >
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <FolderMenu
+          parts={dropdownParts}
+          folder={folder}
+          all={all}
+          gone={() => void navigate({ to: "/files", search: folder.parent_id ? { folder: folder.parent_id } : {} })}
+        />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+const captions = 48
+
+function Contents({ asked, folders, grid, upload }: { asked: Asked; folders: FileFolderEntity[]; grid: boolean; upload: PageAct }) {
+  const { folder, kind, words, sort } = asked
+  const phone = useIsMobile()
+  const browsing = !words && !kind
+  const { total, at, show } = usePaged([...keys.files, "list", kind, words, sort, browsing ? (folder ?? "top") : "all"], (limit, offset) =>
+    loadFiles(asked, limit, offset),
+  )
+  const { data: inside } = useFoldersIn(folder, browsing)
+  const here = browsing
+    ? folders
+        .filter((f) => (f.parent_id ?? undefined) === folder)
+        .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }))
+    : []
+
+  if (total === undefined) return null
+  const placeOf = (f: FileEntity) => folderPath(folders, f.parent_id).at(-1)?.title ?? ""
+  return (
+    <>
+      {here.length > 0 && (
+        <ul className={folderGrid}>
+          {here.map((f) => (
+            <li key={f.id} className="min-w-0">
+              <FolderCell folder={f} all={folders} inside={inside?.get(f.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {total === 0 ? (
+        browsing ? (
+          (folder ? here.length === 0 : here.every((f) => inside?.get(f.id)?.files === 0)) && (
+            <Teach
+              className={here.length > 0 ? "mt-8" : undefined}
+              icon={Upload}
+              title={folder ? "Nothing in this folder yet" : "No files yet"}
+              act={upload}
+            >
+              Drop photos, PDFs and documents anywhere on this page. Arza reads the words in documents and pictures, so you can find a file
+              by what it says.
+            </Teach>
+          )
         ) : (
-          <div
-            className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center"
-            style={{ backgroundColor: `color-mix(in oklab, ${kindColor[kind]} 12%, var(--muted))`, color: kindColor[kind] }}
-          >
-            <KindIcon kind={kind} className="size-9 opacity-70" />
-            <span className="text-[11px] font-medium tracking-wide uppercase opacity-80">
-              {f.title.includes(".") ? f.title.split(".").pop()?.slice(0, 5) : kindLabel[kind]}
-            </span>
-          </div>
-        )}
-        {!indexed && (
-          <div className="absolute top-2 left-2 rounded-full bg-background/90 p-1" title="Reading the file…">
-            <Loader2 className="size-3.5 animate-spin" />
-          </div>
-        )}
-        {duration ? (
-          <span className="absolute right-2 bottom-2 rounded-[3px] bg-black/70 px-1.5 py-0.5 text-[10px] text-white tabular-nums">
-            {clock(duration)}
-          </span>
-        ) : null}
-      </div>
-      <div className="mt-1.5 truncate text-sm group-hover:underline">{f.title}</div>
-      <div className="text-xs text-muted-foreground">{format(new Date(taken ?? f.created_at), "d MMM yyyy")}</div>
-    </Link>
+          <p className="text-[15px] text-muted-foreground">
+            {words ? `No file is called that, or says “${words}”.` : "No files of this kind."}
+          </p>
+        )
+      ) : (
+        <div className={here.length > 0 ? "mt-8" : ""}>
+          <p role="status" className="mb-2 text-[13px] text-muted-foreground tabular-nums">
+            {words && total === mostFound ? `The ${mostFound} best matches` : plural(total, "file")}
+          </p>
+          {grid ? (
+            <Tiles
+              sections={[{ key: "all", count: total }]}
+              across={fitting(phone ? 140 : 168, 16)}
+              gap={16}
+              height={(width) => width + captions}
+              keyOf={(i) => at(i)?.id ?? i}
+              onRange={show}
+            >
+              {(i) => {
+                const f = at(i)
+                return f ? <FileTile file={f} all={folders} /> : <div className="aspect-square rounded-xl border bg-muted" />
+              }}
+            </Tiles>
+          ) : (
+            <Rows count={total} height={phone ? 60 : 48} keyOf={(i) => at(i)?.id ?? i} onRange={show}>
+              {(i) => {
+                const f = at(i)
+                return f ? (
+                  <FileRow file={f} all={folders} place={browsing ? undefined : placeOf(f)} />
+                ) : (
+                  <div className="flex h-12 items-center gap-3 max-md:h-15">
+                    <span className="size-9 rounded-md bg-muted" />
+                    <span className="h-3.5 w-48 rounded-md bg-muted" />
+                  </div>
+                )
+              }}
+            </Rows>
+          )}
+        </div>
+      )}
+    </>
   )
 }

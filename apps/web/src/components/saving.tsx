@@ -16,7 +16,7 @@ export function SaveIndicator({ edits, quiet }: { edits: Edits; quiet?: boolean 
   ]
   const wrong = is === "failed" || is === "conflict" || is === "gone"
   return (
-    <span role="status" className={cn("text-xs text-muted-foreground", wrong && "text-destructive", is === "saved" && "opacity-60")}>
+    <span role="status" className={cn("text-xs text-muted-foreground", wrong && "text-destructive")}>
       {label}
     </span>
   )
@@ -54,7 +54,7 @@ function useKeepAsNote() {
 function useTheirs(edits: Edits) {
   return () => {
     const dropped = edits.useTheirs()
-    toast("Your last words were dropped", { action: { label: "Undo", onClick: () => edits.putBack(dropped) } })
+    toast("Your last words were dropped", { action: { label: "Undo", onClick: () => edits.rewrite(dropped) } })
   }
 }
 
@@ -208,7 +208,7 @@ export function TitleField({ item, required, className }: { item: Entity; requir
           e.currentTarget.blur()
         }}
         className={cn(
-          "field-sizing-content w-full resize-none bg-transparent outline-none placeholder:text-muted-foreground/50",
+          "field-sizing-content -mb-[0.15em] w-full resize-none bg-transparent pb-[0.15em] max-md:-mt-2.5 max-md:pt-2.5 outline-none placeholder:text-muted-foreground/80",
           className,
         )}
       />

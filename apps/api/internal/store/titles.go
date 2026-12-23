@@ -97,6 +97,30 @@ func (q *Queries) GetArticleCopy(ctx context.Context, entityID uuid.UUID) (strin
 	return html, err
 }
 
+type ArticleBody struct {
+	Article domain.EntitySummary
+	Body    string
+}
+
+func (q *Queries) ArticlesWithQuotes(ctx context.Context) ([]ArticleBody, error) {
+	from, args := q.matching(entityQuery{types: []domain.Type{domain.TypeArticle}, cond: `e.body LIKE '%>%'`})
+	rows, err := q.db.QueryContext(ctx, `SELECT `+summaryColumns+`, e.body`+from+` ORDER BY e.created_at DESC, e.id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ArticleBody{}
+	for rows.Next() {
+		var body string
+		article, err := scanSummary(rows, &body)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ArticleBody{Article: article, Body: body})
+	}
+	return out, rows.Err()
+}
+
 type SeriesMembership struct {
 	SeriesID uuid.UUID
 	Title    string

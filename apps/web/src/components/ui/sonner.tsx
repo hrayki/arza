@@ -25,10 +25,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
           fontFamily: "var(--font-sans)",
         } as React.CSSProperties
       }
+      toastOptions={{ style: { pointerEvents: "auto" } }}
       mobileOffset={{ bottom: "calc(4.5rem + env(safe-area-inset-bottom))" }}
       {...props}
     />
   )
 }
 
-export { Toaster }
+function onMessage(e: Event) {
+  if (e.target instanceof Element && e.target.closest("[data-sonner-toaster]")) e.preventDefault()
+}
+
+export { onMessage, Toaster }

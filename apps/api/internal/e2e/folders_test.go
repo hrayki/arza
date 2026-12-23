@@ -36,7 +36,7 @@ func TestFolderCannotMoveIntoItsOwnFolders(t *testing.T) {
 	if _, err := svc.UpdateEntity(ctx, b, service.UpdateEntityInput{ClearParent: true}); err != nil {
 		t.Fatal(err)
 	}
-	moveB, err := svc.ListActivity(ctx, &b, "", 1, 0)
+	moveB, err := svc.ListActivity(ctx, domain.ActivityFilter{EntityID: &b}, 1, 0)
 	if err != nil || len(moveB) != 1 {
 		t.Fatalf("activity: %v", err)
 	}

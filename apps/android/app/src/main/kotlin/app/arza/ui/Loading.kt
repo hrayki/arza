@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -125,6 +126,13 @@ fun rememberNow(): Instant {
         }
     }
     return now
+}
+
+@Composable
+fun rememberOwnersZone(): ZoneId {
+    val settings by rememberAnswer(LocalContext.current.arza.questions.settings).now.collectAsState()
+    val name = settings.value?.timeZone
+    return remember(name) { name?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: ZoneId.systemDefault() }
 }
 
 @Composable

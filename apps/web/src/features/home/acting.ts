@@ -1,9 +1,9 @@
-import { useMutation, useMutationState, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useMutationState, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
 import { useMemo } from "react"
 import { toast } from "sonner"
 import { keepItem, keys, refresh } from "@/api/keys"
-import type { Entity, Home, TaskEntity, UpNextItem } from "@/api/schema"
-import { withItem, withTitle } from "./shown"
+import type { Day, Entity, Home, ScheduleItem, TaskEntity, UpNextItem } from "@/api/schema"
+import { onDay, onSchedule, withItem, withTitle } from "./shown"
 
 export type Act = {
   ask: (signal: AbortSignal) => Promise<Entity[]>
@@ -39,9 +39,11 @@ async function settle(qc: QueryClient, { guess = [], upNext }: Act, now: Entity[
     return
   }
   const items = [...guess, ...now]
-  await Promise.all([keys.home, keys.upNext, keys.tasks].map((queryKey) => qc.cancelQueries({ queryKey })))
+  await Promise.all([keys.home, keys.upNext, keys.tasks, keys.calendar, keys.days].map((queryKey) => qc.cancelQueries({ queryKey })))
   qc.setQueryData<Home>(keys.home, (home) => home && onHome(home, items, upNext))
   qc.setQueryData<UpNextItem[]>(keys.upNext, (list) => list && onShelf(list, items, upNext))
+  qc.setQueriesData<ScheduleItem[]>({ queryKey: keys.calendar }, (list) => list && items.reduce(onSchedule, list))
+  qc.setQueriesData<Day>({ queryKey: keys.days }, (day) => day && items.reduce(onDay, day))
   const tasks = new Map(items.flatMap((item) => (item.type === "task" ? [[item.id, item] as const] : [])))
   if (tasks.size > 0)
     qc.setQueriesData<TaskPages>(
@@ -75,6 +77,8 @@ export function useAct({ inTurn = true } = {}) {
   return mutate
 }
 
+export const useActing = () => useIsMutating({ mutationKey: acting }) > 0
+
 const usePending = () =>
   useMutationState<Act>({
     filters: { mutationKey: acting, status: "pending" },
@@ -89,6 +93,16 @@ export function useActedHome(home: Home | undefined): Home | undefined {
 export function useActedShelf(list: UpNextItem[] | undefined): UpNextItem[] | undefined {
   const pending = usePending()
   return useMemo(() => list && pending.reduce((l, act) => onShelf(l, act.guess ?? [], act.upNext), list), [list, pending])
+}
+
+export function useActedSchedule(list: ScheduleItem[] | undefined): ScheduleItem[] | undefined {
+  const pending = usePending()
+  return useMemo(() => list && pending.flatMap((act) => act.guess ?? []).reduce(onSchedule, list), [list, pending])
+}
+
+export function useActedDay(day: Day | undefined): Day | undefined {
+  const pending = usePending()
+  return useMemo(() => day && pending.flatMap((act) => act.guess ?? []).reduce(onDay, day), [day, pending])
 }
 
 export function useActedTask(task: TaskEntity): TaskEntity {

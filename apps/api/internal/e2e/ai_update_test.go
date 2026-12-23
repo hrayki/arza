@@ -94,7 +94,7 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	if got := o.status(http.MethodPatch, "/api/v1/settings", map[string]any{"allow_ai_updates": false}, cookies, ""); got != http.StatusNoContent && got != http.StatusOK {
 		t.Fatalf("owner couldn't turn it off: %d", got)
 	}
-	acts, err := o.svc.ListActivity(userCtx("dev"), nil, domain.ActionUpdated, 1, 0)
+	acts, err := o.svc.ListActivity(userCtx("dev"), domain.ActivityFilter{Action: domain.ActionUpdated}, 1, 0)
 	if err != nil || len(acts) != 1 || acts[0].Changes["setting"] != "allow_ai_updates" {
 		t.Fatalf("turning it off wasn't logged: %+v %v", acts, err)
 	}
@@ -112,7 +112,7 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	if text, isErr := callTool(t, ai, "apply_update", nil); !isErr || !strings.Contains(text, "Settings") {
 		t.Fatalf("apply_update ran while it is off: %s", text)
 	}
-	if acts, err = o.svc.ListActivity(userCtx("dev"), nil, "", 1, 0); err != nil || len(acts) != 1 || acts[0].Action == "started" {
+	if acts, err = o.svc.ListActivity(userCtx("dev"), domain.ActivityFilter{}, 1, 0); err != nil || len(acts) != 1 || acts[0].Action == "started" {
 		t.Fatalf("the update started while it is off: %+v %v", acts, err)
 	}
 
@@ -127,7 +127,7 @@ func TestAICannotAllowItselfToInstallUpdates(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the update didn't start")
 	}
-	acts, err = o.svc.ListActivity(userCtx("dev"), nil, "", 1, 0)
+	acts, err = o.svc.ListActivity(userCtx("dev"), domain.ActivityFilter{}, 1, 0)
 	if err != nil || len(acts) != 1 || acts[0].Action != "started" || acts[0].ActorLabel != "Claude" {
 		t.Fatalf("who started the update isn't in Recent activity: %+v %v", acts, err)
 	}

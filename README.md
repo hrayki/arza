@@ -10,9 +10,11 @@ Underneath is a type-checked library: every item follows a strict schema, and ev
 
 ## What it holds
 
-- **Notes:** Markdown in folders with links (`arza:<id>`) to anything else in your library. Use them for
-  scratch pads, long-term docs, wishlists, quotes, or a pinned context note for your AI.
-- **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications.
+- **Notes:** Markdown in folders with links (`arza:<id>`) to anything else in your library. Pictures, tables, tick boxes,
+  code and maths are drawn where you write them, and the text stays plain Markdown. Use them for scratch pads, long-term
+  docs, wishlists, quotes, or a pinned context note for your AI.
+- **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications. Each day has a page with
+  what was planned, finished, written and photographed on it.
 - **Files and photos:** Real folders for documents, archives and photo galleries. Text-bearing files (PDFs, DOCX, EPUBs,
   plain text) are indexed quietly for full-text search; over MCP your AI can also inspect, create, extract, merge, and
   convert library files (PDFs, images, ZIPs, audio/video) into new files without overwriting originals. Photos support

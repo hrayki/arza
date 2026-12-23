@@ -1,131 +1,115 @@
 import { useQuery } from "@tanstack/react-query"
-import { format, formatDistanceToNow, parseISO } from "date-fns"
 import { Check, ChevronRight } from "lucide-react"
 import { useMemo, useState } from "react"
-import { toast } from "sonner"
 import { entityQuery } from "@/api/hooks"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { cn, plural } from "@/lib/utils"
+import type { PodcastEntity, ShowEntity, TitleEntity } from "@/api/schema"
+import { listed, Section } from "@/components/page"
+import { Rows } from "@/components/virtual"
+import { useActing } from "@/features/home/acting"
+import { fullDay, shortDay } from "@/lib/dates"
+import { cn, counted } from "@/lib/utils"
+import { useTitleActs } from "./acts"
 import { isOut, useMarkEpisodes, useRefreshPodcast, useShowEpisodes, type EpisodeItem } from "./api"
-import { Progress } from "./bits"
 
 const isDone = (e: EpisodeItem) => e.properties.done === true
 
-export function Episodes({ showId }: { showId: string }) {
-  const { data: episodes = [], isLoading } = useShowEpisodes(showId)
-  const seasons = useMemo(() => {
-    const map = new Map<number, EpisodeItem[]>()
-    for (const e of episodes) map.set(e.season, [...(map.get(e.season) ?? []), e])
-    return [...map.entries()]
-  }, [episodes])
-  const regular = episodes.filter((e) => e.season > 0 && isOut(e))
-  const watchedCount = regular.filter(isDone).length
+const countsFor = (episodes: EpisodeItem[]) => episodes.filter((e) => e.season > 0 && isOut(e))
 
-  if (isLoading) return null
+export function nextOf(episodes: EpisodeItem[], podcast: boolean): EpisodeItem | undefined {
+  if (podcast) return episodes.findLast((e) => isOut(e) && !isDone(e))
+  const out = countsFor(episodes)
+  const last = out.findLastIndex(isDone)
+  return out.slice(last + 1).find((e) => !isDone(e)) ?? out.find((e) => !isDone(e))
+}
+
+export const soonest = (episodes: EpisodeItem[]) =>
+  episodes.filter((e) => e.metadata.aired && !isOut(e)).sort((a, b) => (a.metadata.aired ?? "").localeCompare(b.metadata.aired ?? ""))[0]
+
+export const seenOf = (episodes: EpisodeItem[], podcast: boolean) => {
+  const all = podcast ? episodes : countsFor(episodes)
+  return { done: all.filter(isDone).length, total: all.length }
+}
+
+export function Episodes({ of }: { of: ShowEntity | PodcastEntity }) {
+  const { data } = useShowEpisodes(of.id)
   return (
     <>
-      <section className="mt-10">
-        <div className="mb-3 flex items-baseline gap-3">
-          <h2 className="text-sm font-semibold">Episodes</h2>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {watchedCount}/{regular.length} watched
-          </span>
-          <Progress done={watchedCount} total={regular.length} className="w-32 self-center" />
-        </div>
-        {episodes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No episodes known yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {seasons.map(([season, eps]) => (
-              <Season key={season} season={season} episodes={eps} />
-            ))}
-          </div>
-        )}
-      </section>
+      {of.type === "podcast" && <Fresh id={of.id} />}
+      {data && <EpisodeList of={of} episodes={data} />}
     </>
   )
 }
 
-const olderStep = 50
+function Fresh({ id }: { id: string }) {
+  useRefreshPodcast(id)
+  return null
+}
 
-export function PodcastEpisodes({ podcastId }: { podcastId: string }) {
-  const { data: episodes = [], isLoading } = useShowEpisodes(podcastId)
-  useRefreshPodcast(podcastId)
-  const [count, setCount] = useState(20)
+function EpisodeList({ of, episodes }: { of: ShowEntity | PodcastEntity; episodes: EpisodeItem[] }) {
+  const podcast = of.type === "podcast"
+  const { done, total } = seenOf(episodes, podcast)
+  const seasons = useMemo(() => {
+    const map = new Map<number, EpisodeItem[]>()
+    for (const e of episodes) map.set(e.season, [...(map.get(e.season) ?? []), e])
+    return [...map.entries()].sort(([a], [b]) => (a || Infinity) - (b || Infinity))
+  }, [episodes])
   const newest = useMemo(() => [...episodes].reverse(), [episodes])
-  const heard = episodes.filter(isDone).length
-
-  if (isLoading) return null
+  const current = nextOf(episodes, podcast)?.season ?? seasons.at(-1)?.[0]
   return (
-    <section className="mt-10">
-      <div className="mb-3 flex items-baseline gap-3">
-        <h2 className="text-sm font-semibold">Episodes</h2>
-        {episodes.length > 0 && (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {heard}/{episodes.length} listened
-          </span>
-        )}
-      </div>
+    <Section title="Episodes" note={total > 0 ? `${counted(done)} of ${counted(total)} ${podcast ? "listened" : "watched"}` : undefined}>
       {episodes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No episodes known yet.</p>
+        <p className="text-[15px] text-muted-foreground">No episodes known yet.</p>
+      ) : podcast ? (
+        <Rows count={newest.length} height={36} keyOf={(i) => newest[i].id}>
+          {(i) => <EpisodeRow episode={newest[i]} podcast />}
+        </Rows>
       ) : (
-        <>
-          <ul className="divide-y rounded-xl border">
-            {newest.slice(0, count).map((e) => (
-              <EpisodeRow key={e.id} episode={e} aired={isOut(e)} podcast />
-            ))}
-          </ul>
-          {newest.length > count && (
-            <button onClick={() => setCount((c) => c + olderStep)} className="mt-2 text-xs text-muted-foreground hover:text-foreground">
-              Show older
-            </button>
-          )}
-        </>
+        <div className="divide-y border-y">
+          {seasons.map(([season, eps]) => (
+            <Season key={season} of={of} season={season} episodes={eps} begins={season === current || seasons.length === 1} />
+          ))}
+        </div>
       )}
-    </section>
+    </Section>
   )
 }
 
-function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] }) {
+function Season({ of, season, episodes, begins }: { of: TitleEntity; season: number; episodes: EpisodeItem[]; begins: boolean }) {
   const aired = episodes.filter(isOut)
   const seen = aired.filter(isDone).length
   const complete = aired.length > 0 && seen === aired.length
-  const [open, setOpen] = useState(season > 0 && !complete)
-  const mark = useMarkEpisodes()
-  const unwatched = aired.filter((e) => !isDone(e))
-
+  const [open, setOpen] = useState(begins)
+  const { watchedAll } = useTitleActs()
+  const acting = useActing()
+  const left = aired.filter((e) => !isDone(e))
   return (
-    <div className="rounded-xl border">
-      <div className="flex items-center gap-3 px-3 py-2">
-        <button onClick={() => setOpen((o) => !o)} className="flex flex-1 items-center gap-2 text-left text-sm font-medium">
-          <ChevronRight className={cn("size-4 opacity-50 transition-transform", open && "rotate-90")} />
+    <div>
+      <div className="flex min-h-11 items-center gap-3">
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="flex h-11 flex-1 items-center gap-2 text-left text-[15px]"
+        >
+          <ChevronRight className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")} />
           {season === 0 ? "Specials" : `Season ${season}`}
-          <span className="font-normal text-muted-foreground tabular-nums">
-            {seen}/{aired.length}
+          <span className="text-[13px] text-muted-foreground tabular-nums">
+            {aired.length === 0 ? "Not out yet" : complete ? "All watched" : `${seen} of ${aired.length}`}
           </span>
-          {complete && <Check className="size-3.5 text-(--indigo)" />}
         </button>
-        {unwatched.length > 0 && (
+        {open && left.length > 0 && (
           <button
-            disabled={mark.isPending}
-            onClick={() =>
-              mark.mutate(
-                { ids: unwatched.map((e) => e.id), done: true },
-                {
-                  onSuccess: () => toast.success(`Marked ${plural(unwatched.length, "episode")} watched`),
-                },
-              )
-            }
-            className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            disabled={acting}
+            onClick={() => watchedAll(of, left)}
+            className="h-8 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-11"
           >
-            Mark season watched
+            Mark all watched
           </button>
         )}
       </div>
       {open && (
-        <ul className="divide-y border-t">
+        <ul className="pb-3 md:pl-6">
           {episodes.map((e) => (
-            <EpisodeRow key={e.id} episode={e} aired={isOut(e)} />
+            <EpisodeRow key={e.id} episode={e} />
           ))}
         </ul>
       )}
@@ -133,61 +117,50 @@ function Season({ season, episodes }: { season: number; episodes: EpisodeItem[] 
   )
 }
 
-function EpisodeRow({ episode: e, aired, podcast }: { episode: EpisodeItem; aired: boolean; podcast?: boolean }) {
+function EpisodeRow({ episode: e, podcast }: { episode: EpisodeItem; podcast?: boolean }) {
   const mark = useMarkEpisodes()
   const [expanded, setExpanded] = useState(false)
   const { data: full } = useQuery({ ...entityQuery(e.id), enabled: expanded })
-  const { aired: airedOn, runtime } = e.metadata
-  const watched = isDone(e)
-  const overview = expanded ? full?.body?.trim() : ""
-
+  const { aired: day, runtime } = e.metadata
+  const done = isDone(e)
+  const out = isOut(e) || podcast
+  const verb = podcast ? "listened" : "watched"
+  const says = `Mark ${e.title} ${done ? `not ${verb}` : verb}`
   return (
-    <li className={cn("text-sm", !aired && "text-muted-foreground")}>
-      <div className="flex items-center gap-3 px-3 py-1.5">
-        {watched ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                title={podcast ? "Listened" : "Watched"}
-                className="flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-background"
-              >
-                <Check className="size-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => mark.mutate({ ids: [e.id], done: false })}>
-                {podcast ? "Mark not listened" : "Mark not watched"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : (
-          <button
-            title={podcast ? "Mark listened" : aired ? "Mark watched" : "Not aired yet"}
-            disabled={mark.isPending}
-            onClick={() => mark.mutate({ ids: [e.id], done: true })}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full border hover:border-foreground hover:bg-accent"
-          >
-            <Check className="size-3.5 opacity-0 hover:opacity-60" />
-          </button>
-        )}
-        <button onClick={() => setExpanded((x) => !x)} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
-          {!podcast && <span className="w-8 shrink-0 text-xs text-muted-foreground tabular-nums">{e.number}</span>}
-          <span className="truncate">{e.title}</span>
+    <div className={cn(!out && "text-muted-foreground")}>
+      <div className={listed}>
+        <button
+          title={says}
+          aria-label={says}
+          aria-pressed={done}
+          disabled={mark.isPending}
+          onClick={() => mark.mutate({ ids: [e.id], done: !done })}
+          className={cn(
+            "group/check relative flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] before:absolute before:-inset-2 max-md:before:-inset-[15px]",
+            done ? "border-transparent bg-foreground/40 text-background" : "border-foreground/40 hover:bg-accent",
+          )}
+        >
+          <Check className={cn("size-3", !done && "opacity-0 group-hover/check:opacity-50")} strokeWidth={3} />
         </button>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {airedOn
-            ? aired
-              ? format(parseISO(airedOn), "MMM d, yyyy")
-              : `Airs ${formatDistanceToNow(parseISO(airedOn), { addSuffix: true })}`
-            : "TBA"}
-          {podcast && runtime ? ` · ${runtime} min` : null}
+        <button
+          onClick={() => setExpanded((x) => !x)}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-2 self-stretch text-left text-[15px]"
+        >
+          {!podcast && <span className="w-6 shrink-0 text-[13px] text-muted-foreground tabular-nums">{e.number}</span>}
+          <span className={cn("truncate", done && "text-muted-foreground")}>{e.title}</span>
+        </button>
+        <span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">
+          {podcast && runtime ? <span className="mr-3 max-sm:hidden">{runtime} min</span> : null}
+          {day ? (out ? shortDay(day) : `Out ${shortDay(day)}`) : "No date yet"}
         </span>
       </div>
-      {expanded && overview && (
-        <div className="space-y-3 bg-muted/30 px-3 py-3 pl-12">
-          <p className="max-w-prose text-muted-foreground">{overview}</p>
-        </div>
+      {expanded && (
+        <p className="max-w-prose pt-1 pb-4 pl-8 text-[13px] leading-5 text-muted-foreground md:pl-16">
+          {full ? full.body?.trim() || "Nothing is written about this one." : "…"}
+          {day && out && <span className="mt-1 block">Out since {fullDay(day)}.</span>}
+        </p>
       )}
-    </li>
+    </div>
   )
 }

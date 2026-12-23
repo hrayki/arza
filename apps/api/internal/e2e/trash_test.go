@@ -54,7 +54,7 @@ func TestDeletingAFolderTrashesItsContentsUntilPurged(t *testing.T) {
 		t.Fatalf("deleting a folder with a folder and a file in it: %+v, %v", went, err)
 	}
 	gone(t, svc, ctx, trips, lisbon, ticket.ID)
-	acts, err := svc.ListActivity(ctx, &trips, domain.ActionDeleted, 1, 0)
+	acts, err := svc.ListActivity(ctx, domain.ActivityFilter{EntityID: &trips, Action: domain.ActionDeleted}, 1, 0)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("delete activity: %v", err)
 	}

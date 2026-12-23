@@ -31,7 +31,7 @@ func (l *testLibrary) note(title, body string) *domain.Entity {
 
 func (l *testLibrary) history(id uuid.UUID) []domain.Activity {
 	l.t.Helper()
-	list, err := l.ListActivity(owner, &id, "", 200, 0)
+	list, err := l.ListActivity(owner, domain.ActivityFilter{EntityID: &id}, 200, 0)
 	l.ok(err)
 	return list
 }
@@ -170,7 +170,7 @@ func TestWhatIsTypedInALockedFolderStaysHiddenFromAI(t *testing.T) {
 	l.write(owner, note.ID, "A secret", "behind the lock")
 	_, err = l.UpdateEntity(owner, folder.ID, UpdateEntityInput{Locked: new(false)})
 	l.ok(err)
-	seen, err := l.ListActivity(assistant, &note.ID, "", 200, 0)
+	seen, err := l.ListActivity(assistant, domain.ActivityFilter{EntityID: &note.ID}, 200, 0)
 	l.ok(err)
 	for _, a := range seen {
 		if a.Changes["title"] == "A secret" {

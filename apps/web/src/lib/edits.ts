@@ -46,6 +46,9 @@ const words = ["title", "body"] as const
 
 const property = "properties."
 
+const place = property + "read_to"
+const placeAndStatus = [place, property + "status"]
+
 function valuesOf({ properties, ...text }: Change): Values {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(text)) if (value !== undefined) out[key] = value
@@ -296,15 +299,16 @@ export class Edits {
     return dropped
   }
 
-  putBack(change: Change) {
-    this.edit(change)
-    this.replaced++
+  rewrite(change: Change, how?: { hold?: boolean }) {
+    this.asShown(() => this.edit(change, how))
     this.tell()
   }
 
   takeBack(key: "title" | "body") {
-    this.pending = without(this.pending, (k) => k === key)
-    this.typed = without(this.typed, (k) => k === key)
+    this.asShown(() => {
+      this.pending = without(this.pending, (k) => k === key)
+      this.typed = without(this.typed, (k) => k === key)
+    })
     this.keep()
     if (!this.unsaved && !this.running && this.state.is !== "saved") return this.settle()
     this.tell()
@@ -313,11 +317,13 @@ export class Edits {
   drop() {
     this.stopTimer()
     this.drops++
-    this.pending = {}
-    this.sending = {}
+    this.asShown(() => {
+      this.pending = {}
+      this.sending = {}
+      this.typed = {}
+    })
     this.sent = {}
     this.base = {}
-    this.typed = {}
     this.keep()
     this.set({ is: "saved" })
   }
@@ -427,9 +433,11 @@ export class Edits {
     const mayStillLand = (key: string) => key in this.sent && theirs.version === this.version
     this.pending = without(this.pending, (key) => same(key, this.pending[key], valueIn(theirs, key)) && !mayStillLand(key))
     const mine = (key: string) => this.sent[key]?.includes(fingerprint(key, valueIn(theirs, key)))
-    const clash = words.some(
-      (key) => key in this.pending && key in this.base && !same(key, this.base[key], valueIn(theirs, key)) && !mine(key),
-    )
+    const changedThere = (key: string) =>
+      key in this.pending && key in this.base && !same(key, this.base[key], valueIn(theirs, key)) && !mine(key)
+    if (place in this.pending && placeAndStatus.some(changedThere))
+      this.pending = without(this.pending, (key) => placeAndStatus.includes(key))
+    const clash = words.some(changedThere)
     this.keep()
     if (clash) this.set({ is: "conflict", theirs })
     return clash

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
 )
 
@@ -75,7 +76,7 @@ func TestSeriesOrderingSameTypeValidationAndUndo(t *testing.T) {
 	if _, err := h.svc.SetSeriesItems(ctx, ser.ID, []service.SeriesEntry{{ID: b1.ID, Position: &p1, Label: "Vol. 1"}}); err != nil {
 		t.Fatal(err)
 	}
-	acts, err := h.svc.ListActivity(ctx, &ser.ID, "", 5, 0)
+	acts, err := h.svc.ListActivity(ctx, domain.ActivityFilter{EntityID: &ser.ID}, 5, 0)
 	if err != nil || len(acts) == 0 {
 		t.Fatalf("expected activity for series update, got %+v (err=%v)", acts, err)
 	}

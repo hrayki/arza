@@ -60,7 +60,7 @@ func registerHistory(s *mcp.Server, svc *service.Service) {
 		if err != nil {
 			return nil, err
 		}
-		found, err := svc.ListActivity(ctx, nil, "", limit+1, offset)
+		found, err := svc.ListActivity(ctx, domain.ActivityFilter{}, limit+1, offset)
 		if err != nil {
 			return nil, err
 		}

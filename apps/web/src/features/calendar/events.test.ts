@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { EventProperties } from "@/api/schema"
-import { dayKey, layoutDay, onDay, sortEvents, timeLabel, toCalEvent, type CalEvent } from "./events"
+import { timeOf, ymd } from "@/lib/dates"
+import { layoutDay, layoutWeek, onDay, shifted, sortEvents, toCalEvent, weeksOf, type CalEvent } from "./events"
 
 beforeEach(() => vi.stubEnv("TZ", "Europe/Berlin"))
 afterEach(() => vi.unstubAllEnvs())
@@ -15,7 +16,7 @@ const daysOf = (event: CalEvent, from: string, count: number) => {
   const [y, m, d] = from.split("-").map(Number)
   return Array.from({ length: count }, (_, i) => new Date(y, m - 1, d + i))
     .filter((day) => onDay(event, day))
-    .map(dayKey)
+    .map(ymd)
 }
 
 const timed = (title: string, start: string, end: string) => shown(title, { start, end })
@@ -28,7 +29,7 @@ describe("a repeating event", () => {
       { date: "2026-10-26", start: "2026-10-26T08:00:00Z", end: "2026-10-26T09:00:00Z" },
     ].map((at) => shown("standup", weekly, at))
 
-    expect([before, after].map((e) => [dayKey(e.start), timeLabel(e.start), timeLabel(e.end)])).toEqual([
+    expect([before, after].map((e) => [ymd(e.start), timeOf(e.start), timeOf(e.end)])).toEqual([
       ["2026-10-19", "09:00", "10:00"],
       ["2026-10-26", "09:00", "10:00"],
     ])
@@ -97,4 +98,54 @@ test.each([
 ])("on %s, nine o'clock is drawn at nine", (_, day, start, hour) => {
   const end = new Date(Date.parse(start) + 60 * 60_000).toISOString()
   expect(layoutDay([timed("Breakfast", start, end)], day).map((l) => [l.topMin, l.durationMin])).toEqual([[hour * 60, 60]])
+})
+
+test.each([
+  ["to nine on the day the clocks go forward", "2026-03-29T00:30:00+01:00", "2026-03-29T01:30:00+01:00", 0, 510, "2026-03-29 09:00", 60],
+  ["to the day the clocks go back", "2026-10-24T09:00:00+02:00", "2026-10-24T10:00:00+02:00", 1, 0, "2026-10-25 09:00", 60],
+  ["over the hour that is there twice", "2026-10-23T23:00:00+02:00", "2026-10-24T05:00:00+02:00", 1, 0, "2026-10-24 23:00", 360],
+])("an event moved %s starts at the time it was dropped on and lasts as long", (_, start, end, days, minutes, starts, lasts) => {
+  const to = shifted({ properties: { start, end } }, days, minutes)
+  expect(`${ymd(to.start!)} ${timeOf(to.start!)}`).toBe(starts)
+  expect((Date.parse(to.end!) - Date.parse(to.start!)) / 60_000).toBe(lasts)
+})
+
+describe("a week of the month", () => {
+  const monday = new Date(2026, 6, 6)
+  const days = (title: string, start_date: string, end_date = start_date) => shown(title, { all_day: true, start_date, end_date })
+  const where = ({ placed }: ReturnType<typeof layoutWeek>) => placed.map((p) => [p.e.title, p.col, p.span, p.slot])
+
+  test("draws a long event once across its days, cut where the week ends", () => {
+    const week = layoutWeek(
+      [
+        timed("Run", "2026-07-08T05:00:00Z", "2026-07-08T06:00:00Z"),
+        days("Trip", "2026-07-08", "2026-07-14"),
+        days("Fair", "2026-07-01", "2026-07-08"),
+      ],
+      monday,
+    )
+    expect(where(week)).toEqual([
+      ["Fair", 0, 3, 0],
+      ["Trip", 2, 5, 1],
+      ["Run", 2, 1, 2],
+    ])
+    expect(week.placed.map((p) => [p.before, p.after])).toEqual([
+      [true, false],
+      [false, true],
+      [false, false],
+    ])
+  })
+
+  test("a full day says how many more there are, and never counts what it shows", () => {
+    const busy = ["A", "B", "C", "D"].map((title) => days(title, "2026-07-07"))
+    const week = layoutWeek([...busy, days("Trip", "2026-07-07", "2026-07-09")], monday, 3)
+    expect(week.placed.map((p) => p.e.title)).toEqual(["Trip", "A"])
+    expect(week.hidden).toEqual([0, 3, 0, 0, 0, 0, 0])
+    expect(layoutWeek(busy.slice(0, 3), monday, 3).hidden).toEqual([0, 0, 0, 0, 0, 0, 0])
+  })
+
+  test("a month shows only the weeks it has days in", () => {
+    expect(weeksOf(new Date(2027, 1, 10)).map(ymd)).toEqual(["2027-02-01", "2027-02-08", "2027-02-15", "2027-02-22"])
+    expect(weeksOf(new Date(2026, 10, 1)).length).toBe(6)
+  })
 })

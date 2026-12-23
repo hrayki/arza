@@ -34,6 +34,7 @@ let client: QueryClient | undefined
 let signedOut = false
 let leaving = false
 let changes = 0
+let telling = false
 
 const keepaliveMost = 60_000
 const patience = 30_000
@@ -86,7 +87,12 @@ function saved(item: Entity, change: Change, isNew: boolean) {
 
 function tell() {
   changes++
-  listeners.forEach((l) => l())
+  if (telling) return
+  telling = true
+  queueMicrotask(() => {
+    telling = false
+    listeners.forEach((l) => l())
+  })
 }
 
 function editsOf(id: string): Edits {
@@ -137,8 +143,16 @@ export function useUnsaved(): Edits[] {
 }
 
 export function save(edits: Edits, change: Change) {
-  edits.edit(change, { hold: true })
+  edits.rewrite(change, { hold: true })
   void edits.flush()
+}
+
+export async function addToBody(id: string, words: string) {
+  const item = await getItem(id)
+  const edits = editsOf(id)
+  if (!edits.opened) edits.seen(item)
+  const body = edits.text("body").trimEnd()
+  save(edits, { body: body ? `${body}\n\n${words}\n` : `${words}\n` })
 }
 
 export function create({ id = newId(), type, title, body, parent_id, ...more }: NewEntity): Promise<Entity | undefined> {

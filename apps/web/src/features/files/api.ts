@@ -1,5 +1,5 @@
 import { ApiError, apiUrl } from "@/api/client"
-import type { FileKind } from "@/api/schema"
+import type { FileEntity, FileKind } from "@/api/schema"
 
 export async function readText(id: string, bytes?: number) {
   const res = await fetch(contentUrl({ id }), { credentials: "same-origin", headers: bytes ? { Range: `bytes=0-${bytes - 1}` } : {} })
@@ -26,7 +26,7 @@ export function formatSize(bytes?: number) {
   return `${(bytes / 1024 ** 3).toFixed(2)} GB`
 }
 
-export const kindLabel: Record<FileKind, string> = {
+const kindLabel: Record<FileKind, string> = {
   image: "Photo",
   pdf: "PDF",
   document: "Document",
@@ -35,6 +35,10 @@ export const kindLabel: Record<FileKind, string> = {
   audio: "Audio",
   other: "File",
 }
+
+const endingOf = (name: string) => /\.([a-z0-9]{1,5})$/i.exec(name)?.[1].toUpperCase()
+
+export const kindOf = ({ title, metadata: { kind = "other" } }: FileEntity) => endingOf(title) ?? kindLabel[kind]
 
 export type Picked = { file: File; path: string[] }
 

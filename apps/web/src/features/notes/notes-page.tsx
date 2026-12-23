@@ -1,25 +1,24 @@
-import { useQuery } from "@tanstack/react-query"
-import { Link, Outlet } from "@tanstack/react-router"
-import { formatDistanceToNow } from "date-fns"
-import { NotebookPen, Plus } from "lucide-react"
-import { api, unwrap } from "@/api/client"
-import { keys } from "@/api/keys"
-import { Page, PageHeader } from "@/components/page"
-import { Teach } from "@/components/teach"
-import { Button } from "@/components/ui/button"
+import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router"
+import { FolderPlus, SquarePen } from "lucide-react"
+import { useNoteFolders } from "@/api/hooks"
+import type { FolderEntity } from "@/api/schema"
+import { FolderFace, folderCell, folderGrid } from "@/components/folder-links"
+import { Crumbs, Page, PageHeader } from "@/components/page"
+import { useKeptScroll } from "@/lib/kept-scroll"
 import { useIsMobile } from "@/lib/use-mobile"
+import { byTitle, pathTo } from "./folders"
 import { useNewNote } from "./new-note"
-import { NoteTree } from "./note-tree"
-
-const recent = 12
+import { Blank, NoteCards, useNoteCards } from "./note-cards"
+import { WithNoteMenu } from "./note-menu"
+import { NotesPanel, NoteTree, useNewFolder } from "./note-tree"
 
 export function NotesLayout() {
   const mobile = useIsMobile()
   if (mobile) return <Outlet />
   return (
-    <div className="flex h-full">
-      <aside className="w-64 shrink-0 overflow-y-auto border-r">
-        <NoteTree />
+    <div className="flex h-full print:block">
+      <aside className="flex w-64 shrink-0 flex-col border-r print:hidden">
+        <NotesPanel />
       </aside>
       <div className="h-full min-w-0 flex-1">
         <Outlet />
@@ -29,69 +28,91 @@ export function NotesLayout() {
 }
 
 export function NotesHome() {
-  const mobile = useIsMobile()
-  if (!mobile) return <RecentNotes />
+  const phone = useIsMobile()
+  const { folder, view } = useSearch({ from: "/app/notes/" })
+  return <Notes key={`${folder} ${view}`} folder={folder} tree={phone && view === "folders" && !folder} />
+}
+
+const tabs = [
+  ["recent", "Recent"],
+  ["folders", "Folders"],
+] as const
+
+function Notes({ folder, tree }: { folder?: string; tree: boolean }) {
+  const phone = useIsMobile()
+  const navigate = useNavigate()
+  const scroller = useKeptScroll()
+  const newNote = useNewNote()
+  const { data: folders = [], isSuccess } = useNoteFolders()
+  const newFolder = useNewFolder()
+  const path = pathTo(folders, folder)
+  const here = path.at(-1)
+  const acts = [
+    { key: "note", label: "New note", icon: SquarePen, color: "var(--chart-3)", run: () => void newNote(folder), placed: true },
+    { key: "folder", label: "New folder", icon: FolderPlus, color: "var(--chart-3)", run: () => newFolder(folder), placed: true },
+  ]
   return (
-    <div className="h-full overflow-y-auto">
-      <NoteTree />
-    </div>
+    <Page scroller={scroller} className="max-w-6xl">
+      {folder ? (
+        <PageHeader
+          level={phone ? 1 : 2}
+          acts={acts}
+          title={
+            <Crumbs
+              above={[
+                { key: "notes", title: "Notes", to: "/notes", search: phone ? { view: "folders" } : {} },
+                ...path
+                  .slice(0, -1)
+                  .map((f) => ({ key: f.id, title: f.title || "Untitled", to: "/notes" as const, search: { folder: f.id } })),
+              ]}
+              title={here ? here.title || "Untitled" : isSuccess ? "This folder is gone" : ""}
+            />
+          }
+        />
+      ) : (
+        phone && (
+          <PageHeader
+            title="Notes"
+            acts={acts}
+            tabs={{
+              value: tree ? "folders" : "recent",
+              options: tabs,
+              onChange: (tab) => void navigate({ to: "/notes", search: tab === "folders" ? { view: "folders" } : {}, replace: true }),
+            }}
+          />
+        )
+      )}
+      {tree ? <NoteTree /> : <Recent folder={folder} here={here} folders={folders} />}
+    </Page>
   )
 }
 
-function RecentNotes() {
-  const newNote = useNewNote()
-  const { data: notes } = useQuery({
-    queryKey: keys.recentNotes,
-    queryFn: () => unwrap(api.GET("/api/v1/entities", { params: { query: { type: ["note"], limit: recent } } })),
-  })
-  if (!notes) return null
-  if (notes.length === 0)
-    return (
-      <div className="mx-auto max-w-2xl px-8 pt-16">
-        <Teach
-          icon={NotebookPen}
-          title="No notes yet"
-          actions={
-            <Button size="sm" variant="outline" onClick={() => void newNote()}>
-              <Plus className="size-3.5" /> New note
-            </Button>
-          }
-        >
-          Plans, lists, meeting notes, journal pages.
-        </Teach>
-      </div>
-    )
+function Recent({ folder, here, folders }: { folder?: string; here?: FolderEntity; folders: FolderEntity[] }) {
+  const cards = useNoteCards(folder)
+  const inside = folder ? folders.filter((f) => f.parent_id === folder).sort(byTitle) : []
   return (
-    <Page>
-      <PageHeader
-        title="Recently edited"
-        level={2}
-        actions={
-          <Button size="sm" onClick={() => void newNote()}>
-            <Plus className="size-3.5" /> New note
-          </Button>
-        }
-      />
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
-        {notes.map((n) => (
-          <Link
-            key={n.id}
-            to="/notes/$noteId"
-            params={{ noteId: n.id }}
-            className="flex min-h-28 flex-col rounded-xl border bg-card p-4 hover:bg-accent/40"
-          >
-            <span className="line-clamp-2 font-medium">{n.title || "Untitled"}</span>
-            {n.snippet && <span className="mt-1 line-clamp-3 text-xs text-muted-foreground">{n.snippet}</span>}
-            <span className="mt-auto pt-3 text-xs text-muted-foreground">
-              {formatDistanceToNow(new Date(n.updated_at), { addSuffix: true })}
-            </span>
-          </Link>
-        ))}
-      </div>
-      <p className="mt-8 text-xs text-muted-foreground">
-        <kbd className="rounded-[3px] border px-1">Alt N</kbd> new note · <kbd className="rounded-[3px] border px-1">Ctrl K</kbd> search or
-        add
-      </p>
-    </Page>
+    <>
+      <Blank folder={here?.id} name={here?.title} />
+      {inside.length > 0 && (
+        <ul className={folderGrid + " mb-8"}>
+          {inside.map((f) => (
+            <li key={f.id} className="min-w-0">
+              <WithNoteMenu item={f} folders={folders}>
+                <Link to="/notes" search={{ folder: f.id }} className={folderCell}>
+                  <FolderFace name={f.title || "Untitled"} locked={f.locked} color="var(--chart-3)" />
+                </Link>
+              </WithNoteMenu>
+            </li>
+          ))}
+        </ul>
+      )}
+      {cards.total === 0 ? (
+        <p className="font-serif text-[20px] leading-7 text-muted-foreground">
+          {folder ? "Nothing written here yet." : "Plans, lists, meeting notes, journal pages. The first one starts above."}
+        </p>
+      ) : (
+        <NoteCards folder={folder} cards={cards} />
+      )}
+    </>
   )
 }

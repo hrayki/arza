@@ -7,14 +7,7 @@ const rules = [
   {
     what: "a page title of its own: use PageHeader from components/page.tsx",
     find: /<h1[\s>]/,
-    allow: [
-      "components/page.tsx",
-      "components/route-error.tsx",
-      "features/auth/",
-      "features/files/folders.tsx",
-      "features/music/music-item-page.tsx",
-      "features/library/article-reader.tsx",
-    ],
+    allow: ["components/page.tsx", "components/route-error.tsx", "features/auth/", "features/music/music-item-page.tsx"],
   },
   {
     what: "tabs of its own: give PageHeader its tabs, or use SegmentedControl for a small switch",
@@ -28,6 +21,16 @@ const rules = [
         ([c]) => ["rounded-full", "text-xs"].every((w) => c.includes(w)) && /(?<![\w-])px-/.test(c) && /(?<![\w-])py-/.test(c),
       ),
     allow: ["components/page.tsx"],
+  },
+  {
+    what: "a clipped serif with no room for its g and y: give it a line height, like leading-7",
+    find: (line) => ["font-serif", "truncate", "leading-none"].every((w) => line.includes(w)),
+    allow: [],
+  },
+  {
+    what: "a date or a number in the browser's own words: use lib/dates.ts, and counted or plural from lib/utils.ts",
+    find: /toLocale(Date|Time)?String|formatDistance/,
+    allow: [],
   },
   {
     what: "a colour written out: use a token from index.css",

@@ -9,7 +9,7 @@ import (
 )
 
 type Home struct {
-	Date      domain.Date            `json:"date" doc:"The day it is for the owner."`
+	Date      domain.Date            `json:"date" doc:"The day it is in time_zone."`
 	TimeZone  string                 `json:"time_zone" doc:"The IANA time zone its days and times are in."`
 	Schedule  []ScheduleItem         `json:"schedule" doc:"The events and tasks of today and the week after it."`
 	Overdue   []domain.EntitySummary `json:"overdue" of:"task" doc:"Open tasks that were due before today, the last due first."`
@@ -45,7 +45,7 @@ func (s *Service) Home(ctx context.Context, timeZone string) (*Home, error) {
 	today := dateOf(now)
 	home := &Home{Date: domain.Date(today.Format(time.DateOnly)), TimeZone: zone.String()}
 
-	planned, err := schedule(ctx, view, today, today.AddDate(0, 0, homeDaysAhead), zone)
+	planned, err := schedule(ctx, view, today, today.AddDate(0, 0, homeDaysAhead), zones{owners: s.ownersZone(ctx), shown: zone})
 	if err != nil {
 		return nil, err
 	}
