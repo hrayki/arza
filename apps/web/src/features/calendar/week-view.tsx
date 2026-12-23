@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router"
-import { addDays, addMinutes, format } from "date-fns"
+import { addDays, format } from "date-fns"
 import { Repeat } from "lucide-react"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -8,7 +8,7 @@ import { TaskCheck } from "@/features/tasks/task-row"
 import { dayInWords, timeOf, ymd } from "@/lib/dates"
 import { useMinute, useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
-import { isLong, layoutDay, layoutWeek, onDay, type CalEvent } from "./events"
+import { fillsDays, layoutDay, layoutWeek, minuteOf, onClock, onDay, type CalEvent } from "./events"
 import { canMove, daysBetween, useMoving } from "./moving"
 
 const HOUR = 52
@@ -21,11 +21,13 @@ const LANE_WIDTH = 46
 type Props = { week: Date; events: CalEvent[]; onCreate: (day: Date, start?: Date) => void; onOpen: (id: string) => void }
 
 type Held = { e: CalEvent; from: string; grabbed: number }
-type Drop = { day: string; minute: number }
 
-const minuteOf = (e: CalEvent) => e.start.getHours() * 60 + e.start.getMinutes()
-const lasts = (e: CalEvent) => Math.max(30, (e.end.getTime() - e.start.getTime()) / 60_000)
-const clockAt = (minute: number) => timeOf(addMinutes(new Date(2000, 0, 1), minute))
+const DAY = 24 * 60
+
+function movedTo(e: CalEvent, start: Date): CalEvent {
+  const lasts = Math.max(30 * 60_000, e.end.getTime() - e.start.getTime())
+  return { ...e, start, end: new Date(start.getTime() + lasts) }
+}
 
 export function WeekView({ week, events, onCreate, onOpen }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -34,17 +36,17 @@ export function WeekView({ week, events, onCreate, onOpen }: Props) {
   const lanes = useLanes(scroller)
   const move = useMoving()
   const held = useRef<Held>(undefined)
-  const [drop, setDrop] = useState<Drop>()
+  const [drop, setDrop] = useState<Date>()
   const [overDay, setOverDay] = useState<string>()
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i))
   const columns = { gridTemplateColumns: `3.5rem repeat(7, minmax(0, 1fr))` }
 
-  const whole = events.filter((e) => e.allDay || isLong(e))
-  const timed = events.filter((e) => !e.allDay && !isLong(e))
+  const whole = events.filter(fillsDays)
+  const timed = events.filter((e) => !fillsDays(e))
   const { placed, hidden } = layoutWeek(whole, week, MOST_ALL_DAY)
   const rows = Math.min(MOST_ALL_DAY, Math.max(1, ...placed.map((p) => p.slot + 1), hidden.some(Boolean) ? MOST_ALL_DAY : 0))
 
-  const first = useRef(timed.length ? Math.min(...timed.map(minuteOf)) : 8 * 60)
+  const first = useRef(timed.length ? Math.min(...timed.map((e) => minuteOf(e.start))) : 8 * 60)
   useEffect(() => {
     scroller.current?.scrollTo({ top: Math.max(0, (Math.min(first.current, 9 * 60) / 60 - 0.75) * HOUR) })
   }, [])
@@ -54,10 +56,13 @@ export function WeekView({ week, events, onCreate, onOpen }: Props) {
     setDrop(undefined)
     setOverDay(undefined)
   }
-  const dropAt = (day: string, ev: React.DragEvent<HTMLElement>): Drop => {
+  const dropAt = ({ e, from, grabbed }: Held, day: Date, ev: React.DragEvent<HTMLElement>) => {
+    if (e.task) return onClock(day, minuteOf(e.start))
     const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top
-    const minute = Math.round(((y / HOUR) * 60 - (held.current?.grabbed ?? 0)) / SNAP) * SNAP
-    return { day, minute: Math.min(24 * 60 - SNAP, Math.max(0, minute)) }
+    const top = Math.round(((y / HOUR) * 60 - grabbed) / SNAP) * SNAP
+    const begunBefore = daysBetween(ymd(e.start), from) * DAY
+    if (begunBefore > 0) return onClock(day, top - (begunBefore - minuteOf(e.start)))
+    return onClock(day, Math.min(DAY - SNAP, Math.max(0, top)))
   }
 
   return (
@@ -183,34 +188,27 @@ export function WeekView({ week, events, onCreate, onOpen }: Props) {
                 onClick={(ev) => {
                   if (ev.target !== ev.currentTarget) return
                   const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top
-                  onCreate(d, addMinutes(d, Math.min(47, Math.floor((y / HOUR) * 2)) * 30))
+                  onCreate(d, onClock(d, Math.min(47, Math.floor((y / HOUR) * 2)) * 30))
                 }}
                 onDragOver={(ev) => {
                   if (!held.current || held.current.e.allDay) return
                   ev.preventDefault()
-                  const to = dropAt(key, ev)
-                  setDrop((was) => (was?.day === to.day && was.minute === to.minute ? was : to))
+                  const to = dropAt(held.current, d, ev)
+                  setDrop((was) => (was?.getTime() === to.getTime() ? was : to))
                 }}
                 onDrop={(ev) => {
                   const { current } = held
                   if (!current || current.e.allDay) return
                   ev.preventDefault()
-                  const to = dropAt(key, ev)
-                  move(current.e, daysBetween(current.from, to.day), current.e.task ? 0 : to.minute - minuteOf(current.e))
+                  const to = dropAt(current, d, ev)
+                  move(current.e, daysBetween(ymd(current.e.start), ymd(to)), minuteOf(to) - minuteOf(current.e.start))
                   letGo()
                 }}
               >
                 {Array.from({ length: 24 }, (_, h) => (
                   <div key={h} className="pointer-events-none absolute inset-x-0 border-t border-border/60" style={{ top: h * HOUR }} />
                 ))}
-                {drop?.day === key && held.current && (
-                  <div
-                    className="pointer-events-none absolute inset-x-1 z-20 rounded-md border-2 border-dashed border-event px-1.5 text-[13px] font-medium text-event tabular-nums"
-                    style={{ top: (drop.minute / 60) * HOUR, height: (lasts(held.current.e) / 60) * HOUR }}
-                  >
-                    {held.current.e.task ? timeOf(held.current.e.start) : clockAt(drop.minute)}
-                  </div>
-                )}
+                {drop && held.current && <Landing e={movedTo(held.current.e, drop)} day={d} />}
                 <DayEvents
                   events={timed.filter((e) => onDay(e, d))}
                   day={d}
@@ -232,6 +230,19 @@ export function WeekView({ week, events, onCreate, onOpen }: Props) {
           })}
         </div>
       </div>
+    </div>
+  )
+}
+
+function Landing({ e, day }: { e: CalEvent; day: Date }) {
+  if (!onDay(e, day)) return null
+  const [{ topMin, durationMin }] = layoutDay([e], day)
+  return (
+    <div
+      className="pointer-events-none absolute inset-x-1 z-20 rounded-md border-2 border-dashed border-event px-1.5 text-[13px] font-medium text-event tabular-nums"
+      style={{ top: (topMin / 60) * HOUR, height: (durationMin / 60) * HOUR }}
+    >
+      {timeOf(e.start)}
     </div>
   )
 }

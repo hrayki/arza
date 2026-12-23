@@ -1,22 +1,14 @@
-import { addDays, addMinutes, differenceInCalendarDays, formatISO, parseISO } from "date-fns"
+import { addDays, differenceInCalendarDays, parseISO } from "date-fns"
 import { useMemo } from "react"
 import { api, unwrap } from "@/api/client"
-import type { EventEntity, EventProperties } from "@/api/schema"
+import type { EventEntity } from "@/api/schema"
 import { useAct, type Act } from "@/features/home/acting"
 import { useTaskActs } from "@/features/tasks/acts"
 import { dayInWords, timeOf, ymd } from "@/lib/dates"
 import { saveFirst } from "@/lib/editing"
-import type { CalEvent } from "./events"
+import { shifted, type CalEvent, type Times } from "./events"
 
 const named = ({ title }: { title: string }) => `“${title || "Untitled"}”`
-
-type Times = Pick<EventProperties, "start" | "end" | "start_date" | "end_date">
-
-function shifted({ properties: p }: EventEntity, days: number, minutes = 0): Times {
-  const day = (at?: string) => at && ymd(addDays(parseISO(at), days))
-  const time = (at?: string) => at && formatISO(addMinutes(addDays(parseISO(at), days), minutes))
-  return p.all_day ? { start_date: day(p.start_date), end_date: day(p.end_date) } : { start: time(p.start), end: time(p.end) }
-}
 
 const timesOf = ({ properties: p }: EventEntity): Times =>
   p.all_day ? { start_date: p.start_date, end_date: p.end_date } : { start: p.start, end: p.end }

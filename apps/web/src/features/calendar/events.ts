@@ -3,13 +3,15 @@ import {
   addMinutes,
   addMonths,
   differenceInCalendarDays,
+  formatISO,
   isSameDay,
   parseISO,
   startOfDay,
   startOfMonth,
   startOfWeek,
 } from "date-fns"
-import type { EventEntity, Repeat, ScheduleItem, TaskEntity } from "@/api/schema"
+import type { EventEntity, EventProperties, Repeat, ScheduleItem, TaskEntity } from "@/api/schema"
+import { ymd } from "@/lib/dates"
 
 export const WEEK_STARTS_ON = 1 as const
 
@@ -91,6 +93,28 @@ const lastDayOf = (e: CalEvent) => (e.end > e.start ? new Date(e.end.getTime() -
 
 export const isLong = (e: CalEvent) => !isSameDay(e.start, lastDayOf(e))
 
+const aDay = 24 * 60 * 60_000
+
+export const fillsDays = (e: CalEvent) => e.allDay || e.end.getTime() - e.start.getTime() >= aDay
+
+export type Times = Pick<EventProperties, "start" | "end" | "start_date" | "end_date">
+
+export const minuteOf = (at: Date) => at.getHours() * 60 + at.getMinutes()
+
+export const onClock = (day: Date, minute: number) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minute)
+
+export function shifted({ properties: p }: Pick<EventEntity, "properties">, days: number, minutes = 0): Times {
+  if (p.all_day) {
+    const day = (at?: string) => at && ymd(addDays(parseISO(at), days))
+    return { start_date: day(p.start_date), end_date: day(p.end_date) }
+  }
+  if (!p.start) return {}
+  const was = parseISO(p.start)
+  const start = onClock(addDays(was, days), minuteOf(was) + minutes)
+  const end = p.end && formatISO(start.getTime() + parseISO(p.end).getTime() - was.getTime())
+  return { start: formatISO(start), end }
+}
+
 export type Placed = { e: CalEvent; col: number; span: number; slot: number; before: boolean; after: boolean }
 
 export function layoutWeek(events: CalEvent[], week: Date, fits = Infinity): { placed: Placed[]; hidden: number[] } {
@@ -123,7 +147,7 @@ const SHORTEST = 20
 export function layoutDay(events: CalEvent[], day: Date) {
   const dayStart = startOfDay(day)
   const dayEnd = addDays(dayStart, 1)
-  const clock = (at: Date) => (at <= dayStart ? 0 : at >= dayEnd ? DAY : at.getHours() * 60 + at.getMinutes())
+  const clock = (at: Date) => (at <= dayStart ? 0 : at >= dayEnd ? DAY : minuteOf(at))
   const items = events
     .map((e) => {
       const top = clock(e.start)

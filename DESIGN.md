@@ -92,6 +92,8 @@ extension.
 ### Calendar
 
 - An event is a dot or a blue block, a task has its tick box. All-day things that last several days are one bar.
+  An event over midnight stays in the week's hours, on both days. The sign of a repeat is in the week and the event's
+  dialog; in the month the name needs its room.
 - Pressing a day opens it, pressing a free hour starts an event there. Events and tasks are dragged to another day or
   time, with Undo.
 - A day is a page of its own: its list, and what else is from that day: photos, notes begun, tasks done, what was

@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router"
 import { addDays, format, isSameMonth, parseISO } from "date-fns"
-import { Plus, Repeat } from "lucide-react"
+import { Plus } from "lucide-react"
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { TaskCheck } from "@/features/tasks/task-row"
 import { isDone } from "@/features/tasks/api"
@@ -193,7 +193,6 @@ function Chip({
           <span className="hidden shrink-0 text-muted-foreground tabular-nums @min-[6rem]:block">{timeOf(e.start)}</span>
         )}
         <span className={cn("truncate leading-5", (over || done) && "text-muted-foreground", done && "line-through")}>{title}</span>
-        {e.recurring && <Repeat aria-label="Repeats" className="hidden size-3 shrink-0 text-muted-foreground @min-[6.5rem]:block" />}
       </button>
     </div>
   )

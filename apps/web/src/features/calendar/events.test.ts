@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import type { EventProperties } from "@/api/schema"
 import { timeOf, ymd } from "@/lib/dates"
-import { layoutDay, layoutWeek, onDay, sortEvents, toCalEvent, weeksOf, type CalEvent } from "./events"
+import { layoutDay, layoutWeek, onDay, shifted, sortEvents, toCalEvent, weeksOf, type CalEvent } from "./events"
 
 beforeEach(() => vi.stubEnv("TZ", "Europe/Berlin"))
 afterEach(() => vi.unstubAllEnvs())
@@ -98,6 +98,16 @@ test.each([
 ])("on %s, nine o'clock is drawn at nine", (_, day, start, hour) => {
   const end = new Date(Date.parse(start) + 60 * 60_000).toISOString()
   expect(layoutDay([timed("Breakfast", start, end)], day).map((l) => [l.topMin, l.durationMin])).toEqual([[hour * 60, 60]])
+})
+
+test.each([
+  ["to nine on the day the clocks go forward", "2026-03-29T00:30:00+01:00", "2026-03-29T01:30:00+01:00", 0, 510, "2026-03-29 09:00", 60],
+  ["to the day the clocks go back", "2026-10-24T09:00:00+02:00", "2026-10-24T10:00:00+02:00", 1, 0, "2026-10-25 09:00", 60],
+  ["over the hour that is there twice", "2026-10-23T23:00:00+02:00", "2026-10-24T05:00:00+02:00", 1, 0, "2026-10-24 23:00", 360],
+])("an event moved %s starts at the time it was dropped on and lasts as long", (_, start, end, days, minutes, starts, lasts) => {
+  const to = shifted({ properties: { start, end } }, days, minutes)
+  expect(`${ymd(to.start!)} ${timeOf(to.start!)}`).toBe(starts)
+  expect((Date.parse(to.end!) - Date.parse(to.start!)) / 60_000).toBe(lasts)
 })
 
 describe("a week of the month", () => {
