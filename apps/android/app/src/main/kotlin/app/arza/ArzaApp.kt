@@ -211,15 +211,18 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
     suspend fun change(item: Entity, change: EntityChange): Entity? = change(item.id, change)
 
     suspend fun change(id: String, change: EntityChange): Entity? = attempt {
-        editing.saveFirst(id)
-        api.updateEntity(id, change)
+        changed(id, change)
     }
-        .onSuccess {
-            editing.seen(it)
-            answers.changed(it)
-        }
         .onFailure { notify(it.userMessage()) }
         .getOrNull()
+
+    suspend fun changed(id: String, change: EntityChange): Entity {
+        editing.saveFirst(id)
+        val now = api.updateEntity(id, change)
+        editing.seen(now)
+        answers.changed(now)
+        return now
+    }
 
     fun wordsBelongTo(serverUrl: String) =
         SessionStore.normalizeServer(serverUrl) == session.state.value.serverUrl ||

@@ -45,17 +45,37 @@ import app.arza.data.PhotoItem
 import app.arza.data.Wanted
 import app.arza.data.attempt
 import app.arza.data.fileChange
+import app.arza.data.isGone
 import app.arza.data.userMessage
 import java.io.File
 import kotlinx.coroutines.launch
 
-suspend fun ArzaApp.favourite(photos: List<PhotoItem>, on: Boolean): Boolean {
-    for (photo in photos.filter { it.favourite != on }) change(photo.id, EntityChange(properties = fileChange { favourite = on }))
-        ?: return false
-    return true
+private class Each(val done: List<PhotoItem>, val gone: List<PhotoItem>, val failed: Pair<PhotoItem, Throwable>?)
+
+private suspend fun each(photos: List<PhotoItem>, act: suspend (PhotoItem) -> Unit): Each {
+    val done = mutableListOf<PhotoItem>()
+    val gone = mutableListOf<PhotoItem>()
+    for (photo in photos) {
+        val why = attempt { act(photo) }.exceptionOrNull()
+        when {
+            why == null -> done += photo
+            why.isGone -> gone += photo
+            else -> return Each(done, gone, photo to why)
+        }
+    }
+    return Each(done, gone, null)
 }
 
-private suspend fun ArzaApp.put(photo: String, folder: String) = change(photo, EntityChange(moveTo = folder)) != null
+private fun ArzaApp.sayGone(photos: List<PhotoItem>) =
+    notify(if (photos.size == 1) "“${photos[0].title}” isn't here any more" else "${plural(photos.size, "photo")} aren't here any more")
+
+suspend fun ArzaApp.favourite(photos: List<PhotoItem>, on: Boolean): Boolean {
+    val all = each(photos.filter { it.favourite != on }) { changed(it.id, EntityChange(properties = fileChange { favourite = on })) }
+    if (all.gone.isNotEmpty()) answers.changed(LiveTopic.File)
+    val (_, why) = all.failed ?: return true.also { if (all.gone.isNotEmpty()) sayGone(all.gone) }
+    notify(why.userMessage())
+    return false
+}
 
 suspend fun ArzaApp.moveToAlbum(
     photos: List<PhotoItem>,
@@ -64,38 +84,44 @@ suspend fun ArzaApp.moveToAlbum(
     root: String,
     onPut: (PhotoItem) -> Unit,
 ): Boolean {
-    val moving = photos.filter { (it.albumId ?: root) != folder }
-    val moved = moving.takeWhile { put(it.id, folder) }
+    val all = each(photos.filter { (it.albumId ?: root) != folder }) { changed(it.id, EntityChange(moveTo = folder)) }
+    val moved = all.done
     moved.forEach { onPut(it.copy(albumId = folder)) }
-    if (moved.isEmpty()) return moving.isEmpty()
-    notify(if (moved.size == 1) "Moved to $name" else "Moved ${counted(moved.size)} to $name", "Undo") {
-        moved.forEach { if (put(it.id, it.albumId ?: root)) onPut(it) }
-        answers.changed(LiveTopic.File)
-    }
+    val failed = all.failed?.let { (photo, why) -> "“${photo.title}” wasn't moved: ${why.userMessage()}" }
+    if (moved.isEmpty() && failed != null) notify(failed)
+    if (moved.isEmpty() && failed == null && all.gone.isNotEmpty()) sayGone(all.gone)
+    if (moved.isNotEmpty())
+        notify(
+            listOfNotNull(if (moved.size == 1) "Moved to $name" else "Moved ${counted(moved.size)} to $name", failed).joinToString(". "),
+            "Undo",
+        ) {
+            val back = each(moved) { changed(it.id, EntityChange(moveTo = it.albumId ?: root)) }
+            back.done.forEach(onPut)
+            back.failed?.let { (_, why) -> notify(why.userMessage()) }
+            answers.changed(LiveTopic.File)
+        }
     answers.changed(LiveTopic.File)
-    return moved.size == moving.size
+    return all.failed == null
 }
 
 suspend fun ArzaApp.deletePhotos(photos: List<PhotoItem>, onPut: (PhotoItem) -> Unit = {}): List<PhotoItem> {
     if (photos.size == 1) return photos.filter { remove(this, it.id, it.title) { onPut(it) } }
-    val gone = photos.takeWhile { photo ->
-        attempt { api.deleteEntity(photo.id) }.onFailure { notify("“${photo.title}” wasn't deleted: ${it.userMessage()}") }.isSuccess
-    }
+    val all = each(photos) { api.deleteEntity(it.id) }
     answers.changed(LiveTopic.File)
-    if (gone.isEmpty()) return gone
     suspend fun restore(left: List<PhotoItem>) {
-        val back = left.takeWhile { photo ->
-            attempt { api.restoreDeleted(photo.id) }
-                .onFailure { why ->
-                    val rest = left.dropWhile { it.id != photo.id }
-                    failed("${plural(rest.size, "photo")} not restored: ${why.userMessage()}") { restore(rest) }
-                }
-                .isSuccess
+        val back = each(left) { api.restoreDeleted(it.id) }
+        if (back.gone.isNotEmpty() && back.failed == null) sayGone(back.gone)
+        back.failed?.let { (first, why) ->
+            val rest = left.dropWhile { it.id != first.id }
+            failed("${plural(rest.size, "photo")} not restored: ${why.userMessage()}") { restore(rest) }
         }
-        if (back.isNotEmpty()) answers.changed(LiveTopic.File)
+        if (back.done.isNotEmpty()) answers.changed(LiveTopic.File)
     }
-    notify("Deleted ${plural(gone.size, "photo")}", "Undo") { restore(gone) }
-    return gone
+    val failed = all.failed?.let { (photo, why) -> "“${photo.title}” wasn't deleted: ${why.userMessage()}" }
+    if (all.done.isNotEmpty())
+        notify(listOfNotNull("Deleted ${plural(all.done.size, "photo")}", failed).joinToString(". "), "Undo") { restore(all.done) }
+    else if (failed != null) notify(failed) else sayGone(all.gone)
+    return all.done + all.gone
 }
 
 suspend fun ArzaApp.sharePhotos(context: Context, photos: List<PhotoItem>) {

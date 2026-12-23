@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import app.arza.ArzaApp
 import app.arza.data.attempt
+import app.arza.data.isGone
 import app.arza.data.userMessage
 
 private fun andInside(inside: Int) =
@@ -15,10 +16,13 @@ private fun andInside(inside: Int) =
 
 suspend fun remove(app: ArzaApp, id: String, title: String, onBack: () -> Unit = {}): Boolean {
     app.editing.saveFirst(id)
-    val deleted = attempt { app.api.deleteEntity(id) }.onFailure { app.notify(it.userMessage()) }.getOrNull() ?: return false
+    val asked = attempt { app.api.deleteEntity(id) }
+    val why = asked.exceptionOrNull()
+    if (why != null && !why.isGone) return false.also { app.notify(why.userMessage()) }
     app.editing.letGoOf(id)
     app.answers.changedEverything()
     val name = title.ifBlank { "Untitled" }
+    val deleted = asked.getOrNull() ?: return true.also { app.notify("“$name” isn't here any more") }
     suspend fun restore() {
         attempt { app.api.restoreDeleted(id) }
             .onSuccess {
