@@ -20,6 +20,7 @@ import { usePaged, type Page as Loaded } from "@/lib/paged"
 import { pickFiles } from "@/lib/pick-files"
 import { useSettled } from "@/lib/settled"
 import { oneOf, stored } from "@/lib/stored"
+import { useTyped } from "@/lib/typed"
 import { useIsMobile } from "@/lib/use-mobile"
 import { plural } from "@/lib/utils"
 import { canPickFolders, pickedFromDrop, pickedFromInput } from "./api"
@@ -165,21 +166,22 @@ export function FilesPage() {
 }
 
 function Finding({ find, onFind }: { find: string; onFind: (words: string) => void }) {
+  const [words, setWords] = useTyped(find, onFind)
   return (
     <>
       <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
       <Input
-        value={find}
-        onChange={(e) => onFind(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && onFind("")}
+        value={words}
+        onChange={(e) => setWords(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setWords("")}
         aria-label="Find by name or by the words inside"
         placeholder="Find in files"
         className="h-8 pr-8 pl-8 max-md:h-11"
       />
-      {find && (
+      {words && (
         <button
           aria-label="Clear"
-          onClick={() => onFind("")}
+          onClick={() => setWords("")}
           className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground max-md:size-10"
         >
           <X className="size-3.5" />
