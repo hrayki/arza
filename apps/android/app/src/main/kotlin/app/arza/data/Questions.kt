@@ -12,6 +12,8 @@ import kotlinx.serialization.builtins.ListSerializer
 
 private const val TASKS = 100
 private const val FILES = 100
+private const val ROWS = 200
+const val MOST_FOUND = 100
 private const val NOTES = 60
 private const val CHANGES = 50
 private const val MOST_CHANGES = 200
@@ -231,21 +233,64 @@ class Questions(private val api: Api, private val store: MusicStore) {
             api.listPhotosOnThisDay(here())
         }
 
-    fun files(folder: String?) =
+    fun files(folder: String?, kind: FileKind?, sort: FileSort) =
         Pages(
-            folder?.let { "files $it" } ?: "files",
+            "files ${sort.value} ${kind?.value ?: folder ?: "top"}",
             about(LiveTopic.File, LiveTopic.FileFolder),
             FILES,
-            FileEntity.serializer().takeIf { folder == null },
-            id = { it.id },
+            FileEntity.serializer(),
+            { files, items -> files.holding(items) },
+            { it.id },
         ) { limit, offset ->
-            api.listFiles(folderId = folder, top = true.takeIf { folder == null }, limit = limit, offset = offset).let {
+            val place = folder.takeIf { kind == null }
+            val top = true.takeIf { kind == null && folder == null }
+            api.listFiles(folderId = place, top = top, kind = kind, sort = sort, limit = limit, offset = offset).let {
                 Paged(it.files, it.total)
             }
         }
 
+    fun foundFiles(words: String, kind: FileKind?) =
+        Question<List<FileEntity>>("found ${kind?.value} $words", about(LiveTopic.File)) {
+            api.searchEntities(q = words, type = listOf(EntityType.File), kind = kind, limit = MOST_FOUND).filterIsInstance<FileEntity>()
+        }
+
+    fun foldersIn(folder: String?) =
+        Question(
+            "folders in ${folder ?: "top"}",
+            about(LiveTopic.File, LiveTopic.FileFolder),
+            Keep(ListSerializer(FolderContents.serializer())),
+        ) {
+            api.listFileFolders(parentId = folder)
+        }
+
+    fun table(file: FileEntity) =
+        Question<FileTable>("table ${file.id} ${file.version}", { it.anything }, freshFor = LONG) {
+            it ?: api.getFileTable(file.id, "1-$ROWS")
+        }
+
+    suspend fun moreRows(file: FileEntity, answer: Answer<FileTable>) = answer.more { shown ->
+        val from = shown.nextRow ?: return@more shown
+        val page = api.getFileTable(file.id, "$from-${from + ROWS - 1}")
+        shown.copy(rows = shown.rows + page.rows, nextRow = page.nextRow)
+    }
+
+    fun words(file: FileEntity) =
+        Question<FileTextPage>("words ${file.id} ${file.version} ${file.metadata.indexed}", { it.anything }, freshFor = LONG) {
+            it ?: api.getFileText(file.id)
+        }
+
+    suspend fun moreWords(file: FileEntity, answer: Answer<FileTextPage>) = answer.more { shown ->
+        val page = api.getFileText(file.id, shown.nextOffset ?: return@more shown)
+        shown.copy(text = shown.text + page.text, nextOffset = page.nextOffset)
+    }
+
     val fileFolders =
-        Question("file-folders", about(LiveTopic.FileFolder), Keep(ListSerializer(FileFolderEntity.serializer()))) {
+        Question(
+            "file-folders",
+            about(LiveTopic.FileFolder),
+            Keep(ListSerializer(FileFolderEntity.serializer())),
+            { folders, items -> folders.holding(items) },
+        ) {
             api.listAll<FileFolderEntity>()
         }
 

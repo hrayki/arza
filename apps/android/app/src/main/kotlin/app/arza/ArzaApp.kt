@@ -13,6 +13,7 @@ import app.arza.data.Draft
 import app.arza.data.Editing
 import app.arza.data.Entity
 import app.arza.data.EntityChange
+import app.arza.data.Fetched
 import app.arza.data.Kept
 import app.arza.data.KeptAnswer
 import app.arza.data.Leaving
@@ -113,6 +114,9 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
     lateinit var backup: Backup
         private set
 
+    lateinit var fetched: Fetched
+        private set
+
     lateinit var music: Music
         private set
 
@@ -138,6 +142,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         attachments = Attachments(this)
         pages = EditorPages(this, api)
         backup = Backup(this, api, account)
+        fetched = Fetched(this, api, account)
         Push.init(this)
         Shade.channels(this)
         val leaving = session.leaving

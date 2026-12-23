@@ -195,7 +195,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.Article -> show(Screen.Read(id))
             EntityType.Episode -> show(Screen.Title(parent ?: id))
             EntityType.Series -> show(Screen.Series(id))
-            EntityType.File -> sheet = Sheet.File(id)
+            EntityType.File -> show(Screen.File(id))
             EntityType.Task -> sheet = Sheet.Task(id)
             EntityType.Event -> sheet = Sheet.Event(EventTarget(id = id))
             EntityType.Track -> show(Screen.MusicItem(id))
@@ -359,11 +359,11 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onGo = ::go,
                 )
             is Screen.Files ->
-                FilesTab(
+                FilesScreen(
                     screen.folder,
                     onFolder = { show(Screen.Files(it)) },
                     onUp = { turn(stack.outOf(Screen.Files(it)), Motion.Back) },
-                    onOpenFile = { sheet = Sheet.File(it) },
+                    onOpen = ::open,
                 )
             is Screen.Photos ->
                 PhotosTab(
@@ -411,6 +411,15 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 TitleScreen(
                     screen.id,
                     today,
+                    onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onOpen = ::open,
+                    onOpenId = ::openId,
+                    onGo = ::go,
+                )
+            is Screen.File ->
+                FileScreen(
+                    screen.id,
                     onBack = ::back,
                     onSearch = { show(Screen.Search()) },
                     onOpen = ::open,

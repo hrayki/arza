@@ -200,5 +200,6 @@ private fun DoneTasks(today: LocalDate, onSheet: (Sheet) -> Unit, onBack: () -> 
                 )
             }
         items(rows.orEmpty(), key = { it.id }) { TaskLine(it, moment(it.properties.completedAt ?: it.updatedAt), onSheet, app::complete) }
+        item(key = "rest") { NoMore(done.pages, done.answer, done.now) }
     }
 }

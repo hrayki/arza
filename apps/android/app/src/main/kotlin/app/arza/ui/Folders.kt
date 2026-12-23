@@ -29,18 +29,18 @@ fun naturalCompare(a: String, b: String): Int {
     return x.size.compareTo(y.size)
 }
 
-fun pathTo(folders: List<FolderEntity>, id: String?): List<FolderEntity> {
+fun <F : Entity> pathTo(folders: List<F>, id: String?): List<F> {
     val byId = folders.associateBy { it.id }
     return generateSequence(id?.let(byId::get)) { it.parentId?.let(byId::get) }.take(DEEPEST).toList().asReversed()
 }
 
-fun pathName(folders: List<FolderEntity>, id: String?): String = pathTo(folders, id).joinToString(" / ", transform = ::named)
+fun pathName(folders: List<Entity>, id: String?): String = pathTo(folders, id).joinToString(" / ", transform = ::named)
 
-fun isWithin(folders: List<FolderEntity>, id: String?, folder: String): Boolean = pathTo(folders, id).any { it.id == folder }
+fun isWithin(folders: List<Entity>, id: String?, folder: String): Boolean = pathTo(folders, id).any { it.id == folder }
 
-fun foldersToMoveTo(folders: List<FolderEntity>, item: Entity): List<Pair<String, String>> =
+fun foldersToMoveTo(folders: List<Entity>, item: Entity): List<Pair<String, String>> =
     folders
-        .filter { it.id != item.parentId && !(item is FolderEntity && isWithin(folders, it.id, item.id)) }
+        .filter { it.id != item.parentId && !isWithin(folders, it.id, item.id) }
         .map { it.id to pathName(folders, it.id) }
         .sortedWith { a, b -> naturalCompare(a.second, b.second) }
 

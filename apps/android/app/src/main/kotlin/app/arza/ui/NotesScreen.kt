@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,18 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import app.arza.arza
 import app.arza.data.Entity
-import app.arza.data.EntityChange
 import app.arza.data.EntityType
 import app.arza.data.FolderEntity
 import app.arza.data.NewFolder
@@ -123,7 +117,7 @@ fun NotesScreen(
             Recent(
                 at.folder,
                 folders,
-                loaded = foldersNow.value != null,
+                loaded = foldersNow.sure,
                 onOpen = { onShow(if (it is FolderEntity) Screen.Notes(folder = it.id) else Screen.Note(it.id)) },
                 onUp = onUp,
                 onWrite = { onNewNote(at.folder) },
@@ -134,20 +128,19 @@ fun NotesScreen(
 
     moving?.let { item -> MoveSheet(item, folders) { moving = null } }
     naming?.let { (renames, parent) ->
-        NameDialog(
-            title = if (renames is FolderEntity) "Rename folder" else if (renames != null) "Rename note" else "New folder",
-            initial = renames?.title.orEmpty(),
-            action = if (renames != null) "Rename" else "Create",
-            onDismiss = { naming = null },
-            onDone = { name ->
-                naming = null
-                app.scope.launch {
-                    if (renames != null) app.change(renames.id, EntityChange(title = name))
-                    else app.editing.create(NewFolder(title = name, parentId = parent))
-                }
-                if (parent != null) unfold(parent, true)
-            },
-        )
+        if (renames != null) RenameDialog(renames, if (renames is FolderEntity) "Rename folder" else "Rename note") { naming = null }
+        else
+            NameDialog(
+                "New folder",
+                "",
+                "Create",
+                { naming = null },
+                { name ->
+                    naming = null
+                    app.scope.launch { app.editing.create(NewFolder(title = name, parentId = parent)) }
+                    if (parent != null) unfold(parent, true)
+                },
+            )
     }
 }
 
@@ -180,7 +173,7 @@ private fun Recent(
     ) {
         if (folder != null)
             item(key = "head") {
-                FolderHead(here, pathTo(folders, here?.parentId), gone = loaded && here == null, onUp, onOpen) {
+                FolderHead(here, pathTo(folders, here?.parentId), gone = loaded && here == null, onUp, onOpen = onOpen) {
                     if (here != null) {
                         Item("Rename", Lucide.PenLine) { onRename(here) }
                         NoteItems(here, onMove = { onMove(here) }, onGone = onUp)
@@ -194,7 +187,9 @@ private fun Recent(
                 Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (pair in inside.chunked(2)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (one in pair) FolderCell(one, Modifier.weight(1f), onOpen = { onOpen(one) }, onMove = { onMove(one) })
+                            for (one in pair) FolderCell(one, Modifier.weight(1f), menu = { NoteItems(one, { onMove(one) }) }) {
+                                onOpen(one)
+                            }
                             if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
@@ -212,64 +207,9 @@ private fun Recent(
         items(cards.orEmpty(), key = { it.note.id }) { card ->
             NoteLine(card, folders, inFolder = folder, onMove = { onMove(card.note) }, onOpen = { onOpen(card.note) })
         }
+        item(key = "rest") { NoMore(pages, answer, now) }
     }
 }
-
-@Composable
-private fun FolderHead(
-    here: FolderEntity?,
-    above: List<FolderEntity>,
-    gone: Boolean,
-    onUp: () -> Unit,
-    onOpen: (Entity) -> Unit,
-    menu: @Composable MenuScope.() -> Unit,
-) {
-    val colors = LocalArzaColors.current
-    Column(Modifier.padding(bottom = 14.dp)) {
-        if (above.isNotEmpty())
-            FlowRow(Modifier.padding(start = 36.dp), itemVerticalAlignment = Alignment.Bottom) {
-                above.forEachIndexed { at, folder ->
-                    if (at > 0)
-                        Icon(
-                            Lucide.ChevronRight,
-                            null,
-                            tint = colors.mutedText,
-                            modifier = Modifier.padding(end = 6.dp, bottom = 3.dp).size(14.dp),
-                        )
-                    Text(
-                        folder.title.ifBlank { "Untitled" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.mutedText,
-                        modifier =
-                            Modifier.clip(RowShape)
-                                .clickable { onOpen(folder) }
-                                .heightIn(min = 48.dp)
-                                .wrapContentHeight(Alignment.Bottom)
-                                .padding(end = 6.dp),
-                    )
-                }
-            }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.bleedStart()) { BackIcon(onUp, "Up") }
-            Text(
-                if (gone) "This folder is gone" else here?.title?.ifBlank { "Untitled" }.orEmpty(),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
-            if (here?.locked == true) Mark(Lucide.Lock, "Hidden from AI")
-            if (here != null) MoreMenu("More for ${here.title}", items = menu)
-        }
-        HorizontalDivider(color = colors.border)
-    }
-}
-
-private fun Modifier.bleedStart() = width(36.dp)
-
-@Composable
-private fun Mark(icon: ImageVector, says: String) =
-    Icon(icon, contentDescription = says, tint = LocalArzaColors.current.mutedText, modifier = Modifier.size(14.dp))
 
 @Composable
 private fun Blank(folder: String?, onWrite: () -> Unit) {
@@ -294,33 +234,6 @@ private fun Blank(folder: String?, onWrite: () -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun FolderCell(folder: FolderEntity, modifier: Modifier, onOpen: () -> Unit, onMove: () -> Unit) {
-    val colors = LocalArzaColors.current
-    Held(
-        onOpen,
-        folder.title,
-        modifier.clip(CardShape).background(colors.card).border(1.dp, colors.border, CardShape),
-        menu = { NoteItems(folder, onMove) },
-    ) {
-        Row(
-            Modifier.heightIn(min = 52.dp).padding(start = 12.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(Lucide.Folder, null, tint = colors.tyrian, modifier = Modifier.size(19.dp))
-            Text(
-                folder.title.ifBlank { "Untitled" },
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (folder.locked) Mark(Lucide.Lock, "Hidden from AI")
-        }
     }
 }
 
@@ -360,8 +273,8 @@ fun NoteLine(card: NoteCard, folders: List<FolderEntity>, inFolder: String? = nu
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (note.properties.pinned) Mark(Lucide.Pin, "Pinned")
-                            if (note.locked) Mark(Lucide.Lock, "Hidden from AI")
+                            if (note.properties.pinned) SmallMark(Lucide.Pin, "Pinned")
+                            if (note.locked) SmallMark(Lucide.Lock, "Hidden from AI")
                             if (folder != null) {
                                 Icon(Lucide.Folder, null, tint = colors.mutedText, modifier = Modifier.size(13.dp))
                                 Text(
@@ -500,8 +413,8 @@ private fun TreeRow(branch: Branch, open: Boolean, onUnfold: () -> Unit, onOpen:
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if ((item as? NoteEntity)?.properties?.pinned == true) Mark(Lucide.Pin, "Pinned")
-            if (item.locked) Mark(Lucide.Lock, "Hidden from AI")
+            if ((item as? NoteEntity)?.properties?.pinned == true) SmallMark(Lucide.Pin, "Pinned")
+            if (item.locked) SmallMark(Lucide.Lock, "Hidden from AI")
         }
         MoreMenu("More for $name", items = menu)
     }

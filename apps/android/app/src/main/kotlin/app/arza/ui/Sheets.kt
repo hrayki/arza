@@ -27,7 +27,6 @@ import app.arza.arza
 import app.arza.data.Entity
 import app.arza.data.TitleKind
 import app.arza.music.NowPlaying
-import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -37,8 +36,6 @@ sealed interface Sheet {
     @Serializable data class Task(val id: String) : Sheet
 
     @Serializable data class Event(val target: EventTarget) : Sheet
-
-    @Serializable data class File(val id: String) : Sheet
 
     @Serializable data class LookUp(val kind: TitleKind, val words: String = "") : Sheet
 
@@ -113,7 +110,6 @@ fun Sheets(
                         },
                         onAdded = onAdded,
                     )
-                is Sheet.File -> FileDetailSheet(sheet.id, onClose = ::close, onOpenEntity = ::open)
                 is Sheet.LookUp -> AddTitleSheet(sheet.kind, sheet.words, onClose = ::close, onOpen = ::openId)
                 Sheet.Reminders -> NotificationsSheet(onOpenId = ::openId)
                 Sheet.NowPlaying -> playing?.let { NowPlayingSheet(it, onSheet, onShow = { screen -> close { onShow(screen) } }) }

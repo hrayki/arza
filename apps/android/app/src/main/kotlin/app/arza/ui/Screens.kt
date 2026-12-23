@@ -17,6 +17,8 @@ sealed interface Screen {
 
     @Serializable data class Music(val shown: MusicShown = MusicShown.Songs) : Screen
 
+    @Serializable data class File(val id: String) : Screen
+
     @Serializable data class Files(val folder: String? = null) : Screen
 
     @Serializable data class Photos(val album: String? = null, val albums: Boolean = false) : Screen

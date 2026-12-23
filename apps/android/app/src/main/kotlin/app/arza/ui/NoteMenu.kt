@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +39,8 @@ import app.arza.ArzaApp
 import app.arza.arza
 import app.arza.data.Entity
 import app.arza.data.EntityChange
+import app.arza.data.FileEntity
+import app.arza.data.FileFolderEntity
 import app.arza.data.FolderEntity
 import app.arza.data.NoteEntity
 import app.arza.data.noteChange
@@ -109,7 +112,8 @@ fun Held(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoveSheet(item: Entity, folders: List<FolderEntity>, onClose: () -> Unit) {
+fun MoveSheet(item: Entity, folders: List<Entity>, onClose: () -> Unit) {
+    val ofFiles = item is FileEntity || item is FileFolderEntity
     val app = LocalContext.current.arza
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
@@ -120,6 +124,7 @@ fun MoveSheet(item: Entity, folders: List<FolderEntity>, onClose: () -> Unit) {
         scope.launch { state.hide() }.invokeOnCompletion { onClose() }
     }
 
+    val tint = typeColor(item.type)
     BottomSheet(onClose, state) {
         LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 20.dp)) {
             item {
@@ -129,7 +134,16 @@ fun MoveSheet(item: Entity, folders: List<FolderEntity>, onClose: () -> Unit) {
                     modifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).semantics { heading() },
                 )
             }
-            if (item.parentId != null) item { PlaceRow(Lucide.NotebookPen, "No folder") { choose(null, "") } }
+            if (item.parentId != null)
+                item {
+                    PlaceRow(
+                        if (ofFiles) Lucide.FolderOpen else Lucide.NotebookPen,
+                        if (ofFiles) "Files, in no folder" else "No folder",
+                        tint,
+                    ) {
+                        choose(null, "")
+                    }
+                }
             else if (places.isEmpty())
                 item {
                     Text(
@@ -139,18 +153,20 @@ fun MoveSheet(item: Entity, folders: List<FolderEntity>, onClose: () -> Unit) {
                         modifier = Modifier.padding(8.dp),
                     )
                 }
-            items(places, key = { it.first }) { (id, path) -> PlaceRow(Lucide.Folder, path) { choose(id, path.substringAfterLast(" / ")) } }
+            items(places, key = { it.first }) { (id, path) ->
+                PlaceRow(Lucide.Folder, path, tint) { choose(id, path.substringAfterLast(" / ")) }
+            }
         }
     }
 }
 
 @Composable
-private fun PlaceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun PlaceRow(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RowShape).clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = LocalArzaColors.current.tyrian, modifier = Modifier.padding(end = 14.dp).size(20.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.padding(end = 14.dp).size(20.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }

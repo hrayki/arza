@@ -1,8 +1,5 @@
 package app.arza.ui
 
-import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,11 +41,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
-import app.arza.ArzaApp
-import app.arza.data.Unreadable
 import coil3.compose.AsyncImage
-import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.delay
@@ -165,61 +158,23 @@ fun ArtworkBox(
 }
 
 fun formatDuration(seconds: Double): String {
-    val total = seconds.toLong().coerceAtLeast(0L)
-    val mins = total / 60
-    val secs = total % 60
-    return "$mins:${secs.toString().padStart(2, '0')}"
+    val all = seconds.toLong().coerceAtLeast(0L)
+    val (hours, minutes, rest) = Triple(all / 3600, all / 60 % 60, all % 60)
+    fun two(n: Long) = n.toString().padStart(2, '0')
+    return if (hours > 0) "$hours:${two(minutes)}:${two(rest)}" else "$minutes:${two(rest)}"
 }
 
 fun formatDurationMs(ms: Long): String = formatDuration(ms / 1000.0)
 
+private const val K = 1024.0
+
 fun formatBytes(bytes: Long): String =
     when {
-        bytes < 1024L -> "$bytes B"
-        bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
-        bytes < 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
-        else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes < K -> "$bytes B"
+        bytes < K * K -> String.format(Locale.US, "%.0f KB", bytes / K)
+        bytes < K * K * K -> String.format(Locale.US, "%.1f MB", bytes / (K * K))
+        else -> String.format(Locale.US, "%.2f GB", bytes / (K * K * K))
     }
-
-fun fileType(name: String, mime: String): String {
-    val ending = name.substringAfterLast('.', "")
-    return ending.takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase()
-        ?: mime.substringBefore('/').replaceFirstChar(Char::uppercase)
-}
-
-suspend fun downloadAndShareFile(
-    context: Context,
-    app: ArzaApp,
-    fileId: String,
-    fileName: String,
-    mime: String,
-    version: String? = null,
-    viewOnly: Boolean = false,
-) {
-    val safeName = fileName.replace(Regex("""[^A-Za-z0-9._ -]"""), "_").ifBlank { "file" }
-    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
-    val out = File(dir, safeName)
-    app.api.downloadTo(app.api.contentUrl(fileId, version), out)
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", out)
-    val safeMime = mime.ifBlank { "*/*" }
-    val intent =
-        if (viewOnly) {
-            Intent(Intent.ACTION_VIEW).setDataAndType(uri, safeMime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } else {
-            Intent.createChooser(
-                Intent(Intent.ACTION_SEND)
-                    .setType(safeMime)
-                    .putExtra(Intent.EXTRA_STREAM, uri)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                fileName,
-            )
-        }
-    try {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (e: ActivityNotFoundException) {
-        throw Unreadable("No app on this phone opens this kind of file", e)
-    }
-}
 
 @Composable
 fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {

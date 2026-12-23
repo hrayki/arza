@@ -223,14 +223,10 @@ fun PhotoViewerOverlay(
                         scope.launch {
                             val mime = if (current.kind == FileKind.Video) "video/*" else "image/*"
                             attempt {
-                                downloadAndShareFile(
-                                    context = context,
-                                    app = app,
-                                    fileId = current.id,
-                                    fileName = current.title.ifBlank { "photo.jpg" },
-                                    mime = mime,
-                                    version = current.version,
-                                    viewOnly = current.kind == FileKind.Video,
+                                app.fetched.share(
+                                    context,
+                                    listOf(app.fetched.file(current.id, current.version.orEmpty(), current.title)),
+                                    mime,
                                 )
                             }
                                 .onFailure { app.notify(it.userMessage()) }
