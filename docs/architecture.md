@@ -316,5 +316,6 @@ refuses it, reading a typed task, the series shelf, what stays in the browser, w
 note's text never changes because it is drawn, and the MCP views inside a host. Android's cover the same saving, also in
 random sessions with failures and a killed app, words on their way between the editor's page and the app when the page
 dies or the note changes elsewhere, the place an article was read to, uploads that break off, which photos are still to
-back up, what is kept of the screens and erased, what a live update refreshes, where Back leads, the order of songs with
-shuffle and "Play next", how photos are laid out, and reading the server's answers.
+back up, what is kept of the screens and erased, what a live update refreshes, where Back leads, the order of songs on an
+album, with shuffle and "Play next", plays that wait for a connection, how photos are laid out, which photo the viewer is
+at while others load and go, and reading the server's answers.

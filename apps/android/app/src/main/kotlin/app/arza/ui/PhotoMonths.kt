@@ -33,6 +33,7 @@ class PhotoMonths(private val app: ArzaApp, val view: PhotoView, private val sco
     private val watched = mutableMapOf<String, Job>()
     private val loaded = mutableStateMapOf<String, List<PhotoItem>>()
     private val problems = mutableStateMapOf<String, Problem>()
+    private val sure = mutableStateMapOf<String, Boolean>()
 
     var asked by mutableStateOf(answer.now.value)
         private set
@@ -48,6 +49,8 @@ class PhotoMonths(private val app: ArzaApp, val view: PhotoView, private val sco
     fun photos(month: String): List<PhotoItem>? = loaded[month]
 
     fun problem(month: String): Problem? = problems[month]
+
+    fun isSure(month: String): Boolean = sure[month] == true
 
     val trouble: Problem?
         get() = problems.values.firstOrNull()
@@ -84,6 +87,7 @@ class PhotoMonths(private val app: ArzaApp, val view: PhotoView, private val sco
                 try {
                     own.now.collect { now ->
                         now.value?.let { loaded[month] = it }
+                        sure[month] = now.sure
                         val problem = now.problem
                         if (problem == null || now.asking) problems.remove(month) else problems[month] = problem
                     }

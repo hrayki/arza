@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,6 +97,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -108,8 +110,7 @@ private val WANTED = 118.dp
 private val WANTED_WIDE = 170.dp
 
 class LastSeen {
-    var photo by mutableStateOf<String?>(null)
-    var among by mutableStateOf<PhotoView?>(null)
+    var photo by mutableStateOf<Viewing.All?>(null)
     val laid = Laid()
 }
 
@@ -174,7 +175,10 @@ fun PhotoTimeline(
     val density = LocalDensity.current
     val small = MaterialTheme.typography.bodySmall
     val seen = LocalLastSeen.current
-    ToTop { list.animateScrollToItem(0) }
+    ToTop {
+        seen.photo = null
+        list.animateScrollToItem(0)
+    }
     BackHandler(enabled = chosen.photos != null) { chosen.photos = null }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -213,8 +217,13 @@ fun PhotoTimeline(
         KeepPlace(list, timeline, headers)
         Wanting(photos, list, timeline, headers, sparse)
         LaunchedEffect(seen.photo, timeline) {
-            val photo = seen.photo?.takeIf { seen.among == view } ?: return@LaunchedEffect
-            val line = timeline?.find(photo) ?: return@LaunchedEffect
+            val photo = seen.photo?.takeIf { it.view == view } ?: return@LaunchedEffect
+            val line = timeline?.find(photo.id)
+            if (line == null) {
+                val month = timeline?.waitingFor(photo.month)
+                if (month != null) list.scrollToItem(headers + month)
+                return@LaunchedEffect
+            }
             seen.photo = null
             val shown = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == headers + line }
             val whole = shown != null && shown.offset >= 0 && shown.offset + shown.size <= list.layoutInfo.viewportEndOffset
@@ -222,7 +231,7 @@ fun PhotoTimeline(
         }
 
         LaunchedEffect(list, view) {
-            snapshotFlow { list.isScrollInProgress }.filter { it }.collect { if (seen.among == view) seen.photo = null }
+            list.interactionSource.interactions.filterIsInstance<DragInteraction.Start>().collect { seen.photo = null }
         }
 
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = pagePadding(2)) {
@@ -273,7 +282,8 @@ fun PhotoTimeline(
                 }
             }
         }
-        if (timeline != null && !sparse && chosen.photos == null) Years(timeline, list, headers, Modifier.align(Alignment.TopEnd))
+        if (timeline != null && !sparse && chosen.photos == null)
+            Years(timeline, list, headers, { seen.photo = null }, Modifier.align(Alignment.TopEnd))
         chosen.photos?.let { all ->
             ChosenBar(all.values.toList(), Modifier.align(Alignment.BottomCenter), chosen::leaveOut) { chosen.photos = null }
         }
@@ -555,7 +565,7 @@ private fun ChosenBar(photos: List<PhotoItem>, modifier: Modifier, onGone: (List
 }
 
 @Composable
-private fun Years(timeline: Timeline, list: LazyListState, headers: Int, modifier: Modifier) {
+private fun Years(timeline: Timeline, list: LazyListState, headers: Int, onJump: () -> Unit, modifier: Modifier) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var dragged by remember { mutableStateOf<Float?>(null) }
@@ -588,6 +598,7 @@ private fun Years(timeline: Timeline, list: LazyListState, headers: Int, modifie
         }
 
         fun jump(to: Float) {
+            onJump()
             val (line, past) = timeline.lineAt((to * over).toInt())
             scope.launch { if (to <= 0f) list.scrollToItem(0) else list.scrollToItem(headers + line, past) }
         }

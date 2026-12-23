@@ -538,10 +538,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                         },
                     ) { last ->
                         viewer = null
-                        if (shown is Viewing.All) {
-                            lastSeen.among = shown.view
-                            lastSeen.photo = last
-                        }
+                        if (shown is Viewing.All) lastSeen.photo = last?.let { shown.copy(id = it) }
                     }
                 }
                 Notices(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))

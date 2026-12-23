@@ -128,6 +128,8 @@ class Timeline(val parts: List<MonthPart>) {
         return firsts[part] + line to (y - tops[part] - parts[part].top(line)).coerceAtLeast(0)
     }
 
+    fun waitingFor(month: String): Int? = parts.indexOfFirst { it is WaitingMonth && it.month == month }.takeIf { it >= 0 }?.let(::first)
+
     fun find(photo: String): Int? {
         parts.forEachIndexed { at, part ->
             val line =

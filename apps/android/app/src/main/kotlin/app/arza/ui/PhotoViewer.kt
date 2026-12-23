@@ -64,7 +64,7 @@ import app.arza.data.attempt
 import app.arza.data.userMessage
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
@@ -95,6 +95,11 @@ private interface PhotoSource {
     fun problemAt(place: Int): Problem? = null
 
     fun again(place: Int) {}
+
+    val problem: Problem?
+        get() = null
+
+    fun lacks(id: String): Boolean = placeOf(id) == null
 }
 
 private class Some(photos: List<PhotoItem>) : PhotoSource {
@@ -161,7 +166,15 @@ private class All(private val own: PhotoMonths, private val first: String) : Pho
     override fun problemAt(place: Int) = monthAt(place)?.let(own::problem)
 
     override fun again(place: Int) {
-        monthAt(place)?.let(own::again)
+        if (place < 0) own.refresh() else monthAt(place)?.let(own::again)
+    }
+
+    override val problem: Problem?
+        get() = if (own.months.orEmpty().any { it.month == first }) own.problem(first) else own.asked.problem
+
+    override fun lacks(id: String): Boolean {
+        val months = own.asked.takeIf { it.sure }?.value ?: return false
+        return placeOf(id) == null && (months.none { it.month == first } || own.isSure(first))
     }
 }
 
@@ -186,21 +199,22 @@ fun PhotoViewer(viewing: Viewing, onNow: (Viewing) -> Unit, onOpen: (String) -> 
         val first = begun
         when {
             size == 0 -> LaunchedEffect(Unit) { onClose(null) }
-            first == null || size == null -> Finding { onClose(null) }
+            first == null || size == null -> Finding(source, viewing.id) { onClose(null) }
             else -> Pages(viewing, source, size, first, onNow, onOpen, onClose)
         }
     }
 }
 
-private const val PATIENCE = 8_000L
-
 @Composable
-private fun BoxScope.Finding(onClose: () -> Unit) {
-    CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp), color = OnDark, strokeWidth = 2.dp)
-    LaunchedEffect(Unit) {
-        delay(PATIENCE)
-        onClose()
-    }
+private fun Finding(source: PhotoSource, id: String, onClose: () -> Unit) {
+    val app = LocalContext.current.arza
+    BackHandler(onBack = onClose)
+    if (source.lacks(id))
+        LaunchedEffect(Unit) {
+            app.notify("That photo isn't here any more")
+            onClose()
+        }
+    NotLoaded(source.problem) { source.again(-1) }
     CloseViewer(onClose)
 }
 
@@ -219,20 +233,19 @@ private fun BoxScope.Pages(
     var bare by remember { mutableStateOf(false) }
     val place = pager.currentPage.coerceAtMost(size - 1)
     val now = source.at(place)
+    val following = remember { Following(viewing.id, first) }
     var shown by remember { mutableStateOf(viewing.id) }
+    val here = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(emptySet<String>()) }
     LaunchedEffect(place, source) { source.near(place) }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage to pager.isScrollInProgress }
-            .collect { (page, moving) ->
-                if (moving) return@collect
-                val photo = source.at(page) ?: return@collect
-                shown = photo.id
+        snapshotFlow { pager.settledPage.takeUnless { pager.isScrollInProgress }?.let { Triple(it, source.at(it)?.id, count) } }
+            .filterNotNull()
+            .collect { (page, there) ->
+                val moved = following.settled(page, there, source::placeOf)
+                shown = following.photo
+                if (moved != null) pager.scrollToPage(moved)
             }
-    }
-    val where = source.placeOf(shown)
-    LaunchedEffect(where, size) {
-        if (where != null && where != pager.settledPage && !pager.isScrollInProgress) pager.scrollToPage(where)
-        if (where == null) source.at(place)?.let { shown = it.id }
     }
     LaunchedEffect(shown) {
         onNow(
@@ -247,11 +260,12 @@ private fun BoxScope.Pages(
         val photo = source.at(at) ?: return@HorizontalPager NotLoaded(source.problemAt(at)) { source.again(at) }
         key(photo.id) { PhotoPage(photo, settled = pager.settledPage == at, bare, onTap = { bare = !bare }, onClose = { onClose(shown) }) }
     }
-    if (now == null) CloseViewer { onClose(shown) }
-    else if (!bare) {
+    if (now == null) return CloseViewer { onClose(shown) }
+    if (!bare) {
         ViewerTop(now) { onClose(shown) }
-        ViewerActions(now, source, onOpen)
+        ViewerActions(now, source, here, now.id in busy, { id, on -> busy = if (on) busy + id else busy - id }, onOpen)
     }
+    if (now.id in busy) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = OnDark, strokeWidth = 3.dp)
 }
 
 @Composable
@@ -347,18 +361,23 @@ private fun BoxScope.ViewerTop(photo: PhotoItem, onClose: () -> Unit) {
 }
 
 @Composable
-private fun BoxScope.ViewerActions(photo: PhotoItem, source: PhotoSource, onOpen: (String) -> Unit) {
+private fun BoxScope.ViewerActions(
+    photo: PhotoItem,
+    source: PhotoSource,
+    here: CoroutineScope,
+    busy: Boolean,
+    onBusy: (id: String, on: Boolean) -> Unit,
+    onOpen: (String) -> Unit,
+) {
     val context = LocalContext.current
     val app = context.arza
-    var busy by remember(photo.id) { mutableStateOf(false) }
     var moving by remember(photo.id) { mutableStateOf(false) }
-    val here = rememberCoroutineScope()
 
     fun act(failed: String, scope: CoroutineScope = app.scope, work: suspend () -> Unit) {
-        busy = true
+        onBusy(photo.id, true)
         scope.launch {
             attempt { work() }.onFailure { app.notify("$failed: ${it.userMessage()}") }
-            busy = false
+            onBusy(photo.id, false)
         }
     }
     Row(
@@ -405,7 +424,6 @@ private fun BoxScope.ViewerActions(photo: PhotoItem, source: PhotoSource, onOpen
             }
         }
     }
-    if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center).size(34.dp), color = OnDark, strokeWidth = 3.dp)
     if (moving) AlbumSheet(listOf(photo), { moving = false }, source::put)
 }
 
