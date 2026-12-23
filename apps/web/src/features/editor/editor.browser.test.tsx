@@ -199,7 +199,7 @@ test("a task ticked while a save is under way is saved next, on top of what was 
   }
   const edits = new Edits(note.id, server, { put: () => true, clear: () => {} })
   edits.seen(note)
-  await show(body, { onChange: (value) => edits.edit({ body: value }) })
+  await show(body, { onChange: (value) => edits.edit({ body: value }, { hold: true }) })
   await press("{Control>}{End}{/Control} and gloves")
   const saving = edits.flush()
   expect(edits.state.is).toBe("saving")
