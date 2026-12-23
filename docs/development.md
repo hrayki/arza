@@ -179,10 +179,17 @@ nothing.
 
 ## Releases
 
-Work gathers on `next`, and `main` moves to it for a release. Pushing a tag `vX.Y.Z` that matches `VERSION` runs the release workflow. It signs the server binaries with two keys,
-Ed25519 and ML-DSA-87, and builds the container image whose launcher runs only binaries carrying both signatures.
-`arza-launcher keygen ed25519 FILE` and `arza-launcher keygen ml-dsa-87 FILE` each write a new private key to FILE
-and print its public half. The private keys are the `release` environment's secrets `RELEASE_SIGNING_KEY` and
-`RELEASE_MLDSA_SIGNING_KEY`; the public halves are the repository variables `RELEASE_PUBKEY` and
-`RELEASE_MLDSA_PUBKEY`. The workflow stops before publishing anything when a key is missing or a signature doesn't
-match its public half.
+Work gathers on `next`, and `main` moves to it for a release. Pushing a tag `vX.Y.Z` that matches `VERSION` runs the
+release workflow. The release notes are the tag's own message: its subject on the first line, an empty line, then the
+notes in Markdown. A tag without notes stops the workflow before anything is built.
+
+```bash
+git tag -a vX.Y.Z --cleanup=verbatim -F notes.md
+```
+
+The workflow signs the server binaries with two keys, Ed25519 and ML-DSA-87, and builds the container image whose
+launcher runs only binaries carrying both signatures. `arza-launcher keygen ed25519 FILE` and
+`arza-launcher keygen ml-dsa-87 FILE` each write a new private key to FILE and print its public half. The private keys
+are the `release` environment's secrets `RELEASE_SIGNING_KEY` and `RELEASE_MLDSA_SIGNING_KEY`; the public halves are the
+repository variables `RELEASE_PUBKEY` and `RELEASE_MLDSA_PUBKEY`. The workflow publishes nothing when a key
+is missing, a signature doesn't match its public half, or a part doesn't build.
