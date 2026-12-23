@@ -60,6 +60,13 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'next' }}
+      - uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('apps/android/app/build.gradle.kts') }}
+          restore-keys: robolectric-
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:android
 
