@@ -1,5 +1,5 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 
 function scrollerOf(el: HTMLElement): HTMLElement {
   for (let up = el.parentElement; up; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowY)) return up
@@ -7,11 +7,8 @@ function scrollerOf(el: HTMLElement): HTMLElement {
 }
 
 export function usePlaceInScroller() {
-  const box = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<{ scroller: HTMLElement | null; above: number; width: number }>({ scroller: null, above: 0, width: 0 })
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el) return
+  const box = useCallback((el: HTMLDivElement) => {
     const scroller = scrollerOf(el)
     const measure = () => {
       const above = Math.round(el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop)

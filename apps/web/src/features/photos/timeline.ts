@@ -30,8 +30,8 @@ export function layTimeline(months: PhotoMonth[], loaded: Map<string, PhotoItem[
     top += line.height
   }
   for (const { month, count } of months) {
-    const photos = loaded.get(month)
-    if (photos?.length === 0) continue
+    const kept = loaded.get(month)
+    const photos = kept?.length ? kept : undefined
     starts.push({ month, top })
     put({ is: "month", key: month, height: m.heading, count: photos?.length ?? count } as Omit<Line, "top" | "month">, month)
     if (!photos) {

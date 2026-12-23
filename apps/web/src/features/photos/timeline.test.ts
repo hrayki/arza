@@ -68,3 +68,8 @@ test("a place inside a month that was only guessed stays as far into it", () => 
   const end = after.months.find((m) => m.month === "2026-04")!.top
   expect(place / end).toBeCloseTo(0.5)
 })
+
+test("a month that was emptied and has photos again waits for them", () => {
+  const { lines } = layTimeline([{ month: "2026-05", count: 1 }], new Map([["2026-05", []]]), measures)
+  expect(lines.map((l) => l.is)).toEqual(["month", "waiting"])
+})
