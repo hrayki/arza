@@ -46,10 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import app.arza.ArzaApp
 import app.arza.arza
+import app.arza.data.Connection
 import app.arza.data.MusicAlbum
 import app.arza.data.MusicLibrary
 import app.arza.data.MusicPlaylist
 import app.arza.data.SongSort
+import app.arza.data.userMessage
 import app.arza.music.MusicState
 import app.arza.music.MusicStore
 import app.arza.music.ofAlbum
@@ -156,16 +158,31 @@ private fun Kept(music: MusicState) {
     val app = LocalContext.current.arza
     val muted = LocalArzaColors.current.mutedText
     val bytes by produceState(0L, music.downloaded) { value = withContext(Dispatchers.IO) { app.music.store.bytes() } }
+    val missing = missingInWords(music)
     Column(Modifier.padding(bottom = 6.dp)) {
         SwitchRow("Keep every song on this phone", "", music.keepAll) { app.music.store.setKeepAll(it) }
+        if (missing != null && music.isStuck) return@Column Notice(missing, app.music.store::downloadMissing)
         val says =
-            when {
-                music.coming > 0 && music.downloading -> "${counted(music.coming)} more on their way."
-                music.coming > 0 -> "${counted(music.coming)} more come when there's a connection."
-                music.here.isEmpty() -> "Songs kept here play without a connection. Keep one from its menu, or a whole album from its page."
-                else -> formatBytes(bytes)
-            }
+            missing
+                ?: if (music.here.isEmpty())
+                    "Songs kept here play without a connection. Keep one from its menu, or a whole album from its page."
+                else formatBytes(bytes)
         Text(says, style = MaterialTheme.typography.bodySmall, color = muted)
+    }
+}
+
+@Composable
+fun missingInWords(music: MusicState): String? {
+    val online by Connection.online.collectAsState()
+    if (music.missing.isEmpty()) return null
+    val one = music.missing.size == 1
+    val more = "${counted(music.missing.size)} more"
+    val come = if (one) "comes" else "come"
+    return when {
+        music.isStuck -> "$more can't be kept here: ${music.stopped?.userMessage()}."
+        !online -> "$more $come when there's a connection."
+        music.stopped != null && !music.downloading -> "$more $come when the server can be reached."
+        else -> "$more on ${if (one) "its" else "their"} way."
     }
 }
 

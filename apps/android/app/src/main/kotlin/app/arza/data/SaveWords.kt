@@ -21,6 +21,12 @@ private const val LONGER_EACH_TIME = 30L
 
 fun OneTimeWorkRequest.Builder.patient() = setBackoffCriteria(BackoffPolicy.LINEAR, LONGER_EACH_TIME, TimeUnit.SECONDS)
 
+inline fun <reified W : CoroutineWorker> whenOnline(context: Context, name: String, policy: ExistingWorkPolicy) {
+    val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+    WorkManager.getInstance(context)
+        .enqueueUniqueWork(name, policy, OneTimeWorkRequestBuilder<W>().setConstraints(online).patient().build())
+}
+
 class SaveWords(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext.arza
@@ -30,15 +36,7 @@ class SaveWords(context: Context, params: WorkerParameters) : CoroutineWorker(co
     }
 
     companion object {
-        fun whenOnline(context: Context) {
-            val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
-            WorkManager.getInstance(context)
-                .enqueueUniqueWork(
-                    WORK,
-                    ExistingWorkPolicy.REPLACE,
-                    OneTimeWorkRequestBuilder<SaveWords>().setConstraints(online).patient().build(),
-                )
-        }
+        fun start(context: Context) = whenOnline<SaveWords>(context, WORK, ExistingWorkPolicy.REPLACE)
 
         fun cancel(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK)

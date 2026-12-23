@@ -6,9 +6,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.arza.data.Account
 import app.arza.data.Api
+import app.arza.data.PART
 import app.arza.data.Paths
 import app.arza.data.Song
 import app.arza.data.SongSort
+import app.arza.data.maySucceedLater
+import app.arza.data.phoneIsFull
 import app.arza.data.wire
 import java.io.File
 import java.text.Collator
@@ -76,18 +79,24 @@ data class MusicState(
     val keepAll: Boolean = false,
     val keep: Set<String> = emptySet(),
     val downloading: Boolean = false,
+    val stopped: Throwable? = null,
 ) {
     private val byId by lazy { tracks.associateBy { it.id } }
 
     val here: List<Track> by lazy { tracks.filter(::isHere) }
 
-    val coming: Int by lazy { tracks.count { kept(it) && !isHere(it) } }
+    val missing: List<Track> by lazy { tracks.filter { kept(it) && !isHere(it) }.distinctBy { it.fileId } }
 
     fun track(id: String): Track? = byId[id]
 
     fun kept(t: Track) = keepAll || t.id in keep
 
     fun isHere(t: Track) = t.fileId in downloaded
+
+    val isStuck: Boolean
+        get() = !downloading && stopped != null && (stopped.phoneIsFull || !stopped.maySucceedLater)
+
+    fun wanted(): Set<String> = tracks.filter(::kept).mapTo(hashSetOf()) { it.fileId }
 }
 
 class MusicStore(private val context: Context, private val api: Api, private val account: Account, private val scope: CoroutineScope) {
@@ -114,9 +123,9 @@ class MusicStore(private val context: Context, private val api: Api, private val
         )
 
     private fun scan(): Set<String> =
-        filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.map { it.name }?.toSet() ?: emptySet()
+        filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) }?.map { it.name }?.toSet() ?: emptySet()
 
-    fun bytes(): Long = filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+    fun bytes(): Long = filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) }?.sumOf { it.length() } ?: 0L
 
     fun localFile(fileId: String): File = File(filesDir, fileId)
 
@@ -155,19 +164,22 @@ class MusicStore(private val context: Context, private val api: Api, private val
     }
 
     fun downloadMissing() {
-        if (wanted().any { !localFile(it.fileId).isFile }) MusicDownloads.start(context)
+        val now = _state.value
+        if (now.missing.isNotEmpty() && !now.downloading) MusicDownloads.start(context)
     }
 
     private fun keep(change: (MusicState) -> MusicState) {
         scope.launch {
             loaded()
+            val before = _state.value
             _state.update(change)
             val now = _state.value
             prefs.edit {
                 putBoolean("keep_all", now.keepAll)
                 putStringSet("keep", now.keep)
             }
-            MusicDownloads.start(context)
+            withContext(Dispatchers.IO) { drop(before.wanted() - now.wanted()) }
+            downloadMissing()
         }
     }
 
@@ -178,18 +190,23 @@ class MusicStore(private val context: Context, private val api: Api, private val
         keep { it.copy(keep = if (on) it.keep + ids else it.keep - ids) }
     }
 
-    fun setDownloading(on: Boolean) = _state.update { it.copy(downloading = on) }
+    fun downloading() = _state.update { it.copy(downloading = true) }
+
+    fun downloaded(stopped: Throwable?) = _state.update { it.copy(downloading = false, stopped = stopped) }
 
     fun rescan() = _state.update { it.copy(downloaded = scan()) }
 
     fun wants(t: Track): Boolean = _state.value.kept(t)
 
-    fun wanted(): List<Track> = _state.value.let { s -> s.tracks.filter { s.kept(it) } }
+    private fun drop(files: Set<String>) {
+        if (files.isEmpty()) return
+        files.forEach { localFile(it).delete() }
+        rescan()
+    }
 
     fun dropUnwanted() {
-        val keepFiles = wanted().map { it.fileId }.toSet()
-        filesDir.listFiles()?.forEach { f -> if (f.name.removeSuffix(".part") !in keepFiles) f.delete() }
-        rescan()
+        val wanted = _state.value.wanted()
+        drop(filesDir.listFiles().orEmpty().map { it.name }.filterTo(hashSetOf()) { it.removeSuffix(PART) !in wanted })
     }
 
     fun forget() {

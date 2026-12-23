@@ -122,6 +122,7 @@ fun KeepButton(tracks: List<Track>) {
         Text(
             when {
                 !kept -> "Keep on this phone"
+                coming > 0 && music.isStuck -> "${counted(coming)} not on this phone yet"
                 coming > 0 -> "Coming to this phone, ${counted(coming)} to go"
                 else -> "On this phone"
             }

@@ -180,6 +180,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.wake()
         if (!session.state.value.signedIn) return
         uploads.wake()
+        music.store.downloadMissing()
         attachments.look()
         backup.wake()
     }
@@ -198,7 +199,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         answers.hidden()
         editing.sendAll()
         drafts.finish()
-        if (session.state.value.signedIn && editing.unsaved.value.isNotEmpty()) SaveWords.whenOnline(this)
+        if (session.state.value.signedIn && editing.unsaved.value.isNotEmpty()) SaveWords.start(this)
     }
 
     override fun onTrimMemory(level: Int) {

@@ -261,7 +261,7 @@ private fun MusicRow() {
     val music by app.music.store.state.collectAsState()
     val bytes by produceState(0L, music.downloaded) { value = withContext(Dispatchers.IO) { app.music.store.bytes() } }
     val kept = if (music.here.isEmpty()) "No song is kept here yet" else "${plural(music.here.size, "song")}, ${formatBytes(bytes)}"
-    SettingLine(SettingRow.Music, if (music.coming > 0) "$kept. ${counted(music.coming)} more on their way." else "$kept.") {
+    SettingLine(SettingRow.Music, listOfNotNull("$kept.", missingInWords(music)).joinToString(" ")) {
         SwitchRow("Keep every song", "They play without a connection.", music.keepAll) { app.music.store.setKeepAll(it) }
     }
 }
