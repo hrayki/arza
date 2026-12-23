@@ -7,6 +7,7 @@ import type { NoteEntity } from "@/api/schema"
 import { Edits, type Server } from "@/lib/edits"
 import type { Attached } from "./attach"
 import { MarkdownEditor, type MarkdownEditorHandle } from "./markdown-editor"
+import { loadMaths } from "./maths"
 
 const everything = `# Hamburg
 
@@ -95,6 +96,7 @@ afterEach(() => act(async () => root.unmount()))
 
 test("drawing a note and walking through all of it leaves its text alone", async () => {
   await show(everything)
+  await act(loadMaths)
   await expect.poll(() => document.querySelectorAll(".katex").length).toBeGreaterThan(1)
   expect(document.querySelector("table")).not.toBeNull()
   expect(document.querySelector(".cm-content script")).toBeNull()
