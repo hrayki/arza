@@ -48,22 +48,44 @@ export function withoutQuote(body: string, quote: string) {
     .trim()
 }
 
+const inline = new Set(
+  "a abbr b bdi bdo cite code del dfn em font i img ins kbd mark q s samp small span strong sub sup time u var wbr".split(" "),
+)
+
+const lineOf = (node: Node): Element | null => {
+  let el = node.parentElement
+  while (el && inline.has(el.localName)) el = el.parentElement
+  return el
+}
+
 function textIn(root: HTMLElement) {
   const nodes: Text[] = []
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n instanceof Text) nodes.push(n)
-  return nodes
+  const starts = new Set<Text>()
+  let broken = false
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n instanceof Text) {
+      if (broken || (nodes.length > 0 && lineOf(n) !== lineOf(nodes[nodes.length - 1]))) starts.add(n)
+      nodes.push(n)
+      broken = false
+    } else if (n.nodeName === "BR") broken = true
+  }
+  return { nodes, starts }
 }
 
 export function markQuotes(root: HTMLElement, quotes: string[]) {
   for (const m of root.querySelectorAll("mark[data-hl]")) m.replaceWith(...m.childNodes)
   root.normalize()
   if (quotes.length === 0) return
-  const nodes = textIn(root)
+  const { nodes, starts } = textIn(root)
   let flat = ""
   const at: [number, number][] = []
   nodes.forEach((n, ni) => {
     const t = n.data
+    if (starts.has(n) && flat && flat[flat.length - 1] !== " ") {
+      flat += " "
+      at.push([ni, 0])
+    }
     for (let i = 0; i < t.length; i++) {
       const ch = t[i]
       if (/\s/.test(ch)) {
