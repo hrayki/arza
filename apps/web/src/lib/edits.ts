@@ -46,6 +46,9 @@ const words = ["title", "body"] as const
 
 const property = "properties."
 
+const place = property + "read_to"
+const placeAndStatus = [place, property + "status"]
+
 function valuesOf({ properties, ...text }: Change): Values {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(text)) if (value !== undefined) out[key] = value
@@ -430,9 +433,11 @@ export class Edits {
     const mayStillLand = (key: string) => key in this.sent && theirs.version === this.version
     this.pending = without(this.pending, (key) => same(key, this.pending[key], valueIn(theirs, key)) && !mayStillLand(key))
     const mine = (key: string) => this.sent[key]?.includes(fingerprint(key, valueIn(theirs, key)))
-    const clash = words.some(
-      (key) => key in this.pending && key in this.base && !same(key, this.base[key], valueIn(theirs, key)) && !mine(key),
-    )
+    const changedThere = (key: string) =>
+      key in this.pending && key in this.base && !same(key, this.base[key], valueIn(theirs, key)) && !mine(key)
+    if (place in this.pending && placeAndStatus.some(changedThere))
+      this.pending = without(this.pending, (key) => placeAndStatus.includes(key))
+    const clash = words.some(changedThere)
     this.keep()
     if (clash) this.set({ is: "conflict", theirs })
     return clash

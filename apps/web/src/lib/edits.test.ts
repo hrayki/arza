@@ -366,6 +366,19 @@ describe("a change made somewhere else", () => {
     expect(server.item.body).toBe("mine")
   })
 
+  test("to how far an article was read wins over a place that couldn't be saved here", async () => {
+    server.item = note("", 1, { type: "article", properties: { status: "want", read_to: 0 } })
+    const edits = opened()
+    server.broken = "passing"
+    edits.rewrite({ body: "> said", properties: { read_to: 20, status: "in_progress" } })
+    await pass(600)
+    server.broken = null
+    server.change({ properties: { read_to: 100, status: "done" } })
+    await pass(60_000)
+    expect(server.item).toMatchObject({ body: "> said", properties: { read_to: 100, status: "done" } })
+    expect(edits.state.is).toBe("saved")
+  })
+
   test("that can't be read at first is tried again until it can", async () => {
     const edits = opened()
     server.change({ locked: true })

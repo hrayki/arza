@@ -113,9 +113,10 @@ and background workers call into it so validation, activity logging and undo beh
   title has the day it was finished (`finished_on`), set when its status becomes done. The upgrade from 0.5.0 takes it
   from Recent activity.
 - **Notes and articles:** `/api/v1/notes` lists notes with their first words, without the Markdown signs
-  (`domain/excerpt.go`). An article keeps how far it was read (`read_to`, in percent), so every device goes on there.
-  What was highlighted is the quotes in the words kept with the article, and `/api/v1/articles/highlights` lists them
-  all. A saved article's title is kept without the name of its site.
+  (`domain/excerpt.go`). An article keeps how far it was read (`read_to`, in percent), so every device goes on there. A
+  place that couldn't be saved gives way to one from another device. What was highlighted is the quotes in the words
+  kept with the article, and `/api/v1/articles/highlights` lists them all. A saved article's title is kept without the
+  name of its site.
 - **Activity and undo:** Every mutation, including links, playlist and series changes, and settings, is recorded in
   `activity` with its actor (you, an MCP client, an import) so it can be inspected on Recent activity and undone. An
   address an AI client chose, for a file or an article, is recorded before the server asks for it, so you see where it
