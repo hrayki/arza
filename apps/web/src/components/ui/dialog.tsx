@@ -3,8 +3,10 @@ import { cn } from "@/lib/utils"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 import { BackToOpener } from "@/components/ui/opener"
+import { useLayer } from "@/lib/layers"
 
 function Dialog({ ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) {
+  useLayer(props.open === true, () => props.onOpenChange?.(false))
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
@@ -95,6 +97,11 @@ function DialogDescription({ className, ...props }: React.ComponentProps<typeof 
   return (
     <DialogPrimitive.Description data-slot="dialog-description" className={cn("text-sm text-muted-foreground", className)} {...props} />
   )
+}
+
+export function focusItself(e: Event) {
+  e.preventDefault()
+  if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
 }
 
 export { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger }

@@ -6,7 +6,7 @@ const songs = "abcde"
 const picked = (id: string) => ({ id }) as Song
 const said = (entries: Entry[]) => entries.map((e) => (typeof e === "object" ? e.song.id : songs[e])).join("")
 const says = ({ entries, place }: Playing) => [said(entries), said([entries[place]])]
-const sorted = (text: string) => [...text].sort().join("")
+const sorted = (text: string) => text.split("").sort().join("")
 
 const pickedAtC = (...ids: string[]): Playing =>
   ids.reduce((now, id) => ({ ...now, entries: withNext(now, picked(id)) }), { entries: everyone(5), place: 2 })

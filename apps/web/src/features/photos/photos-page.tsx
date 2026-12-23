@@ -20,7 +20,6 @@ import { useUpload } from "@/features/files/uploads"
 import { yearsAgo } from "@/lib/dates"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useKeptScroll } from "@/lib/kept-scroll"
-import { useOverlay } from "@/lib/overlay"
 import { pickFiles } from "@/lib/pick-files"
 import { useRemove } from "@/lib/remove"
 import { plural } from "@/lib/utils"
@@ -263,21 +262,24 @@ function AlbumFace({ title, count, cover }: { title: string; count: number; cove
 
 function OnThisDay() {
   const { data: memories = [] } = useOnThisDay()
-  const overlay = useOverlay()
-  const [open, setOpen] = useState({ year: 0, index: 0 })
-  if (!memories.length) return null
+  const [open, setOpen] = useState<{ year: number; id: string }>()
+  const viewer = open && (
+    <PhotoViewer
+      photos={memories.find((m) => m.year === open.year)?.photos ?? []}
+      id={open.id}
+      onShow={({ id }) => setOpen({ ...open, id })}
+      onClose={() => setOpen(undefined)}
+    />
+  )
+  if (!memories.length) return viewer
   const now = new Date().getFullYear()
-  const shown = memories.find((m) => m.year === open.year)?.photos ?? []
   return (
     <Section title="On this day" className="mb-2">
       <Sideways className="gap-3">
         {memories.map((m) => (
           <button
             key={m.year}
-            onClick={() => {
-              setOpen({ year: m.year, index: 0 })
-              overlay.show()
-            }}
+            onClick={() => setOpen({ year: m.year, id: m.photos[0].id })}
             className="relative h-48 w-40 shrink-0 overflow-hidden rounded-xl text-left max-md:h-40 max-md:w-32"
           >
             {m.photos[0] && <Thumb photo={m.photos[0]} className="size-full object-cover" />}
@@ -288,9 +290,7 @@ function OnThisDay() {
           </button>
         ))}
       </Sideways>
-      {overlay.shown && shown.length > 0 && (
-        <PhotoViewer photos={shown} index={open.index} onIndex={(index) => setOpen({ ...open, index })} onClose={overlay.hide} />
-      )}
+      {viewer}
     </Section>
   )
 }
@@ -299,20 +299,24 @@ function Duplicates() {
   const { data: groups, isLoading } = usePhotoDuplicates(true)
   const remove = useRemove()
   const trash = useTrashPhotos()
-  const overlay = useOverlay()
-  const [open, setOpen] = useState({ group: 0, index: 0 })
-  const viewed = overlay.shown ? groups?.[open.group]?.photos : undefined
+  const [open, setOpen] = useState<string>()
+  const viewer = open && groups && (
+    <PhotoViewer photos={groups.flatMap((g) => g.photos)} id={open} onShow={({ id }) => setOpen(id)} onClose={() => setOpen(undefined)} />
+  )
 
   if (isLoading) return <p className="text-[15px] text-muted-foreground">Comparing your photos…</p>
   if (!groups?.length)
     return (
-      <Teach icon={Copy} title="No duplicates">
-        When you have the same photo twice, or almost the same, they show here side by side so you can keep the best one.
-      </Teach>
+      <>
+        <Teach icon={Copy} title="No duplicates">
+          When you have the same photo twice, or almost the same, they show here side by side so you can keep the best one.
+        </Teach>
+        {viewer}
+      </>
     )
   return (
     <div className="divide-y">
-      {groups.map((g, gi) => (
+      {groups.map((g) => (
         <section key={g.photos[0].id} className="py-6 first:pt-0">
           <SectionTitle
             note={plural(g.photos.length, "photo")}
@@ -333,13 +337,7 @@ function Duplicates() {
             {g.photos.map((p, pi) => (
               <li key={p.id} className="w-48 max-md:w-[calc(50%-0.375rem)]">
                 <div className="aspect-square">
-                  <PhotoTile
-                    photo={p}
-                    onOpen={() => {
-                      setOpen({ group: gi, index: pi })
-                      overlay.show()
-                    }}
-                  />
+                  <PhotoTile photo={p} onOpen={() => setOpen(p.id)} />
                 </div>
                 <div className="mt-1 flex items-center gap-1">
                   <div className="min-w-0 flex-1">
@@ -362,7 +360,7 @@ function Duplicates() {
           </ul>
         </section>
       ))}
-      {viewed && <PhotoViewer photos={viewed} index={open.index} onIndex={(index) => setOpen({ ...open, index })} onClose={overlay.hide} />}
+      {viewer}
     </div>
   )
 }

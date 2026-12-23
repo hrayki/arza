@@ -1,12 +1,14 @@
 import { Link } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight, Download, FolderInput, FolderOpen, Heart, RotateCw, Trash2, X } from "lucide-react"
 import { Dialog } from "radix-ui"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import type { PhotoItem } from "@/api/schema"
+import { focusItself } from "@/components/ui/dialog"
 import { BackToOpener } from "@/components/ui/opener"
 import { contentUrl, downloadUrl, previewUrl, thumbUrl } from "@/features/files/api"
 import { dayInWords, timeOf } from "@/lib/dates"
+import { useLayer } from "@/lib/layers"
 import { useRemove } from "@/lib/remove"
 import { cn } from "@/lib/utils"
 import { usePhotosMeta, useRotatePhoto, useTogglePhotoFavourite } from "./api"
@@ -18,29 +20,34 @@ const action =
 
 export function PhotoViewer({
   photos,
-  index,
-  onIndex,
+  id,
+  onShow,
   onClose,
 }: {
   photos: PhotoItem[]
-  index: number
-  onIndex: (i: number) => void
+  id: string
+  onShow: (photo: PhotoItem) => void
   onClose: () => void
 }) {
-  const {
-    photo: p,
-    favourite,
-    ...acts
-  } = usePhotoActs(photos[index], () => {
-    if (photos.length <= 1) onClose()
-    else if (index === photos.length - 1) onIndex(index - 1)
+  const index = usePlace(photos, id, onShow, onClose)
+  const [gone, setGone] = useState<string>()
+  const moveOn = useEffectEvent(() => {
+    setGone(undefined)
+    const next = photos[index + 1] ?? photos[index - 1]
+    if (next) onShow(next)
+    else onClose()
   })
+  useEffect(() => {
+    if (gone === id) moveOn()
+  }, [gone, id])
+  const { photo: p, favourite, ...acts } = usePhotoActs(photos[index], setGone)
+  useLayer(true, onClose)
   const touch = useRef<{ x: number; y: number } | null>(null)
   const zoom = useZoom(p?.id)
   const album = usePhotosMeta().data?.albums.find((a) => a.id === p?.album_id)?.title
   const go = (by: number) => {
-    const i = index + by
-    if (i >= 0 && i < photos.length) onIndex(i)
+    const next = photos[index + by]
+    if (next) onShow(next)
   }
   useEffect(() => {
     for (const n of [photos[index + 1], photos[index - 1]]) if (n?.kind === "image") new Image().src = previewUrl(n)
@@ -93,10 +100,7 @@ export function PhotoViewer({
             else if (e.key === "ArrowRight") go(1)
             else if (e.key === "f" || e.key === "F") favourite()
           }}
-          onOpenAutoFocus={(e) => {
-            e.preventDefault()
-            if (e.currentTarget instanceof HTMLElement) e.currentTarget.focus()
-          }}
+          onOpenAutoFocus={focusItself}
           onTouchStart={(e) =>
             (touch.current = e.touches.length === 1 && !zoom.zoomed ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null)
           }
@@ -166,6 +170,22 @@ export function PhotoViewer({
   )
 }
 
+function usePlace(photos: PhotoItem[], id: string, onShow: (photo: PhotoItem) => void, onClose: () => void) {
+  const last = useRef<number>(undefined)
+  const found = photos.findIndex((p) => p.id === id)
+  if (found >= 0) last.current = found
+  const place = last.current === undefined ? -1 : Math.min(last.current, photos.length - 1)
+  const settle = useEffectEvent(() => {
+    if (photos[place]) onShow(photos[place])
+    else onClose()
+  })
+  const lost = found < 0
+  useEffect(() => {
+    if (lost) settle()
+  }, [lost])
+  return place
+}
+
 const named = (label: string) => ({ "aria-label": label, title: label })
 
 function Zoomable({ zoom, children }: { zoom: ReturnType<typeof useZoom>; children: ReactNode }) {
@@ -176,7 +196,7 @@ function Zoomable({ zoom, children }: { zoom: ReturnType<typeof useZoom>; childr
   )
 }
 
-function usePhotoActs(kept: PhotoItem | undefined, gone: () => void) {
+function usePhotoActs(kept: PhotoItem | undefined, gone: (id: string) => void) {
   const [changed, setChanged] = useState<Record<string, Partial<PhotoItem>>>({})
   const p = kept && { ...kept, ...changed[kept.id] }
   const change = (id: string, to: Partial<PhotoItem>) => setChanged((was) => ({ ...was, [id]: { ...was[id], ...to } }))
@@ -203,7 +223,7 @@ function usePhotoActs(kept: PhotoItem | undefined, gone: () => void) {
         )
     },
     remove: () => {
-      if (p) void remove({ ...p, type: "file" }, gone)
+      if (p) void remove({ ...p, type: "file" }, () => gone(p.id))
     },
   }
 }

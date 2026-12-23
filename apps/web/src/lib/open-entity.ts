@@ -1,12 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { useNavigate, type NavigateOptions } from "@tanstack/react-router"
+import { useNavigate, useRouter, type NavigateOptions } from "@tanstack/react-router"
 import { format } from "date-fns"
 import { useCallback } from "react"
 import { toast } from "sonner"
 import { entityQuery } from "@/api/hooks"
 import type { Entity } from "@/api/schema"
+import type { CalendarSearch } from "@/features/calendar/asked"
 
-function placeOf(e: Entity): NavigateOptions {
+function placeOf(e: Entity, calendar?: CalendarSearch): NavigateOptions {
   switch (e.type) {
     case "note":
       return { to: "/notes/$noteId", params: { noteId: e.id } }
@@ -33,10 +34,11 @@ function placeOf(e: Entity): NavigateOptions {
       return { to: "/music/$id", params: { id: home || e.id }, search: home ? { track: e.id } : {} }
     }
     case "task":
-      return { to: "/calendar", search: { task: e.id } }
+      return calendar ? { to: ".", search: (s) => ({ ...s, task: e.id }), replace: true } : { to: "/calendar", search: { task: e.id } }
     case "event": {
       const { start_date, start, repeat } = e.properties
       const first = start_date ?? (start && format(new Date(start), "yyyy-MM-dd"))
+      if (calendar && (repeat || calendar.date === first)) return { to: ".", search: (s) => ({ ...s, event: e.id }), replace: true }
       return { to: "/calendar", search: { date: repeat ? undefined : first, event: e.id } }
     }
     case "file":
@@ -48,12 +50,14 @@ function placeOf(e: Entity): NavigateOptions {
 
 export function useOpenEntity() {
   const navigate = useNavigate()
+  const router = useRouter()
   const qc = useQueryClient()
   return useCallback(
     async (target: string | Entity, opts?: { replace?: boolean }) => {
       let place: NavigateOptions | undefined
       try {
-        place = placeOf(typeof target === "string" ? await qc.fetchQuery(entityQuery(target)) : target)
+        const item = typeof target === "string" ? await qc.fetchQuery(entityQuery(target)) : target
+        place = placeOf(item, router.state.matches.find((m) => m.routeId === "/app/calendar")?.search)
       } catch {
         toast.error("That item no longer exists")
         return false
@@ -62,9 +66,9 @@ export function useOpenEntity() {
         toast("This has no page of its own to open")
         return false
       }
-      await navigate({ ...place, replace: opts?.replace })
+      await navigate({ ...place, replace: place.replace || opts?.replace })
       return true
     },
-    [navigate, qc],
+    [navigate, router, qc],
   )
 }

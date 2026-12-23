@@ -4,7 +4,7 @@ import { useEntity, useUpdateEntity } from "@/api/hooks"
 import type { Priority, TaskChange, TaskEntity } from "@/api/schema"
 import { TitleField } from "@/components/saving"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle, focusItself } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SegmentedControl, Select } from "@/components/ui/select"
@@ -31,7 +31,7 @@ export function TaskDialog({ id, onClose }: { id: string; onClose: () => void })
   if (task?.type !== "task") return null
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-lg" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent className="sm:max-w-lg" onOpenAutoFocus={focusItself}>
         <DialogTitle className="sr-only">{task.title || "Task"}</DialogTitle>
         <Task task={task} onClose={onClose} />
       </DialogContent>

@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { ListMusic, SkipForward, X } from "lucide-react"
-import { lazy, Suspense } from "react"
+import { lazy, Suspense, useState } from "react"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { useOverlay } from "@/lib/overlay"
 import { useKey } from "@/lib/use-key"
 import { cn } from "@/lib/utils"
 import { Controls, PlayPause, Seek } from "./controls"
@@ -96,7 +95,7 @@ function WideBar() {
 
 function PhoneBar() {
   const { song, playing, position, duration, place, length, repeats } = usePlayer()
-  const overlay = useOverlay()
+  const [open, setOpen] = useState(false)
   if (!song) return null
   return (
     <section aria-label="Playing" className="relative shrink-0 border-t bg-card print:hidden">
@@ -106,7 +105,7 @@ function PhoneBar() {
       />
       <div className="flex items-center gap-1 py-1.5 pr-1 pl-3">
         <button
-          onClick={overlay.show}
+          onClick={() => setOpen(true)}
           aria-label={`${song.title}: open the player`}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
@@ -128,7 +127,7 @@ function PhoneBar() {
           <SkipForward className="size-5 fill-current" />
         </button>
       </div>
-      <Suspense>{overlay.shown && <NowPlaying onClose={overlay.hide} />}</Suspense>
+      <Suspense>{open && <NowPlaying onClose={() => setOpen(false)} />}</Suspense>
     </section>
   )
 }

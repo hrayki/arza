@@ -38,7 +38,12 @@ export function Row({
       <span className="relative z-10 flex h-6 w-8 shrink-0 items-center">{mark}</span>
       <span className="min-w-0 flex-1">
         {open ? (
-          <Link to="." search={(s) => ({ ...s, ...open })} className="block break-words after:absolute after:inset-0 after:rounded-md">
+          <Link
+            to="."
+            replace
+            search={(s) => ({ ...s, ...open })}
+            className="block break-words after:absolute after:inset-0 after:rounded-md"
+          >
             {title}
           </Link>
         ) : (

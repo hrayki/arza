@@ -4,8 +4,10 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
 import { Button } from "@/components/ui/button"
 import { BackToOpener } from "@/components/ui/opener"
+import { useLayer } from "@/lib/layers"
 
 function AlertDialog({ ...props }: React.ComponentProps<typeof AlertDialogPrimitive.Root>) {
+  useLayer(props.open === true, () => props.onOpenChange?.(false))
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
 }
 

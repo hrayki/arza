@@ -5,7 +5,6 @@ import { SectionTitle } from "@/components/page"
 import { Button } from "@/components/ui/button"
 import { usePlaceInScroller } from "@/components/virtual"
 import { dayAndMonth, dayInWords, daysInWords, monthName, weekdayAndDay } from "@/lib/dates"
-import { useOverlay } from "@/lib/overlay"
 import { useKey } from "@/lib/use-key"
 import { useIsMobile } from "@/lib/use-mobile"
 import { cn, counted, plural } from "@/lib/utils"
@@ -87,7 +86,6 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
   const { data: months, isLoading } = usePhotoMonths(view)
   const { box, scroller, above, width } = usePlaceInScroller()
   const seen = useWindow(scroller, above)
-  const overlay = useOverlay()
   const [open, setOpen] = useState<{ id: string; month: string }>()
   const { chosen, ...select } = useSelection()
   const [asked, setAsked] = useState<string[]>([])
@@ -115,8 +113,7 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
   const shown = lines.slice(from, to + 1)
 
   const order = useMemo(() => timeline.months.map((m) => m.month), [timeline])
-  const opened = overlay.shown ? open : undefined
-  const at = opened ? order.indexOf(opened.month) : -1
+  const at = open ? monthAt(order, open.month) : -1
   const wanted = isSparse(months)
     ? months.map((m) => m.month).join()
     : [...new Set([...shown.map((l) => l.month), ...(at >= 0 ? order.slice(Math.max(0, at - 1), at + 2) : [])])].sort().join()
@@ -130,16 +127,12 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
     const photos = together ? together.photos : loaded
     return at < 0 ? noPhotos : order.slice(Math.max(0, at - 1), at + 2).flatMap((m) => photos.get(m) ?? [])
   }, [order, at, loaded, together])
-  const index = opened ? around.findIndex((p) => p.id === opened.id) : -1
 
   useKey((e) => {
     if (e.key === "Escape" && chosen) select.stop()
   })
 
-  const show = (photo: PhotoItem, month: string) => {
-    setOpen({ id: photo.id, month })
-    overlay.show()
-  }
+  const show = (photo: PhotoItem, month: string) => setOpen({ id: photo.id, month })
   const seenLast = useEffectEvent((id: string) => {
     const row = lines.find((l) => l.is === "row" && l.cells.some((c) => c.photo.id === id))
     if (!row || !scroller) return
@@ -147,12 +140,17 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
     if (top < scroller.scrollTop || top + row.height > scroller.scrollTop + scroller.clientHeight)
       scroller.scrollTop = top - scroller.clientHeight / 3
   })
-  const last = open?.id
+  const last = useRef<string>(undefined)
   useEffect(() => {
-    if (!overlay.shown && last) seenLast(last)
-  }, [overlay.shown, last])
+    if (!open && last.current) seenLast(last.current)
+    last.current = open?.id
+  }, [open])
+  const none = months?.length === 0
+  useEffect(() => {
+    if (none) setOpen(undefined)
+  }, [none])
 
-  if (months?.length === 0) return <>{empty}</>
+  if (none) return <>{empty}</>
   const waits = isLoading || (isSparse(months) && !together)
   const draw = (line: Line) => {
     switch (line.is) {
@@ -216,20 +214,26 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
           ))}
       </div>
       {chosen && <Chosen photos={[...chosen.values()]} album={view.album_id} loose={view.loose} onDone={select.stop} />}
-      {opened && index >= 0 && (
+      {open && (
         <PhotoViewer
           photos={around}
-          index={index}
-          onIndex={(i) => {
-            const photo = around[i]
+          id={open.id}
+          onShow={(photo) => {
             const month = order.find((m) => photosOf(m).includes(photo))
-            if (month) setOpen({ id: photo.id, month })
+            if (month) show(photo, month)
           }}
-          onClose={overlay.hide}
+          onClose={() => setOpen(undefined)}
         />
       )}
     </div>
   )
+}
+
+function monthAt(newestFirst: string[], month: string) {
+  const at = newestFirst.indexOf(month)
+  if (at >= 0) return at
+  const after = newestFirst.findIndex((m) => m < month)
+  return after < 0 ? newestFirst.length - 1 : after
 }
 
 const few = 80

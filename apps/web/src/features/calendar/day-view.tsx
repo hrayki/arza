@@ -1,7 +1,7 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { lazy, Suspense } from "react"
 import { useDay } from "@/api/hooks"
-import type { Day, Entity } from "@/api/schema"
+import type { Entity } from "@/api/schema"
 import { Section } from "@/components/page"
 import { useActedSchedule } from "@/features/home/acting"
 import { linesOf } from "@/features/home/day"
@@ -20,7 +20,7 @@ const PhotoViewer = lazy(() => import("@/features/photos/viewer").then((m) => ({
 
 const said = (day: string) => dayName(day).replace(/^(To|Yes)/, (start) => start.toLowerCase())
 
-export function DayView({ day }: { day: string }) {
+export function DayView({ day, photo, onPhoto }: { day: string; photo?: string; onPhoto: (id?: string) => void }) {
   const { data } = useDay(day)
   const today = useToday()
   const now = useMinute()
@@ -29,6 +29,11 @@ export function DayView({ day }: { day: string }) {
   const lines = linesOf(schedule, data.time_zone, day, now)
   const beside = data.photos.length + data.notes.length + data.finished.length > 0
   const past = day < today
+  const viewer = photo && (
+    <Suspense>
+      <PhotoViewer photos={data.photos} id={photo} onShow={({ id }) => onPhoto(id)} onClose={() => onPhoto()} />
+    </Suspense>
+  )
   const plan = (
     <div>
       {lines.length > 0 ? (
@@ -59,13 +64,24 @@ export function DayView({ day }: { day: string }) {
       )}
     </div>
   )
-  if (!beside) return <div className="max-w-2xl">{plan}</div>
+  if (!beside)
+    return (
+      <div className="max-w-2xl">
+        {plan}
+        {viewer}
+      </div>
+    )
   return (
     <div className="@container">
+      {viewer}
       <div className="grid gap-x-14 gap-y-8 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         {plan}
         <div>
-          {data.photos.length > 0 && <Photos photos={data.photos} />}
+          {data.photos.length > 0 && (
+            <Section title="Photos" note={data.photos.length > 1 ? data.photos.length : undefined}>
+              <PhotoStrip photos={data.photos} onOpen={(p) => onPhoto(p.id)} />
+            </Section>
+          )}
           {data.finished.length > 0 && <Finished items={data.finished} />}
           {data.notes.length > 0 && (
             <Section title="Notes begun">
@@ -75,23 +91,6 @@ export function DayView({ day }: { day: string }) {
         </div>
       </div>
     </div>
-  )
-}
-
-function Photos({ photos }: { photos: Day["photos"] }) {
-  const { photo } = useSearch({ from: "/app/calendar" })
-  const navigate = useNavigate({ from: "/calendar" })
-  const at = photos.findIndex((p) => p.id === photo)
-  const show = (id?: string) => void navigate({ search: (s) => ({ ...s, photo: id }), replace: !!photo })
-  return (
-    <Section title="Photos" note={photos.length > 1 ? photos.length : undefined}>
-      <PhotoStrip photos={photos} onOpen={(p) => show(p.id)} />
-      {at >= 0 && (
-        <Suspense>
-          <PhotoViewer photos={photos} index={at} onIndex={(i) => show(photos[i].id)} onClose={() => show()} />
-        </Suspense>
-      )}
-    </Section>
   )
 }
 

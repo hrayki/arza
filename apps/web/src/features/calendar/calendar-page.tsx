@@ -1,7 +1,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { addDays, addMonths, endOfWeek, format, parseISO, startOfWeek } from "date-fns"
 import { CalendarDays, CircleCheck } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { useCalendar } from "@/api/hooks"
 import { find } from "@/components/finding"
 import { Page, PageHeader, PageTools, Stepper } from "@/components/page"
@@ -14,6 +14,7 @@ import { oneOf, stored } from "@/lib/stored"
 import { useToday } from "@/lib/today"
 import { useKey } from "@/lib/use-key"
 import { useIsMobile } from "@/lib/use-mobile"
+import { useAsked } from "./asked"
 import { DayView } from "./day-view"
 import { EventDialog, targetOf, type EventTarget } from "./event-dialog"
 import { eventsIn, tasksIn, WEEK_STARTS_ON, weeksOf } from "./events"
@@ -80,14 +81,13 @@ export function CalendarPage() {
     if (e.key === "t") toToday()
   })
 
-  useEffect(() => {
-    if (search.event) setTarget({ kind: "edit", id: search.event })
-  }, [search.event])
-  useUnfinishedOffers(target !== null || search.event !== undefined, (key, unfinished) => setTarget(targetOf(key, unfinished)))
+  const asked = useAsked(search)
+  const event: EventTarget | null = asked.event ? { kind: "edit", id: asked.event } : target
+  useUnfinishedOffers(event !== null || search.event !== undefined, (key, unfinished) => setTarget(targetOf(key, unfinished)))
 
   const closeEvent = () => {
     setTarget(null)
-    if (search.event) void navigate({ search: (s) => ({ ...s, event: undefined }), replace: true })
+    asked.close()
   }
   const create = (at: Date, start?: Date) => setTarget({ kind: "new", day: at, start })
 
@@ -125,7 +125,7 @@ export function CalendarPage() {
             <TasksView show={search.show} onShow={(show) => void navigate({ search: { view: "tasks", show } })} />
           ) : (
             <Swiped onStep={step}>
-              <DayView key={day} day={day} />
+              <DayView key={day} day={day} photo={asked.photo} onPhoto={(photo) => asked.open({ photo })} />
             </Swiped>
           )}
         </Page>
@@ -139,18 +139,12 @@ export function CalendarPage() {
             onStep={step}
             onPick={(date) => void navigate({ search: { view, date }, replace: true })}
             onCreate={create}
-            onOpen={(id, task) => (task ? void navigate({ search: (s) => ({ ...s, task: id }) }) : setTarget({ kind: "edit", id }))}
+            onOpen={(id, task) => asked.open(task ? { task: id } : { event: id })}
           />
         </div>
       )}
-      {search.task && (
-        <TaskDialog
-          key={search.task}
-          id={search.task}
-          onClose={() => void navigate({ search: (s) => ({ ...s, task: undefined }), replace: true })}
-        />
-      )}
-      <EventDialog target={target} onClose={closeEvent} />
+      {asked.task && <TaskDialog key={asked.task} id={asked.task} onClose={asked.close} />}
+      <EventDialog target={event} onClose={closeEvent} />
     </>
   )
 }

@@ -1,4 +1,4 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router"
+import { Link, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { format, getYear, parseISO } from "date-fns"
 import { CalendarDays, FileText, ListTodo } from "lucide-react"
@@ -8,6 +8,7 @@ import type { ArticleEntity, FileEntity, NoteEntity, PhotoItem, UpNextItem } fro
 import { listed, Masthead, Page, Section } from "@/components/page"
 import { Sideways } from "@/components/sideways"
 import { Button } from "@/components/ui/button"
+import { useAsked } from "@/features/calendar/asked"
 import { ZoneNotice } from "@/features/calendar/zone-notice"
 import { kindColor, KindIcon } from "@/features/files/kind-icon"
 import { useTitleActs } from "@/features/library/acts"
@@ -15,7 +16,6 @@ import { coverOf } from "@/features/library/api"
 import { Poster, Progress } from "@/features/library/bits"
 import { MarkButton, useTold } from "@/features/library/up-next"
 import { Thumb } from "@/features/photos/thumb"
-import { useCameFrom } from "@/lib/back"
 import { moment, momentInWords, yearsAgo } from "@/lib/dates"
 import { useKeptScroll } from "@/lib/kept-scroll"
 import { useSteady } from "@/lib/steady"
@@ -282,6 +282,7 @@ function OnThisDaySection({ photos, year }: { photos: PhotoItem[]; year: number 
                 <Link
                   key={p.id}
                   to="/"
+                  replace
                   search={{ photo: p.id }}
                   aria-label={p.title}
                   className="block h-36 overflow-hidden rounded-[3px] max-md:h-28"
@@ -299,26 +300,12 @@ function OnThisDaySection({ photos, year }: { photos: PhotoItem[]; year: number 
 }
 
 function Opened({ photos }: { photos: PhotoItem[] }) {
-  const { task, event, photo } = useSearch({ from: "/app/" })
-  const navigate = useNavigate({ from: "/" })
-  const from = useCameFrom()
-  const close = () => {
-    if (from && new URL(from.href, window.location.origin).pathname === "/") from.go()
-    else void navigate({ search: {}, replace: true })
-  }
-  const at = photos.findIndex((p) => p.id === photo)
+  const { task, event, photo, open, close } = useAsked(useSearch({ from: "/app/" }))
   return (
     <Suspense>
       {task && <TaskDialog key={task} id={task} onClose={close} />}
       {event && <EventDialog target={{ kind: "edit", id: event }} onClose={close} />}
-      {at >= 0 && (
-        <PhotoViewer
-          photos={photos}
-          index={at}
-          onIndex={(i) => void navigate({ search: { photo: photos[i].id }, replace: true })}
-          onClose={close}
-        />
-      )}
+      {photo && <PhotoViewer photos={photos} id={photo} onShow={({ id }) => open({ photo: id })} onClose={close} />}
     </Suspense>
   )
 }

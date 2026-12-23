@@ -10,12 +10,14 @@ import {
 } from "@tanstack/react-router"
 import { ApiError } from "@/api/client"
 import { meQuery } from "@/api/hooks"
+import type { CalendarSearch } from "@/features/calendar/asked"
 import { AppShell } from "@/components/app-shell"
 import { NotFound, RouteError } from "@/components/route-error"
 import { LoginPage } from "@/features/auth/login-page"
 import { goOn } from "@/features/auth/use-auth-config"
 import { preloadEditor } from "@/features/editor/lazy-editor"
 import { HomePage } from "@/features/home/home-page"
+import { layeredHistory } from "@/lib/layers"
 import { forgetSession, signedInAs } from "@/lib/session"
 import type { PhotosView } from "@/features/photos/photos-page"
 import { isSetting, type SettingId } from "@/features/settings/rows"
@@ -110,15 +112,6 @@ const noteRoute = createRoute({
   }, "NotePage"),
   validateSearch: (s: Record<string, unknown>): { focus?: "title" } => (s.focus === "title" ? { focus: "title" } : {}),
 })
-
-export type CalendarSearch = {
-  view?: "month" | "week" | "day" | "tasks"
-  date?: string
-  show?: "done"
-  event?: string
-  task?: string
-  photo?: string
-}
 
 const calendarRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -304,6 +297,7 @@ const routeTree = rootRoute.addChildren([
 export function makeRouter(queryClient: QueryClient) {
   return createRouter({
     routeTree,
+    history: layeredHistory(),
     context: { queryClient },
     defaultPreload: "intent",
     defaultErrorComponent: RouteError,

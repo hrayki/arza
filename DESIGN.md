@@ -16,8 +16,9 @@ ink, the two typefaces, the fresco's colours) is in `apps/web/src/index.css`.
 - **Nothing cut.** A count, a date and a time are never shortened to "…". Chips stay on one line and fade at the edge
   where more follow (`Sideways`). A serif name on one line keeps room for its g and y.
 - **Nothing moves that you didn't move.** What loads has its size from the start, and what you ticked stays in its row.
-- **Back undoes the last step.** The back button closes a viewer, a sheet and the player before it leaves the page
-  (`useOverlay`), and a page comes back at the place it was left at.
+- **Back undoes the last step.** The back button closes a dialog, a viewer, a sheet or the player before it leaves the
+  page. Opening one adds a step to the history and closing it takes the step back; the shared pieces do that
+  themselves (`lib/layers.ts`). A page comes back at the place it was left at.
 
 ## The frame
 
