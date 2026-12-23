@@ -217,6 +217,7 @@ fun TitleScreen(
 @Composable
 private fun LookForEpisodes(title: TitleEntity) {
     val app = LocalContext.current.arza
+    val scope = rememberCoroutineScope()
     var looking by remember { mutableStateOf(false) }
     if (looking) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -224,7 +225,6 @@ private fun LookForEpisodes(title: TitleEntity) {
         }
         return
     }
-    val scope = rememberCoroutineScope()
     BarIcon(Lucide.RefreshCw, "Look for new episodes") {
         looking = true
         scope.launch {

@@ -120,9 +120,17 @@ fun AlbumSheet(photos: List<PhotoItem>, onClose: () -> Unit, onPut: (PhotoItem) 
     val root = now.value?.rootId.orEmpty()
     val here = photos.map { it.albumId ?: root }.toSet().singleOrNull()
 
-    fun choose(folder: String, name: String) {
+    fun move(folder: String, name: String) {
         app.scope.launch { if (app.moveToAlbum(photos, folder, name, root, onPut)) onMoved() }
+    }
+
+    fun hide() {
         scope.launch { state.hide() }.invokeOnCompletion { onClose() }
+    }
+
+    fun choose(folder: String, name: String) {
+        move(folder, name)
+        hide()
     }
     BottomSheet(onClose, state) {
         LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
@@ -150,11 +158,11 @@ fun AlbumSheet(photos: List<PhotoItem>, onClose: () -> Unit, onPut: (PhotoItem) 
             }
         }
     }
-    if (naming) NewAlbumDialog({ naming = false }) { choose(it.id, it.title) }
+    if (naming) NewAlbumDialog({ naming = false }, then = { move(it.id, it.title) }) { hide() }
 }
 
 @Composable
-fun NewAlbumDialog(onClose: () -> Unit, inside: String? = null, onMade: (Entity) -> Unit) {
+fun NewAlbumDialog(onClose: () -> Unit, inside: String? = null, then: (Entity) -> Unit = {}, onMade: (Entity) -> Unit) {
     val app = LocalContext.current.arza
     val now by rememberAnswer(app.questions.albums).now.collectAsState()
     MakeDialog(
@@ -165,7 +173,7 @@ fun NewAlbumDialog(onClose: () -> Unit, inside: String? = null, onMade: (Entity)
         { name ->
             val root =
                 now.value?.rootId ?: attempt { app.api.listPhotos(limit = 1).rootId }.onFailure { app.notify(it.userMessage()) }.getOrNull()
-            root?.let { app.editing.create(NewFileFolder(title = name, parentId = inside ?: it)) }
+            root?.let { app.editing.create(NewFileFolder(title = name, parentId = inside ?: it))?.also(then) }
         },
         onMade,
     )

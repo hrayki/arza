@@ -103,9 +103,9 @@ class Arranging(private val app: ArzaApp, private val id: String) {
 }
 
 @Composable
-fun NewPlaylistDialog(onClose: () -> Unit, onMade: (Entity) -> Unit) {
+fun NewPlaylistDialog(onClose: () -> Unit, then: (Entity) -> Unit = {}, onMade: (Entity) -> Unit) {
     val app = LocalContext.current.arza
-    MakeDialog("New playlist", "", "Create", onClose, { app.editing.create(NewPlaylist(title = it)) }, onMade)
+    MakeDialog("New playlist", "", "Create", onClose, { app.editing.create(NewPlaylist(title = it))?.also(then) }, onMade)
 }
 
 @Composable
@@ -145,9 +145,5 @@ fun PlaylistsSheet(song: String, onClose: () -> Unit, onOpen: (String) -> Unit) 
             }
         }
     }
-    if (naming && track != null)
-        NewPlaylistDialog({ naming = false }) { made ->
-            app.addTo(made.id, made.title, track, onOpen)
-            onClose()
-        }
+    if (naming && track != null) NewPlaylistDialog({ naming = false }, then = { app.addTo(it.id, it.title, track, onOpen) }) { onClose() }
 }

@@ -365,13 +365,12 @@ private fun VolumeNumber(label: String, place: String, name: String, onLabel: (S
     val ink = MaterialTheme.colorScheme.onBackground
     val style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "lnum, tnum")
     var typed by rememberSaveable(label) { mutableStateOf(label) }
-    val save by rememberUpdatedState(onLabel)
-    val was by rememberUpdatedState(label)
 
     fun commit() {
-        if (typed.trim() != was.trim()) save(typed.trim())
+        if (typed.trim() != label.trim()) onLabel(typed.trim())
     }
-    DisposableEffect(Unit) { onDispose(::commit) }
+    val leave by rememberUpdatedState { commit() }
+    DisposableEffect(Unit) { onDispose { leave() } }
     BasicTextField(
         value = typed,
         onValueChange = { typed = it },
