@@ -3,6 +3,9 @@ package app.arza.ui
 interface Offered {
     val key: String
     val label: String
+
+    val words: String
+        get() = ""
 }
 
 data class Offers<R : Offered>(
@@ -23,7 +26,7 @@ fun <R : Offered> arrange(typed: String, dated: Boolean, offers: Offers<R>): Lis
     val asked = plain(typed)
     val words = asked.split(Regex("""\s+"""))
     fun begins(row: R) = plain(row.label).startsWith(asked) || (asked.length > 1 && plain(row.label).startsWith("new $asked"))
-    fun holds(row: R) = !begins(row) && words.all { it in plain(row.label) }
+    fun holds(row: R) = !begins(row) && words.all { it in plain("${row.label} ${row.words}") }
     val goTo = Group("Go to", offers.pages.filter(::begins))
     val act = Group("Actions", offers.commands.filter(::begins))
     val library = Group("In your library", offers.found)

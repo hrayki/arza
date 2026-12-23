@@ -76,7 +76,7 @@ fun LazyListScope.welcome(
                 onSheet(Sheet.LookUp(TitleKind.Movie))
             }
             Way(Lucide.CloudUpload, colors.sap, "Turn on camera backup", "Every photo and video you take goes to your server.") {
-                onGo(Screen.Backup)
+                onGo(settingAt(SettingRow.Backup))
             }
         }
     }

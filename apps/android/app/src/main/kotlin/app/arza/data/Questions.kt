@@ -2,6 +2,7 @@ package app.arza.data
 
 import app.arza.music.MusicStore
 import app.arza.music.Track
+import app.arza.ui.ActivityShown
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.async
@@ -356,16 +357,24 @@ class Questions(private val api: Api, private val store: MusicStore) {
     fun editions(book: String) =
         Question<List<BookEdition>>("editions $book", { it.anything }) { api.listBookEditions(book).distinctBy { it.id } }
 
-    fun activity(deleted: Boolean) =
-        Pages(if (deleted) "deleted" else "activity", { it.type != LiveTopic.MusicListen }, CHANGES, id = Activity::id) { limit, offset ->
+    fun activity(shown: ActivityShown) =
+        Pages("activity ${shown.name}", { it.type != LiveTopic.MusicListen }, CHANGES, id = Activity::id) { limit, offset ->
             val most = minOf(limit, MOST_CHANGES)
-            val got = api.listActivity(action = Action.Deleted.takeIf { deleted }, limit = most, offset = offset)
+            val got =
+                api.listActivity(
+                    action = Action.Deleted.takeIf { shown == ActivityShown.Deleted },
+                    by = ActorKind.Client.takeIf { shown == ActivityShown.ByAi },
+                    limit = most,
+                    offset = offset,
+                )
             Paged(got, offset + got.size + if (got.size < most) 0 else 1)
         }
 
     val notifications = Question<List<Notification>>("notifications", about(LiveTopic.Notification)) { api.listNotifications() }
 
     val settings = Question("settings", about(LiveTopic.Settings), Keep(Settings.serializer())) { api.getSettings() }
+
+    val update = Question("update", about(LiveTopic.Settings), Keep(UpdateInfo.serializer())) { api.checkUpdate() }
 
     val sessions = Question<List<SessionInfo>>("sessions", about(LiveTopic.Settings)) { api.listSessions() }
 }

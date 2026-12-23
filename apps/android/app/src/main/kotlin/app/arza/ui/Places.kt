@@ -44,9 +44,8 @@ enum class Place(val label: String, val icon: ImageVector, val screen: Screen) {
     Books("Books", Lucide.BookOpen, Screen.Media(TitleKind.Book)),
     Games("Games", Lucide.Gamepad2, Screen.Media(TitleKind.Game)),
     Podcasts("Podcasts", Lucide.Mic, Screen.Media(TitleKind.Podcast)),
-    Activity("Recent activity", Lucide.History, Screen.Activity),
-    Settings("Settings", Lucide.Settings, Screen.Settings),
-    Backup("Camera backup", Lucide.CloudUpload, Screen.Backup),
+    Activity("Recent activity", Lucide.History, Screen.Activity()),
+    Settings("Settings", Lucide.Settings, Screen.Settings()),
 }
 
 val barPlaces = listOf(Place.Home, Place.Notes, Place.Photos, Place.Media, Place.Music)
@@ -75,8 +74,7 @@ private fun colorOf(place: Place): Color {
         Place.Articles -> colors.slate
         Place.Music -> colors.verdigris
         Place.Files -> colors.ochre
-        Place.Photos,
-        Place.Backup -> colors.sap
+        Place.Photos -> colors.sap
         Place.Activity,
         Place.Settings -> colors.mutedText
         else -> colors.indigo

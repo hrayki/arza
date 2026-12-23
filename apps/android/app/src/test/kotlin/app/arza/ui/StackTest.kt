@@ -21,4 +21,12 @@ class StackTest {
         val found = Stack().with(Screen.Files("trips"))
         assertEquals(listOf(Screen.Files("holidays"), Screen.Home), found.outOf(Screen.Files("holidays")).back())
     }
+
+    @Test
+    fun aSettingFoundFromSettingsTakesItsPlace() {
+        val asked = Screen.Settings(SettingRow.Backup, asked = 1)
+        assertEquals(listOf(asked, Screen.Home), Stack().with(Screen.Settings()).with(asked).back())
+        val inside = Screen.Files("trips")
+        assertEquals(listOf(inside, Screen.Files(), Screen.Home), Stack().with(Screen.Files()).with(inside).back())
+    }
 }

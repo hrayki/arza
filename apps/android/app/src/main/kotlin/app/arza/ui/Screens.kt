@@ -21,15 +21,15 @@ sealed interface Screen {
 
     @Serializable data class Files(val folder: String? = null) : Screen
 
-    @Serializable data class Photos(val album: String? = null, val albums: Boolean = false) : Screen
+    @Serializable
+    data class Photos(val album: String? = null, val albums: Boolean = false, val favourites: Boolean = false, val loose: Boolean = false) :
+        Screen
 
     @Serializable data class Search(val forTask: Boolean = false) : Screen
 
-    @Serializable data object Activity : Screen
+    @Serializable data class Activity(val shown: ActivityShown = ActivityShown.Everything) : Screen
 
-    @Serializable data object Settings : Screen
-
-    @Serializable data object Backup : Screen
+    @Serializable data class Settings(val at: SettingRow? = null, val asked: Long = 0) : Screen
 
     @Serializable data class Note(val id: String, val isNew: Boolean = false) : Screen
 
@@ -53,6 +53,8 @@ val Screen.page: Place?
             is Screen.Music -> Place.Music
             is Screen.Files -> Place.Files
             is Screen.Photos -> Place.Photos
+            is Screen.Activity -> Place.Activity
+            is Screen.Settings -> Place.Settings
             else -> null
         }
 
@@ -85,11 +87,19 @@ enum class MusicShown(val label: String) {
     Stats("Stats"),
 }
 
+fun settingAt(row: SettingRow) = Screen.Settings(row, System.nanoTime())
+
+enum class ActivityShown(val label: String) {
+    Everything("Everything"),
+    ByAi("By an AI"),
+    Deleted("Deleted"),
+}
+
 private fun Screen.key(at: Int): String =
     when {
         this is Screen.Calendar && opened -> "$at day"
         this is Screen.Files && folder != null -> "$at $this"
-        this is Screen.Photos && album != null -> "$at $this"
+        this is Screen.Photos && (album != null || loose) -> "$at $this"
         this is Screen.Notes && folder != null -> "$at $this"
         else -> page?.name ?: "$at $this"
     }
@@ -105,7 +115,12 @@ data class Stack(val screens: List<Screen> = listOf(Screen.Home)) {
     val keys: List<String>
         get() = screens.mapIndexed { i, screen -> screen.key(i) }
 
-    fun with(screen: Screen) = if (screen == top) this else Stack(screens + screen)
+    fun with(screen: Screen) =
+        when {
+            screen == top -> this
+            screen.key(screens.size) == keys.last() -> turnedTo(screen)
+            else -> Stack(screens + screen)
+        }
 
     fun turnedTo(screen: Screen) = Stack(screens.dropLast(1) + screen)
 

@@ -71,6 +71,7 @@ private class Offer(
     val understood: NewTask? = null,
     val hint: String = "",
     val stays: Boolean = false,
+    override val words: String = "",
     val run: () -> Unit,
 ) : Offered
 
@@ -102,6 +103,7 @@ fun SearchScreen(
     onGo: (Place) -> Unit,
     onOpen: (Entity) -> Unit,
     onSheet: (Sheet) -> Unit,
+    onShow: (Screen) -> Unit,
 ) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
@@ -182,6 +184,11 @@ fun SearchScreen(
             ),
         )
 
+    val settings =
+        SettingRow.entries.map { row ->
+            Offer("setting ${row.name}", row.label, row.part.icon, hint = "Settings", words = row.words, run = { onShow(settingAt(row)) })
+        }
+
     fun offers(): List<Group<Offer>> {
         if (typed.isEmpty()) {
             if (taskOnly) return emptyList()
@@ -209,8 +216,8 @@ fun SearchScreen(
             typed,
             readsMore(task),
             Offers(
-                pages = Place.entries.map { place -> Offer(place.name, place.label, place.icon, run = { onGo(place) }) },
-                commands = makes + others,
+                pages = Place.entries.map { place -> Offer("page ${place.name}", place.label, place.icon, run = { onGo(place) }) },
+                commands = makes + others + settings,
                 found = found.map { offerOf(it, link) },
                 article =
                     if (link == null || isSaved) null

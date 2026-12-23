@@ -174,7 +174,8 @@ private fun BackupStrip(onOpenBackup: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("Camera backup", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    if (backup.on) backupLine(backup) else "Send every photo and video you take to your server",
+                    if (backup.on) backupTrouble(backup) ?: "Everything is backed up"
+                    else "Send every photo and video you take to your server",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (backup.on && backup.failed.isNotEmpty()) colors.rubric else colors.mutedText,
                     maxLines = 2,

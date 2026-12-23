@@ -234,7 +234,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 .onSuccess(::open)
                 .onFailure {
                     if (it is ApiException && it.code == 404) app.notify("That item no longer exists")
-                    else app.failed("It couldn't be opened: ${it.userMessage()}") { openId(id) }
+                    else app.notify("It couldn't be opened: ${it.userMessage()}", "Try again") { openId(id) }
                 }
         }
     }
@@ -379,7 +379,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onGo = { turn(stack.turnedTo(it)) },
                     onAlbum = { show(Screen.Photos(it)) },
                     onUp = { leave(screen, Screen.Photos(albums = true)) },
-                    onOpenBackup = { show(Screen.Backup) },
+                    onOpenBackup = { show(settingAt(SettingRow.Backup)) },
                     onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
                 )
             is Screen.Search ->
@@ -391,10 +391,16 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onGo = ::go,
                     onOpen = ::open,
                     onSheet = { sheet = it },
+                    onShow = ::show,
                 )
-            Screen.Activity -> ActivityScreen(today, onBack = { leave(screen) }, onOpenId = ::openId)
-            Screen.Settings -> SettingsScreen(onBack = { leave(screen) }, onOpen = ::show)
-            Screen.Backup -> BackupScreen(onBack = { leave(screen) })
+            is Screen.Activity ->
+                ActivityScreen(
+                    screen.shown,
+                    onTurn = { turn(stack.turnedTo(Screen.Activity(it))) },
+                    onOpenId = ::openId,
+                    onShow = ::show,
+                )
+            is Screen.Settings -> SettingsScreen(screen) { show(Screen.Activity(ActivityShown.ByAi)) }
             is Screen.Note ->
                 NoteScreen(
                     screen.id,

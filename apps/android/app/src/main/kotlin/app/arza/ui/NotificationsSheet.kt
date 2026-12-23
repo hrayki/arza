@@ -113,7 +113,7 @@ private fun ReminderRow(one: Notification, onOpen: () -> Unit) {
 }
 
 @Composable
-fun NotificationsOff() {
+private fun NotificationsOff() {
     val context = LocalContext.current
     var off by remember { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {

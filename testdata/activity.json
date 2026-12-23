@@ -1,0 +1,84 @@
+[
+  { "says": "Added", "of": { "action": "created", "changes": { "type": "note" } } },
+  { "says": "Uploaded", "of": { "action": "created", "changes": { "type": "file" } } },
+  { "says": "Put on Slow evenings", "of": { "action": "linked", "changes": { "type": "playlist", "relation": "in_playlist", "target_title": "Slow evenings" } } },
+  { "says": "Linked to Kitchen, receipt", "of": { "action": "linked", "changes": { "type": "note", "target_title": "Kitchen", "label": "receipt" } } },
+  { "says": "Named", "of": { "action": "updated", "changes": { "type": "note" }, "changed": [{ "what": "title", "to": "Plans" }] } },
+  {
+    "says": "Renamed from “Plan” · Wrote 1,204 words",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "note" },
+      "changed": [
+        { "what": "title", "from": "Plan", "to": "Plans" },
+        { "what": "words", "from": "6", "to": "1210" }
+      ]
+    }
+  },
+  {
+    "says": "Took out 1 word (an undo)",
+    "of": { "action": "updated", "changes": { "type": "note", "undo": true }, "changed": [{ "what": "words", "from": "9", "to": "8" }] }
+  },
+  {
+    "says": "Marked “Want to read” · Page 40 → 71",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "book" },
+      "changed": [
+        { "what": "status", "from": "done", "to": "want" },
+        { "what": "current_page", "from": "40", "to": "71" }
+      ]
+    }
+  },
+  { "says": "Status cleared", "of": { "action": "updated", "changes": { "type": "movie" }, "changed": [{ "what": "status", "from": "done" }] } },
+  {
+    "says": "Moved to 4 June 2025",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "event" },
+      "changed": [
+        { "what": "start_date", "from": "2025-06-03", "to": "2025-06-04" },
+        { "what": "end_date", "from": "2025-06-03", "to": "2025-06-04" }
+      ]
+    }
+  },
+  {
+    "says": "Planned for 4 June 2025 · Repeats every week",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "task" },
+      "changed": [
+        { "what": "due_date", "to": "2025-06-04" },
+        { "what": "repeat", "to": "weekly" }
+      ]
+    }
+  },
+  { "says": "Turned 90° left", "of": { "action": "updated", "changes": { "type": "file" }, "changed": [{ "what": "turned", "to": "-90" }] } },
+  {
+    "says": "New version, 2 KB → 1.5 MB",
+    "of": { "action": "updated", "changes": { "type": "file" }, "changed": [{ "what": "content", "from": "2048", "to": "1572864" }] }
+  },
+  {
+    "says": "Track number: 3 → 4 · Genre: Jazz · Label taken away",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "track" },
+      "changed": [
+        { "what": "track_number", "from": "3", "to": "4" },
+        { "what": "genre", "to": "Jazz" },
+        { "what": "label", "from": "ECM" }
+      ]
+    }
+  },
+  {
+    "says": "Time zone: none → Europe/Berlin · Updates by an AI: on",
+    "of": {
+      "action": "updated",
+      "changes": { "type": "settings" },
+      "changed": [
+        { "what": "time_zone", "to": "Europe/Berlin" },
+        { "what": "allow_ai_updates", "from": "false", "to": "true" }
+      ]
+    }
+  }
+]
