@@ -1,14 +1,10 @@
 package app.arza.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,14 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import java.util.Locale
-import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 @Composable
@@ -55,67 +47,6 @@ fun OnOff(on: Boolean, onChange: ((Boolean) -> Unit)?) {
                 uncheckedBorderColor = colors.mutedText,
             ),
     )
-}
-
-@Composable
-fun ArzaCard(
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(14.dp),
-    containerColor: Color = LocalArzaColors.current.card,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = LocalArzaColors.current
-    val shape = CardShape
-    Column(
-        modifier =
-            modifier
-                .clip(shape)
-                .background(containerColor)
-                .border(1.dp, colors.border, shape)
-                .let { if (onClick != null) it.clickable(onClick = onClick) else it }
-                .padding(padding),
-        content = content,
-    )
-}
-
-@Composable
-fun ArtworkBox(
-    imageUrl: String?,
-    title: String,
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 3.dp,
-    seed: String = title,
-) {
-    val colors = LocalArzaColors.current
-    val pigments =
-        listOf(colors.rubric, colors.azurite, colors.ochre, colors.earth, colors.indigo, colors.madder, colors.verdigris, colors.tyrian)
-    val accent = pigments[abs(seed.hashCode()) % pigments.size]
-    val shape = RoundedCornerShape(cornerRadius)
-    Box(
-        modifier =
-            modifier.clip(shape).background(accent.copy(alpha = if (colors.isDark) 0.24f else 0.14f)).border(1.dp, colors.border, shape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val initials =
-            title
-                .trim()
-                .split(Regex("""\s+"""))
-                .filter { it.isNotBlank() }
-                .take(2)
-                .mapNotNull { it.firstOrNull()?.uppercaseChar() }
-                .joinToString("")
-                .ifBlank { "A" }
-        Text(initials, style = MaterialTheme.typography.titleLarge, color = accent)
-        if (!imageUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
-        }
-    }
 }
 
 fun formatDuration(seconds: Double): String {

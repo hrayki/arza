@@ -86,6 +86,9 @@ object Lucide {
     val ChevronRight: ImageVector
         get() = icon("ChevronRight", "m9 18 6-6-6-6")
 
+    val ChevronsUpDown: ImageVector
+        get() = icon("ChevronsUpDown", "m7 15 5 5 5-5", "m7 9 5-5 5 5")
+
     val CircleCheck: ImageVector
         get() = icon("CircleCheck", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", "m16 9-5.5 5.5L8 12")
 

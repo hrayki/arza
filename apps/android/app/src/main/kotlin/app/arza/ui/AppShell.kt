@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -59,16 +58,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.arza.arza
-import app.arza.backup.Backup
 import app.arza.data.Activity
 import app.arza.data.ApiException
 import app.arza.data.Entity
 import app.arza.data.EntityType
-import app.arza.data.PhotoItem
 import app.arza.data.ReadNotificationsRequest
 import app.arza.data.SharedContent
 import app.arza.data.TitleKind
@@ -87,11 +85,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.json.Json
-
-@Serializable private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
 
 private const val MOST_KEPT = 150
 private const val SETTLED = 1_200L
@@ -132,11 +127,12 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     var stack by rememberSaveable(stateSaver = stateSaver(Stack.serializer())) { mutableStateOf(Stack()) }
     var sheet by rememberSaveable(stateSaver = stateSaver(Sheet.serializer().nullable)) { mutableStateOf(null) }
     var viewer by
-        rememberSaveable(stateSaver = stateSaver(ViewerState.serializer().nullable) { it == null || it.photos.size <= MOST_KEPT }) {
+        rememberSaveable(stateSaver = stateSaver(Viewing.serializer().nullable) { it !is Viewing.Some || it.photos.size <= MOST_KEPT }) {
             mutableStateOf(null)
         }
     val states = rememberSaveableStateHolder()
     val acts = remember { PageActs() }
+    val lastSeen = remember { LastSeen() }
     var motion by remember { mutableStateOf(Motion.Switch) }
     val snackbar = remember { SnackbarHostState() }
     val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -273,6 +269,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     LaunchedEffect(Unit) {
         delay(SETTLED)
         app.pages.warm()
+        app.recallPhotos()
     }
 
     LaunchedEffect(Unit) {
@@ -303,7 +300,6 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             throw e
         }
     }
-    BackHandler(enabled = viewer != null) { viewer = null }
 
     val ways =
         waysToAdd(
@@ -322,7 +318,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onGo = ::show,
                     onOpen = ::open,
                     onSheet = { sheet = it },
-                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
+                    onPhotos = { photos, at -> viewer = Viewing.Some(photos, photos[at].id) },
                     onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
                     onWriteNote = { adding.note() },
                     onUpload = ::askFiles,
@@ -335,7 +331,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onShow = ::show,
                     onOpen = ::open,
                     onSheet = { sheet = it },
-                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
+                    onPhotos = { photos, at -> viewer = Viewing.Some(photos, photos[at].id) },
                     onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
                 )
             is Screen.Notes ->
@@ -374,13 +370,13 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onOpen = ::open,
                 )
             is Screen.Photos ->
-                PhotosTab(
+                PhotosScreen(
                     screen,
-                    onGo = { turn(stack.turnedTo(it)) },
-                    onAlbum = { show(Screen.Photos(it)) },
-                    onUp = { leave(screen, Screen.Photos(albums = true)) },
-                    onOpenBackup = { show(settingAt(SettingRow.Backup)) },
-                    onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
+                    onTurn = { turn(stack.turnedTo(it)) },
+                    onShow = ::show,
+                    onUp = { leave(screen, if (it != null) Screen.Photos(it) else Screen.Photos(albums = true)) },
+                    onView = { viewer = it },
+                    onGo = ::go,
                 )
             is Screen.Search ->
                 SearchScreen(
@@ -461,9 +457,15 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         if (stack == was) toTop.tryEmit(Unit)
     }
 
-    CompositionLocalProvider(LocalToTop provides toTop, LocalPageActs provides acts) {
+    CompositionLocalProvider(
+        LocalToTop provides toTop,
+        LocalPageActs provides acts,
+        LocalLastSeen provides lastSeen,
+        LocalNoticeUp provides (snackbar.currentSnackbarData != null),
+    ) {
         Box(Modifier.fillMaxSize()) {
             rememberTransition(seek, label = "screen").AnimatedContent(
+                modifier = if (viewer == null) Modifier else Modifier.clearAndSetSemantics {},
                 contentKey = { it.key },
                 transitionSpec = { motion.transform() },
             ) { now ->
@@ -526,18 +528,22 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             }
 
             viewer?.let { shown ->
-                PhotoViewerOverlay(
-                    photos = shown.photos,
-                    startIndex = shown.startIndex,
-                    onDismiss = { viewer = null },
-                    onUpdated = { updated ->
-                        viewer = viewer?.let { v -> v.copy(photos = v.photos.map { if (it.id == updated.id) updated else it }) }
-                    },
-                    onDeleted = { id ->
-                        val left = viewer?.photos.orEmpty().filterNot { it.id == id }
-                        viewer = if (left.isEmpty()) null else ViewerState(left, shown.startIndex.coerceAtMost(left.lastIndex))
-                    },
-                )
+                key(shown is Viewing.All) {
+                    PhotoViewer(
+                        shown,
+                        onNow = { now -> if (viewer != null) viewer = now },
+                        onOpen = {
+                            viewer = null
+                            show(Screen.File(it))
+                        },
+                    ) { last ->
+                        viewer = null
+                        if (shown is Viewing.All) {
+                            lastSeen.among = shown.view
+                            lastSeen.photo = last
+                        }
+                    }
+                }
                 Notices(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
             }
         }

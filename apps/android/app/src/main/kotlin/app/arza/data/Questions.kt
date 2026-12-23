@@ -1,5 +1,7 @@
 package app.arza.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.arza.music.MusicStore
 import app.arza.music.Track
 import app.arza.ui.ActivityShown
@@ -18,8 +20,6 @@ const val MOST_FOUND = 100
 private const val NOTES = 60
 private const val CHANGES = 50
 private const val MOST_CHANGES = 200
-private const val PHOTOS = 90
-private const val MOST_PHOTOS = 500
 private const val SONGS = 500
 private const val LONG = 60 * 60_000L
 
@@ -36,10 +36,16 @@ enum class TaskGroup(val asked: TaskWhen? = null) {
     Done,
 }
 
-data class PhotoView(val album: String? = null, val favourites: Boolean = false, val year: Int? = null) {
+@Serializable
+data class PhotoView(val album: String? = null, val favourites: Boolean = false, val loose: Boolean = false) {
     val all: Boolean
         get() = this == PhotoView()
+
+    val name: String
+        get() = album ?: if (favourites) "favourites" else if (loose) "loose" else "all"
 }
+
+private fun Boolean.orNull() = takeIf { it }
 
 private fun topicsOf(kind: TitleKind) =
     listOfNotNull(kind.asA<LiveTopic>(), LiveTopic.Episode.takeIf { kind == TitleKind.Show || kind == TitleKind.Podcast })
@@ -199,31 +205,30 @@ class Questions(private val api: Api, private val store: MusicStore) {
 
     val upNext = Question("up-next", about(*titleTopics), Keep(ListSerializer(UpNextItem.serializer()))) { api.listUpNext() }
 
-    fun photos(view: PhotoView) =
-        Question(
-            "photos ${view.album} ${view.favourites} ${view.year}".takeUnless { view.all } ?: "photos",
-            about(LiveTopic.File, LiveTopic.FileFolder),
-            if (view.all) Keep(PhotosPage.serializer()) { it.copy(photos = it.photos.take(PHOTOS), nextCursor = null) } else null,
-        ) { shown ->
-            val wanted = shown?.photos?.size ?: 0
-            val first = photosAfter(view, null, wanted.coerceIn(PHOTOS, MOST_PHOTOS))
-            val all = first.photos.toMutableList()
-            var next = first.nextCursor
-            while (next != null && all.size < wanted) {
-                val page = photosAfter(view, next, (wanted - all.size).coerceIn(PHOTOS, MOST_PHOTOS))
-                all += page.photos
-                next = page.nextCursor
-            }
-            first.copy(photos = all.distinctBy { it.id }, nextCursor = next)
+    private val aboutPhotos = about(LiveTopic.File, LiveTopic.FileFolder, LiveTopic.Settings)
+
+    val albums =
+        Question("albums", about(LiveTopic.File, LiveTopic.FileFolder), Keep(PhotosPage.serializer())) { api.listPhotos(limit = 1) }
+
+    val loosePhotos =
+        Question("loose photos", about(LiveTopic.File, LiveTopic.FileFolder), Keep(PhotosPage.serializer())) {
+            api.listPhotos(loose = true, limit = 1)
         }
 
-    suspend fun morePhotos(view: PhotoView, answer: Answer<PhotosPage>) = answer.more { shown ->
-        val page = photosAfter(view, shown.nextCursor ?: return@more shown, PHOTOS)
-        shown.copy(photos = (shown.photos + page.photos).distinctBy { it.id }, nextCursor = page.nextCursor)
-    }
+    fun photoMonths(view: PhotoView) =
+        Question("months ${view.name}", aboutPhotos, Keep(ListSerializer(PhotoMonth.serializer()))) {
+            api.listPhotoMonths(albumId = view.album, loose = view.loose.orNull(), favourite = view.favourites.orNull())
+        }
 
-    private suspend fun photosAfter(view: PhotoView, cursor: String?, limit: Int) =
-        api.listPhotos(albumId = view.album, favourite = true.takeIf { view.favourites }, year = view.year, cursor = cursor, limit = limit)
+    fun photosOf(view: PhotoView, month: String, keeps: Boolean = false) =
+        Question<List<PhotoItem>>(
+            "month $month ${view.name}",
+            aboutPhotos,
+            Keep(ListSerializer(PhotoItem.serializer())).takeIf { keeps },
+        ) {
+            api.listPhotosOfMonth(month, albumId = view.album, loose = view.loose.orNull(), favourite = view.favourites.orNull())
+                .distinctBy { it.id }
+        }
 
     val onThisDay =
         Question(
