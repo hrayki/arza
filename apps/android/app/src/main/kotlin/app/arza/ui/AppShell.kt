@@ -172,6 +172,14 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
 
     fun back() = turn(stack.without(), Motion.Back)
 
+    fun leave(screen: Screen) {
+        if (stack.top == screen) back()
+    }
+
+    fun leave(screen: Screen, to: Screen) {
+        if (stack.top == screen) turn(stack.outOf(to), Motion.Back)
+    }
+
     fun start(screen: Screen) {
         viewer = null
         turn(stack.startingAt(screen))
@@ -335,7 +343,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     screen,
                     onTurn = { turn(stack.turnedTo(it)) },
                     onShow = ::show,
-                    onUp = ::back,
+                    onUp = { leave(screen) },
                     onNewNote = { adding.note(parent = it) },
                 )
             is Screen.Articles ->
@@ -351,7 +359,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             is Screen.MusicItem ->
                 MusicItemScreen(
                     screen,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onShow = ::show,
                     onSheet = { sheet = it },
@@ -362,7 +370,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 FilesScreen(
                     screen.folder,
                     onFolder = { show(Screen.Files(it)) },
-                    onUp = { turn(stack.outOf(Screen.Files(it)), Motion.Back) },
+                    onUp = { leave(screen, Screen.Files(it)) },
                     onOpen = ::open,
                 )
             is Screen.Photos ->
@@ -370,7 +378,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     screen,
                     onGo = { turn(stack.turnedTo(it)) },
                     onAlbum = { show(Screen.Photos(it)) },
-                    onUp = { turn(stack.outOf(Screen.Photos(albums = true)), Motion.Back) },
+                    onUp = { leave(screen, Screen.Photos(albums = true)) },
                     onOpenBackup = { show(Screen.Backup) },
                     onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
                 )
@@ -379,19 +387,19 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     forTask = screen.forTask,
                     adding = adding,
                     ways = ways,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onGo = ::go,
                     onOpen = ::open,
                     onSheet = { sheet = it },
                 )
-            Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
-            Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
-            Screen.Backup -> BackupScreen(onBack = ::back)
+            Screen.Activity -> ActivityScreen(today, onBack = { leave(screen) }, onOpenId = ::openId)
+            Screen.Settings -> SettingsScreen(onBack = { leave(screen) }, onOpen = ::show)
+            Screen.Backup -> BackupScreen(onBack = { leave(screen) })
             is Screen.Note ->
                 NoteScreen(
                     screen.id,
                     screen.isNew,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onOpenId = ::openId,
                     onOpenFolder = { show(Screen.Notes(folder = it)) },
@@ -401,7 +409,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 ArticleScreen(
                     screen.id,
                     screen.quote,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onOpenId = ::openId,
                     onNext = { turn(stack.turnedTo(Screen.Read(it)), Motion.Forward) },
@@ -411,7 +419,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 TitleScreen(
                     screen.id,
                     today,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onOpen = ::open,
                     onOpenId = ::openId,
@@ -420,7 +428,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             is Screen.File ->
                 FileScreen(
                     screen.id,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onOpen = ::open,
                     onOpenId = ::openId,
@@ -429,7 +437,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             is Screen.Series ->
                 SeriesScreen(
                     screen.id,
-                    onBack = ::back,
+                    onBack = { leave(screen) },
                     onSearch = { show(Screen.Search()) },
                     onOpen = ::open,
                     onOpenId = ::openId,
