@@ -322,10 +322,10 @@ func TestEditBodyTrashBacklinksUpNextAndMusicStats(t *testing.T) {
 		Properties: map[string]any{"artist": artist.ID.String(), "duration": 151.0},
 	}
 	insert(t, svc, track)
-	if err := svc.RecordListen(ctx, track.ID, 151); err != nil {
+	if err := svc.RecordListen(ctx, service.Listen{TrackID: track.ID, Seconds: 151}); err != nil {
 		t.Fatalf("record listen 1: %v", err)
 	}
-	if err := svc.RecordListen(ctx, track.ID, 151); err != nil {
+	if err := svc.RecordListen(ctx, service.Listen{TrackID: track.ID, Seconds: 151}); err != nil {
 		t.Fatalf("record listen 2: %v", err)
 	}
 	stats, err := svc.MusicStats(ctx, 30)

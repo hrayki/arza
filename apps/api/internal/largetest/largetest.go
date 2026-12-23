@@ -346,7 +346,8 @@ func (f *filler) music(size Size) error {
 		}
 	}
 	for range size.Listens {
-		if err := f.tx.InsertListen(f.ctx, tracks[int(float64(len(tracks))*f.pick.Float64()*f.pick.Float64())], 200); err != nil {
+		song := tracks[int(float64(len(tracks))*f.pick.Float64()*f.pick.Float64())]
+		if _, err := f.tx.InsertListen(f.ctx, store.Listen{ID: domain.NewID(), TrackID: song, PlayedAt: time.Now(), Seconds: 200}); err != nil {
 			return err
 		}
 	}

@@ -1892,6 +1892,10 @@ data class RecentListen(
 data class RecordListenRequest(
     @SerialName("track_id") val trackId: String,
     @SerialName("duration_s") val durationS: Double? = null,
+    /** Chosen by the client, so that sending the same play again changes nothing. */
+    val id: String? = null,
+    /** When it was played, for a play that is sent later. Defaults to now, and a time in the future counts as now. */
+    @SerialName("played_at") val playedAt: String? = null,
 )
 
 @Serializable

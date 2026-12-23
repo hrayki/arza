@@ -48,24 +48,36 @@ type MusicStatsSummary struct {
 	Recent       []RecentListen     `json:"recent"`
 }
 
-func (s *Service) RecordListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
+type Listen = store.Listen
+
+func (s *Service) RecordListen(ctx context.Context, l Listen) error {
+	if l.ID == uuid.Nil {
+		l.ID = domain.NewID()
+	}
+	if now := time.Now(); l.PlayedAt.IsZero() || l.PlayedAt.After(now) {
+		l.PlayedAt = now
+	}
+	var added bool
 	err := s.library.Change(ctx, func(tx *store.Tx) error {
-		e, err := tx.GetEntity(ctx, trackID, false)
+		e, err := tx.GetEntity(ctx, l.TrackID, false)
 		if err != nil {
 			return err
 		}
 		if e.Type != domain.TypeTrack {
 			return domain.Invalid("track_id", "not a track")
 		}
-		if durationS <= 0 {
-			durationS = domain.Read[domain.TrackProperties](e.Properties).Duration
+		if l.Seconds <= 0 {
+			l.Seconds = domain.Read[domain.TrackProperties](e.Properties).Duration
 		}
-		return tx.InsertListen(ctx, trackID, durationS)
+		added, err = tx.InsertListen(ctx, l)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	s.announce(live.Listens, trackID, nil, live.Created)
+	if added {
+		s.announce(live.Listens, l.TrackID, nil, live.Created)
+	}
 	return nil
 }
 

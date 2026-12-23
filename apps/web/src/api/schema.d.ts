@@ -2949,6 +2949,13 @@ export interface components {
         RecordListenRequest: {
             /** Format: double */
             duration_s?: number;
+            /** @description Chosen by the client, so that sending the same play again changes nothing. */
+            id?: string;
+            /**
+             * Format: date-time
+             * @description When it was played, for a play that is sent later. Defaults to now, and a time in the future counts as now.
+             */
+            played_at?: string;
             track_id: string;
         };
         RefreshPodcastResponse: {

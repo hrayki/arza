@@ -207,7 +207,7 @@ func TestSongsAreSortedAsAPersonExpects(t *testing.T) {
 		t.Errorf("by title: %q", got)
 	}
 	for _, title := range []string{"Top", "Rose", "Top"} {
-		l.ok(l.RecordListen(owner, uuid.MustParse(l.one(`SELECT id FROM entities WHERE type = 'track' AND title = '`+title+`'`)), 10))
+		l.ok(l.RecordListen(owner, Listen{TrackID: uuid.MustParse(l.one(`SELECT id FROM entities WHERE type = 'track' AND title = '` + title + `'`)), Seconds: 10}))
 	}
 	if got, _ := read(SongsQuery{Sort: domain.SongsByPlays, Limit: 3}); !slices.Equal(got, []string{"Top", "Rose", "In another folder"}) {
 		t.Errorf("by plays: %q", got)

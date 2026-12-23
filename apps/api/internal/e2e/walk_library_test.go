@@ -365,7 +365,7 @@ func (b *builder) music() {
 	crateMix := b.name("crate_mix", b.item("playlist", "Crate mix", nil, nil))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, crateMix, []uuid.UUID{sealedSong, encore, flip, rag, lockedSong, stage}))
 	for _, id := range []uuid.UUID{stage, rag, rag, flip, sealedSong} {
-		b.ok(b.svc.RecordListen(b.owner, id, 100))
+		b.ok(b.svc.RecordListen(b.owner, service.Listen{TrackID: id, Seconds: 100}))
 	}
 
 	mix := b.name("mix", b.item("playlist", "Mix", nil, nil))
@@ -375,7 +375,7 @@ func (b *builder) music() {
 	quiet := b.hide("quiet_mix", b.lock(b.item("playlist", "Zanzibar mix", nil, nil)))
 	b.ok(b.svc.SetPlaylistTracks(b.owner, quiet, []uuid.UUID{weight, song}))
 	for _, id := range append([]uuid.UUID{weight, fever, taped}, slices.Repeat([]uuid.UUID{song}, 25)...) {
-		b.ok(b.svc.RecordListen(b.owner, id, 100))
+		b.ok(b.svc.RecordListen(b.owner, service.Listen{TrackID: id, Seconds: 100}))
 	}
 	run(b.t, b.svc, `UPDATE entities SET metadata = json_set(metadata, '$.poster', json(?)) WHERE id = ?`, `{"s":"`+b.lib.cover+`","l":"`+b.lib.cover+`"}`, record.String())
 }

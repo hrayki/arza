@@ -25,17 +25,18 @@ type RecentListenRow struct {
 	PlayedAt time.Time
 }
 
-func (q *Tx) InsertListen(ctx context.Context, trackID uuid.UUID, durationS float64) error {
-	if err := q.reach(ctx, trackID); err != nil {
-		return err
+func (q *Tx) InsertListen(ctx context.Context, l Listen) (added bool, err error) {
+	if err := q.reach(ctx, l.TrackID); err != nil {
+		return false, err
 	}
-	if durationS < 0 {
-		durationS = 0
+	done, err := q.db.ExecContext(ctx,
+		`INSERT INTO music_listens (id, track_id, played_at, duration_s) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+		l.ID.String(), l.TrackID.String(), domain.Timestamp(l.PlayedAt), max(l.Seconds, 0))
+	if err != nil {
+		return false, err
 	}
-	_, err := q.db.ExecContext(ctx,
-		`INSERT INTO music_listens (id, track_id, played_at, duration_s) VALUES (?, ?, ?, ?)`,
-		domain.NewID().String(), trackID.String(), domain.Timestamp(time.Now()), durationS)
-	return err
+	n, err := done.RowsAffected()
+	return n > 0, err
 }
 
 func (q *Queries) MusicListenCounts(ctx context.Context, since time.Time) ([]TrackListenCount, error) {

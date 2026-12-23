@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/uuid"
 
 	"github.com/hrayki/arza/apps/api/internal/domain"
 	"github.com/hrayki/arza/apps/api/internal/service"
@@ -66,15 +68,23 @@ func (s *Server) registerMusic() {
 	huma.Register(s.api, op("recordListen", "POST /api/v1/music/listens", "Record that a track was played"),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				TrackID   string  `json:"track_id"`
-				DurationS float64 `json:"duration_s,omitempty"`
+				ID        string    `json:"id,omitempty" doc:"Chosen by the client, so that sending the same play again changes nothing."`
+				TrackID   string    `json:"track_id"`
+				DurationS float64   `json:"duration_s,omitempty"`
+				PlayedAt  time.Time `json:"played_at,omitzero" doc:"When it was played, for a play that is sent later. Defaults to now, and a time in the future counts as now."`
 			}
 		}) (*nothing, error) {
 			track, err := domain.ParseID("track_id", in.Body.TrackID)
-			if err == nil {
-				err = s.svc.RecordListen(ctx, track, in.Body.DurationS)
+			if err != nil {
+				return nil, s.refuse(ctx, err)
 			}
-			return done(ctx, s, err)
+			var id uuid.UUID
+			if in.Body.ID != "" {
+				if id, err = domain.ParseID("id", in.Body.ID); err != nil {
+					return nil, s.refuse(ctx, err)
+				}
+			}
+			return done(ctx, s, s.svc.RecordListen(ctx, service.Listen{ID: id, TrackID: track, PlayedAt: in.Body.PlayedAt, Seconds: in.Body.DurationS}))
 		})
 
 	huma.Register(s.api, op("getMusicStats", "GET /api/v1/music/stats", "Read what was played lately"),
