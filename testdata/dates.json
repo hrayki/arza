@@ -1,0 +1,73 @@
+{
+  "now": "2026-12-23T16:20:00",
+  "days": [
+    { "of": "2026-12-23", "short": "23 Dec", "full": "23 December", "name": "Today", "words": "Today", "ago": "Today" },
+    { "of": "2026-12-24", "short": "24 Dec", "full": "24 December", "name": "Tomorrow", "words": "Tomorrow", "ago": "Tomorrow" },
+    { "of": "2026-12-22", "short": "22 Dec", "full": "22 December", "name": "Yesterday", "words": "Yesterday", "ago": "Yesterday" },
+    {
+      "of": "2026-12-21",
+      "short": "21 Dec",
+      "full": "21 December",
+      "name": "21 December",
+      "words": "Monday, 21 December",
+      "ago": "2 days ago"
+    },
+    {
+      "of": "2026-12-17",
+      "short": "17 Dec",
+      "full": "17 December",
+      "name": "17 December",
+      "words": "Thursday, 17 December",
+      "ago": "6 days ago"
+    },
+    {
+      "of": "2026-12-16",
+      "short": "16 Dec",
+      "full": "16 December",
+      "name": "16 December",
+      "words": "Wednesday, 16 December",
+      "ago": "16 Dec"
+    },
+    { "of": "2026-12-29", "short": "29 Dec", "full": "29 December", "name": "Tuesday", "words": "Tuesday, 29 December", "ago": "29 Dec" },
+    {
+      "of": "2026-12-30",
+      "short": "30 Dec",
+      "full": "30 December",
+      "name": "30 December",
+      "words": "Wednesday, 30 December",
+      "ago": "30 Dec"
+    },
+    {
+      "of": "2027-01-04",
+      "short": "4 Jan 2027",
+      "full": "4 January 2027",
+      "name": "4 January 2027",
+      "words": "Monday, 4 January 2027",
+      "ago": "Jan 2027"
+    },
+    {
+      "of": "2025-06-04",
+      "short": "4 Jun 2025",
+      "full": "4 June 2025",
+      "name": "4 June 2025",
+      "words": "Wednesday, 4 June 2025",
+      "ago": "Jun 2025"
+    }
+  ],
+  "moments": [
+    { "of": "2026-12-23T07:05:00", "moment": "07:05", "words": "today at 07:05" },
+    { "of": "2026-12-22T23:59:00", "moment": "Yesterday", "words": "yesterday at 23:59" },
+    { "of": "2026-06-04T12:00:00", "moment": "4 Jun", "words": "4 June at 12:00" },
+    { "of": "2025-06-04T12:00:00", "moment": "4 Jun 2025", "words": "4 June 2025 at 12:00" }
+  ],
+  "spans": [
+    { "from": "2026-12-21", "to": "2026-12-27", "says": "21 – 27 December 2026" },
+    { "from": "2026-11-30", "to": "2026-12-06", "says": "30 Nov – 6 Dec 2026" },
+    { "from": "2026-12-28", "to": "2027-01-03", "says": "28 Dec 2026 – 3 Jan 2027" }
+  ],
+  "counts": [
+    { "of": 0, "one": "album", "says": "0 albums" },
+    { "of": 1, "one": "album", "says": "1 album" },
+    { "of": 12345, "one": "photo", "says": "12,345 photos" }
+  ]
+}

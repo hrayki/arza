@@ -1,21 +1,21 @@
 package app.arza.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,14 +23,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.core.content.edit
 import app.arza.arza
 import app.arza.data.BODY
 import app.arza.data.Edit
@@ -41,12 +46,38 @@ import app.arza.data.after
 import app.arza.data.taskChange
 import app.arza.data.with
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+
+private val priorities = listOf(null to "None", Priority.Low to "Low", Priority.Medium to "Medium", Priority.High to "High")
+
+@Composable
+fun SheetTitle(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.headlineSmall,
+) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        value = value,
+        onValueChange = { onChange(it.copy(text = it.text.replace("\n", " "))) },
+        textStyle = style.copy(color = style.color.takeOrElse { ink }),
+        cursorBrush = SolidColor(ink),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        modifier = modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            Box(Modifier.fieldLabel("Title")) {
+                if (value.text.isEmpty()) Text(placeholder, style = style, color = LocalArzaColors.current.mutedText)
+                inner()
+            }
+        },
+    )
+}
 
 @Composable
 fun TaskSheet(id: String, today: LocalDate, onClose: () -> Unit, onOpenId: (String) -> Unit) {
@@ -68,130 +99,125 @@ fun TaskSheet(id: String, today: LocalDate, onClose: () -> Unit, onOpenId: (Stri
         edits.flush()
     }
 
-    val task = now.item as? TaskEntity
     Column(
-        modifier =
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Task", style = MaterialTheme.typography.labelMedium, color = colors.mutedText, modifier = Modifier.weight(1f))
-            SaveIndicator(now.state)
-            if (task != null) {
-                IconButton(onClick = { scope.launch { if (remove(app, task.id, title.text)) onClose() } }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete task", tint = colors.mutedText)
-                }
-            }
-            IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
-        }
+        val task = now.item as? TaskEntity
         if (task == null) {
             NotYet(answer, there, gone = "This task no longer exists.")
             return@Column
         }
-        SaveNotice(edits, onOpenId)
         val p = task.with(now.properties).after(pending).properties
-        val done = p.done
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TaskCheck(done, p.priority, p.repeat != null, task.title) { app.complete(task.copy(properties = p)) }
-            OutlinedTextField(
-                value = title.value,
-                onValueChange = { title.type(it.copy(text = it.text.replace("\n", " ")), required = true) },
-                placeholder = { Text("Untitled task") },
-                textStyle =
-                    MaterialTheme.typography.titleMedium.copy(
-                        textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None
-                    ),
-                modifier = Modifier.weight(1f),
-            )
-        }
+        val shown = task.copy(title = title.text, properties = p)
 
-        FieldLabel("Due")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DateField(
-                label = "Date",
-                value = p.dueDate,
-                placeholder = "No date",
-                onChange = { set(taskChange { dueDate = it }) },
-                onClear = {
-                    set(
-                        taskChange {
-                            dueDate = null
-                            dueTime = null
-                            repeat = null
-                        }
-                    )
-                },
-                modifier = Modifier.weight(1f),
+        fun moveTo(day: LocalDate?) {
+            val back = plannedAs(p)
+            set(
+                taskChange {
+                    dueDate = day?.toString()
+                    if (day == null) {
+                        dueTime = null
+                        repeat = null
+                    }
+                }
             )
-            if (p.dueDate != null) {
-                TimeField(
-                    label = "Remind at",
-                    value = p.dueTime,
-                    placeholder = "No time",
-                    onChange = {
-                        set(
-                            taskChange {
-                                dueTime = it
-                                timeZone = ZoneId.systemDefault().id
-                            }
-                        )
-                    },
-                    onClear = { set(taskChange { dueTime = null }) },
-                    modifier = Modifier.weight(1f),
-                )
+            val to = day?.let { dayName(it, today) } ?: "Someday"
+            val name = "“${title.text.ifBlank { "Untitled" }}”"
+            app.notify("Moved $name to ${if (day != null && to.startsWith("To")) to.lowercase() else to}", "Undo") {
+                app.editing.of(id).run {
+                    edit(Edit(properties = back), hold = true)
+                    flush()
+                }
             }
         }
-        if (p.dueDate == null) {
-            ChoiceRow(
-                options =
-                    listOf(
-                        today.toString() to "Today",
-                        today.plusDays(1).toString() to "Tomorrow",
-                        nextWeek(today).toString() to "Next week",
-                    ),
-                selected = null,
-                onSelect = { set(taskChange { dueDate = it }) },
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TaskCheck(shown) { app.complete(shown) }
+            val style = MaterialTheme.typography.headlineSmall
+            SheetTitle(
+                title.value,
+                { title.type(it, required = true) },
+                "Untitled",
+                Modifier.weight(1f),
+                if (p.done) style.copy(color = colors.mutedText, textDecoration = TextDecoration.LineThrough) else style,
             )
+            SaveIndicator(now.state, quiet = true)
         }
-
-        FieldLabel("Priority")
-        ChoiceRow(
-            options = listOf(null to "None", Priority.Low to "Low", Priority.Medium to "Medium", Priority.High to "High"),
-            selected = p.priority,
-            onSelect = { v -> set(taskChange { priority = v }) },
-        )
-
-        FieldLabel("Repeat")
-        if (p.dueDate == null) {
-            Text("Set a due date first", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-        } else {
-            RepeatEditor(
-                repeat = p.repeat,
-                every = p.repeatEvery ?: 1,
-                until = p.repeatUntil,
-                never = "Never",
-                onRepeat = { v -> set(taskChange { repeat = v }) },
-                onEvery = { n -> set(taskChange { repeatEvery = n }) },
-                onUntil = { v -> set(taskChange { repeatUntil = v }) },
-            )
+        SaveNotice(edits, onOpenId)
+        FormRow("When") {
+            Column {
+                FormFlow {
+                    DateField("Due date", p.dueDate, { dateIn(it)?.let(::moveTo) }, placeholder = "Someday")
+                    if (p.dueDate != null)
+                        TimeField(
+                            "Due time",
+                            p.dueTime,
+                            {
+                                set(
+                                    taskChange {
+                                        dueTime = it
+                                        timeZone = ZoneId.systemDefault().id
+                                    }
+                                )
+                            },
+                            placeholder = "No time",
+                            onClear = {
+                                set(
+                                    taskChange {
+                                        dueTime = null
+                                        timeZone = null
+                                    }
+                                )
+                            },
+                        )
+                }
+                FlowRow(Modifier.offset(x = (-12).dp)) {
+                    listOf("Today" to today, "Tomorrow" to today.plusDays(1), "Next week" to nextWeek(today), "Someday" to null)
+                        .filter { (_, day) -> day?.toString() != p.dueDate }
+                        .forEach { (label, day) -> QuietButton({ moveTo(day) }, color = colors.mutedText) { Text(label) } }
+                }
+            }
         }
-
-        FieldLabel("Notes")
-        OutlinedTextField(
-            value = notes.value,
-            onValueChange = { notes.type(it) },
-            placeholder = { Text("Details, links…") },
+        if (p.dueDate != null)
+            FormRow("Repeat") {
+                RepeatFields(
+                    p.repeat,
+                    p.repeatEvery ?: 1,
+                    p.repeatUntil,
+                    onRepeat = { set(taskChange { repeat = it }) },
+                    onEvery = { set(taskChange { repeatEvery = it }) },
+                    onUntil = { set(taskChange { repeatUntil = it }) },
+                )
+            }
+        FormRow("Priority") { Segments(priorities, p.priority, { set(taskChange { priority = it }) }) }
+        HorizontalDivider(Modifier.padding(top = 4.dp), color = colors.border)
+        Field(
+            notes.value,
+            { notes.type(it) },
+            "Notes",
+            Modifier.fillMaxWidth(),
+            placeholder = "Details, links…",
+            singleLine = false,
             minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
-        val completed =
-            p.completedAt?.let { runCatching { OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()) }.getOrNull() }
-        if (done && completed != null) {
-            Text(
-                "Completed ${completed.format(DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", Locale.ENGLISH))}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.mutedText,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            QuietButton(
+                { scope.launch { if (remove(app, task.id, title.text)) onClose() } },
+                Modifier.offset(x = (-12).dp),
+                color = MaterialTheme.colorScheme.error,
+            ) {
+                Text("Delete")
+            }
+            if (p.done && p.completedAt != null)
+                Text(
+                    "Done ${momentInWords(p.completedAt)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.mutedText,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                )
         }
     }
 }

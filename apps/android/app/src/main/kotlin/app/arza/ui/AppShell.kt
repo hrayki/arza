@@ -6,56 +6,40 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -71,10 +55,10 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -95,8 +79,10 @@ import app.arza.music.NowPlaying
 import app.arza.music.Track
 import app.arza.push.Shade
 import java.io.File
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
@@ -107,6 +93,7 @@ import kotlinx.serialization.json.Json
 @Serializable private data class ViewerState(val photos: List<PhotoItem>, val startIndex: Int)
 
 private const val MOST_KEPT = 150
+private const val SETTLED = 1_200L
 
 private fun <T> stateSaver(serializer: KSerializer<T>, keep: (T) -> Boolean = { true }) =
     Saver<T, String>(
@@ -114,7 +101,20 @@ private fun <T> stateSaver(serializer: KSerializer<T>, keep: (T) -> Boolean = { 
         restore = { saved -> runCatching { Json.decodeFromString(serializer, saved) }.getOrNull() },
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
+private data class Seen(val screen: Screen, val key: String) {
+    constructor(stack: Stack) : this(stack.top, stack.keys.last())
+}
+
+@Composable
+private fun Modifier.aboveNavigationBar(): Modifier {
+    val below = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    return layout { measurable, constraints ->
+        val shown = measurable.measure(constraints)
+        layout(shown.width, if (shown.height == 0) 0 else shown.height + below) { shown.place(0, 0) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShared: () -> Unit) {
     val context = LocalContext.current
@@ -133,6 +133,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             mutableStateOf(null)
         }
     val states = rememberSaveableStateHolder()
+    val acts = remember { PageActs() }
+    var motion by remember { mutableStateOf(Motion.Switch) }
     val snackbar = remember { SnackbarHostState() }
     val toTop = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
 
@@ -157,14 +159,15 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    fun turn(next: Stack) {
+    fun turn(next: Stack, how: Motion = Motion.Switch) {
+        motion = how
         (stack.keys - next.keys.toSet() - Place.entries.map { it.name }.toSet()).forEach(states::removeState)
         stack = next
     }
 
-    fun show(screen: Screen) = turn(stack.with(screen))
+    fun show(screen: Screen) = turn(stack.with(screen), Motion.Forward)
 
-    fun back() = turn(stack.without())
+    fun back() = turn(stack.without(), Motion.Back)
 
     fun start(screen: Screen) {
         viewer = null
@@ -185,8 +188,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.Movie,
             EntityType.Show,
             EntityType.Game,
-            EntityType.Podcast,
-            EntityType.Article -> show(Screen.Title(id))
+            EntityType.Podcast -> show(Screen.Title(id))
+            EntityType.Article -> show(Screen.Read(id))
             EntityType.Episode -> show(Screen.Title(parent ?: id))
             EntityType.Series -> sheet = Sheet.Series(id)
             EntityType.File -> sheet = Sheet.File(id)
@@ -196,7 +199,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.Album -> show(Screen.Music(MusicAt(ALBUMS, open = id)))
             EntityType.Artist -> show(Screen.Music(MusicAt(ARTISTS, open = id)))
             EntityType.Playlist -> show(Screen.Music(MusicAt(PLAYLISTS, open = id)))
-            EntityType.Folder -> show(Screen.Notes(id))
+            EntityType.Folder -> show(Screen.Notes(folder = id))
             EntityType.FileFolder -> show(Screen.Files(id))
             null -> app.notify("Update the app to open this.")
         }
@@ -208,6 +211,14 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         val here = app.editing.unsaved.value.firstOrNull { it.id == id }?.kind
         if (here != null) return open(here, id)
         scope.launch {
+            app.answers
+                .of(app.questions.item(id))
+                .now
+                .first { !it.looking }
+                .value
+                ?.let {
+                    return@launch open(it)
+                }
             attempt { app.api.getItem(id) }
                 .onSuccess(::open)
                 .onFailure {
@@ -232,6 +243,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     LaunchedEffect(asked) {
         if (asked == null) return@LaunchedEffect
         onAsked()
+        sheet = null
+        viewer = null
         asked.notification?.let { id ->
             app.scope.launch {
                 attempt {
@@ -247,6 +260,11 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     }
 
     LaunchedEffect(Unit) {
+        delay(SETTLED)
+        app.pages.warm()
+    }
+
+    LaunchedEffect(Unit) {
         app.music.player.attach()
         if (Build.VERSION.SDK_INT >= 33) {
             val prefs = context.getSharedPreferences("push", Context.MODE_PRIVATE)
@@ -259,145 +277,226 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    BackHandler(enabled = viewer != null || !stack.atHome) { if (viewer != null) viewer = null else back() }
+    val seen = Seen(stack)
+    val seek = remember { SeekableTransitionState(seen) }
+    LaunchedEffect(seen) { seek.animateTo(seen) }
 
-    val screen = stack.top
-    val page = screen.page
+    PredictiveBackHandler(enabled = !stack.atHome) { progress ->
+        val under = Seen(stack.without())
+        try {
+            motion = Motion.Back
+            progress.collect { seek.seekTo(it.progress, under) }
+            back()
+        } catch (e: CancellationException) {
+            scope.launch { seek.animateTo(Seen(stack)) }
+            throw e
+        }
+    }
+    BackHandler(enabled = viewer != null) { viewer = null }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            snackbarHost = { SnackbarHost(snackbar, modifier = Modifier.imePadding()) },
-            topBar = {
-                if (page != null) {
-                    MainBar(
-                        page.label,
-                        unread,
-                        catchingUp,
-                        onPlaces = { sheet = Sheet.Places },
-                        onSearch = { show(Screen.Search) },
-                        onReminders = { sheet = Sheet.Reminders },
-                    )
-                }
-            },
-            bottomBar = {
-                Column(
-                    modifier =
-                        Modifier.background(MaterialTheme.colorScheme.background).let {
-                            if (page != null) it else it.navigationBarsPadding()
-                        }
-                ) {
-                    UnsavedBar(onOpenId = ::openId)
-                    UploadBar(onOpenId = ::openId, onGo = ::go)
-                    if (page != null) {
-                        playing?.let { MiniPlayerBar(now = it, onOpenSheet = { sheet = Sheet.NowPlaying }) }
-                        PlacesBar(page) {
-                            val was = stack
-                            if (it == Place.Media) start(Screen.Media(lastKind(context))) else go(it)
-                            if (it == page) app.answers.refreshShown()
-                            if (stack == was) toTop.tryEmit(Unit)
-                        }
-                    }
-                }
-            },
-        ) { pad ->
-            Box(modifier = Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
-                CompositionLocalProvider(LocalToTop provides toTop) {
-                    states.SaveableStateProvider(stack.keys.last()) {
-                        when (screen) {
-                            Screen.Home ->
-                                HomeScreen(
-                                    onGo = ::show,
-                                    onOpen = ::open,
-                                    onSheet = { sheet = it },
-                                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
-                                    onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
-                                    onWriteNote = { adding.note() },
-                                    onUpload = ::askFiles,
+    val ways =
+        waysToAdd(
+            onNote = { adding.note() },
+            onTask = { show(Screen.Search(forTask = true)) },
+            onSheet = { sheet = it },
+            onPickFiles = ::askFiles,
+            onPickPhotos = ::askPhotos,
+        )
+
+    @Composable
+    fun Shown(screen: Screen) {
+        when (screen) {
+            Screen.Home ->
+                HomeScreen(
+                    onGo = ::show,
+                    onOpen = ::open,
+                    onSheet = { sheet = it },
+                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
+                    onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
+                    onWriteNote = { adding.note() },
+                    onUpload = ::askFiles,
+                )
+            is Screen.Calendar ->
+                CalendarScreen(
+                    screen,
+                    today,
+                    onTurn = { turn(stack.turnedTo(it)) },
+                    onShow = ::show,
+                    onOpen = ::open,
+                    onSheet = { sheet = it },
+                    onPhotos = { photos, at -> viewer = ViewerState(photos, at) },
+                    onAdded = { task, made -> adding.confirm(made, aboutTask(task)) },
+                )
+            is Screen.Notes ->
+                NotesScreen(
+                    screen,
+                    onTurn = { turn(stack.turnedTo(it)) },
+                    onShow = ::show,
+                    onUp = ::back,
+                    onNewNote = { adding.note(parent = it) },
+                )
+            is Screen.Articles ->
+                ArticlesScreen(
+                    screen.shown,
+                    onTurn = { turn(stack.turnedTo(Screen.Articles(it))) },
+                    onRead = { id, quote -> show(Screen.Read(id, quote)) },
+                    onSheet = { sheet = it },
+                )
+            is Screen.Media ->
+                LibraryTab(
+                    screen.kind,
+                    onKind = ::turnToKind,
+                    onOpenTitle = { show(Screen.Title(it)) },
+                    onSheet = { sheet = it },
+                )
+            is Screen.Music -> MusicTab(screen.at, onGo = { turn(stack.turnedTo(Screen.Music(it))) })
+            is Screen.Files ->
+                FilesTab(
+                    screen.folder,
+                    onFolder = { show(Screen.Files(it)) },
+                    onUp = { turn(stack.outOf(Screen.Files(it)), Motion.Back) },
+                    onOpenFile = { sheet = Sheet.File(it) },
+                )
+            is Screen.Photos ->
+                PhotosTab(
+                    screen,
+                    onGo = { turn(stack.turnedTo(it)) },
+                    onAlbum = { show(Screen.Photos(it)) },
+                    onUp = { turn(stack.outOf(Screen.Photos(albums = true)), Motion.Back) },
+                    onOpenBackup = { show(Screen.Backup) },
+                    onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
+                )
+            is Screen.Search ->
+                SearchScreen(
+                    forTask = screen.forTask,
+                    adding = adding,
+                    ways = ways,
+                    onBack = ::back,
+                    onGo = ::go,
+                    onOpen = ::open,
+                    onSheet = { sheet = it },
+                )
+            Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
+            Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
+            Screen.Backup -> BackupScreen(onBack = ::back)
+            is Screen.Note ->
+                NoteScreen(
+                    screen.id,
+                    screen.isNew,
+                    onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onOpenId = ::openId,
+                    onOpenFolder = { show(Screen.Notes(folder = it)) },
+                    onGo = ::go,
+                )
+            is Screen.Read ->
+                ArticleScreen(
+                    screen.id,
+                    screen.quote,
+                    onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onOpenId = ::openId,
+                    onNext = { turn(stack.turnedTo(Screen.Read(it)), Motion.Forward) },
+                    onGo = ::go,
+                )
+            is Screen.Title ->
+                TitleDetailScreen(
+                    screen.id,
+                    today,
+                    onBack = ::back,
+                    onOpenId = ::openId,
+                    onOpenEntity = ::open,
+                )
+        }
+    }
+
+    val wide = isWide()
+
+    fun choose(here: Place?, place: Place) {
+        val was = stack
+        if (place == Place.Media) start(Screen.Media(lastKind(context))) else go(place)
+        if (place == here) app.answers.refreshShown()
+        if (stack == was) toTop.tryEmit(Unit)
+    }
+
+    CompositionLocalProvider(LocalToTop provides toTop, LocalPageActs provides acts) {
+        Box(Modifier.fillMaxSize()) {
+            rememberTransition(seek, label = "screen").AnimatedContent(
+                contentKey = { it.key },
+                transitionSpec = { motion.transform() },
+            ) { now ->
+                val page = now.screen.page
+                val toTheEdge = now.screen is Screen.Note || now.screen is Screen.Read
+                val typing = toTheEdge && WindowInsets.isImeVisible
+                val leaves = motion == Motion.Back && transition.targetState == EnterExitState.PostExit
+                val lifted = if (leaves) Modifier.shadow(12.dp, RoundedCornerShape(24.dp)) else Modifier
+                Row(Modifier.fillMaxSize().then(lifted).background(MaterialTheme.colorScheme.background)) {
+                    if (wide && page != null) PlacesRail(page) { choose(page, it) }
+                    Scaffold(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        contentWindowInsets =
+                            WindowInsets.systemBars.union(WindowInsets.displayCutout).let {
+                                when {
+                                    toTheEdge -> it.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                                    wide && page != null -> it.only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
+                                    else -> it
+                                }
+                            },
+                        snackbarHost = {
+                            val lifted = if (toTheEdge) Modifier.navigationBarsPadding() else Modifier
+                            Notices(snackbar, lifted.imePadding().padding(bottom = if (typing) INSERT_BAR else 0.dp))
+                        },
+                        topBar = {
+                            if (page != null) {
+                                MainBar(
+                                    page.label,
+                                    unread,
+                                    catchingUp,
+                                    beside = wide,
+                                    onPlaces = { sheet = Sheet.Places },
+                                    onAdd = { sheet = Sheet.Add },
+                                    onSearch = { show(Screen.Search()) },
+                                    onReminders = { sheet = Sheet.Reminders },
                                 )
-                            Screen.Calendar -> ScheduleTab(today, onSheet = { sheet = it })
-                            is Screen.Notes ->
-                                NotesTab(
-                                    reveal = screen.folder,
-                                    onRevealed = { turn(stack.turnedTo(Screen.Notes())) },
-                                    onOpenNote = { show(Screen.Note(it)) },
-                                    onNewNote = { adding.note(parent = it) },
-                                )
-                            Screen.Articles ->
-                                LibraryTab(
-                                    TitleKind.Article,
-                                    onKind = {},
-                                    onOpenTitle = { show(Screen.Title(it)) },
-                                    onSheet = { sheet = it },
-                                )
-                            is Screen.Media ->
-                                LibraryTab(
-                                    screen.kind,
-                                    onKind = ::turnToKind,
-                                    onOpenTitle = { show(Screen.Title(it)) },
-                                    onSheet = { sheet = it },
-                                )
-                            is Screen.Music -> MusicTab(screen.at, onGo = { turn(stack.turnedTo(Screen.Music(it))) })
-                            is Screen.Files ->
-                                FilesTab(
-                                    screen.folder,
-                                    onFolder = { show(Screen.Files(it)) },
-                                    onUp = { turn(stack.outOf(Screen.Files(it))) },
-                                    onOpenFile = { sheet = Sheet.File(it) },
-                                )
-                            is Screen.Photos ->
-                                PhotosTab(
-                                    screen,
-                                    onGo = { turn(stack.turnedTo(it)) },
-                                    onAlbum = { show(Screen.Photos(it)) },
-                                    onUp = { turn(stack.outOf(Screen.Photos(albums = true))) },
-                                    onOpenBackup = { show(Screen.Backup) },
-                                    onOpenViewer = { list, index -> viewer = ViewerState(list, index) },
-                                )
-                            Screen.Search ->
-                                SearchScreen(
-                                    adding = adding,
-                                    onBack = ::back,
-                                    onGo = ::go,
-                                    onOpen = ::open,
-                                    onSheet = { sheet = it },
-                                    onPickFiles = ::askFiles,
-                                    onPickPhotos = ::askPhotos,
-                                )
-                            Screen.Activity -> ActivityScreen(today, onBack = ::back, onOpenId = ::openId)
-                            Screen.Settings -> SettingsScreen(onBack = ::back, onOpen = ::show)
-                            Screen.Backup -> BackupScreen(onBack = ::back)
-                            is Screen.Note ->
-                                NoteDetailScreen(screen.id, screen.isNew, onBack = ::back, onOpenId = ::openId, onOpenEntity = ::open)
-                            is Screen.Title ->
-                                TitleDetailScreen(
-                                    screen.id,
-                                    screen.reading,
-                                    today,
-                                    onBack = ::back,
-                                    onOpenId = ::openId,
-                                    onOpenEntity = ::open,
-                                )
+                            }
+                        },
+                        bottomBar = {
+                            Column(
+                                Modifier.background(MaterialTheme.colorScheme.background).let {
+                                    if (page != null && !wide) it else it.aboveNavigationBar()
+                                }
+                            ) {
+                                if (!typing) UnsavedBar(onOpenId = ::openId)
+                                if (!typing) UploadBar(now.screen.written, onOpenId = ::openId, onGo = ::go)
+                                if (page != null) playing?.let { MiniPlayerBar(now = it, onOpenSheet = { sheet = Sheet.NowPlaying }) }
+                                if (page != null && !wide) PlacesBar(page) { choose(page, it) }
+                            }
+                        },
+                    ) { pad ->
+                        Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
+                            states.SaveableStateProvider(now.key) {
+                                CompositionLocalProvider(LocalPageKey provides now.key) { Shown(now.screen) }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        viewer?.let { shown ->
-            PhotoViewerOverlay(
-                photos = shown.photos,
-                startIndex = shown.startIndex,
-                onDismiss = { viewer = null },
-                onUpdated = { updated ->
-                    viewer = viewer?.let { v -> v.copy(photos = v.photos.map { if (it.id == updated.id) updated else it }) }
-                },
-                onDeleted = { id ->
-                    val left = viewer?.photos.orEmpty().filterNot { it.id == id }
-                    viewer = if (left.isEmpty()) null else ViewerState(left, shown.startIndex.coerceAtMost(left.lastIndex))
-                },
-            )
-            SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+            viewer?.let { shown ->
+                PhotoViewerOverlay(
+                    photos = shown.photos,
+                    startIndex = shown.startIndex,
+                    onDismiss = { viewer = null },
+                    onUpdated = { updated ->
+                        viewer = viewer?.let { v -> v.copy(photos = v.photos.map { if (it.id == updated.id) updated else it }) }
+                    },
+                    onDeleted = { id ->
+                        val left = viewer?.photos.orEmpty().filterNot { it.id == id }
+                        viewer = if (left.isEmpty()) null else ViewerState(left, shown.startIndex.coerceAtMost(left.lastIndex))
+                    },
+                )
+                Notices(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+            }
         }
     }
 
@@ -406,7 +505,9 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             Sheets(
                 shown,
                 today,
-                here = page,
+                here = stack.top.page,
+                ownActs = { acts.of(stack.keys.last()) },
+                ways = ways,
                 onGo = ::go,
                 onClose = { if (sheet == shown) sheet = null },
                 onOpen = ::open,
@@ -417,104 +518,5 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
         }
     }
 
-    shared?.let {
-        ModalBottomSheet(
-            onDismissRequest = onShared,
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
-            ShareSheet(it, adding, onDone = onShared)
-        }
-    }
-}
-
-private const val NOTICEABLE = 400L
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MainBar(
-    title: String,
-    unread: Int,
-    catchingUp: Boolean,
-    onPlaces: () -> Unit,
-    onSearch: () -> Unit,
-    onReminders: () -> Unit,
-) {
-    val colors = LocalArzaColors.current
-    Column {
-        TopAppBar(
-            colors =
-                TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            title = {
-                Row(
-                    modifier =
-                        Modifier.clip(RoundedCornerShape(8.dp))
-                            .clickable(onClickLabel = "go to another page", onClick = onPlaces)
-                            .heightIn(min = 48.dp)
-                            .padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Default.ExpandMore, null, tint = colors.mutedText, modifier = Modifier.padding(top = 3.dp).size(20.dp))
-                }
-            },
-            actions = {
-                IconButton(onClick = onSearch) { Icon(Icons.Default.Add, contentDescription = "Add") }
-                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "Search") }
-                IconButton(onClick = onReminders) {
-                    Box {
-                        Icon(Icons.Default.Notifications, contentDescription = if (unread > 0) "Reminders, $unread new" else "Reminders")
-                        if (unread > 0) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(CircleShape).background(colors.rubric))
-                    }
-                }
-            },
-        )
-        Box(Modifier.fillMaxWidth().height(2.dp)) {
-            HorizontalDivider(color = colors.border)
-            if (catchingUp) CatchingUp()
-        }
-    }
-}
-
-@Composable
-private fun CatchingUp() {
-    var late by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(NOTICEABLE)
-        late = true
-    }
-    if (late)
-        LinearProgressIndicator(
-            color = LocalArzaColors.current.mutedText,
-            trackColor = LocalArzaColors.current.border,
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-        )
-}
-
-@Composable
-private fun PlacesBar(here: Place, onGo: (Place) -> Unit) {
-    val colors = LocalArzaColors.current
-    HorizontalDivider(color = colors.border)
-    NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
-        for (place in barPlaces) {
-            NavigationBarItem(
-                selected = place == here,
-                onClick = { onGo(place) },
-                icon = { Icon(place.icon, null) },
-                label = { Text(place.label, maxLines = 1) },
-                colors =
-                    NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.onBackground,
-                        selectedTextColor = MaterialTheme.colorScheme.onBackground,
-                        indicatorColor = colors.surfaceRaised,
-                        unselectedIconColor = colors.mutedText,
-                        unselectedTextColor = colors.mutedText,
-                    ),
-            )
-        }
-    }
+    shared?.let { BottomSheet(onShared) { ShareSheet(it, adding, onDone = onShared) } }
 }

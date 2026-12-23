@@ -4,9 +4,11 @@ import app.arza.data.EntityChange
 import app.arza.data.EventEntity
 import app.arza.data.EventProperties
 import app.arza.data.Repeat
-import app.arza.data.ScheduleItem
-import app.arza.data.TaskEntity
+import app.arza.data.TaskProperties
 import app.arza.data.eventChange
+import app.arza.data.taskChange
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -19,26 +21,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
-private val en = Locale.ENGLISH
 private val rfc3339 = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT)
 
-fun hhmm(t: LocalDateTime): String = t.format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
-
-fun dueLabel(due: String, time: String? = null, today: LocalDate = LocalDate.now()): String {
-    val d = runCatching { LocalDate.parse(due.take(10)) }.getOrNull() ?: return due
-    val diff = ChronoUnit.DAYS.between(today, d)
-    val s =
-        when {
-            diff == 0L -> "Today"
-            diff == 1L -> "Tomorrow"
-            diff == -1L -> "Yesterday"
-            diff < -1 && diff > -7 -> "${-diff} days ago"
-            diff > 1 && diff < 7 -> d.format(DateTimeFormatter.ofPattern("EEEE", en))
-            d.year == today.year -> d.format(DateTimeFormatter.ofPattern("MMM d", en))
-            else -> d.format(DateTimeFormatter.ofPattern("MMM d, yyyy", en))
-        }
-    return if (time != null) "$s $time" else s
-}
+fun dueLabel(due: String, time: String? = null, today: LocalDate = LocalDate.now()): String =
+    listOfNotNull(dateIn(due)?.let { dayName(it, today) } ?: due, time).joinToString(" ")
 
 val Repeat.unit: String
     get() =
@@ -56,113 +42,56 @@ fun repeatLabel(repeat: Repeat?, every: Int?): String =
         else -> "Every $every ${repeat.unit}s"
     }
 
-data class CalEvent(
-    val key: String,
-    val id: String,
-    val recurring: Boolean,
-    val title: String,
-    val allDay: Boolean,
-    val start: LocalDateTime,
-    val end: LocalDateTime,
-    val location: String = "",
-    val task: Boolean = false,
-)
-
-private fun dateOf(day: String?): LocalDate? = day?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-
-private fun localOf(iso: String?, zone: ZoneId): LocalDateTime? = iso?.let {
-    runCatching { OffsetDateTime.parse(it).atZoneSameInstant(zone).toLocalDateTime() }.getOrNull()
+fun plannedAs(p: TaskProperties): JsonObject = taskChange {
+    dueDate = p.dueDate
+    dueTime = p.dueTime
+    timeZone = p.timeZone
+    repeat = p.repeat
+    repeatEvery = p.repeatEvery
+    repeatUntil = p.repeatUntil
 }
 
-fun toCalEvent(e: EventEntity, at: ScheduleItem? = null, zone: ZoneId = ZoneId.systemDefault()): CalEvent? {
-    val p = e.properties
-    val recurring = p.repeat != null
-    val key = if (recurring && at?.date != null) "${e.id}:${at.date}" else e.id
-    val location = p.location.orEmpty()
-    if (p.allDay && p.startDate != null) {
-        val first = dateOf(p.startDate) ?: return null
-        val last = dateOf(p.endDate) ?: first
-        val start = dateOf(at?.date) ?: first
-        val span = ChronoUnit.DAYS.between(first, last).coerceAtLeast(0)
-        return CalEvent(key, e.id, recurring, e.title, true, start.atStartOfDay(), start.plusDays(span + 1).atStartOfDay(), location)
-    }
-    val start = localOf(at?.start ?: p.start, zone) ?: return null
-    val end = localOf(at?.end ?: p.end, zone) ?: start
-    return CalEvent(key, e.id, recurring, e.title, false, start, end, location)
-}
-
-fun taskEvent(t: TaskEntity): CalEvent? {
-    val p = t.properties
-    val due = dateOf(p.dueDate) ?: return null
-    val recurring = p.repeat != null
-    val time = p.dueTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-    return if (time != null) {
-        val s = due.atTime(time)
-        CalEvent("task:${t.id}", t.id, recurring, t.title, false, s, s.plusMinutes(30), task = true)
+fun plannedAs(p: EventProperties): JsonObject = eventChange {
+    allDay = p.allDay
+    if (p.allDay) {
+        startDate = p.startDate
+        endDate = p.endDate
     } else {
-        CalEvent("task:${t.id}", t.id, recurring, t.title, true, due.atStartOfDay(), due.plusDays(1).atStartOfDay(), task = true)
+        start = p.start
+        end = p.end
     }
+    remindMinutesBefore = p.remindMinutesBefore
+    repeat = p.repeat
+    repeatEvery = p.repeatEvery
+    repeatUntil = p.repeatUntil
 }
 
-fun onDay(e: CalEvent, d: LocalDate): Boolean {
-    val dayStart = d.atStartOfDay()
-    val dayEnd = d.plusDays(1).atStartOfDay()
-    if (e.start == e.end) return !e.start.isBefore(dayStart) && e.start.isBefore(dayEnd)
-    return e.start.isBefore(dayEnd) && e.end.isAfter(dayStart)
+private class Times(val allDay: Boolean, val start: LocalDateTime, val end: LocalDateTime)
+
+private fun timesOf(event: EventEntity, zone: ZoneId): Times? {
+    val p = event.properties
+    if (p.allDay) {
+        val first = dateIn(p.startDate) ?: return null
+        val last = dateIn(p.endDate) ?: first
+        return Times(true, first.atStartOfDay(), maxOf(first, last).atStartOfDay())
+    }
+    val start = momentIn(p.start, zone) ?: return null
+    return Times(false, start, momentIn(p.end, zone) ?: start)
 }
 
-val eventOrder =
-    Comparator<CalEvent> { a, b ->
-        if (a.allDay != b.allDay) return@Comparator if (a.allDay) -1 else 1
-        a.start.compareTo(b.start).takeIf { it != 0 } ?: a.title.compareTo(b.title)
+fun EventEntity.on(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): EventEntity {
+    val p = properties
+    if (p.allDay) {
+        val days = dateIn(p.startDate)?.let { ChronoUnit.DAYS.between(it, day) } ?: return this
+        return copy(properties = p.copy(startDate = "$day", endDate = dateIn(p.endDate)?.plusDays(days)?.toString()))
     }
-
-data class AgendaEntry(val at: String, val task: TaskEntity? = null, val event: CalEvent? = null)
-
-fun upcomingGroups(openTasks: List<TaskEntity>, events: List<CalEvent>, today: LocalDate): List<Pair<String, List<AgendaEntry>>> {
-    val todayKey = today.toString()
-    val groups = linkedMapOf<String, MutableList<AgendaEntry>>()
-    for (t in openTasks) {
-        val due = t.properties.dueDate
-        val key = if (due == null) "~" else if (due < todayKey) "!" else due
-        groups.getOrPut(key) { mutableListOf() } += AgendaEntry(t.properties.dueTime?.let { "1$it" } ?: "2", task = t)
-    }
-    for (e in events) {
-        val day = e.start.toLocalDate().toString()
-        val key = if (day < todayKey) todayKey else day
-        groups.getOrPut(key) { mutableListOf() } += AgendaEntry(if (e.allDay || day < todayKey) "0" else "1${hhmm(e.start)}", event = e)
-    }
-    fun rank(k: String) = if (k == "!") "0" else if (k == "~") "2" else "1$k"
-    return groups.entries.sortedBy { rank(it.key) }.map { (k, v) -> k to if (k == "!" || k == "~") v.toList() else v.sortedBy { it.at } }
+    val was = instantIn(p.start) ?: return this
+    val start = day.atTime(was.atZone(zone).toLocalTime()).atZone(zone)
+    val end = instantIn(p.end)?.let { start.plus(Duration.between(was, it)) }
+    return copy(properties = p.copy(start = start.format(rfc3339), end = end?.format(rfc3339)))
 }
 
-fun groupTitle(key: String, today: LocalDate): Pair<String, String> =
-    when (key) {
-        "!" -> "Overdue" to ""
-        "~" -> "No date" to ""
-        else -> {
-            val d = LocalDate.parse(key)
-            val name =
-                when (d) {
-                    today -> "Today"
-                    today.plusDays(1) -> "Tomorrow"
-                    else -> d.format(DateTimeFormatter.ofPattern("EEEE", en))
-                }
-            name to d.format(DateTimeFormatter.ofPattern("d MMM", en))
-        }
-    }
-
-fun eventWhen(e: CalEvent, day: LocalDate): String {
-    val dm = DateTimeFormatter.ofPattern("d MMM", en)
-    val started = e.start.toLocalDate().isBefore(day)
-    val lastDay = (if (e.allDay) e.end.minusDays(1) else e.end).toLocalDate()
-    return when {
-        e.allDay -> if (lastDay.isAfter(day)) "All day, until ${lastDay.format(dm)}" else "All day"
-        started -> "Until ${if (lastDay.isAfter(day)) e.end.format(dm) + ", " else ""}${hhmm(e.end)}"
-        e.end.isAfter(e.start) -> "${hhmm(e.start)} – ${if (lastDay.isAfter(day)) e.end.format(dm) + ", " else ""}${hhmm(e.end)}"
-        else -> hhmm(e.start)
-    }
-}
+private fun instantIn(text: String?): Instant? = text?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
 
 const val USUAL_REMINDER = 30
 const val ON_THE_DAY = 0
@@ -170,7 +99,7 @@ private const val HOUR = 60
 private const val DAY = 24 * HOUR
 
 fun remindLabel(minutes: Int?, allDay: Boolean): String {
-    fun count(n: Int, unit: String) = "$n $unit${if (n == 1) "" else "s"} before"
+    fun count(n: Int, unit: String) = "${plural(n, unit)} before"
     return when {
         minutes == null -> "No reminder"
         allDay && minutes == ON_THE_DAY -> "On the day at 09:00"
@@ -236,7 +165,7 @@ data class EventForm(
         val changed = after.change(zone).filter { (key, value) -> was[key] != value }
         val change =
             EntityChange(
-                title = after.title.trim().takeIf { after.title != title },
+                title = after.title.trim().takeIf { it != title.trim() },
                 body = after.notes.takeIf { it != notes },
                 properties = if (changed.isEmpty()) null else JsonObject(changed),
             )
@@ -245,10 +174,12 @@ data class EventForm(
 
     fun withChanges(before: EventForm, after: EventForm): EventForm {
         fun fields(form: EventForm) = everyField.encodeToJsonElement(serializer(), form) as JsonObject
-        val was = fields(before)
-        val changed = fields(after).filter { (key, value) -> was[key] != value }
+        val (was, now) = fields(before.asKept()) to fields(after.asKept())
+        val changed = fields(after).filterKeys { was[it] != now[it] }
         return everyField.decodeFromJsonElement(serializer(), JsonObject(fields(this) + changed))
     }
+
+    private fun asKept() = copy(title = title.trim(), location = location.trim())
 
     private fun change(zone: ZoneId): JsonObject {
         val now = properties(zone)
@@ -278,25 +209,25 @@ data class EventForm(
             return EventForm(
                 allDay = start == null,
                 startDate = from.toLocalDate().toString(),
-                startTime = hhmm(from),
+                startTime = timeOf(from),
                 endDate = to.toLocalDate().toString(),
-                endTime = hhmm(to),
+                endTime = timeOf(to),
                 remind = if (start == null) ON_THE_DAY else USUAL_REMINDER,
             )
         }
 
         fun from(event: EventEntity, zone: ZoneId = ZoneId.systemDefault()): EventForm {
             val p = event.properties
-            val ev = toCalEvent(event, zone = zone)
+            val ev = timesOf(event, zone)
             val start = ev?.start ?: LocalDateTime.now(zone)
-            val end = if (ev == null) start.plusHours(1) else if (ev.allDay) ev.end.minusDays(1) else ev.end
+            val end = ev?.end ?: start.plusHours(1)
             return EventForm(
                 title = event.title,
                 allDay = ev?.allDay ?: false,
                 startDate = start.toLocalDate().toString(),
-                startTime = if (ev?.allDay == true) "09:00" else hhmm(start),
+                startTime = if (ev?.allDay == true) "09:00" else timeOf(start),
                 endDate = end.toLocalDate().toString(),
-                endTime = if (ev?.allDay == true) "10:00" else hhmm(end),
+                endTime = if (ev?.allDay == true) "10:00" else timeOf(end),
                 location = p.location.orEmpty(),
                 notes = event.body.orEmpty(),
                 repeat = p.repeat,

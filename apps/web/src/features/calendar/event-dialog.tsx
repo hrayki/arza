@@ -131,7 +131,7 @@ function changesTo(before: Form, after: Form) {
   const now: EventChange = { ...cleared, ...toProperties(after) }
   const properties = Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== was[key]))
   return {
-    ...(after.title !== before.title && { title: after.title }),
+    ...(after.title.trim() !== before.title.trim() && { title: after.title.trim() }),
     ...(after.notes !== before.notes && { body: after.notes }),
     ...(Object.keys(properties).length > 0 && { properties }),
   }

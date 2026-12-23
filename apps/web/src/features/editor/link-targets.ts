@@ -1,6 +1,7 @@
 import { syntaxTree } from "@codemirror/language"
 import type { EditorState } from "@codemirror/state"
 import type { SyntaxNode } from "@lezer/common"
+import { aroundOf } from "./around"
 import { linkedItem } from "./linked-items"
 
 const arza = /^arza:([0-9a-fA-F-]{36})$/
@@ -33,7 +34,7 @@ export function linkAt(state: EditorState, pos: number): FoundLink | null {
   return null
 }
 
-export function shownLink(id: string, label: string): HTMLElement {
+export function shownLink(state: EditorState, id: string, label: string): HTMLElement {
   const el = document.createElement("span")
   el.className = "cm-arza-link"
   el.dataset.arzaId = id
@@ -42,7 +43,7 @@ export function shownLink(id: string, label: string): HTMLElement {
   kind.className = "cm-arza-kind"
   name.textContent = label || "Untitled"
   el.append(name, kind)
-  linkedItem(id, (item) => {
+  linkedItem(aroundOf(state).look, id, (item) => {
     if (!item) {
       el.classList.add("cm-arza-gone")
       el.title = "This isn’t here any more · Alt+click to edit"

@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,16 +34,14 @@ import java.time.ZoneId
 
 private fun isVisual(mime: String) = mime.startsWith("image/") || mime.startsWith("video/")
 
-private fun howMany(n: Int, one: String, more: String) = if (n == 1) "1 $one" else "$n $more"
-
 private fun countOf(types: List<String>): String {
     val photos = types.count { it.startsWith("image/") }
     val videos = types.count { it.startsWith("video/") }
     val parts =
         listOf(
-                howMany(photos, "photo", "photos"),
-                howMany(videos, "video", "videos"),
-                howMany(types.size - photos - videos, "file", "files"),
+                plural(photos, "photo"),
+                plural(videos, "video"),
+                plural(types.size - photos - videos, "file"),
             )
             .filterNot { it.startsWith("0 ") }
     return listOf(parts.dropLast(1).joinToString(", "), parts.last()).filter { it.isNotEmpty() }.joinToString(" and ")
@@ -73,7 +68,7 @@ fun ShareSheet(shared: SharedContent, adding: Adding, onDone: () -> Unit) {
                 color = colors.mutedText,
             )
             if (visual.isNotEmpty()) {
-                Button(
+                MainButton(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         send(visual, toPhotos = true)
@@ -88,9 +83,9 @@ fun ShareSheet(shared: SharedContent, adding: Adding, onDone: () -> Unit) {
                 send(shared.files, toPhotos = false)
                 onDone()
             }
-            if (visual.isEmpty()) Button(modifier = Modifier.fillMaxWidth(), onClick = toFiles) { Text("Save to Files") }
+            if (visual.isEmpty()) MainButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) { Text("Save to Files") }
             else
-                OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) {
+                OutlineButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) {
                     Text(if (others.isEmpty()) "Save to Files" else "Save all to Files")
                 }
         }
@@ -105,7 +100,7 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
     var title by rememberSaveable(words.title) { mutableStateOf(words.title) }
     val name = title.trim().ifEmpty { words.title }
     words.url?.let { link ->
-        Button(
+        MainButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 adding.article(link)
@@ -117,7 +112,7 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
         Text(link, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         HorizontalDivider(color = colors.border)
     }
-    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, modifier = Modifier.fillMaxWidth())
+    Field(title, { title = it }, "Title", Modifier.fillMaxWidth())
     if (words.body.isNotEmpty() && words.body != words.url) {
         Text(
             words.body,
@@ -128,7 +123,7 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
         )
     }
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedButton(
+        OutlineButton(
             modifier = Modifier.weight(1f),
             onClick = {
                 adding.add(NewNote(title = name, body = words.body))
@@ -137,7 +132,7 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
         ) {
             Text("Save as note")
         }
-        OutlinedButton(
+        OutlineButton(
             modifier = Modifier.weight(1f),
             onClick = {
                 val today = TaskProperties(dueDate = LocalDate.now().toString(), timeZone = ZoneId.systemDefault().id)

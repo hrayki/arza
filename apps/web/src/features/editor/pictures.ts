@@ -1,7 +1,7 @@
 import { type EditorState, StateEffect, StateField } from "@codemirror/state"
 import { type EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
-import { previewUrl } from "@/features/files/api"
+import { aroundOf } from "./around"
 import { arzaId } from "./link-targets"
 
 export type PictureSource = { src: string; alt: string; id?: string; from?: string }
@@ -27,11 +27,12 @@ export function pictureSource(state: EditorState, node: SyntaxNode): PictureSour
   if (!url) return null
   const href = state.sliceDoc(url.from, url.to).trim()
   const id = arzaId(href)
-  const src = id ? previewUrl({ id }) : /^https:\/\//i.test(href) && URL.canParse(href) ? href : null
+  const { picture, outside } = aroundOf(state)
+  const src = id ? picture(id) : /^https:\/\//i.test(href) && URL.canParse(href) ? outside(href) : null
   const known = state.field(pictures, false)
   if (!src || known?.lost.has(src)) return null
   const alt = state.sliceDoc(node.from + 2, node.getChildren("LinkMark")[1]?.from ?? node.from + 2)
-  return { src, alt, id, from: id || known?.outside ? undefined : new URL(src).host }
+  return { src, alt, id, from: id || known?.outside ? undefined : new URL(href).host }
 }
 
 const sizes = new Map<string, { width: number; height: number }>()

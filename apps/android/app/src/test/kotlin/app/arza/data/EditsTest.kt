@@ -315,6 +315,43 @@ class EditsTest {
     }
 
     @Test
+    fun howFarAnotherDeviceReadWinsOverAPlaceThatCouldNotBeSavedHere() = runTest {
+        var there = ArticleEntity(id = "n", version = 1, properties = ArticleProperties(status = TitleStatus.Want, readTo = 0))
+        var away = true
+        val articles =
+            object : EditServer {
+                override suspend fun save(id: String, change: Edit, version: Int, item: Entity): Entity {
+                    if (away) throw ServerTrouble(Failure.Passing)
+                    if (version != there.version) throw ServerTrouble(Failure.Conflict)
+                    there = there.with(change.properties).copy(body = change.body ?: there.body, version = version + 1)
+                    return there
+                }
+
+                override suspend fun read(id: String) = there
+
+                override fun explain(error: Exception) = server.explain(error)
+            }
+        val edits = Edits("n", backgroundScope, articles, shelf, clock = { testScheduler.currentTime }).also { it.seen(there) }
+        edits.edit(
+            Edit(
+                body = "> said",
+                properties =
+                    articleChange {
+                        readTo = 20
+                        status = TitleStatus.InProgress
+                    },
+            )
+        )
+        pass(600)
+        there = there.copy(version = 2, properties = ArticleProperties(status = TitleStatus.Done, readTo = 100))
+        away = false
+        pass(60_000)
+        assertEquals("> said", there.body)
+        assertEquals(ArticleProperties(status = TitleStatus.Done, readTo = 100), there.properties)
+        assertEquals(SaveState.Saved, edits.state)
+    }
+
+    @Test
     fun aChangeElsewhereThatCannotBeReadIsTriedAgain() = runTest {
         val edits = opened()
         server.change(locked = true)
@@ -430,5 +467,23 @@ class EditsTest {
         edits.flush().join()
         assertEquals("Shopping", server.item.title)
         assertEquals("milk", server.item.body)
+    }
+
+    @Test
+    fun aNewNoteWithNothingButAFileInItIsMadeThoughTheAppWasKilledOffline() = runTest {
+        server.broken = Failure.Passing
+        val edits = edits()
+        edits.begin(EntityType.Note, Edit(title = "", body = ""))
+        assertTrue(shelf.drafts.isEmpty())
+        edits.create()
+        edits.type("a", "")
+        pass(5_000)
+        assertEquals(0, server.made)
+        server.broken = null
+        val again = afterBeingKilled(shelf.drafts["n"])
+        again.flush()
+        runCurrent()
+        assertEquals(1, server.made)
+        assertEquals(SaveState.Saved, again.state)
     }
 }

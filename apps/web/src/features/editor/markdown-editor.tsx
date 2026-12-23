@@ -1,10 +1,9 @@
-import { EditorState, Transaction } from "@codemirror/state"
-import { EditorView } from "@codemirror/view"
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from "react"
-import { attaching, type AttachHooks } from "./attach"
-import { editorExtensions, externalUpdate, type EditorHooks } from "./extensions"
-import { insertInto, type Insertion } from "./insert"
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, type Ref } from "react"
+import { type Attached, type AttachHooks, oneAtATime } from "./attach"
+import type { Insertion } from "./insert"
+import { openEditor, type OpenEditor } from "./open-editor"
 import { print, printsWhole } from "./print"
+import { webAround } from "./web-around"
 
 export type MarkdownEditorHandle = {
   replace: (value: string) => void
@@ -14,7 +13,11 @@ export type MarkdownEditorHandle = {
   print: () => void
 }
 
-type Hooks = EditorHooks & AttachHooks
+type Hooks = Omit<AttachHooks, "say" | "upload"> & {
+  upload: (file: File, onProgress: (fraction: number) => void) => Promise<Attached>
+  onChange: (value: string) => void
+  onOpenEntity: (id: string) => void
+}
 
 type Props = Hooks & {
   initialValue: string
@@ -23,76 +26,43 @@ type Props = Hooks & {
   ref?: Ref<MarkdownEditorHandle>
 }
 
-export function difference(from: string, to: string) {
-  const most = Math.min(from.length, to.length)
-  let start = 0
-  while (start < most && from[start] === to[start]) start++
-  let end = 0
-  while (end < most - start && from[from.length - 1 - end] === to[to.length - 1 - end]) end++
-  return { from: start, to: from.length - end, insert: to.slice(start, to.length - end) }
-}
-
 export function MarkdownEditor({ initialValue, autoFocus, placeholder, ref, ...hooks }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const view = useRef<EditorView | null>(null)
+  const editor = useRef<OpenEditor | null>(null)
   const latest = useRef<Hooks>(hooks)
   latest.current = hooks
-  const [files] = useState(() =>
-    attaching({
-      upload: (file, onProgress) => latest.current.upload(file, onProgress),
-      onLate: (markdown) => latest.current.onLate(markdown),
-    }),
-  )
 
   const open = useEffectEvent((parent: HTMLElement) => {
-    const editor = new EditorView({
+    const opened = openEditor({
       parent,
-      state: EditorState.create({
-        doc: initialValue,
-        extensions: [
-          editorExtensions(
-            {
-              onOpenEntity: (id) => latest.current.onOpenEntity(id),
-              onChange: (value) => latest.current.onChange(value),
-            },
-            placeholder,
-          ),
-          files.extension,
-          printsWhole,
-        ],
-      }),
+      text: initialValue,
+      placeholder,
+      around: webAround((id) => latest.current.onOpenEntity(id)),
+      onChange: (update) => latest.current.onChange(update.state.doc.toString()),
+      upload: oneAtATime((file, tell) => latest.current.upload(file, (sent) => tell({ sent }))),
+      onLate: (markdown) => latest.current.onLate(markdown),
+      more: printsWhole,
     })
-    if (autoFocus) editor.focus()
-    return editor
+    if (autoFocus) opened.view.focus()
+    return opened
   })
   useEffect(() => {
     if (!host.current) return
-    const editor = open(host.current)
-    view.current = editor
+    const opened = open(host.current)
+    editor.current = opened
     return () => {
-      editor.destroy()
-      view.current = null
+      opened.view.destroy()
+      editor.current = null
     }
   }, [])
 
   useImperativeHandle(ref, () => ({
-    replace(value) {
-      const v = view.current
-      const shown = v?.state.sliceDoc() ?? value
-      if (!v || shown === value) return
-      v.dispatch({ changes: difference(shown, value), annotations: [externalUpdate.of(true), Transaction.addToHistory.of(false)] })
-    },
-    focus() {
-      view.current?.focus()
-    },
-    insert(what) {
-      if (view.current) insertInto(view.current, what)
-    },
-    attach(picked) {
-      if (view.current) files.attach(view.current, picked)
-    },
+    replace: (value) => editor.current?.replace(value),
+    focus: () => editor.current?.view.focus(),
+    insert: (what) => editor.current?.insert(what),
+    attach: (picked) => editor.current?.attach(picked),
     print() {
-      if (view.current) void print(view.current)
+      if (editor.current) void print(editor.current.view)
     },
   }))
 

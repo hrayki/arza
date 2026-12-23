@@ -8,9 +8,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,7 +93,7 @@ fun SignOutButton() {
     }
 
     val copy = rememberCopyOfWords(onDone = ::leave)
-    OutlinedButton(
+    OutlineButton(
         enabled = !leaving,
         onClick = {
             leaving = true
@@ -128,11 +126,11 @@ fun SignOutButton() {
             text = { Text(about.joinToString("\n\n")) },
             confirmButton = {
                 Column(horizontalAlignment = Alignment.End) {
-                    if (left.isNotEmpty()) TextButton(onClick = { copy() }) { Text("Download them and sign out") }
-                    TextButton(onClick = ::leave) {
+                    if (left.isNotEmpty()) QuietButton(onClick = { copy() }) { Text("Download them and sign out") }
+                    QuietButton(onClick = ::leave) {
                         Text(if (left.isEmpty()) "Sign out" else "Sign out without them", color = colors.rubric)
                     }
-                    TextButton(onClick = { words = null }) { Text("Cancel") }
+                    QuietButton(onClick = { words = null }) { Text("Cancel") }
                 }
             },
         )
@@ -149,8 +147,8 @@ fun WaitingWords(modifier: Modifier = Modifier) {
     var asks by remember { mutableStateOf(false) }
     if (words.isEmpty()) return
     NoticeBox("You were signed out before your last words in ${namesOf(words)} were saved. Sign in to save them.", modifier) {
-        TextButton(onClick = { asks = true }) { Text("Drop them") }
-        OutlinedButton(onClick = { copy() }) { Text("Download a copy") }
+        QuietButton(onClick = { asks = true }) { Text("Drop them") }
+        OutlineButton(onClick = { copy() }) { Text("Download a copy") }
     }
     if (asks) {
         AlertDialog(
@@ -158,7 +156,7 @@ fun WaitingWords(modifier: Modifier = Modifier) {
             title = { Text("Drop your last words?", style = MaterialTheme.typography.titleLarge) },
             text = { Text("What you wrote in ${namesOf(words)} is removed from this phone, and was never saved.") },
             confirmButton = {
-                TextButton(
+                QuietButton(
                     onClick = {
                         asks = false
                         app.forgetWords()
@@ -167,7 +165,7 @@ fun WaitingWords(modifier: Modifier = Modifier) {
                     Text("Drop them", color = LocalArzaColors.current.rubric)
                 }
             },
-            dismissButton = { TextButton(onClick = { asks = false }) { Text("Cancel") } },
+            dismissButton = { QuietButton(onClick = { asks = false }) { Text("Cancel") } },
         )
     }
 }

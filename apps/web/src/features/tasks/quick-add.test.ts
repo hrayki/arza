@@ -7,9 +7,12 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-test.each(examples.examples.map(({ typed, ...understood }) => [typed, understood] as const))("%s", (typed, { title, ...properties }) => {
-  const { time_zone, ...read } = parseQuickAdd(typed, new Date(examples.now)).properties
-  expect({ title: parseQuickAdd(typed, new Date(examples.now)).title, ...read }).toEqual({ title, ...properties })
+type Example = { typed: string; day?: string; title: string }
+
+test.each(examples.examples.map(({ typed, ...rest }: Example) => [typed, rest] as const))("%s", (typed, { day, title, ...properties }) => {
+  const task = parseQuickAdd(typed, new Date(examples.now), day)
+  const { time_zone, ...read } = task.properties
+  expect({ title: task.title, ...read }).toEqual({ title, ...properties })
   expect(time_zone !== undefined).toBe(read.due_time !== undefined)
 })
 

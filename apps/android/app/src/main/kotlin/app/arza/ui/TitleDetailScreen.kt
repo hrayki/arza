@@ -1,6 +1,5 @@
 package app.arza.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,26 +23,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,10 +34,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -83,12 +64,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import app.arza.arza
 import app.arza.data.Answer
 import app.arza.data.Answered
-import app.arza.data.ApiException
 import app.arza.data.ArticleEntity
 import app.arza.data.BookEntity
 import app.arza.data.Edit
@@ -111,14 +90,10 @@ import app.arza.data.titleChange
 import app.arza.data.userMessage
 import app.arza.data.with
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
-
-private val en = Locale.ENGLISH
 
 fun plainText(text: String): String {
     val m = setOf(RegexOption.MULTILINE)
@@ -144,16 +119,10 @@ private fun airsIn(day: LocalDate, today: LocalDate): String {
     }
 }
 
-private fun mediumDate(iso: String): String = runCatching {
-    LocalDate.parse(iso.take(10)).format(DateTimeFormatter.ofPattern("MMM d, yyyy", en))
-}
-    .getOrDefault(iso)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TitleDetailScreen(
     entityId: String,
-    startsReading: Boolean,
     today: LocalDate,
     onBack: () -> Unit,
     onOpenId: (String) -> Unit,
@@ -172,19 +141,13 @@ fun TitleDetailScreen(
     val gone = there.problem?.gone == true
     val links by rememberAnswer(app.questions.links(entityId)).now.collectAsState()
     val hasEpisodes = entity is ShowEntity || entity is PodcastEntity
-    val seriesNow by
-        rememberAnswer(app.questions.seriesOf(entityId), asks = entity is TitleEntity && entity !is ArticleEntity).now.collectAsState()
+    val seriesNow by rememberAnswer(app.questions.seriesOf(entityId), asks = entity is TitleEntity).now.collectAsState()
     val series = seriesNow.value.orEmpty()
     val episodesAnswer = rememberAnswer(app.questions.episodes(entityId), asks = hasEpisodes)
     val episodes by episodesAnswer.now.collectAsState()
     var refreshing by remember { mutableStateOf(false) }
-    var reading by rememberSaveable(entityId) { mutableStateOf(startsReading) }
     var menu by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-
-    fun stopReading() = if (startsReading) onBack() else reading = false
-
-    BackHandler(enabled = reading && !startsReading) { stopReading() }
 
     LaunchedEffect(there.value) { there.value?.let(edits::seen) }
 
@@ -206,11 +169,6 @@ fun TitleDetailScreen(
     }
 
     val e = entity as? TitleEntity
-    if (reading && e is ArticleEntity) {
-        ArticleReader(e.with(now.properties) as ArticleEntity, onBack = ::stopReading, onOpenEntityId = onOpenId)
-        return
-    }
-
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
         DetailTopBar(
             title = e?.title.orEmpty(),
@@ -225,10 +183,7 @@ fun TitleDetailScreen(
                             scope.launch {
                                 attempt { app.api.refreshTitle(e.id) }
                                     .onSuccess { r ->
-                                        app.notify(
-                                            if (r.added > 0) "Added ${r.added} new ${if (r.added == 1) "episode" else "episodes"}"
-                                            else "Up to date"
-                                        )
+                                        app.notify(if (r.added > 0) "Added ${plural(r.added, "new episode")}" else "Up to date")
                                         app.answers.changed(LiveEvent(type = LiveTopic.Episode, id = entityId))
                                     }
                                     .onFailure { app.notify(it.userMessage()) }
@@ -238,16 +193,16 @@ fun TitleDetailScreen(
                     ) {
                         if (refreshing)
                             CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp), color = colors.mutedText)
-                        else Icon(Icons.Default.Refresh, contentDescription = "Refresh episodes")
+                        else Icon(Lucide.RefreshCw, contentDescription = "Refresh episodes")
                     }
                 }
                 if (e != null) {
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                        IconButton(onClick = { menu = true }) { Icon(Lucide.Ellipsis, contentDescription = "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Delete", color = colors.rubric) },
-                                leadingIcon = { Icon(Icons.Default.Delete, null, tint = colors.rubric) },
+                                leadingIcon = { Icon(Lucide.Trash2, null, tint = colors.rubric) },
                                 onClick = {
                                     menu = false
                                     scope.launch { if (remove(app, e.id, e.title)) onBack() }
@@ -327,40 +282,20 @@ fun TitleDetailScreen(
             item(key = "actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     StatusPicker(status, kind?.let { kindInfo(it).statuses } ?: mixedStatuses) { set(titleChange { this.status = it }) }
-                    if (t is ArticleEntity) {
-                        Button(onClick = { reading = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.AutoMirrored.Filled.MenuBook, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Read it")
-                        }
-                    }
                     if (!hasEpisodes && status != TitleStatus.Done) {
-                        val mark = { app.finish(t) }
-                        if (t is ArticleEntity) {
-                            OutlinedButton(onClick = mark, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Mark $verb")
-                            }
-                        } else {
-                            Button(onClick = mark, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Mark $verb")
-                            }
+                        MainButton(onClick = { app.finish(t) }, modifier = Modifier.fillMaxWidth()) {
+                            ButtonIcon(Lucide.Check)
+                            Text("Mark $verb")
                         }
                     }
                     val external = externalLinks(t)
                     if (external.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             external.forEach { (label, href) ->
-                                OutlinedButton(
-                                    onClick = { runCatching { uri.openUri(href) } },
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                ) {
+                                OutlineButton(onClick = { runCatching { uri.openUri(href) } }) {
                                     Text(label, style = MaterialTheme.typography.labelLarge)
                                     Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(14.dp))
+                                    Icon(Lucide.ExternalLink, null, modifier = Modifier.size(14.dp))
                                 }
                             }
                         }
@@ -426,7 +361,7 @@ private fun factsOf(t: TitleEntity): List<String?> {
                 authors,
                 year,
                 t.metadata.episodeCount?.let { "$it episodes" },
-                t.metadata.latestEpisode?.let { "latest ${mediumDate(it)}" },
+                t.metadata.latestEpisode?.let { "latest ${dateIn(it)?.let(::shortDay) ?: it}" },
             )
         is ArticleEntity -> listOf(authors, year, t.metadata.site, t.metadata.readingMinutes?.let { "$it min read" })
         is UnknownTitleEntity -> listOf(authors, year)
@@ -486,9 +421,7 @@ private fun Clamp(text: String) {
             onTextLayout = { if (!open) long = it.hasVisualOverflow },
         )
         if (long || open) {
-            TextButton(onClick = { open = !open }, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(if (open) "Less" else "More", style = MaterialTheme.typography.labelLarge)
-            }
+            QuietButton(onClick = { open = !open }) { Text(if (open) "Less" else "More", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
@@ -515,7 +448,7 @@ fun StatusPicker(status: TitleStatus?, options: List<MediaStatus>, modifier: Mod
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
-            Icon(Icons.Default.ExpandMore, null, tint = colors.mutedText, modifier = Modifier.size(18.dp))
+            Icon(Lucide.ChevronDown, null, tint = colors.mutedText, modifier = Modifier.size(18.dp))
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             options
@@ -525,7 +458,7 @@ fun StatusPicker(status: TitleStatus?, options: List<MediaStatus>, modifier: Mod
                     DropdownMenuItem(
                         text = { Text(s.label) },
                         leadingIcon = { StatusDot(s.id) },
-                        trailingIcon = { if (s.id == status) Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp)) },
+                        trailingIcon = { if (s.id == status) Icon(Lucide.Check, null, modifier = Modifier.size(16.dp)) },
                         onClick = {
                             open = false
                             if (s.id != status) onChange(s.id)
@@ -550,7 +483,7 @@ private fun PageProgress(page: Int, pages: Int, started: Boolean, onChange: (Int
         modifier =
             Modifier.fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceCard)
+                .background(colors.card)
                 .border(1.dp, colors.border, RoundedCornerShape(12.dp))
                 .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -578,7 +511,7 @@ private fun PageProgress(page: Int, pages: Int, started: Boolean, onChange: (Int
 fun ShelfProgressBar(done: Int, total: Int, modifier: Modifier = Modifier, color: Color? = null) {
     val colors = LocalArzaColors.current
     val f = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.surfaceRaised)) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.muted)) {
         Box(
             Modifier.fillMaxWidth(f)
                 .height(4.dp)
@@ -602,7 +535,7 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Default.Layers, null, tint = colors.mutedText, modifier = Modifier.size(16.dp))
+            Icon(Lucide.Layers, null, tint = colors.mutedText, modifier = Modifier.size(16.dp))
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -621,17 +554,16 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                     color = colors.mutedText,
                 )
             }
-            Icon(Icons.Default.ChevronRight, null, tint = colors.mutedText, modifier = Modifier.size(16.dp))
+            Icon(Lucide.ChevronRight, null, tint = colors.mutedText, modifier = Modifier.size(16.dp))
         }
         if (ctx.prev != null || ctx.next != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ctx.prev?.let { prev ->
-                    OutlinedButton(
+                    OutlineButton(
                         onClick = { onOpenEntityId(prev.item.id) },
-                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(14.dp))
+                        Icon(Lucide.ArrowLeft, null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
                             prev.label ?: prev.item.title,
@@ -642,9 +574,8 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                     }
                 }
                 ctx.next?.let { next ->
-                    OutlinedButton(
+                    OutlineButton(
                         onClick = { onOpenEntityId(next.item.id) },
-                        contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(
@@ -654,7 +585,7 @@ private fun SeriesBlock(ctx: ItemSeriesContext, currentId: String, onOpenEntityI
                             style = MaterialTheme.typography.labelLarge,
                         )
                         Spacer(Modifier.width(4.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.size(14.dp))
+                        Icon(Lucide.ArrowRight, null, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -710,7 +641,7 @@ private fun ShowEpisodes(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Episodes", style = MaterialTheme.typography.titleSmall)
             Text(
-                "$watched/${regular.size} watched",
+                "${counted(watched)} of ${counted(regular.size)} watched",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                 color = colors.mutedText,
             )
@@ -739,7 +670,7 @@ private fun ShowEpisodes(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        if (open) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                        if (open) Lucide.ChevronDown else Lucide.ChevronRight,
                         null,
                         tint = colors.mutedText,
                         modifier = Modifier.size(18.dp),
@@ -750,17 +681,16 @@ private fun ShowEpisodes(
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                         color = colors.mutedText,
                     )
-                    if (complete)
-                        Icon(Icons.Default.Check, contentDescription = "Watched", tint = colors.indigo, modifier = Modifier.size(14.dp))
+                    if (complete) Icon(Lucide.Check, contentDescription = "Watched", tint = colors.indigo, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.weight(1f))
                     if (unwatched.isNotEmpty()) {
-                        TextButton(
+                        QuietButton(
                             enabled = !busy,
                             onClick = {
                                 onMark(
                                     unwatched.map { it.id },
                                     true,
-                                    "Marked ${unwatched.size} ${if (unwatched.size == 1) "episode" else "episodes"} watched",
+                                    "Marked ${plural(unwatched.size, "episode")} watched",
                                 )
                             },
                         ) {
@@ -805,7 +735,7 @@ private fun PodcastEpisodes(
             Text("Episodes", style = MaterialTheme.typography.titleSmall)
             if (episodes.isNotEmpty())
                 Text(
-                    "$heard/${episodes.size} listened",
+                    "${counted(heard)} of ${counted(episodes.size)} listened",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
                     color = colors.mutedText,
                 )
@@ -821,7 +751,7 @@ private fun PodcastEpisodes(
             }
         }
         if (newest.size > count) {
-            TextButton(onClick = { count += 50 }) { Text("Show older", style = MaterialTheme.typography.labelLarge) }
+            QuietButton(onClick = { count += 50 }) { Text("Show older", style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
@@ -865,8 +795,7 @@ private fun EpisodeRow(ep: EpisodeEntity, today: LocalDate, aired: Boolean, podc
                             .border(1.dp, if (watched) MaterialTheme.colorScheme.onBackground else colors.mutedText, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (watched)
-                            Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(14.dp))
+                        if (watched) Icon(Lucide.Check, null, tint = MaterialTheme.colorScheme.background, modifier = Modifier.size(14.dp))
                     }
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -905,7 +834,7 @@ private fun EpisodeRow(ep: EpisodeEntity, today: LocalDate, aired: Boolean, podc
                         append(
                             when {
                                 airedOn == null -> "TBA"
-                                aired -> mediumDate(airedOn)
+                                aired -> dateIn(airedOn)?.let(::shortDay) ?: airedOn
                                 else -> runCatching { airsIn(LocalDate.parse(airedOn.take(10)), today) }.getOrDefault(airedOn)
                             }
                         )
@@ -921,92 +850,8 @@ private fun EpisodeRow(ep: EpisodeEntity, today: LocalDate, aired: Boolean, podc
                 overview,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.mutedText,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .background(colors.surfaceRaised)
-                        .padding(start = 44.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().background(colors.muted).padding(start = 44.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun ArticleReader(e: ArticleEntity, onBack: () -> Unit, onOpenEntityId: (String) -> Unit) {
-    val app = LocalContext.current.arza
-    val colors = LocalArzaColors.current
-    val uri = LocalUriHandler.current
-    var blocks by remember(e.id) { mutableStateOf<List<MarkdownBlock>?>(null) }
-    var missing by remember(e.id) { mutableStateOf<String?>(null) }
-    var tries by remember { mutableIntStateOf(0) }
-    LaunchedEffect(e.id, tries) {
-        missing = null
-        attempt { app.api.getArticleCopy(e.id) }
-            .onSuccess { blocks = MarkdownParser.htmlToBlocks(it.html) }
-            .onFailure { missing = if (it is ApiException && it.code == 404) "" else it.userMessage() }
-    }
-    val url = e.metadata.url
-    val facts =
-        listOfNotNull(e.metadata.site, e.metadata.authors.joinToString(", "), e.metadata.readingMinutes?.let { "$it min read" }).filter {
-            it.isNotBlank()
-        }
-    Column(modifier = Modifier.fillMaxSize()) {
-        DetailTopBar(
-            title = e.title,
-            subtitle = "Article",
-            onBack = onBack,
-            actions = {
-                if (url != null) {
-                    IconButton(onClick = { runCatching { uri.openUri(url) } }) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open the original page")
-                    }
-                }
-            },
-        )
-        HorizontalDivider(color = colors.border)
-        Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(
-                e.title,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold),
-            )
-            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-            val b = blocks
-            val why = missing
-            when {
-                b != null && b.isNotEmpty() -> MarkdownDocument(blocks = b, serifBody = true, onOpenArzaLink = onOpenEntityId)
-                !why.isNullOrBlank() -> ErrorState(why, onRetry = { tries++ })
-                missing != null || b != null -> {
-                    Column(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(top = 16.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                                .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("There’s no readable copy of this article.", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "Arza keeps one when an article is saved. Some sites don’t let Arza read them, or show the article only after you sign in.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.mutedText,
-                        )
-                        if (url != null) TextButton(onClick = { runCatching { uri.openUri(url) } }) { Text("Open the original") }
-                    }
-                }
-                else ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(top = 24.dp),
-                    ) {
-                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp), color = colors.mutedText)
-                        Text("Making a readable copy of the article…", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-                    }
-            }
-            Spacer(Modifier.height(48.dp))
         }
     }
 }

@@ -24,6 +24,7 @@ export const highlight = HighlightStyle.define([
   { tag: [t.function(t.variableName), t.function(t.propertyName), t.attributeName], color: "var(--azurite)" },
 ])
 
+const sized = (px: number) => `calc(${px}px * var(--scale, 1))`
 const line = "color-mix(in oklab, var(--link) 40%, transparent)"
 const code = "var(--muted)"
 const quiet = { color: "var(--muted-foreground)" }
@@ -36,7 +37,7 @@ const bubble = {
   borderRadius: "6px",
   boxShadow: "var(--lift)",
   fontFamily: "var(--font-sans)",
-  fontSize: "13px",
+  fontSize: sized(13),
   lineHeight: "1.4",
 }
 const pressed = {
@@ -44,7 +45,7 @@ const pressed = {
   borderRadius: "3px",
   color: "var(--foreground)",
   fontFamily: "var(--font-sans)",
-  fontSize: "13px",
+  fontSize: sized(13),
   fontWeight: "500",
   whiteSpace: "nowrap",
 }
@@ -67,9 +68,9 @@ export const theme = EditorView.theme({
     position: "relative",
     display: "inline-block",
     boxSizing: "border-box",
-    width: "17px",
-    height: "17px",
-    marginRight: "9px",
+    width: sized(17),
+    height: sized(17),
+    marginRight: sized(9),
     border: "1.5px solid color-mix(in oklab, var(--foreground) 45%, transparent)",
     borderRadius: "4px",
     textIndent: "0",
@@ -86,10 +87,10 @@ export const theme = EditorView.theme({
   ".cm-check[aria-checked=true]::after": {
     content: '""',
     position: "absolute",
-    left: "5.2px",
-    top: "1.8px",
-    width: "4.5px",
-    height: "8.5px",
+    left: sized(5.2),
+    top: sized(1.8),
+    width: sized(4.5),
+    height: sized(8.5),
     border: "solid var(--background)",
     borderWidth: "0 2px 2px 0",
     transform: "rotate(42deg)",
@@ -103,11 +104,11 @@ export const theme = EditorView.theme({
     backgroundColor: code,
     padding: "0 14px",
     fontFamily: "var(--font-mono)",
-    fontSize: "13px",
+    fontSize: sized(13),
     lineHeight: "1.6",
     fontVariantNumeric: "normal",
   },
-  ".cm-code *": { fontSize: "13px" },
+  ".cm-code *": { fontSize: sized(13) },
   ".cm-code-first": { borderRadius: "6px 6px 0 0", paddingTop: "6px" },
   ".cm-code-last": { borderRadius: "0 0 6px 6px", paddingBottom: "8px" },
   ".cm-code-first.cm-code-last": { borderRadius: "6px" },
@@ -134,7 +135,7 @@ export const theme = EditorView.theme({
   },
   ".cm-arza-link:hover > span:first-child, .cm-web-link:hover": { textDecorationColor: "var(--link)" },
   ".cm-web-link *": { color: "var(--link)" },
-  ".cm-arza-kind": { ...quiet, marginLeft: "0.35em", fontFamily: "var(--font-sans)", fontSize: "12px" },
+  ".cm-arza-kind": { ...quiet, marginLeft: "0.35em", fontFamily: "var(--font-sans)", fontSize: sized(12) },
   ".cm-arza-gone > span:first-child": { ...quiet, textDecorationStyle: "dotted" },
   ".cm-tooltip.cm-link-bubble": { ...bubble, gap: "8px", maxWidth: "min(320px, 80vw)", padding: "3px 4px" },
   ".cm-link-bubble a": { ...pressed, flexShrink: "0", color: "var(--link)", textDecoration: "none" },
@@ -161,7 +162,8 @@ export const theme = EditorView.theme({
     borderRadius: "6px",
     color: "var(--muted-foreground)",
     fontFamily: "var(--font-sans)",
-    fontSize: "13px",
+    fontSize: sized(13),
+    textIndent: "0",
   },
   ".cm-outside span": { minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
   ".cm-outside button": { ...pressed, flexShrink: "0", color: "var(--foreground)", fontWeight: "500" },
@@ -171,7 +173,7 @@ export const theme = EditorView.theme({
   ".cm-maths": { textIndent: "0" },
   ".cm-maths .katex-display": { display: "inline-block", margin: "0" },
 
-  ".cm-table-box": { overflowX: "auto", padding: "8px 0", fontFamily: "var(--font-sans)", fontSize: "14px", lineHeight: "1.45" },
+  ".cm-table-box": { overflowX: "auto", padding: "8px 0", fontFamily: "var(--font-sans)", fontSize: sized(14), lineHeight: "1.45" },
   ".cm-table-box table": { borderCollapse: "collapse", minWidth: "min(100%, 18rem)" },
   ".cm-table-box th, .cm-table-box td": {
     padding: "7px 18px 7px 0",
@@ -183,8 +185,8 @@ export const theme = EditorView.theme({
   ".cm-table-box th": { fontWeight: "600", borderBottomColor: "var(--rule-2)" },
   ".cm-table-box tr > *:last-child": { paddingRight: "0" },
   ".cm-table-box tbody tr:last-child > *": { borderBottom: "none" },
-  ".cm-table-line": { fontFamily: "var(--font-mono)", fontSize: "13px", lineHeight: "1.9", backgroundColor: code, padding: "0 10px" },
-  ".cm-table-line *": { fontSize: "13px", fontFamily: "var(--font-mono)" },
+  ".cm-table-line": { fontFamily: "var(--font-mono)", fontSize: sized(13), lineHeight: "1.9", backgroundColor: code, padding: "0 10px" },
+  ".cm-table-line *": { fontSize: sized(13), fontFamily: "var(--font-mono)" },
   ".cm-table-cell": { display: "inline-block", verticalAlign: "top" },
   ".cm-table-divider": { ...quiet, lineHeight: "1.2" },
   ".cm-tooltip.cm-table-tools": { ...bubble, padding: "3px", marginBottom: "4px" },
@@ -202,7 +204,8 @@ export const theme = EditorView.theme({
     borderRadius: "6px",
     backgroundColor: "var(--muted)",
     fontFamily: "var(--font-sans)",
-    fontSize: "13px",
+    fontSize: sized(13),
+    textIndent: "0",
   },
   ".cm-sending-failed": { color: "var(--foreground)", backgroundColor: "var(--ochre-soft)" },
   ".cm-sending button": { ...pressed, textDecoration: "underline", textUnderlineOffset: "2px" },
@@ -214,9 +217,9 @@ export const theme = EditorView.theme({
     overflow: "hidden",
     padding: "4px",
   },
-  ".cm-tooltip-autocomplete ul li": { borderRadius: "6px", padding: "6px 10px", fontFamily: "var(--font-sans)", fontSize: "13px" },
+  ".cm-tooltip-autocomplete ul li": { borderRadius: "6px", padding: "6px 10px", fontFamily: "var(--font-sans)", fontSize: sized(13) },
   ".cm-tooltip-autocomplete ul li[aria-selected]": { backgroundColor: "var(--accent)", color: "var(--accent-foreground)" },
-  ".cm-completionDetail": { ...quiet, marginLeft: "8px", fontStyle: "normal", fontSize: "12px" },
+  ".cm-completionDetail": { ...quiet, marginLeft: "8px", fontStyle: "normal", fontSize: sized(12) },
 
   ".cm-panels": {
     backgroundColor: "var(--background)",
@@ -233,7 +236,7 @@ export const theme = EditorView.theme({
     alignItems: "center",
     gap: "6px",
     padding: "8px 28px 8px 0",
-    fontSize: "13px",
+    fontSize: sized(13),
   },
   ".cm-panel.cm-search br": { display: "none" },
   ".cm-panel.cm-search input.cm-textfield": {
@@ -243,7 +246,7 @@ export const theme = EditorView.theme({
     borderRadius: "6px",
     backgroundColor: "var(--card)",
     color: "inherit",
-    fontSize: "13px",
+    fontSize: sized(13),
   },
   ".cm-panel.cm-search .cm-button": {
     ...pressed,
@@ -254,7 +257,7 @@ export const theme = EditorView.theme({
     background: "var(--card)",
   },
   ".cm-panel.cm-search label": { display: "inline-flex", alignItems: "center", gap: "4px", ...quiet },
-  ".cm-panel.cm-search [name=close]": { ...pressed, top: "8px", fontSize: "18px" },
+  ".cm-panel.cm-search [name=close]": { ...pressed, top: "8px", fontSize: sized(18) },
   ".cm-searchMatch": { backgroundColor: "color-mix(in oklab, var(--chart-4) 32%, transparent)" },
   ".cm-searchMatch-selected": { backgroundColor: "color-mix(in oklab, var(--chart-4) 60%, transparent)" },
 })

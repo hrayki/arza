@@ -4,6 +4,7 @@ import app.arza.data.Priority
 import app.arza.data.Repeat
 import app.arza.data.TaskProperties
 import java.io.File
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.serialization.SerialName
@@ -16,6 +17,7 @@ import org.junit.Test
 @Serializable
 private data class Example(
     val typed: String,
+    val day: String? = null,
     val title: String,
     @SerialName("due_date") val dueDate: String? = null,
     @SerialName("due_time") val dueTime: String? = null,
@@ -34,7 +36,7 @@ class QuickAddTest {
         val (now, examples) = Json.decodeFromString<Examples>(File("../../../testdata/quick-add.json").readText())
         assertTrue(examples.isNotEmpty())
         for (example in examples) {
-            val read = parseQuickAdd(example.typed, LocalDateTime.parse(now), paris)
+            val read = parseQuickAdd(example.typed, LocalDateTime.parse(now), paris, example.day?.let(LocalDate::parse))
             val expected =
                 TaskProperties(
                     dueDate = example.dueDate,

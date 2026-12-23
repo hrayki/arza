@@ -4,11 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,6 +25,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.arza.R
 import app.arza.arza
@@ -30,20 +35,31 @@ import app.arza.arza
 data class ArzaColors(
     val isDark: Boolean,
     val mutedText: Color,
-    val subtleText: Color,
+    val faint: Color,
     val border: Color,
-    val surfaceCard: Color,
-    val surfaceRaised: Color,
+    val input: Color,
+    val card: Color,
+    val muted: Color,
+    val accent: Color,
+    val popover: Color,
+    val link: Color,
     val rubric: Color,
+    val rubricSoft: Color,
     val azurite: Color,
     val ochre: Color,
+    val ochreSoft: Color,
     val earth: Color,
     val sap: Color,
     val verdigris: Color,
     val indigo: Color,
     val slate: Color,
-    val madder: Color,
     val tyrian: Color,
+    val madder: Color,
+    val cobalt: Color,
+    val malachite: Color,
+    val umber: Color,
+    val seal: Color,
+    val sealGold: Color,
 )
 
 private val light =
@@ -54,19 +70,26 @@ private val light =
         onSurface = Color(0xFF1C1814),
         surfaceVariant = Color(0xFFF1EADB),
         onSurfaceVariant = Color(0xFF6D6356),
-        surfaceContainer = Color(0xFFF3EDE0),
-        surfaceContainerLow = Color(0xFFFFFDF8),
+        surfaceContainerLowest = Color(0xFFFAF6EE),
+        surfaceContainerLow = Color(0xFFFAF6EE),
+        surfaceContainer = Color(0xFFFFFDF8),
         surfaceContainerHigh = Color(0xFFFFFDF8),
         surfaceContainerHighest = Color(0xFFF1EADB),
         primary = Color(0xFF1C1814),
         onPrimary = Color(0xFFFAF6EE),
-        secondary = Color(0xFF463E35),
+        primaryContainer = Color(0xFFF1EADB),
+        onPrimaryContainer = Color(0xFF1C1814),
+        secondary = Color(0xFF6D6356),
         onSecondary = Color(0xFFFAF6EE),
         secondaryContainer = Color(0xFFF1EADB),
         onSecondaryContainer = Color(0xFF1C1814),
+        tertiary = Color(0xFF3E6A9E),
+        onTertiary = Color(0xFFFAF6EE),
+        tertiaryContainer = Color(0xFFF1EADB),
+        onTertiaryContainer = Color(0xFF1C1814),
         error = Color(0xFFB3261E),
         outline = Color(0xFFDCD2BF),
-        outlineVariant = Color(0xFFDCD2BF),
+        outlineVariant = Color(0xFFE6DECE),
         inverseSurface = Color(0xFF1C1814),
         inverseOnSurface = Color(0xFFFAF6EE),
         inversePrimary = Color(0xFFE0B050),
@@ -80,63 +103,94 @@ private val dark =
         onSurface = Color(0xFFF1E8D8),
         surfaceVariant = Color(0xFF26201A),
         onSurfaceVariant = Color(0xFFA69A87),
-        surfaceContainer = Color(0xFF1D1915),
-        surfaceContainerLow = Color(0xFF1D1915),
-        surfaceContainerHigh = Color(0xFF1D1915),
+        surfaceContainerLowest = Color(0xFF15120F),
+        surfaceContainerLow = Color(0xFF15120F),
+        surfaceContainer = Color(0xFF221D18),
+        surfaceContainerHigh = Color(0xFF221D18),
         surfaceContainerHighest = Color(0xFF26201A),
         primary = Color(0xFFF1E8D8),
         onPrimary = Color(0xFF1C1814),
-        secondary = Color(0xFFD6CCBB),
-        onSecondary = Color(0xFF1C1814),
+        primaryContainer = Color(0xFF26201A),
+        onPrimaryContainer = Color(0xFFF1E8D8),
+        secondary = Color(0xFFA69A87),
+        onSecondary = Color(0xFF15120F),
         secondaryContainer = Color(0xFF26201A),
         onSecondaryContainer = Color(0xFFF1E8D8),
+        tertiary = Color(0xFF86ABD9),
+        onTertiary = Color(0xFF15120F),
+        tertiaryContainer = Color(0xFF26201A),
+        onTertiaryContainer = Color(0xFFF1E8D8),
         error = Color(0xFFE5604F),
         outline = Color(0xFF3A332B),
-        outlineVariant = Color(0xFF3A332B),
+        outlineVariant = Color(0xFF2E2822),
         inverseSurface = Color(0xFFF1E8D8),
-        inverseOnSurface = Color(0xFF1C1814),
-        inversePrimary = Color(0xFF7A5710),
+        inverseOnSurface = Color(0xFF15120F),
+        inversePrimary = Color(0xFFA87A1F),
     )
 
 private val lightExtra =
     ArzaColors(
         isDark = false,
         mutedText = Color(0xFF6D6356),
-        subtleText = Color(0xFF938775),
+        faint = Color(0xFFA89F90),
         border = Color(0xFFE6DECE),
-        surfaceCard = Color(0xFFFFFDF8),
-        surfaceRaised = Color(0xFFF3EDE0),
+        input = Color(0xFFDCD2BF),
+        card = Color(0xFFFFFDF8),
+        muted = Color(0xFFF1EADB),
+        accent = Color(0xFFEFE7D6),
+        popover = Color(0xFFFFFDF8),
+        link = Color(0xFF3E6A9E),
         rubric = Color(0xFFB93E27),
+        rubricSoft = Color(0xFFF7E3DA),
         azurite = Color(0xFF3E6A9E),
         ochre = Color(0xFFA87A1F),
+        ochreSoft = Color(0xFFF6EBD0),
         earth = Color(0xFF567753),
-        sap = Color(0xFF476B45),
-        verdigris = Color(0xFF356B6E),
-        indigo = Color(0xFF455880),
-        slate = Color(0xFF5C636E),
-        madder = Color(0xFFA8506A),
-        tyrian = Color(0xFF7C4D6F),
+        sap = Color(0xFF77802A),
+        verdigris = Color(0xFF2A706C),
+        indigo = Color(0xFF5B4FA0),
+        slate = Color(0xFF5D6A78),
+        tyrian = Color(0xFF803764),
+        madder = Color(0xFFA95265),
+        cobalt = Color(0xFF2B65A2),
+        malachite = Color(0xFF3B8349),
+        umber = Color(0xFFBA8335),
+        seal = Color(0xFF66023C),
+        sealGold = Color(0xFFD8B46A),
     )
 
 private val darkExtra =
     ArzaColors(
         isDark = true,
         mutedText = Color(0xFFA69A87),
-        subtleText = Color(0xFF837868),
+        faint = Color(0xFF74695B),
         border = Color(0xFF2E2822),
-        surfaceCard = Color(0xFF1D1915),
-        surfaceRaised = Color(0xFF26201A),
+        input = Color(0xFF3A332B),
+        card = Color(0xFF1D1915),
+        muted = Color(0xFF26201A),
+        accent = Color(0xFF2C251F),
+        popover = Color(0xFF221D18),
+        link = Color(0xFF86ABD9),
         rubric = Color(0xFFEC6F50),
+        rubricSoft = Color(0xFF3B1F17),
         azurite = Color(0xFF86ABD9),
         ochre = Color(0xFFE0B050),
+        ochreSoft = Color(0xFF33290F),
         earth = Color(0xFF8FB48A),
-        sap = Color(0xFF88B884),
-        verdigris = Color(0xFF77B4B8),
-        indigo = Color(0xFF93A8D1),
-        slate = Color(0xFFA1A8B3),
-        madder = Color(0xFFDC8AA2),
-        tyrian = Color(0xFFC193B4),
+        sap = Color(0xFFB9C26A),
+        verdigris = Color(0xFF7CC4BD),
+        indigo = Color(0xFFA99FE6),
+        slate = Color(0xFFA3B0BE),
+        tyrian = Color(0xFFA95C8A),
+        madder = Color(0xFFA54F62),
+        cobalt = Color(0xFF5B96D6),
+        malachite = Color(0xFF51995D),
+        umber = Color(0xFFBD8638),
+        seal = Color(0xFF66023C),
+        sealGold = Color(0xFFD8B46A),
     )
+
+fun colorsOf(isDark: Boolean): ArzaColors = if (isDark) darkExtra else lightExtra
 
 val LocalArzaColors = staticCompositionLocalOf { lightExtra }
 
@@ -150,6 +204,62 @@ private fun face(regular: Int, italic: Int) =
 
 val Serif = face(R.font.eb_garamond, R.font.eb_garamond_italic)
 val Sans = face(R.font.source_sans_3, R.font.source_sans_3_italic)
+
+private const val TIGHT = -0.02f
+private const val SANS_IS_LARGER = 1.06f
+private const val SERIF_IS_LARGER = 1.14f
+
+private fun sans(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
+    TextStyle(
+        fontFamily = Sans,
+        fontWeight = weight,
+        fontSize = (size * SANS_IS_LARGER).sp,
+        lineHeight = line.sp,
+        letterSpacing = 0.sp,
+        fontFeatureSettings = "lnum, tnum",
+    )
+
+private fun serif(size: Int, line: Int, tracking: Float = 0f) =
+    TextStyle(
+        fontFamily = Serif,
+        fontWeight = FontWeight.Medium,
+        fontSize = (size * SERIF_IS_LARGER).sp,
+        lineHeight = line.sp,
+        letterSpacing = tracking.em,
+        fontFeatureSettings = "onum, pnum",
+    )
+
+private val type =
+    Typography(
+        displayLarge = serif(40, 46, TIGHT),
+        displayMedium = serif(40, 46, TIGHT),
+        displaySmall = serif(40, 46, TIGHT),
+        headlineLarge = serif(32, 40, TIGHT),
+        headlineMedium = serif(32, 40, TIGHT),
+        headlineSmall = serif(24, 32),
+        titleLarge = serif(20, 28),
+        titleMedium = serif(18, 26),
+        titleSmall = sans(15, 22, FontWeight.Medium),
+        bodyLarge = sans(16, 24),
+        bodyMedium = sans(15, 22),
+        bodySmall = sans(13, 19),
+        labelLarge = sans(14, 20, FontWeight.Medium),
+        labelMedium = sans(12, 17, FontWeight.Medium),
+        labelSmall = sans(11, 15, FontWeight.Medium),
+    )
+
+val RowShape = RoundedCornerShape(6.dp)
+val CardShape = RoundedCornerShape(12.dp)
+val PictureShape = RoundedCornerShape(3.dp)
+
+private val shapes =
+    Shapes(
+        extraSmall = RowShape,
+        small = RowShape,
+        medium = CardShape,
+        large = RoundedCornerShape(16.dp),
+        extraLarge = RoundedCornerShape(16.dp),
+    )
 
 @Composable
 fun ArzaTheme(content: @Composable () -> Unit) {
@@ -172,27 +282,7 @@ fun ArzaTheme(content: @Composable () -> Unit) {
                 else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
     }
-    val extra = if (isDark) darkExtra else lightExtra
-    val base = Typography()
-    val sans = { t: TextStyle -> t.copy(fontFamily = Sans, letterSpacing = 0.sp) }
-    val serif = { t: TextStyle -> t.copy(fontFamily = Serif, fontWeight = FontWeight.Medium, letterSpacing = (-0.2).sp) }
-    MaterialTheme(
-        colorScheme = if (isDark) dark else light,
-        typography =
-            Typography(
-                displaySmall = serif(base.displaySmall).copy(fontSize = 34.sp, lineHeight = 38.sp),
-                headlineMedium = serif(base.headlineMedium).copy(fontSize = 28.sp, lineHeight = 34.sp),
-                titleLarge = serif(base.titleLarge).copy(fontSize = 24.sp, lineHeight = 29.sp),
-                titleMedium = sans(base.titleMedium).copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-                titleSmall = sans(base.titleSmall).copy(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-                bodyLarge = sans(base.bodyLarge).copy(fontSize = 16.sp, lineHeight = 24.sp),
-                bodyMedium = sans(base.bodyMedium).copy(fontSize = 15.sp, lineHeight = 22.sp),
-                bodySmall = sans(base.bodySmall).copy(fontSize = 13.sp, lineHeight = 18.sp),
-                labelLarge = sans(base.labelLarge).copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                labelMedium = sans(base.labelMedium).copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
-                labelSmall = sans(base.labelSmall).copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-            ),
-    ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalArzaColors provides extra, content = content)
+    MaterialTheme(colorScheme = if (isDark) dark else light, typography = type, shapes = shapes) {
+        CompositionLocalProvider(LocalArzaColors provides colorsOf(isDark), content = content)
     }
 }

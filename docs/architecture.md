@@ -30,9 +30,10 @@ How Arza is put together, and why. [Development](development.md) covers running 
       aside and uses the snapshot.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
-  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with Home, schedule and reminders, Markdown
-    notes, photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds
-    things, share-in capture, and offline music sync and playback.
+  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with Home, schedule and reminders, notes,
+    photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds
+    things, share-in capture, and offline music sync and playback. A note and an article are drawn by the web's own
+    editor and reader in [a page inside the app](#the-editor-page-on-android).
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
   - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
@@ -207,8 +208,9 @@ and background workers call into it so validation, activity logging and undo beh
   KaTeX when a note has maths, and search and the player once the first page is drawn. It draws only the part of a long
   list that is on screen. It keeps what its main pages showed in the browser for a week (the first page of a long list,
   never a file's text) and draws that first, as out of date until it has refreshed, then asks the server whether the
-  session still stands. Android keeps Home and the first page of its main screens on the phone in the same way
-  (`data/Answers.kt`).
+  session still stands. Android keeps Home, the first page of its main screens, and the notes and articles you
+  opened on the phone in the same way (`data/Answers.kt`). What you save goes into that copy too, so without a connection
+  a note is as you left it.
 - **Saving what you type:** Every editor saves through `apps/web/src/lib/edits.ts` on the web and `data/Edits.kt` on
   Android, which follow the same rules: a note, a title, a task, a book's page, an article's highlights.
   - It saves 600 ms after the last key, or 5 seconds after the first, one save at a time. Newer words wait for the save
@@ -221,6 +223,8 @@ and background workers call into it so validation, activity logging and undo beh
     closed one left, and the next visit sends the rest, whichever page it opens. Android keeps them on the phone, and a
     background job sends them once there is a connection, even when the app is closed.
   - A new task, note or folder is saved the same way. The app chooses its id, so asking again never makes it twice.
+  - How far an article is read is saved the same way, but another device's place wins over one that couldn't be saved. An
+    open article goes to that place too, until you scroll it yourself.
   - An event is saved when you press Create or Save. Until then its form is kept in the browser or on the phone, and the
     calendar offers it again after a reload or a restart.
 - **Signing out** saves what is unsaved, then erases everything the browser holds except the theme: cached pages,
@@ -257,6 +261,40 @@ and background workers call into it so validation, activity logging and undo beh
   the catalogs' image hosts, which the views declare in their CSP. Hosts that don't declare the Apps extension see
   neither the app-only tool nor the `ui://` resources, and get no view data in answers.
 
+## The editor page on Android
+
+The Android app shows a note or an article in a WebView, so there is one editor and one reader for both apps. Its code is
+in `apps/web/src/android`, on top of `features/editor` and `features/library/article-text.ts`, and has no React in it.
+Gradle builds it into every APK ([development.md](development.md)). The app's side is in `page/`.
+
+- **What the page may do:** nothing but draw, and talk to the app.
+  - It has its own `https` address that exists only inside the app. `PageAssets` answers every request: the page's own
+    files, the app's fonts, a picture of the library by its id, and an outside picture by its address. Everything else is
+    refused, and `blockNetworkLoads` keeps the WebView off the network. The app fetches the pictures, so the page never
+    holds the session or the server's address.
+  - Its content security policy allows only its own scripts, styles and pictures: no frames, no forms, no connections.
+  - It can't be sent anywhere else. A link goes to the app, which opens an item here and `http`, `https`, `mailto` and
+    `tel` addresses in another app.
+  - Files, content providers, location, storage and new windows are off.
+  - An article's HTML is cleaned by the server. If something got through, the policy still refuses to run it.
+- **How they talk:** through `addWebMessageListener`, which answers only the page's own address, in messages both sides
+  list (`src/android/messages.ts`, `page/Messages.kt`). A WebView older than Chrome 111 can't run it. Then, and when a
+  note can't be drawn, the app asks you to update it.
+- **The app owns the words.** Each change goes to the app with a number, and `data/Edits.kt` keeps and saves it like any
+  other. The app says which number it has. When the note changed elsewhere it sends the new text, and the page puts what
+  the app hasn't had yet on top of it (`agreed.ts`, `PageWords.kt`). So when Android ends the page's process, the app
+  opens a new one with the same words at the same place.
+- **A page is ready before you need one.** One is made while the app is idle and used for the next note. It is thrown
+  away when the app leaves the screen or memory is short.
+- **A picture or file you add** is uploaded by the app like any other upload, and goes on when you leave the note. The
+  page only shows what the app's list of uploads says (`page/PageFiles.kt`). The link is written where you put it, or at
+  the end when the note is closed by then, in the order you picked the files (`page/Attachments.kt`). A file that failed
+  or was stopped says so in the note until you try it again or leave it out.
+- **Nothing is wider than the screen** (`main` in `page.css` clips it). CodeMirror measures letters in a very wide line,
+  and Android would zoom out to fit it for a moment and lose your place.
+- **`EDIT_CONTEXT` is off.** CodeMirror can use Chrome's EditContext, which still has open bugs with Android keyboards
+  (jumping when you tap, words doubled while composing), so the page types into an ordinary editable element.
+
 ## Tests
 
 Tests focus on failures that corrupt or lose data, leak it, or only appear in deployment: stored file handling,
@@ -265,5 +303,7 @@ permissions, and what reminds when. The web's tests cover saving over a slow, fa
 unsaved form, dates and repeating events, the day changing at midnight, what an action on Home shows when the server
 refuses it, reading a typed task, the series shelf, what stays in the browser, what a live update refreshes, that a
 note's text never changes because it is drawn, and the MCP views inside a host. Android's cover the same saving, also in
-random sessions with failures and a killed app, uploads that break off, which photos are still to back up, what is kept
-of the screens and erased, what a live update refreshes, where Back leads, and reading the server's answers.
+random sessions with failures and a killed app, words on their way between the editor's page and the app when the page
+dies or the note changes elsewhere, the place an article was read to, uploads that break off, which photos are still to
+back up, what is kept of the screens and erased, what a live update refreshes, where Back leads, and reading the
+server's answers.

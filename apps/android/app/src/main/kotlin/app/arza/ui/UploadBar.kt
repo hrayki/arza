@@ -13,17 +13,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -47,17 +42,17 @@ private const val STAYS = 6_000L
 private fun names(items: List<Upload>) =
     if (items.size <= 2) items.joinToString(", ") { it.file.name } else "${items[0].file.name} and ${items.size - 1} more"
 
-private fun files(n: Int) = if (n == 1) "1 file" else "$n files"
+private fun files(n: Int) = plural(n, "file")
 
 @Composable
-fun UploadBar(onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
+fun UploadBar(shownIn: String?, onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
     val now by app.uploads.now.collectAsState()
     val online by Connection.online.collectAsState()
     val reached by Connection.reached.collectAsState()
-    val items = now.items
-    val active = now.active
+    val items = now.items.filter { !it.aside && (shownIn == null || it.note != shownIn) }
+    val active = now.reading > 0 || items.any { it.open }
     val left = items.filter { it.left }
     val finished = !active && items.isNotEmpty() && left.isEmpty()
     LaunchedEffect(finished) {
@@ -126,7 +121,7 @@ fun UploadBar(onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
             LinearProgressIndicator(
                 progress = { fraction },
                 color = colors.ochre,
-                trackColor = colors.surfaceRaised,
+                trackColor = colors.muted,
                 drawStopIndicator = {},
                 modifier = Modifier.fillMaxWidth().height(3.dp),
             )
@@ -137,7 +132,7 @@ fun UploadBar(onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
         ) {
             if (!active) {
                 Icon(
-                    if (left.isEmpty()) Icons.Default.Check else Icons.Default.ErrorOutline,
+                    if (left.isEmpty()) Lucide.Check else Lucide.CircleAlert,
                     null,
                     tint = if (left.isEmpty()) colors.ochre else colors.rubric,
                     modifier = Modifier.size(18.dp),
@@ -156,12 +151,12 @@ fun UploadBar(onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
                     )
             }
             if (active) {
-                TextButton(onClick = { app.uploads.stop() }) { Text("Stop") }
+                QuietButton(onClick = { app.uploads.stop() }) { Text("Stop") }
             } else {
-                if (left.isNotEmpty()) TextButton(onClick = { app.uploads.retry() }) { Text("Try again") }
+                if (left.isNotEmpty()) QuietButton(onClick = { app.uploads.retry() }) { Text("Try again") }
                 val kept = done + known
                 if (kept.isNotEmpty()) {
-                    TextButton(
+                    QuietButton(
                         onClick = {
                             val only = kept.singleOrNull()?.made
                             if (left.isEmpty()) app.uploads.clear()
@@ -172,7 +167,7 @@ fun UploadBar(onOpenId: (String) -> Unit, onGo: (Place) -> Unit) {
                     }
                 }
                 IconButton(onClick = { app.uploads.clear() }) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = colors.mutedText, modifier = Modifier.size(18.dp))
+                    Icon(Lucide.X, contentDescription = "Close", tint = colors.mutedText, modifier = Modifier.size(18.dp))
                 }
             }
         }

@@ -60,7 +60,7 @@ function eventLine(entry: Home["schedule"][number], zone: string, day: string, n
   const span = spanOf(entry, zone)
   if (item.type !== "event" || !span || span.first > day || span.last < day) return undefined
   const { first, last, start = 0, end = 0 } = span
-  const line = { key: `${item.id} ${first}`, item, until: "", hint: "" }
+  const line = { key: `${item.id} ${span.start ?? first}`, item, until: "", hint: "" }
   if (!span.time || (first < day && last > day)) {
     const until = last > day ? `until ${shortDay(last, parseISO(day))}` : ""
     return { at: "0", it: { ...line, time: "All day", until, state: "later" } }

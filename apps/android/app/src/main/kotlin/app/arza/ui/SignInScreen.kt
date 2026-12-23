@@ -16,12 +16,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -169,7 +167,7 @@ fun SignInScreen() {
             }
 
             Spacer(Modifier.height(20.dp))
-            Button(
+            MainButton(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = ::submit,
@@ -193,9 +191,9 @@ private fun OtherServer(onCancel: () -> Unit, onGo: () -> Unit) {
         text = { Text("Your last words in ${namesOf(words)} belong to ${session.serverUrl}. Signing in here drops them.") },
         confirmButton = {
             Column(horizontalAlignment = Alignment.End) {
-                TextButton(onClick = { copy() }) { Text("Download a copy") }
-                TextButton(onClick = onGo) { Text("Drop them and sign in", color = LocalArzaColors.current.rubric) }
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                QuietButton(onClick = { copy() }) { Text("Download a copy") }
+                QuietButton(onClick = onGo) { Text("Drop them and sign in", color = LocalArzaColors.current.rubric) }
+                QuietButton(onClick = onCancel) { Text("Cancel") }
             }
         },
     )

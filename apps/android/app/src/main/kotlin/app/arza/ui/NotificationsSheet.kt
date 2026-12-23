@@ -16,9 +16,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -70,7 +68,7 @@ fun NotificationsSheet(onOpenId: (String) -> Unit) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("Reminders", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             if (list.orEmpty().any { it.readAt == null }) {
-                TextButton(onClick = { read(null) }) { Text("Mark all read") }
+                QuietButton(onClick = { read(null) }) { Text("Mark all read") }
             }
         }
         NotificationsOff()
@@ -100,7 +98,7 @@ fun NotificationsSheet(onOpenId: (String) -> Unit) {
 private fun ReminderRow(n: Notification, onClick: () -> Unit) {
     val colors = LocalArzaColors.current
     val unread = n.readAt == null
-    ArzaCard(onClick = onClick, containerColor = if (unread) colors.surfaceCard else colors.surfaceRaised.copy(alpha = 0.55f)) {
+    ArzaCard(onClick = onClick, containerColor = if (unread) colors.card else colors.muted.copy(alpha = 0.55f)) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 modifier =
@@ -109,8 +107,8 @@ private fun ReminderRow(n: Notification, onClick: () -> Unit) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(n.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.titleSmall)
                 if (n.body.isNotBlank()) Text(n.body, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 3)
-                val stamp = formatRelativeTime(n.createdAt)
-                if (stamp.isNotBlank()) Text(stamp, style = MaterialTheme.typography.labelSmall, color = colors.subtleText)
+                val stamp = moment(n.createdAt)
+                if (stamp.isNotBlank()) Text(stamp, style = MaterialTheme.typography.labelSmall, color = colors.mutedText)
             }
         }
     }
@@ -126,7 +124,7 @@ fun NotificationsOff() {
     }
     if (!off) return
     NoticeBox("Notifications are off on this phone, so reminders only show up in Arza.") {
-        OutlinedButton(
+        OutlineButton(
             onClick = {
                 context.startActivity(
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

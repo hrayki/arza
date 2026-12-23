@@ -20,13 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.RotateRight
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -155,9 +148,7 @@ fun PhotoViewerOverlay(
                         .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close", tint = Color(0xFFF1E8D8))
-                }
+                IconButton(onClick = onDismiss) { Icon(Lucide.ArrowLeft, contentDescription = "Close", tint = Color(0xFFF1E8D8)) }
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         current.title.ifBlank { "Photo" },
@@ -167,7 +158,7 @@ fun PhotoViewerOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val meta = buildList {
-                        if (current.takenAt.isNotBlank()) add(formatShortDate(localDay(current.takenAt, zone)))
+                        momentIn(current.takenAt, zone)?.let { add("${dayInWords(it.toLocalDate())}, ${timeOf(it)}") }
                         if (current.width != null && current.height != null) add("${current.width} × ${current.height}")
                         if (current.kind == FileKind.Video) current.duration?.let { add(formatDuration(it)) }
                     }
@@ -188,7 +179,7 @@ fun PhotoViewerOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ViewerAction(
-                    icon = if (current.favourite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    icon = if (current.favourite) Lucide.HeartFilled else Lucide.Heart,
                     label = "Favourite",
                     does = if (current.favourite) "Remove from favourites" else "Favourite",
                     tint = if (current.favourite) colors.rubric else Color(0xFFF1E8D8),
@@ -204,7 +195,7 @@ fun PhotoViewerOverlay(
                 )
                 if (current.kind == FileKind.Image) {
                     ViewerAction(
-                        icon = Icons.AutoMirrored.Filled.RotateRight,
+                        icon = Lucide.RotateCw,
                         label = "Rotate",
                         tint = Color(0xFFF1E8D8),
                         enabled = !busy,
@@ -223,7 +214,7 @@ fun PhotoViewerOverlay(
                     )
                 }
                 ViewerAction(
-                    icon = Icons.Default.Share,
+                    icon = Lucide.Share2,
                     label = if (current.kind == FileKind.Video) "Open" else "Share",
                     tint = Color(0xFFF1E8D8),
                     enabled = !busy,
@@ -248,7 +239,7 @@ fun PhotoViewerOverlay(
                     },
                 )
                 ViewerAction(
-                    icon = Icons.Default.Delete,
+                    icon = Lucide.Trash2,
                     label = "Delete",
                     tint = Color(0xFFEC6F50),
                     enabled = !busy,

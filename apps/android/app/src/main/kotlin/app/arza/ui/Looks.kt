@@ -1,26 +1,5 @@
 package app.arza.ui
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Podcasts
-import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material.icons.filled.TaskAlt
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -38,31 +17,37 @@ import java.io.File
 
 fun typeIcon(type: EntityType?): ImageVector =
     when (type) {
-        EntityType.Note -> Icons.Default.Description
-        EntityType.Folder -> Icons.Default.Folder
-        EntityType.FileFolder -> Icons.Default.FolderOpen
-        EntityType.Event -> Icons.Default.CalendarMonth
-        EntityType.Task -> Icons.Default.TaskAlt
-        EntityType.Movie -> Icons.Default.Movie
-        EntityType.Show,
-        EntityType.Episode -> Icons.Default.Tv
-        EntityType.Book -> Icons.AutoMirrored.Filled.MenuBook
-        EntityType.Game -> Icons.Default.SportsEsports
-        EntityType.Podcast -> Icons.Default.Podcasts
-        EntityType.Article -> Icons.AutoMirrored.Filled.Article
-        EntityType.Series -> Icons.Default.Layers
-        EntityType.Album -> Icons.Default.Album
-        EntityType.Track -> Icons.Default.MusicNote
-        EntityType.Artist -> Icons.Default.Person
-        EntityType.Playlist -> Icons.AutoMirrored.Filled.QueueMusic
+        EntityType.Note -> Lucide.FileText
+        EntityType.Folder -> Lucide.Folder
+        EntityType.FileFolder -> Lucide.FolderOpen
+        EntityType.Event -> Lucide.CalendarDays
+        EntityType.Task -> Lucide.CircleCheck
+        EntityType.Movie -> Lucide.Clapperboard
+        EntityType.Show -> Lucide.Tv
+        EntityType.Episode -> Lucide.ListVideo
+        EntityType.Book -> Lucide.BookOpen
+        EntityType.Game -> Lucide.Gamepad2
+        EntityType.Podcast -> Lucide.Mic
+        EntityType.Article -> Lucide.Newspaper
+        EntityType.Series -> Lucide.Layers
+        EntityType.Album -> Lucide.Disc3
+        EntityType.Track -> Lucide.Music
+        EntityType.Artist -> Lucide.MicVocal
+        EntityType.Playlist -> Lucide.ListMusic
         EntityType.File,
-        null -> Icons.AutoMirrored.Filled.InsertDriveFile
+        null -> Lucide.File
     }
 
+@Composable fun typeColor(type: EntityType?): Color = typeColors()(type)
+
 @Composable
-fun typeColor(type: EntityType?): Color {
+fun typeColors(): (EntityType?) -> Color {
     val colors = LocalArzaColors.current
-    return when (type) {
+    return { type -> colorOf(type, colors) }
+}
+
+private fun colorOf(type: EntityType?, colors: ArzaColors): Color =
+    when (type) {
         EntityType.Note,
         EntityType.Folder -> colors.tyrian
         EntityType.Event,
@@ -83,17 +68,16 @@ fun typeColor(type: EntityType?): Color {
         EntityType.Series -> colors.indigo
         null -> colors.mutedText
     }
-}
 
 fun fileIcon(kind: FileKind): ImageVector =
     when (kind) {
-        FileKind.Image -> Icons.Default.Image
-        FileKind.Video -> Icons.Default.Movie
-        FileKind.Audio -> Icons.Default.AudioFile
+        FileKind.Image -> Lucide.Image
+        FileKind.Video -> Lucide.FileVideo
+        FileKind.Audio -> Lucide.FileAudio
         FileKind.Pdf,
         FileKind.Document,
-        FileKind.Text -> Icons.Default.Description
-        FileKind.Other -> Icons.AutoMirrored.Filled.InsertDriveFile
+        FileKind.Text -> Lucide.FileText
+        FileKind.Other -> Lucide.File
     }
 
 @Composable
@@ -101,10 +85,10 @@ fun fileColor(kind: FileKind): Color {
     val colors = LocalArzaColors.current
     return when (kind) {
         FileKind.Image -> colors.madder
-        FileKind.Pdf -> colors.ochre
-        FileKind.Document -> colors.azurite
+        FileKind.Pdf -> colors.umber
+        FileKind.Document -> colors.cobalt
         FileKind.Video -> colors.tyrian
-        FileKind.Audio -> colors.earth
+        FileKind.Audio -> colors.malachite
         FileKind.Text,
         FileKind.Other -> colors.mutedText
     }

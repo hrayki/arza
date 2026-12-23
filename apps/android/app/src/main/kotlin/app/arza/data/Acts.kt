@@ -34,6 +34,25 @@ private fun List<UpNextItem>.holding(title: TitleEntity) = map { if (it.item.id 
 
 private fun <E : Entity> List<E>.put(item: E) = if (any { it.id == item.id }) map { if (it.id == item.id) item else it } else this + item
 
+fun List<ScheduleItem>.holding(item: Entity): List<ScheduleItem> {
+    if (item !is TaskEntity && item !is EventEntity) return this
+    if (none { it.item.id == item.id }) return if (item is TaskEntity) this + ScheduleItem(item, date = item.properties.dueDate) else this
+    val repeats = item is EventEntity && item.properties.repeat != null
+    return map { if (it.item.id != item.id) it else if (repeats) it.copy(item = item) else ScheduleItem(item) }
+}
+
+fun Day.holding(item: Entity): Day {
+    val held = copy(schedule = schedule.holding(item))
+    if (item !is TaskEntity) return held
+    return held.copy(done = done.mapNotNull { if (it.id != item.id) it else item.takeIf { task -> task.properties.done } })
+}
+
+@JvmName("scheduleHolding") fun List<ScheduleItem>.holding(items: List<Entity>) = items.fold(this) { list, item -> list.holding(item) }
+
+fun Day.holding(items: List<Entity>): Day = items.fold(this) { day, item -> day.holding(item) }
+
+fun guessed(acts: List<Act>): List<Entity> = acts.flatMap { it.guess }
+
 fun Home.holding(item: Entity): Home =
     when (item) {
         is TaskEntity ->

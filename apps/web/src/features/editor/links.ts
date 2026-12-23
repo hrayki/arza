@@ -1,15 +1,14 @@
 import { type Extension, StateField } from "@codemirror/state"
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view"
+import { type Around, aroundOf } from "./around"
 import { isFocused } from "./focus"
 import { arzaId, type FoundLink, linkAt, webHref } from "./link-targets"
 
-export type LinkHooks = { onOpenEntity: (id: string) => void }
-
-const openInTab = (href: string) => window.open(href, "_blank", "noopener,noreferrer")
-
 const arzaPage = (id: string) => `/open/${id}`
 
-function bubbleOf(link: FoundLink, hooks: LinkHooks): Tooltip | null {
+const isPlain = (e: MouseEvent) => e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+
+function bubbleOf(link: FoundLink, { openEntity, openWeb }: Around): Tooltip | null {
   const id = arzaId(link.href)
   const web = id ? null : webHref(link.href)
   if (!id && !web) return null
@@ -26,14 +25,19 @@ function bubbleOf(link: FoundLink, hooks: LinkHooks): Tooltip | null {
       if (id) {
         a.href = arzaPage(id)
         a.addEventListener("click", (e) => {
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          if (!isPlain(e)) return
           e.preventDefault()
-          hooks.onOpenEntity(id)
+          openEntity(id)
         })
       } else {
         a.href = web!
         a.target = "_blank"
         a.rel = "noopener noreferrer"
+        a.addEventListener("click", (e) => {
+          if (!isPlain(e)) return
+          e.preventDefault()
+          openWeb(web!)
+        })
         const where = document.createElement("span")
         where.textContent = web!.replace(/^(https?:\/\/(www\.)?|mailto:|tel:)/i, "").replace(/\/$/, "")
         dom.append(where)
@@ -43,31 +47,30 @@ function bubbleOf(link: FoundLink, hooks: LinkHooks): Tooltip | null {
   }
 }
 
-function linkBubble(hooks: LinkHooks): Extension {
-  return StateField.define<{ key: string; tooltip: Tooltip | null }>({
-    create: () => ({ key: "", tooltip: null }),
-    update(prev, tr) {
-      const sel = tr.state.selection.main
-      const link = isFocused(tr.state) && sel.empty ? linkAt(tr.state, sel.head) : null
-      const key = link ? `${link.from}:${link.href}` : ""
-      if (key === prev.key) return prev
-      return { key, tooltip: link ? bubbleOf(link, hooks) : null }
-    },
-    provide: (f) => showTooltip.from(f, (v) => v.tooltip),
-  })
-}
+const linkBubble: Extension = StateField.define<{ key: string; tooltip: Tooltip | null }>({
+  create: () => ({ key: "", tooltip: null }),
+  update(prev, tr) {
+    const sel = tr.state.selection.main
+    const link = isFocused(tr.state) && sel.empty ? linkAt(tr.state, sel.head) : null
+    const key = link ? `${link.from}:${link.href}` : ""
+    if (key === prev.key) return prev
+    return { key, tooltip: link ? bubbleOf(link, aroundOf(tr.state)) : null }
+  },
+  provide: (f) => showTooltip.from(f, (v) => v.tooltip),
+})
 
-export function followLink(view: EditorView, hooks: LinkHooks): boolean {
+export function followLink(view: EditorView): boolean {
   const link = linkAt(view.state, view.state.selection.main.head)
   if (!link) return false
   const id = arzaId(link.href)
   const web = id ? null : webHref(link.href)
-  if (id) hooks.onOpenEntity(id)
-  else if (web) openInTab(web)
+  const { openEntity, openWeb } = aroundOf(view.state)
+  if (id) openEntity(id)
+  else if (web) openWeb(web)
   return Boolean(id || web)
 }
 
-export function links(hooks: LinkHooks): Extension {
+export function links(): Extension {
   const editLink = (view: EditorView, el: HTMLElement) => {
     const at = view.posAtDOM(el)
     const m = /^\[([^\]\n]*)\]\(arza:/.exec(view.state.sliceDoc(at, at + 2000))
@@ -105,8 +108,9 @@ export function links(hooks: LinkHooks): Extension {
         }
         event.preventDefault()
         middle = event.button === 1
-        if (tab) openInTab(arzaPage(widget.dataset.arzaId!))
-        else hooks.onOpenEntity(widget.dataset.arzaId!)
+        const { openEntity, openWeb } = aroundOf(view.state)
+        if (tab) openWeb(arzaPage(widget.dataset.arzaId!))
+        else openEntity(widget.dataset.arzaId!)
         return true
       }
       if (!tab) return false
@@ -121,7 +125,7 @@ export function links(hooks: LinkHooks): Extension {
       if (!href) return false
       event.preventDefault()
       middle = event.button === 1
-      openInTab(href)
+      aroundOf(view.state).openWeb(href)
       return true
     },
     mouseup(event) {
@@ -182,5 +186,5 @@ export function links(hooks: LinkHooks): Extension {
     },
   })
 
-  return [events, linkBubble(hooks)]
+  return [events, linkBubble]
 }

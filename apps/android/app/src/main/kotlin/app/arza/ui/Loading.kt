@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +38,6 @@ import app.arza.data.Question
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -81,7 +78,7 @@ fun OutOfDate(answer: Answer<*>, now: Answered<*>, modifier: Modifier = Modifier
             color = LocalArzaColors.current.mutedText,
             modifier = Modifier.weight(1f).padding(vertical = 8.dp),
         )
-        TextButton(onClick = { answer.refresh() }) { Text("Try again") }
+        QuietButton(onClick = { answer.refresh() }) { Text("Try again") }
     }
 }
 
@@ -96,11 +93,8 @@ fun ToTop(scroll: suspend () -> Unit) {
     LaunchedEffect(asked) { asked.collect { scroll() } }
 }
 
-fun outOfDate(problem: Problem, at: Long): String {
-    val then = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-    val pattern = if (then.toLocalDate() == LocalDate.now()) "'at' HH:mm" else "EEEE 'at' HH:mm"
-    return "${problem.why}. This is how things were ${then.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))}."
-}
+fun outOfDate(problem: Problem, at: Long): String =
+    "${problem.why}. This is how things were ${momentInWords(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDateTime())}."
 
 @Composable
 fun <T : Any> LoadMore(list: LazyListState, pages: Pages<T>, answer: Answer<Paged<T>>) {

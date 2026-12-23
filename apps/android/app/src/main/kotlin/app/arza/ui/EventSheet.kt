@@ -2,20 +2,20 @@ package app.arza.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,7 +29,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import app.arza.arza
 import app.arza.data.Entity
@@ -39,6 +46,7 @@ import app.arza.data.Unfinished
 import app.arza.data.attempt
 import app.arza.data.newId
 import app.arza.data.userMessage
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -61,6 +69,7 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
     val gone = there.problem?.gone == true || (there.value != null && event == null)
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val dirty = before?.let { was -> form?.let { was.changesTo(it) } } != null
 
     LaunchedEffect(form, before) {
         val (was, now) = before to form
@@ -106,6 +115,7 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
                     made?.let { app.answers.changed(it) }
                     done()
                     if (id == null && made != null) onAdded(made)
+                    if (event != null && made is EventEntity) app.sayMoved(event, made)
                 }
                 .onFailure { error = it.userMessage() }
             busy = false
@@ -114,105 +124,112 @@ fun EventSheet(target: EventTarget, onDirty: (String?) -> Unit, onCancel: () -> 
 
     val f = form
     Column(
-        modifier =
-            Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
+        Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val problem = error
         if (f == null || gone) {
             if (gone) Text("This event no longer exists.", style = MaterialTheme.typography.bodyMedium, color = colors.mutedText)
             else NotYet(answer, there)
             return@Column
         }
-        OutlinedTextField(
-            value = f.title,
-            onValueChange = { form = f.copy(title = it.replace("\n", " ")) },
-            placeholder = { Text(if (id != null) "Untitled" else "New event") },
-            textStyle = MaterialTheme.typography.titleMedium,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+        var title by remember { mutableStateOf(TextFieldValue(f.title, TextRange(f.title.length))) }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { if (id == null && f.title.isEmpty()) runCatching { focus.requestFocus() } }
+        SheetTitle(
+            if (title.text == f.title) title else TextFieldValue(f.title, TextRange(f.title.length)),
+            {
+                title = it
+                form = f.copy(title = it.text)
+            },
+            if (id != null) "Untitled" else "New event",
+            Modifier.focusRequester(focus),
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OnOff(f.allDay, onChange = { form = f.switched(allDay = it) })
-            Text("All day", style = MaterialTheme.typography.bodyMedium)
+        if (event != null && f.repeat == null && !dirty)
+            FlowRow(Modifier.offset(x = (-12).dp)) {
+                val today = LocalDate.now()
+                listOf("Today" to today, "Tomorrow" to today.plusDays(1), "Next week" to nextWeek(today))
+                    .filter { (_, day) -> "$day" != f.startDate }
+                    .forEach { (label, day) ->
+                        QuietButton(
+                            {
+                                app.move(event, day)
+                                done()
+                            },
+                            color = colors.mutedText,
+                        ) {
+                            Text("To ${if (label == "Next week") "next week" else label.lowercase()}")
+                        }
+                    }
+            }
+        FormRow("From") {
+            FormFlow {
+                DateField("First day", f.startDate, { form = f.copy(startDate = it, endDate = maxOf(f.endDate, it)) })
+                if (!f.allDay) TimeField("Starts at", f.startTime, { form = f.copy(startTime = it) })
+                Row(
+                    Modifier.heightIn(min = 48.dp).clip(RowShape).toggleable(f.allDay, role = Role.Switch) { form = f.switched(it) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OnOff(f.allDay, onChange = null)
+                    Text("All day", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 4.dp))
+                }
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateField(
-                label = "From",
-                value = f.startDate,
-                onChange = { v -> form = f.copy(startDate = v, endDate = if (f.endDate < v) v else f.endDate) },
-                modifier = Modifier.weight(1f),
-            )
-            if (!f.allDay)
-                TimeField(
-                    label = "Time",
-                    value = f.startTime,
-                    onChange = { form = f.copy(startTime = it) },
-                    modifier = Modifier.width(110.dp),
+        FormRow("To") {
+            FormFlow {
+                DateField("Last day", f.endDate, { form = f.copy(endDate = maxOf(f.startDate, it)) })
+                if (!f.allDay) TimeField("Ends at", f.endTime, { form = f.copy(endTime = it) })
+            }
+        }
+        FormRow("Where") { Field(f.location, { form = f.copy(location = it) }, "Location", Modifier.fillMaxWidth(), placeholder = "") }
+        FormRow("Reminder") {
+            PickField("Reminder", reminderChoices(f.allDay, f.remind, before?.remind), f.remind, { form = f.copy(remind = it) })
+        }
+        FormRow("Repeat") {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                RepeatFields(
+                    f.repeat,
+                    f.repeatEvery,
+                    f.repeatUntil,
+                    onRepeat = { form = f.copy(repeat = it) },
+                    onEvery = { form = f.copy(repeatEvery = it) },
+                    onUntil = { form = f.copy(repeatUntil = it) },
                 )
+                if (id != null && f.repeat != null)
+                    Text(
+                        "What you change applies to every time it repeats.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.mutedText,
+                    )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DateField(
-                label = "To",
-                value = f.endDate,
-                onChange = { v -> form = f.copy(endDate = if (v < f.startDate) f.startDate else v) },
-                modifier = Modifier.weight(1f),
-            )
-            if (!f.allDay)
-                TimeField(label = "Time", value = f.endTime, onChange = { form = f.copy(endTime = it) }, modifier = Modifier.width(110.dp))
-        }
-        PickField(
-            label = "Remind me",
-            options = reminderChoices(f.allDay, f.remind, before?.remind),
-            selected = f.remind,
-            onSelect = { form = f.copy(remind = it) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        FieldLabel("Repeat")
-        RepeatEditor(
-            repeat = f.repeat,
-            every = f.repeatEvery,
-            until = f.repeatUntil,
-            never = "Does not repeat",
-            onRepeat = { form = f.copy(repeat = it) },
-            onEvery = { form = f.copy(repeatEvery = it) },
-            onUntil = { form = f.copy(repeatUntil = it) },
-        )
-        if (id != null && f.repeat != null) {
-            Text(
-                "This is a repeating event; changes apply to every occurrence.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.mutedText,
+        FormRow("Notes") {
+            Field(
+                f.notes,
+                { form = f.copy(notes = it) },
+                "Notes",
+                Modifier.fillMaxWidth(),
+                placeholder = "",
+                singleLine = false,
+                minLines = 3,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
         }
-        OutlinedTextField(
-            value = f.location,
-            onValueChange = { form = f.copy(location = it) },
-            placeholder = { Text("Location") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-            value = f.notes,
-            onValueChange = { form = f.copy(notes = it) },
-            placeholder = { Text("Notes") },
-            minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (problem != null) Text("Not saved: $problem", style = MaterialTheme.typography.bodySmall, color = colors.rubric)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        error?.let { Text("Not saved: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             event?.let { e ->
-                TextButton(enabled = !busy, onClick = { scope.launch { if (remove(app, e.id, e.title)) done() } }) {
-                    Text("Delete", color = colors.rubric)
+                QuietButton(
+                    { scope.launch { if (remove(app, e.id, e.title)) done() } },
+                    Modifier.offset(x = (-12).dp),
+                    enabled = !busy,
+                    color = MaterialTheme.colorScheme.error,
+                ) {
+                    Text("Delete")
                 }
             }
             Spacer(Modifier.weight(1f))
-            OutlinedButton(onClick = onCancel) { Text("Cancel") }
-            Button(enabled = !busy, onClick = { save() }) { Text(if (id != null) "Save" else "Create") }
+            OutlineButton(onCancel) { Text("Cancel") }
+            MainButton(::save, enabled = !busy) { Text(if (id != null) "Save" else "Create") }
         }
     }
 }

@@ -1,22 +1,10 @@
-import { api, ApiError, unwrap } from "@/api/client"
-import { lookOf } from "@/lib/type-icon"
-
-type Linked = { title: string; kind: string } | null
+import type { Around, Linked } from "./around"
 
 const fresh = 60_000
 
 const known = new Map<string, { at: number; item: Promise<Linked | undefined>; now?: Linked }>()
 
-async function look(id: string): Promise<Linked | undefined> {
-  try {
-    const { entity } = await unwrap(api.GET("/api/v1/entities/{id}", { params: { path: { id } } }))
-    return { title: entity.title || "Untitled", kind: lookOf(entity.type).name }
-  } catch (err) {
-    return err instanceof ApiError && err.status === 404 ? null : undefined
-  }
-}
-
-export function linkedItem(id: string, then: (item: Linked) => void) {
+export function linkedItem(look: Around["look"], id: string, then: (item: Linked) => void) {
   let entry = known.get(id)
   if (entry?.now !== undefined) then(entry.now)
   if (entry && Date.now() - entry.at < fresh) {

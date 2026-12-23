@@ -8,6 +8,7 @@ import app.arza.data.DueChange
 import app.arza.data.Entity
 import app.arza.data.EntityChange
 import app.arza.data.EpisodeEntity
+import app.arza.data.EventEntity
 import app.arza.data.NewTask
 import app.arza.data.PodcastEntity
 import app.arza.data.RescheduleTasksRequest
@@ -20,22 +21,21 @@ import app.arza.data.TitleStatus
 import app.arza.data.UpNextItem
 import app.arza.data.after
 import app.arza.data.bookChange
+import app.arza.data.eventChange
 import app.arza.data.newId
 import app.arza.data.putting
 import app.arza.data.titleChange
 import app.arza.data.with
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.json.JsonObject
 
 fun ArzaApp.settle(act: Act, now: List<Entity>) {
     if (now.isEmpty()) return answers.changedEverything()
     val items = act.guess + now
     answers.edit(questions.home) { it.after(items, act.upNext) }
     answers.edit(questions.upNext) { it.after(items, act.upNext) }
-    val tasks = items.filterIsInstance<TaskEntity>().associateBy { it.id }
-    for (pages in listOf(questions.openTasks, questions.doneTasks)) {
-        if (tasks.isNotEmpty()) answers.edit(pages.question) { p -> p.copy(items = p.items.map { tasks[it.id] ?: it }) }
-    }
+    answers.hold(items)
     for (item in now) {
         editing.seen(item)
         answers.changed(item)
@@ -66,13 +66,19 @@ private fun ArzaApp.completing(task: TaskEntity, done: Boolean): Act =
 
 fun ArzaApp.complete(task: TaskEntity) = acts.run(completing(task, !task.properties.done))
 
-private fun ArzaApp.moving(moves: List<Pair<TaskEntity, String>>, back: Boolean): Act =
+private fun toThatDay(day: LocalDate): String = dayName(day).let { if (it.startsWith("To")) it.lowercase() else it }
+
+private fun ArzaApp.moving(moves: List<Pair<TaskEntity, String>>, back: Boolean = false): Act =
     Act(
         failed = if (moves.size == 1) "${named(moves[0].first.title)} wasn't moved" else "The tasks weren't moved",
         guess = moves.map { (task, to) -> task.copy(properties = task.properties.copy(dueDate = to)) },
         said =
             if (back) null
-            else { now -> if (now.size == 1) "Moved ${named(now[0].title)} to today" else "Moved ${now.size} tasks to today" },
+            else
+                { now ->
+                    val what = if (now.size == 1) named(now[0].title) else plural(now.size, "task")
+                    "Moved $what to ${dateIn((now[0] as? TaskEntity)?.properties?.dueDate)?.let(::toThatDay) ?: "another day"}"
+                },
         undo =
             if (back) null
             else {
@@ -83,7 +89,53 @@ private fun ArzaApp.moving(moves: List<Pair<TaskEntity, String>>, back: Boolean)
         api.rescheduleTasks(RescheduleTasksRequest(moves.map { (task, to) -> DueChange(to, task.id) }))
     }
 
-fun ArzaApp.moveToToday(tasks: List<TaskEntity>, today: LocalDate) = acts.run(moving(tasks.map { it to today.toString() }, back = false))
+fun ArzaApp.move(tasks: List<TaskEntity>, to: LocalDate) = acts.run(moving(tasks.map { it to "$to" }))
+
+private fun timesOf(event: EventEntity): JsonObject {
+    val p = event.properties
+    return eventChange {
+        allDay = p.allDay
+        if (p.allDay) {
+            startDate = p.startDate
+            endDate = p.endDate
+        } else {
+            start = p.start
+            end = p.end
+        }
+    }
+}
+
+private fun whenOf(event: EventEntity): String {
+    val p = event.properties
+    val at = momentIn(p.start).takeUnless { p.allDay }
+    val day = at?.toLocalDate() ?: dateIn(p.startDate) ?: return "another day"
+    val words = dayInWords(day).let { if (it.startsWith("To")) it.lowercase() else it }
+    return if (at == null) words else "$words, ${timeOf(at)}"
+}
+
+private fun ArzaApp.shifting(event: EventEntity, to: JsonObject, back: Boolean = false): Act {
+    val moved = event.with(to)
+    return Act(
+        failed = "${named(event.title)} wasn't moved",
+        guess = listOf(moved),
+        said = if (back) null else { _ -> "Moved ${named(event.title)} to ${whenOf(moved)}" },
+        undo =
+            if (back) null
+            else {
+                { shifting(moved, timesOf(event), back = true) }
+            },
+    ) {
+        editing.saveFirst(event.id)
+        listOf(api.updateEntity(event.id, EntityChange(properties = to)))
+    }
+}
+
+fun ArzaApp.move(event: EventEntity, to: LocalDate) = acts.run(shifting(event, timesOf(event.on(to))))
+
+fun ArzaApp.sayMoved(was: EventEntity, now: EventEntity) {
+    if (timesOf(was) == timesOf(now)) return
+    notify("Moved ${named(now.title)} to ${whenOf(now)}", "Undo") { acts.run(shifting(now, plannedAs(was.properties), back = true)) }
+}
 
 fun aboutTask(task: NewTask): String {
     val p = task.properties
@@ -128,7 +180,7 @@ fun ArzaApp.watched(up: UpNextItem, episode: EpisodeEntity) {
         Act(failed = "$name is still marked $did", upNext = { it.putting(up) }) {
             val back = api.setEpisodeDone(episode.id, SetEpisodeDoneRequest(false))
             val begun = up.watched == 0 && up.item.properties.status == TitleStatus.InProgress
-            listOfNotNull(back, if (begun) setStatus(up.item, TitleStatus.InProgress) else null)
+            listOfNotNull(back, if (begun) putBack(up.item)() else null)
         }
     acts.run(
         Act(
@@ -142,31 +194,43 @@ fun ArzaApp.watched(up: UpNextItem, episode: EpisodeEntity) {
     )
 }
 
-private suspend fun ArzaApp.setStatus(title: TitleEntity, status: TitleStatus?) =
-    api.updateEntity(title.id, EntityChange(properties = titleChange { this.status = status }))
+private fun standing(status: TitleStatus?, finishedOn: String?) = titleChange {
+    this.status = status
+    this.finishedOn = finishedOn
+}
 
-fun ArzaApp.finish(title: TitleEntity, up: UpNextItem? = null) {
-    val verb = doneVerb(title.kind)
+private suspend fun ArzaApp.setStanding(title: TitleEntity, change: JsonObject) =
+    api.updateEntity(title.id, EntityChange(properties = change))
+
+private fun ArzaApp.putBack(title: TitleEntity) = suspend {
+    setStanding(title, standing(title.properties.status, title.properties.finishedOn))
+}
+
+fun ArzaApp.mark(title: TitleEntity, status: TitleStatus, up: UpNextItem? = null) {
+    val verb = if (status == TitleStatus.Done) doneVerb(title.kind) else mediaStatusLabel(status, title.kind)
+    val change = titleChange { this.status = status }
     fun undo() =
         Act(
             failed = "${named(title.title)} is still marked ${verb.lowercase()}",
             guess = listOf(title),
             upNext = up?.let { u -> { list -> list.putting(u) } },
         ) {
-            listOf(setStatus(title, title.properties.status))
+            listOf(putBack(title)())
         }
     acts.run(
         Act(
             failed = "${named(title.title)} isn't marked ${verb.lowercase()}",
-            guess = listOf(title.with(titleChange { status = TitleStatus.Done })),
+            guess = listOf(title.with(change)),
             said = { "$verb: ${named(title.title)}" },
             undo = ::undo,
         ) {
             editing.saveFirst(title.id)
-            listOf(setStatus(title, TitleStatus.Done))
+            listOf(setStanding(title, change))
         }
     )
 }
+
+fun ArzaApp.finish(title: TitleEntity, up: UpNextItem? = null) = mark(title, TitleStatus.Done, up)
 
 private fun ArzaApp.turning(book: BookEntity, page: Int, back: Boolean = false): Act {
     val change = bookChange { currentPage = page }

@@ -22,14 +22,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,21 +55,18 @@ import app.arza.data.Connection
 import app.arza.data.attempt
 import coil3.compose.AsyncImage
 import java.time.Instant
-import java.util.Locale
 import kotlinx.coroutines.launch
 
-private fun count(n: Int) = "%,d".format(Locale.ENGLISH, n)
-
-private fun photos(n: Int) = if (n == 1) "1 photo or video" else "${count(n)} photos and videos"
+private fun photos(n: Int) = plural(n, "photo or video", "photos and videos")
 
 fun backupLine(now: BackupNow): String =
     when {
         !now.on -> "Off"
         now.access == Access.None -> "Arza can't see this phone's photos"
         now.comparing -> "Looking at what your server already has…"
-        now.failed.isNotEmpty() -> "${count(now.failed.size)} not backed up"
-        now.running && now.waiting > 0 -> "Backing up, ${count(now.waiting)} to go"
-        now.waiting > 0 -> "${count(now.waiting)} waiting"
+        now.failed.isNotEmpty() -> "${counted(now.failed.size)} not backed up"
+        now.running && now.waiting > 0 -> "Backing up, ${counted(now.waiting)} to go"
+        now.waiting > 0 -> "${counted(now.waiting)} waiting"
         now.access == Access.Some -> "Only the photos you allowed are backed up"
         now.backedUp > 0 -> "Everything is backed up"
         else -> "On"
@@ -143,7 +137,7 @@ fun BackupScreen(onBack: () -> Unit) {
                         if (now.access == Access.None) "Arza isn't allowed to see this phone's photos, so nothing is backed up."
                         else "Arza is only allowed to see some of this phone's photos. Those are backed up, and the rest aren't."
                     ) {
-                        OutlinedButton(onClick = ::allow) { Text(if (now.access == Access.None) "Allow" else "Allow more") }
+                        OutlineButton(onClick = ::allow) { Text(if (now.access == Access.None) "Allow" else "Allow more") }
                     }
                 }
             }
@@ -153,7 +147,7 @@ fun BackupScreen(onBack: () -> Unit) {
                     item(key = "failed") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Not backed up", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { app.backup.retry() }) { Text("Try again") }
+                            QuietButton(onClick = { app.backup.retry() }) { Text("Try again") }
                         }
                     }
                     items(now.failed, key = { it.mark }) { no ->
@@ -162,7 +156,7 @@ fun BackupScreen(onBack: () -> Unit) {
                                 model = no.uri,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(colors.surfaceRaised),
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(colors.muted),
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(no.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -213,14 +207,16 @@ private fun BackupState(now: BackupNow, online: Boolean, metered: Boolean) {
         Spacer(Modifier.height(4.dp))
         val done =
             listOfNotNull(
-                "${count(now.backedUp)} on your server".takeIf { now.backedUp > 0 },
-                now.finishedAt.takeIf { it > 0 && !now.running }?.let { "last checked ${ago(it)}" },
+                "${counted(now.backedUp)} on your server".takeIf { now.backedUp > 0 },
+                now.finishedAt
+                    .takeIf { it > 0 && !now.running }
+                    ?.let { "last checked ${momentInWords(Instant.ofEpochMilli(it).toString())}" },
             )
         if (done.isNotEmpty()) Text(done.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
         if (now.waiting > 0 && !now.running) {
             Text(whyWaiting(now, online, metered), style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
             if (now.stoppedWhy.isNotEmpty() && online && !(now.wifiOnly && metered)) {
-                TextButton(onClick = { app.backup.start() }, contentPadding = PaddingValues(0.dp)) { Text("Try now") }
+                QuietButton(onClick = { app.backup.start() }) { Text("Try now") }
             }
         }
         for ((name, part) in now.sending) {
@@ -230,11 +226,9 @@ private fun BackupState(now: BackupNow, online: Boolean, metered: Boolean) {
             LinearProgressIndicator(
                 progress = { part },
                 color = colors.ochre,
-                trackColor = colors.surfaceRaised,
+                trackColor = colors.muted,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
-
-private fun ago(millis: Long) = formatRelativeTime(Instant.ofEpochMilli(millis).toString())

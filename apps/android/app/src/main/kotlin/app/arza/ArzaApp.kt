@@ -26,6 +26,8 @@ import app.arza.data.attempt
 import app.arza.data.takeOldDrafts
 import app.arza.data.userMessage
 import app.arza.music.Music
+import app.arza.page.Attachments
+import app.arza.page.EditorPages
 import app.arza.push.Push
 import app.arza.push.Shade
 import app.arza.ui.settle
@@ -58,7 +60,7 @@ import okhttp3.Dispatcher
 
 data class Notice(val text: String, val action: String? = null, val stays: Boolean = false, val onAction: (suspend () -> Unit)? = null)
 
-private val accountSettings = listOf("home", "library", "notes", "push")
+private val accountSettings = listOf("home", "library", "notes", "push", "reader")
 
 class ArzaApp : Application(), SingletonImageLoader.Factory {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -102,6 +104,12 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
     lateinit var uploads: Uploads
         private set
 
+    lateinit var attachments: Attachments
+        private set
+
+    lateinit var pages: EditorPages
+        private set
+
     lateinit var backup: Backup
         private set
 
@@ -127,15 +135,19 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         acts = Acts(scope, account, ::settle) { text, undo -> notify(text, "Undo".takeIf { undo != null }) { undo?.invoke() } }
         events = UnfinishedEvents(File(filesDir, "unsaved/events"))
         uploads = Uploads(this, api, account, scope)
+        attachments = Attachments(this)
+        pages = EditorPages(this, api)
         backup = Backup(this, api, account)
         Push.init(this)
         Shade.channels(this)
         val leaving = session.leaving
         if (leaving == Leaving.SignedOut) forgetWords()
         editing.start()
+        attachments.start()
         if (leaving != null) scope.launch { turning.withLock { forgetAccount(leaving) } }
         if (signedIn) {
             answers.of(questions.home)
+            answers.tidy()
             uploads.start()
             backup.start()
             scope.launch { Push.register(this@ArzaApp) }
@@ -163,6 +175,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.wake()
         if (!session.state.value.signedIn) return
         uploads.wake()
+        attachments.look()
         backup.wake()
     }
 
@@ -171,14 +184,21 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         goOn()
         answers.shown()
         visible.value = true
+        pages.shown()
     }
 
     fun onHidden() {
         visible.value = false
+        pages.rest()
         answers.hidden()
         editing.sendAll()
         drafts.finish()
         if (session.state.value.signedIn && editing.unsaved.value.isNotEmpty()) SaveWords.whenOnline(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW) pages.tidy()
     }
 
     suspend fun change(item: Entity, change: EntityChange): Entity? = change(item.id, change)

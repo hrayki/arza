@@ -10,6 +10,24 @@ test("a picture is asked for over https, and a code sample that shows one stays 
   expect(page.querySelector("code")?.textContent).toBe(`<img src="http://site.example/b.png">`)
 })
 
+test("every size of a picture is asked for at the address given for it", () => {
+  const html = `<picture><source srcset="http://site.example/w_1,h_2.webp 1x, https://site.example/b.webp 2x"><img src="http://site.example/a.png" srcset="https://site.example/a.png"></picture>`
+  const page = document.createElement("div")
+  page.innerHTML = prepare(html, (src) => `/outside?address=${encodeURIComponent(src)}`)
+  const asked = (name: string) =>
+    decodeURIComponent(page.querySelector(name)?.getAttribute("srcset") ?? "").replaceAll("/outside?address=", "")
+  expect(asked("source")).toBe("https://site.example/w_1,h_2.webp 1x, https://site.example/b.webp 2x")
+  expect(asked("img")).toBe("https://site.example/a.png")
+})
+
+test("a picture nobody described is named, or a screen reader reads out its address", () => {
+  const page = document.createElement("div")
+  page.innerHTML = prepare(
+    `<img src="a.png"><img src="b.png" alt=""><a href="/c"><img src="c.png" alt=""></a><img src="d.png" alt="A lake">`,
+  )
+  expect([...page.querySelectorAll("img")].map(({ alt }) => alt)).toEqual(["Picture", "", "Picture", "A lake"])
+})
+
 test("a highlight over several paragraphs, lines and list items is drawn, and can be taken out again", () => {
   const page = document.body.appendChild(document.createElement("div"))
   page.innerHTML = "<div><p>A path <b>across</b> the grass.</p><p>One<br>two</p><ul><li>First</li><li>Second one</li></ul></div>"

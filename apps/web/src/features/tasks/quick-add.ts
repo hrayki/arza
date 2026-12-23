@@ -101,7 +101,7 @@ function priorityAt(words: string[], i: number): Hit | undefined {
 
 const readers = [repeatAt, priorityAt, dateAt, timeAt]
 
-export function parseQuickAdd(input: string, now = new Date()): NewTask {
+export function parseQuickAdd(input: string, now = new Date(), day?: string): NewTask {
   const typed = input.trim().split(/\s+/)
   const words = typed.map((w) => w.toLowerCase().replace(/[,.;:!?]+$/, ""))
   const read: (Kind[] | undefined)[] = typed.map(() => undefined)
@@ -123,19 +123,21 @@ export function parseQuickAdd(input: string, now = new Date()): NewTask {
   }
 
   for (let i = 0; i < words.length && !said.has("date"); i++) {
-    const day = dayOf(words[i])
-    if (day === undefined || read[i] || leaveAfter.has(words[i - 1])) continue
+    const named = dayOf(words[i])
+    if (named === undefined || read[i] || leaveAfter.has(words[i - 1])) continue
     const first = read.slice(0, i).every(Boolean)
     const last = read.slice(i + 1).every(Boolean)
     const besideTime = read[i - 1]?.includes("time") || read[i + 1]?.includes("time")
     const isWord = alsoWords.has(words[i])
     if (besideTime || (first && !isWord) || (last && !(isWord && (first || notADayAfter.has(words[i - 1])))))
-      take(i, { words: 1, says: { date: true }, tell: (p) => (p.due_date = ymd(nextDay(now, day))) })
+      take(i, { words: 1, says: { date: true }, tell: (p) => (p.due_date = ymd(nextDay(now, named))) })
   }
 
   const passed = properties.due_time !== undefined && properties.due_time <= format(now, "HH:mm")
-  if (properties.due_time || properties.repeat) properties.due_date ??= ymd(passed ? addDays(now, 1) : now)
-  if (properties.repeat && passed && properties.due_date === ymd(now))
+  if (!properties.due_date) {
+    if (day) properties.due_date = day
+    else if (properties.due_time || properties.repeat) properties.due_date = ymd(passed ? addDays(now, 1) : now)
+  } else if (properties.repeat && passed && properties.due_date === ymd(now))
     properties.due_date = ymd(addDays(now, properties.repeat === "weekly" ? 7 : 1))
   if (properties.due_time) properties.time_zone = deviceZone()
 

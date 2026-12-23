@@ -71,6 +71,8 @@ go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
 
 `scripts/check.mjs` lists the checks. These need something from you when they fail:
 
+- **icons:** Android's `ui/Lucide.kt` doesn't match the web's icons. Run `node scripts/gen-icons.mjs` and commit the
+  result.
 - **openapi, schema:** `apps/web/src/api` or Android's `Schema.kt` doesn't match the server's code. Run `pnpm gen:api`
   and commit the result.
 - **versions:** a tool's version in `go.mod`, `package.json`, `Dockerfile` or a workflow differs from `mise.toml`.
@@ -86,7 +88,10 @@ go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
 The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
 The web and Android apps each read a typed task ("Pay rent every month 9am") and work out what Home says about a day with
 their own code. Both test suites read the examples in `testdata/quick-add.json` and `testdata/day.json`, so add one there
-when you change what is understood or said.
+when you change what is understood or said. How dates are written is in `testdata/dates.json` in the same way.
+
+Android's tests run on the computer, without a phone. `FieldTest` draws Compose there with Robolectric to read what
+TalkBack is told, and downloads Android's classes (200 MB) the first time.
 
 `apps/web/test/mcp-views` opens the MCP views in a sandboxed frame, as an MCP host does, with a fake host around them.
 
@@ -162,6 +167,12 @@ nothing.
   what live updates it is about and whether its answer is kept on the phone. `NotYet` shows loading and failing, and
   `OutOfDate` says that what is shown is old. After a change the app made itself, call `app.answers.changed(item)`. A
   list whose first row can change starts with `top`, or what arrives above that row stays out of sight.
+- Android's icons are lucide's, as vectors in `ui/Lucide.kt`. To use a new one, write `Lucide.Name` and run
+  `node scripts/gen-icons.mjs`: it writes the ones the code names, from the web's `lucide-react`.
+- The page Android draws notes and articles in is built by Gradle (`buildEditor` in `app/build.gradle.kts`) from
+  `apps/web/src/android` with `vite.android.config.ts`, whenever something it is made of changed. So an Android build
+  needs `pnpm install` first, and says so when `node_modules` is missing or older than `pnpm-lock.yaml`. A debug build's
+  page can be inspected at `chrome://inspect`.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
   needs `apps/android/app/google-services.json`; without it the app builds and runs without push.

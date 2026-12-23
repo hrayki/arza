@@ -68,6 +68,20 @@ test("what changed after a Create whose answer got lost is saved too", async () 
   expect(received(`PATCH /api/v1/entities/${id}`)).toEqual({ title: "Dinner with Ada", properties: { location: "Main street" } })
 })
 
+test("a space after a title, which the server trims, isn't something to save", async () => {
+  const { id } = event("Dentist")
+  answer(`GET /api/v1/entities/${id}`, { entity: event("Dentist"), relations: [] })
+  await show({ kind: "edit", id })
+  await page.getByRole("textbox", { name: "Title" }).fill("Dentist ")
+  expect(unfinishedEvents.get()).toEqual({})
+  await page.getByRole("textbox", { name: "Title" }).fill("Dentist at last ")
+  expect(Object.keys(unfinishedEvents.get())).toEqual([id])
+  answer(`PATCH /api/v1/entities/${id}`, event("Dentist at last"))
+  await page.getByRole("button", { name: "Save" }).click()
+  await expect.poll(() => closed).toBe(true)
+  expect(received(`PATCH /api/v1/entities/${id}`)).toEqual({ title: "Dentist at last" })
+})
+
 test("an event cut off while it was changed keeps what was typed and what changed elsewhere", async () => {
   const { id } = event("Dentist")
   answer(`GET /api/v1/entities/${id}`, { entity: event("Dentist"), relations: [] })

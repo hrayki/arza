@@ -1,11 +1,11 @@
 import "../../../test/server"
-import { act, createRef } from "react"
+import { act, type ComponentProps, createRef } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, test } from "vitest"
 import { page, userEvent } from "vitest/browser"
 import type { NoteEntity } from "@/api/schema"
 import { Edits, type Server } from "@/lib/edits"
-import type { Attached, AttachHooks } from "./attach"
+import type { Attached } from "./attach"
 import { MarkdownEditor, type MarkdownEditorHandle } from "./markdown-editor"
 
 const everything = `# Hamburg
@@ -60,7 +60,9 @@ let changes: number
 const handle = createRef<MarkdownEditorHandle>()
 const nothing = () => new Promise<Attached>(() => {})
 
-const show = (body: string, hooks: Partial<AttachHooks> & { onChange?: (value: string) => void } = {}) => {
+type Hooks = Partial<Pick<ComponentProps<typeof MarkdownEditor>, "upload" | "onLate" | "onChange">>
+
+const show = (body: string, hooks: Hooks = {}) => {
   text = body
   changes = 0
   return act(async () =>
@@ -221,6 +223,21 @@ test("a picture on another site is only fetched when somebody asks for it", asyn
   await page.getByRole("button", { name: "Show" }).first().click()
   await expect.poll(() => content().textContent).not.toContain("A cat, from example.org")
   expect(changes).toBe(0)
+})
+
+test("Ctrl with a click on a link's Open is left to the browser, which opens a tab behind this one", async () => {
+  await show("[site](https://example.org/)")
+  await press("{Control>}{Home}{/Control}{ArrowRight}")
+  await expect.element(page.getByText("Open", { exact: true })).toBeVisible()
+  const taken: boolean[] = []
+  const see = (e: Event) => {
+    taken.push(e.defaultPrevented)
+    e.preventDefault()
+  }
+  document.addEventListener("click", see)
+  document.querySelector(".cm-link-bubble a")?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true }))
+  document.removeEventListener("click", see)
+  expect(taken).toEqual([false])
 })
 
 test("a table grows by a column and a row and keeps the words around it", async () => {

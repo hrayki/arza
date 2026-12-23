@@ -1,8 +1,10 @@
 import path from "node:path"
 import { playwright } from "@vitest/browser-playwright"
 import { defineConfig } from "vitest/config"
+import { icons } from "./vite.shared.ts"
 
 export default defineConfig({
+  plugins: [icons()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
   test: {
     projects: [

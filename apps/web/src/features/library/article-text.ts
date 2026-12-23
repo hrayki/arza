@@ -126,13 +126,22 @@ export function markQuotes(root: HTMLElement, quotes: string[]) {
   }
 }
 
-export function prepare(html: string) {
+const candidate = /([^\s,]\S*[^\s,])(\s+[\d.]+[wx])?\s*(?:,|$)/g
+
+export function prepare(html: string, address = (src: string) => src) {
   const { body } = new DOMParser().parseFromString(html, "text/html")
-  for (const img of body.querySelectorAll("img")) {
-    img.setAttribute("loading", "lazy")
-    img.setAttribute("referrerpolicy", "no-referrer")
-    const src = img.getAttribute("src")
-    if (src) img.setAttribute("src", src.replace(/^http:\/\//i, "https://"))
+  const safe = (src: string) => address(src.replace(/^http:\/\//i, "https://"))
+  for (const picture of body.querySelectorAll("img, source")) {
+    if (picture.localName === "img") {
+      picture.setAttribute("loading", "lazy")
+      picture.setAttribute("referrerpolicy", "no-referrer")
+      const said = picture.getAttribute("alt")
+      if (said === null || (!said.trim() && picture.closest("a"))) picture.setAttribute("alt", "Picture")
+    }
+    const src = picture.getAttribute("src")
+    if (src) picture.setAttribute("src", safe(src))
+    const srcset = picture.getAttribute("srcset")
+    if (srcset) picture.setAttribute("srcset", [...srcset.matchAll(candidate)].map(([, at, size = ""]) => safe(at) + size).join(", "))
   }
   return body.innerHTML
 }
@@ -151,10 +160,21 @@ function passagesIn(root: HTMLElement) {
   return { found, all: before }
 }
 
-const readingLine = (scroller: HTMLElement) => scroller.getBoundingClientRect().top + scroller.clientHeight / 3
+type Scroller = HTMLElement | Window
 
-export function readTo(scroller: HTMLElement, root: HTMLElement) {
-  if (root.getBoundingClientRect().bottom <= scroller.getBoundingClientRect().bottom) return 100
+function seenOf(scroller: Scroller) {
+  if (scroller instanceof Window) return { top: 0, height: scroller.innerHeight }
+  return { top: scroller.getBoundingClientRect().top, height: scroller.clientHeight }
+}
+
+function readingLine(scroller: Scroller) {
+  const { top, height } = seenOf(scroller)
+  return top + height / 3
+}
+
+export function readTo(scroller: Scroller, root: HTMLElement) {
+  const { top, height } = seenOf(scroller)
+  if (root.getBoundingClientRect().bottom <= top + height) return 100
   const line = readingLine(scroller)
   const { found, all } = passagesIn(root)
   let at = 0
@@ -166,12 +186,12 @@ export function readTo(scroller: HTMLElement, root: HTMLElement) {
   return all ? Math.round((at / all) * 100) : 0
 }
 
-export function goTo(scroller: HTMLElement, root: HTMLElement, percent: number) {
+export function goTo(scroller: Scroller, root: HTMLElement, percent: number) {
   const { found, all } = passagesIn(root)
   const at = (percent / 100) * all
   const passage = found.find(({ to }) => to >= at)
   if (!passage) return
   const { el, from, to } = passage
   const box = el.getBoundingClientRect()
-  scroller.scrollTop += box.top + ((at - from) / (to - from)) * box.height - readingLine(scroller)
+  scroller.scrollBy(0, box.top + ((at - from) / (to - from)) * box.height - readingLine(scroller))
 }

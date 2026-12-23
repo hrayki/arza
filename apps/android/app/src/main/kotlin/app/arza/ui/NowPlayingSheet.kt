@@ -17,15 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import app.arza.arza
 import app.arza.music.NowPlaying
@@ -72,9 +62,9 @@ fun MiniPlayerBar(
             modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceCard)
-                .border(1.dp, colors.border, RoundedCornerShape(14.dp))
+                .clip(CardShape)
+                .background(colors.card)
+                .border(1.dp, colors.border, CardShape)
                 .clickable(onClick = onOpenSheet)
     ) {
         Row(
@@ -85,7 +75,7 @@ fun MiniPlayerBar(
             ArtworkBox(
                 imageUrl = now.coverUrl.takeIf { it.isNotBlank() },
                 title = now.album.ifBlank { now.title },
-                cornerRadius = 7.dp,
+                cornerRadius = 3.dp,
                 modifier = Modifier.size(40.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -102,19 +92,19 @@ fun MiniPlayerBar(
             }
             IconButton(onClick = { app.music.player.toggle() }) {
                 Icon(
-                    if (now.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (now.playing) Lucide.PauseFilled else Lucide.PlayFilled,
                     contentDescription = if (now.playing) "Pause" else "Play",
                 )
             }
             IconButton(enabled = now.hasNext, onClick = { app.music.player.next() }) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next")
+                Icon(Lucide.SkipForward, contentDescription = "Next")
             }
         }
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier.fillMaxWidth().height(2.5.dp),
             color = colors.rubric,
-            trackColor = colors.surfaceRaised,
+            trackColor = colors.muted,
         )
     }
 }
@@ -155,7 +145,7 @@ fun NowPlayingSheetContent(now: NowPlaying) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     now.title,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 24.sp),
+                    style = MaterialTheme.typography.headlineSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -200,13 +190,13 @@ fun NowPlayingSheetContent(now: NowPlaying) {
         ) {
             IconButton(onClick = { app.music.player.toggleShuffle() }) {
                 Icon(
-                    Icons.Default.Shuffle,
+                    Lucide.Shuffle,
                     contentDescription = "Shuffle",
                     tint = if (now.shuffle) colors.rubric else colors.mutedText,
                 )
             }
             IconButton(onClick = { app.music.player.previous() }) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(32.dp))
+                Icon(Lucide.SkipBack, contentDescription = "Previous", modifier = Modifier.size(32.dp))
             }
             Box(
                 modifier =
@@ -216,18 +206,18 @@ fun NowPlayingSheetContent(now: NowPlaying) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    if (now.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    if (now.playing) Lucide.PauseFilled else Lucide.PlayFilled,
                     contentDescription = if (now.playing) "Pause" else "Play",
                     tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(32.dp),
                 )
             }
             IconButton(enabled = now.hasNext, onClick = { app.music.player.next() }) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", modifier = Modifier.size(32.dp))
+                Icon(Lucide.SkipForward, contentDescription = "Next", modifier = Modifier.size(32.dp))
             }
             IconButton(onClick = { app.music.player.cycleRepeat() }) {
                 Icon(
-                    if (now.repeatMode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    if (now.repeatMode == Player.REPEAT_MODE_ONE) Lucide.Repeat1 else Lucide.Repeat,
                     contentDescription = "Repeat",
                     tint = if (now.repeatMode == Player.REPEAT_MODE_OFF) colors.mutedText else colors.rubric,
                 )
@@ -235,7 +225,7 @@ fun NowPlayingSheetContent(now: NowPlaying) {
         }
 
         if (now.queue.size > 1) {
-            SectionLabel("Up next · ${now.queue.size} tracks")
+            SectionTitle("Up next", note = plural(now.queue.size, "song"))
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().height(180.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -246,7 +236,7 @@ fun NowPlayingSheetContent(now: NowPlaying) {
                         modifier =
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (current) colors.surfaceRaised else MaterialTheme.colorScheme.background)
+                                .background(if (current) colors.muted else MaterialTheme.colorScheme.background)
                                 .clickable { app.music.player.skipToIndex(q.index) }
                                 .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +245,7 @@ fun NowPlayingSheetContent(now: NowPlaying) {
                         Text(
                             (q.index + 1).toString(),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (current) colors.rubric else colors.subtleText,
+                            color = if (current) colors.rubric else colors.mutedText,
                             modifier = Modifier.width(20.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -271,7 +261,7 @@ fun NowPlayingSheetContent(now: NowPlaying) {
                             }
                         }
                         if (app.music.store.track(q.id)?.let { music.isOffline(it) } == true) {
-                            Icon(Icons.Default.CloudDone, null, tint = colors.earth, modifier = Modifier.size(16.dp))
+                            Icon(Lucide.CloudCheck, null, tint = colors.earth, modifier = Modifier.size(16.dp))
                         }
                     }
                 }

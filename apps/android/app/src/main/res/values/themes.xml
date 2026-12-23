@@ -2,8 +2,10 @@
 <resources>
     <style name="Theme.Arza" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">@color/link</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <color name="background">#FDFCFB</color>
+    <color name="background">#FAF6EE</color>
+    <color name="link">#3E6A9E</color>
 </resources>

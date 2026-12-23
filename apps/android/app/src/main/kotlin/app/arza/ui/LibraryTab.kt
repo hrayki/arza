@@ -29,29 +29,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -77,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import app.arza.arza
 import app.arza.data.AddTitleRequest
@@ -139,9 +121,18 @@ fun LibraryTab(
     val seriesNow by rememberAnswer(app.questions.series(kind), asks = media).now.collectAsState()
     val upNextNow by rememberAnswer(app.questions.upNext, asks = media).now.collectAsState()
     val pending by app.acts.pending.collectAsState()
-    var sortMenu by remember { mutableStateOf(false) }
 
     fun add() = onSheet(Sheet.LookUp(kind ?: TitleKind.Movie))
+
+    Adds(
+        PageAct(
+            ADD_TITLE,
+            kind?.let { "Add ${kindInfo(it).noun}" } ?: "Add a movie, show, book…",
+            Lucide.Clapperboard,
+            colors.indigo,
+            ::add,
+        )
+    )
 
     val series = seriesNow.value.orEmpty().takeIf { media }.orEmpty()
     val items = remember(now.value) { now.value?.let { shelfItems(it.titles, it.counts) } }
@@ -170,60 +161,34 @@ fun LibraryTab(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         ) {
-            if (media)
-                item(key = "kinds") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            items(shelfTabs, key = { it.second }) { (k, label) -> TabText(label, selected = kind == k) { onKind(k) } }
-                        }
-                        AddButton(kind, ::add)
-                    }
-                    HorizontalDivider(color = colors.border)
-                }
+            if (media) item(key = "kinds") { PageTabs(shelfTabs, kind, onKind, Modifier.bleed(PageMargin)) }
             top { OutOfDate(answer, now) }
 
             if (all.isNotEmpty()) {
                 item(key = "tools") {
-                    Row(modifier = Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val options =
-                            listOf(Triple(null, "All", all.size)) +
-                                (kind?.let { kindInfo(it).statuses } ?: mixedStatuses)
-                                    .map { Triple(it.id, it.label, counts[it.id] ?: 0) }
-                                    .filter { it.third > 0 }
-                        LazyRow(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(options, key = { it.second }) { (s, label, n) ->
-                                CountChip(label, n, selected = status == s) { status = s }
+                    val chips =
+                        listOf(Chip<TitleStatus?>(null, "All", all.size)) +
+                            (kind?.let { kindInfo(it).statuses } ?: mixedStatuses)
+                                .map { Chip<TitleStatus?>(it.id, it.label, counts[it.id] ?: 0) }
+                                .filter { (it.count ?: 0) > 0 }
+                    PageTools(
+                        Modifier.bleed(PageMargin).padding(top = 6.dp),
+                        right = {
+                            SortBy(ShelfSort.entries.map { it to it.label }, sort) {
+                                sort = it
+                                settings(context).edit { putString(sortKey, it.name) }
                             }
-                        }
-                        Box {
-                            TextButton(onClick = { sortMenu = true }, modifier = Modifier.heightIn(min = 40.dp)) {
-                                Icon(Icons.Default.SwapVert, null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(sort.label, style = MaterialTheme.typography.labelMedium)
-                            }
-                            DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
-                                ShelfSort.entries.forEach { s ->
-                                    DropdownMenuItem(
-                                        text = { Text(s.label) },
-                                        trailingIcon = { if (s == sort) Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp)) },
-                                        onClick = {
-                                            sort = s
-                                            settings(context).edit { putString(sortKey, s.name) }
-                                            sortMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        if (!media) AddButton(kind, ::add)
+                        },
+                    ) {
+                        FilterChips(chips, status, { status = it })
                     }
                 }
             }
 
             if (media && shownUpNext.isNotEmpty()) {
                 item(key = "up-next") {
-                    Column(modifier = Modifier.padding(top = 16.dp)) {
-                        Text("Up next", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        SectionTitle("Up next")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(shownUpNext, key = { it.item.id }) { UpNextCard(it) { onOpenTitle(it.item.id) } }
                         }
@@ -233,22 +198,22 @@ fun LibraryTab(
 
             if (strip.isNotEmpty()) {
                 item(key = "strip") {
-                    Column(modifier = Modifier.padding(top = 16.dp)) {
-                        Text("Series", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 8.dp))
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        SectionTitle("Series")
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(strip, key = { it.series.id }) { s ->
                                 Row(
                                     modifier =
                                         Modifier.heightIn(min = 40.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(colors.surfaceCard)
-                                            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                                            .clip(CardShape)
+                                            .background(colors.card)
+                                            .border(1.dp, colors.border, CardShape)
                                             .clickable { onSheet(Sheet.Series(s.series.id)) }
                                             .padding(horizontal = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(Icons.Default.Layers, null, tint = colors.mutedText, modifier = Modifier.size(14.dp))
+                                    Icon(Lucide.Layers, null, tint = colors.mutedText, modifier = Modifier.size(14.dp))
                                     Text(
                                         s.series.title,
                                         style = MaterialTheme.typography.labelLarge,
@@ -270,17 +235,10 @@ fun LibraryTab(
                 all.isEmpty() -> {
                     item(key = "empty") {
                         val info = kind?.let(::kindInfo)
-                        EmptyPlaceholder(
-                            icon = Icons.AutoMirrored.Filled.LibraryBooks,
-                            title = if (info == null) "Nothing here yet" else "No ${info.plural.lowercase()} yet",
-                            subtitle = info?.teach ?: "The movies, shows, books, games and podcasts you keep track of.",
-                            action = {
-                                OutlinedButton(onClick = ::add) {
-                                    Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (info == null) "Add" else "Add ${info.noun}")
-                                }
-                            },
+                        Teach(
+                            if (info == null) "Nothing here yet" else "No ${info.plural.lowercase()} yet",
+                            info?.teach ?: "The movies, shows, books, games and podcasts you keep track of.",
+                            action = { TeachButton(Lucide.Plus, if (info == null) "Add" else "Add ${info.noun}", ::add) },
                         )
                     }
                 }
@@ -339,11 +297,6 @@ fun LibraryTab(
     }
 }
 
-@Composable
-private fun AddButton(kind: TitleKind?, onClick: () -> Unit) {
-    IconButton(onClick = onClick) { Icon(Icons.Default.Add, contentDescription = kind?.let { "Add ${kindInfo(it).noun}" } ?: "Add") }
-}
-
 private fun ShelfEntry.key(): String =
     when (this) {
         is ShelfEntry.Title -> item.id
@@ -357,52 +310,6 @@ private suspend fun revealRow(state: LazyListState, key: String) {
 }
 
 private fun columnsFor(width: Dp, min: Dp, gap: Dp, fallback: Int): Int = maxOf(fallback, ((width + gap) / (min + gap)).toInt())
-
-@Composable
-private fun TabText(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = LocalArzaColors.current
-    Column(
-        modifier = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
-            color = if (selected) MaterialTheme.colorScheme.onBackground else colors.mutedText,
-            modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
-        )
-        Box(
-            Modifier.width(24.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
-        )
-    }
-}
-
-@Composable
-fun CountChip(label: String, count: Int?, selected: Boolean, onClick: () -> Unit) {
-    val colors = LocalArzaColors.current
-    Box(modifier = Modifier.heightIn(min = 40.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Row(
-            modifier =
-                Modifier.clip(RoundedCornerShape(999.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.onBackground else colors.surfaceRaised)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val fg = if (selected) MaterialTheme.colorScheme.background else colors.mutedText
-            Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal), color = fg)
-            if (count != null)
-                Text(
-                    " $count",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Normal),
-                    color = fg.copy(alpha = 0.6f),
-                )
-        }
-    }
-}
 
 @Composable
 fun StatusDot(status: TitleStatus?, modifier: Modifier = Modifier) {
@@ -435,7 +342,7 @@ private fun TitleCard(it: ShelfItem, onOpen: () -> Unit) {
     val pages = (e as? BookEntity)?.metadata?.pages ?: 0
     val page = (e as? BookEntity)?.properties?.currentPage
     Column(
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen),
+        modifier = Modifier.clip(RowShape).clickable(onClick = onOpen),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Poster(e)
@@ -471,7 +378,7 @@ private fun ArticleCard(e: ArticleEntity, onOpen: () -> Unit) {
     val colors = LocalArzaColors.current
     val status = e.properties.status
     Column(
-        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onOpen),
+        modifier = Modifier.clip(RowShape).clickable(onClick = onOpen),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Poster(e)
@@ -508,7 +415,7 @@ private fun SeriesCard(s: ShelfSeries, filtered: Boolean, open: Boolean, onToggl
     val behind = (s.members.drop(at + 1) + s.members.take(at)).take(2)
     Column(
         modifier =
-            Modifier.clip(RoundedCornerShape(6.dp))
+            Modifier.clip(RowShape)
                 .clickable(onClickLabel = if (open) "Close ${s.view.series.title}" else "Open ${s.view.series.title}", onClick = onToggle),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -518,11 +425,7 @@ private fun SeriesCard(s: ShelfSeries, filtered: Boolean, open: Boolean, onToggl
                 val depth = behind.size - i
                 Box(Modifier.matchParentSize().padding(horizontal = (6 * depth).dp).offset(y = (-6 * depth).dp)) {
                     Poster(m.item.entity, modifier = Modifier.matchParentSize())
-                    Box(
-                        Modifier.matchParentSize()
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color.Black.copy(alpha = if (depth == 1) 0.1f else 0.25f))
-                    )
+                    Box(Modifier.matchParentSize().clip(PictureShape).background(Color.Black.copy(alpha = if (depth == 1) 0.1f else 0.25f)))
                 }
             }
             Box(Modifier.matchParentSize().offset(y = if (open) (-2).dp else 0.dp)) {
@@ -540,7 +443,7 @@ private fun SeriesCard(s: ShelfSeries, filtered: Boolean, open: Boolean, onToggl
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(
-                    Icons.Default.ExpandMore,
+                    Lucide.ChevronDown,
                     null,
                     tint = colors.mutedText,
                     modifier = Modifier.size(16.dp).rotate(if (open) 180f else 0f),
@@ -582,16 +485,16 @@ private fun SeriesPanel(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(bottom = 22.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.surfaceCard)
-                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                .clip(CardShape)
+                .background(colors.card)
+                .border(1.dp, colors.border, CardShape)
                 .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     s.view.series.title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                    style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -602,13 +505,11 @@ private fun SeriesPanel(
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
-            TextButton(onClick = onSeriesPage) {
+            QuietButton(onClick = onSeriesPage) {
                 Text("Series page", style = MaterialTheme.typography.labelMedium, color = colors.mutedText)
-                Icon(Icons.Default.ChevronRight, null, tint = colors.mutedText, modifier = Modifier.size(14.dp))
+                Icon(Lucide.ChevronRight, null, tint = colors.mutedText, modifier = Modifier.size(14.dp))
             }
-            IconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = "Close ${s.view.series.title}", tint = colors.mutedText)
-            }
+            IconButton(onClick = onClose) { Icon(Lucide.X, contentDescription = "Close ${s.view.series.title}", tint = colors.mutedText) }
         }
         Spacer(Modifier.height(12.dp))
         s.members.chunked(columns).forEach { row ->
@@ -617,10 +518,7 @@ private fun SeriesPanel(
                     val st = m.item.status
                     val dim = filtered && m !in s.matching
                     Column(
-                        modifier =
-                            Modifier.weight(1f).alpha(if (dim) 0.5f else 1f).clip(RoundedCornerShape(6.dp)).clickable {
-                                onOpenTitle(m.item.id)
-                            },
+                        modifier = Modifier.weight(1f).alpha(if (dim) 0.5f else 1f).clip(RowShape).clickable { onOpenTitle(m.item.id) },
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Poster(m.item.entity)
@@ -659,8 +557,8 @@ private fun UpNextCard(up: UpNextItem, onOpen: () -> Unit) {
         modifier =
             Modifier.width(288.dp)
                 .heightIn(min = 104.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+                .clip(CardShape)
+                .border(1.dp, colors.border, CardShape)
                 .clickable(onClick = onOpen)
                 .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -722,11 +620,7 @@ private fun SeriesDetails(series: SeriesView, onOpenTitle: (String) -> Unit) {
                 items(numbered, key = { it.second.id }) { (number, item) ->
                     val st = item.properties.status
                     Row(
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable { onOpenTitle(item.id) }
-                                .padding(vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().clip(RowShape).clickable { onOpenTitle(item.id) }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -809,17 +703,14 @@ fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen
     ) {
         Text(if (articles) "Save an article" else "Add to your library", style = MaterialTheme.typography.titleLarge)
         if (!articles) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(mixedKinds) { k -> CountChip(kindLabel(k), null, selected = kind == k) { kind = k } }
-            }
+            FilterChips(mixedKinds.map { Chip(it, kindLabel(it)) }, kind, { kind = it }, Modifier.bleed(20.dp))
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text(searchHint(kind)) },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            trailingIcon = { if (searching) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) },
-            singleLine = true,
+        Field(
+            query,
+            { query = it },
+            searchHint(kind),
+            icon = Lucide.Search,
+            onClear = { query = "" },
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
         )
         when {
@@ -892,18 +783,18 @@ fun AddCatalogSheet(asked: TitleKind, words: String, onClose: () -> Unit, onOpen
                             }
                         }
                         if (had != null) {
-                            TextButton(onClick = { onOpen(had) }) {
-                                Icon(Icons.Default.Check, null, modifier = Modifier.size(14.dp))
+                            QuietButton(onClick = { onOpen(had) }) {
+                                Icon(Lucide.Check, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("In library", style = MaterialTheme.typography.labelMedium)
                             }
                         } else {
-                            OutlinedButton(
+                            OutlineButton(
                                 enabled = adding == null,
                                 onClick = { add(r) },
                             ) {
                                 if (adding == r.id) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
-                                else Icon(Icons.Default.Add, null, modifier = Modifier.size(14.dp))
+                                else Icon(Lucide.Plus, null, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Add", style = MaterialTheme.typography.labelMedium)
                             }
@@ -924,7 +815,7 @@ private fun Unanswered(error: Throwable, source: String, onAgain: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(if (ours) "${error.userMessage()}." else "$source can't be reached right now.", style = MaterialTheme.typography.bodyMedium)
         if (!ours) Hint(error.userMessage())
-        OutlinedButton(onClick = onAgain) { Text("Try again") }
+        OutlineButton(onClick = onAgain) { Text("Try again") }
     }
 }
 

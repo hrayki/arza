@@ -15,29 +15,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -55,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.values
 import app.arza.music.MusicMedia
@@ -99,9 +85,9 @@ private const val OFFLINE = 4
 
 private const val MARKED = 2_000L
 
-private fun songsCount(n: Int) = if (n == 1) "1 song" else "$n songs"
+private fun songsCount(n: Int) = plural(n, "song")
 
-private fun albumsCount(n: Int) = if (n == 1) "1 album" else "$n albums"
+private fun albumsCount(n: Int) = plural(n, "album")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -226,14 +212,12 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
     val offlineSize = remember(music.downloaded) { app.music.store.offlineBytes() }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            listOf("Songs", "Albums", "Artists", "Playlists", "Offline").forEachIndexed { idx, label ->
-                item(key = label) { FilterChip(selected = section == idx, onClick = { onGo(MusicAt(idx)) }, label = { Text(label) }) }
-            }
-        }
+        PageTabs(
+            listOf(SONGS to "Songs", ALBUMS to "Albums", ARTISTS to "Artists", PLAYLISTS to "Playlists", OFFLINE to "Offline"),
+            section,
+            { onGo(MusicAt(it)) },
+            Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
 
         if (music.tracks.isNotEmpty() && section != OFFLINE) {
             Row(
@@ -241,22 +225,16 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
-                    onClick = { app.music.player.playShuffled(music.tracks) },
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(Icons.Default.Shuffle, null, modifier = Modifier.size(16.dp))
+                MainButton(onClick = { app.music.player.playShuffled(music.tracks) }) {
+                    Icon(Lucide.Shuffle, null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Shuffle")
                 }
                 val kept = music.tracks.filter { music.kept(it) }
                 val ready = kept.count { music.isOffline(it) }
-                OutlinedButton(
-                    onClick = { app.music.store.setKeepAll(!music.keepAll) },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                ) {
+                OutlineButton(onClick = { app.music.store.setKeepAll(!music.keepAll) }) {
                     Icon(
-                        if (music.keepAll) Icons.Default.CloudDone else Icons.Default.CloudDownload,
+                        if (music.keepAll) Lucide.CloudCheck else Lucide.CloudDownload,
                         null,
                         tint = if (music.keepAll) colors.earth else colors.mutedText,
                         modifier = Modifier.size(16.dp),
@@ -300,10 +278,9 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                 if (music.tracks.isEmpty() && songsNow.value == null) {
                     NotYet(answer, songsNow)
                 } else if (music.tracks.isEmpty()) {
-                    EmptyPlaceholder(
-                        icon = Icons.Default.MusicNote,
-                        title = "No music yet",
-                        subtitle = "Upload songs on the web, or into the Music folder in Files.",
+                    Teach(
+                        "No music yet",
+                        "Upload songs on the web, or into the Music folder in Files.",
                     )
                 } else {
                     LazyColumn(
@@ -331,10 +308,9 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
 
             ALBUMS -> {
                 if (albums.isEmpty()) {
-                    EmptyPlaceholder(
-                        icon = Icons.Default.MusicNote,
-                        title = "No albums yet",
-                        subtitle = "Tagged tracks automatically group into albums.",
+                    Teach(
+                        "No albums yet",
+                        "Tagged tracks automatically group into albums.",
                     )
                 } else {
                     LazyVerticalGrid(
@@ -393,7 +369,7 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                                     modifier = Modifier.size(44.dp),
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(artist.name, style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp))
+                                    Text(artist.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
                                         "${songsCount(artist.tracks.size)} · ${albumsCount(artist.albumCount)}",
                                         style = MaterialTheme.typography.bodySmall,
@@ -411,10 +387,9 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                 if (shown == null) {
                     NotYet(listsAnswer, lists)
                 } else if (shown.isEmpty()) {
-                    EmptyPlaceholder(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        title = "No playlists yet",
-                        subtitle = "Create a playlist on the web or ask your AI assistant to assemble one.",
+                    Teach(
+                        "No playlists yet",
+                        "Create a playlist on the web or ask your AI assistant to assemble one.",
                     )
                 } else {
                     LazyColumn(
@@ -432,11 +407,11 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                                                 .background(colors.madder.copy(alpha = 0.14f)),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = colors.madder)
+                                        Icon(Lucide.ListMusic, null, tint = colors.madder)
                                     }
                                     Text(
                                         pl.title,
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                                        style = MaterialTheme.typography.titleMedium,
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
@@ -474,10 +449,9 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                     }
                     if (offlineTracks.isEmpty()) {
                         item(key = "empty-offline") {
-                            EmptyPlaceholder(
-                                icon = Icons.Default.CloudDownload,
-                                title = "Nothing saved offline",
-                                subtitle = "Tap the cloud icon on any track or album to play without a signal.",
+                            Teach(
+                                "Nothing saved offline",
+                                "Tap the cloud icon on any track or album to play without a signal.",
                             )
                         }
                     } else {
@@ -501,11 +475,7 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
 
     openCollection?.let { col ->
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { onGo(at.copy(open = null)) },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.background,
-        ) {
+        BottomSheet({ onGo(at.copy(open = null)) }, sheetState) {
             val allKept = col.tracks.isNotEmpty() && col.tracks.all { music.kept(it) }
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp),
@@ -521,27 +491,27 @@ fun MusicTab(at: MusicAt, onGo: (MusicAt) -> Unit) {
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    MainButton(
                         enabled = col.tracks.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                         onClick = { app.music.player.play(col.tracks, start = col.tracks.first().id, parent = col.parentId) },
                     ) {
-                        Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
+                        Icon(Lucide.PlayFilled, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Play")
                     }
-                    OutlinedButton(
+                    OutlineButton(
                         enabled = col.tracks.isNotEmpty(),
                         onClick = { app.music.player.playShuffled(col.tracks) },
                     ) {
-                        Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(18.dp))
+                        Icon(Lucide.Shuffle, contentDescription = "Shuffle", modifier = Modifier.size(18.dp))
                     }
-                    OutlinedButton(
+                    OutlineButton(
                         enabled = col.tracks.isNotEmpty() && !music.keepAll,
                         onClick = { app.music.store.setKeptMany(col.tracks, !allKept) },
                     ) {
                         Icon(
-                            if (allKept) Icons.Default.CloudDone else Icons.Default.CloudDownload,
+                            if (allKept) Lucide.CloudCheck else Lucide.CloudDownload,
                             contentDescription = "Offline",
                             tint = if (allKept) colors.earth else colors.mutedText,
                             modifier = Modifier.size(18.dp),
@@ -585,7 +555,7 @@ private fun TrackRow(
     val colors = LocalArzaColors.current
     ArzaCard(
         onClick = onPlay,
-        containerColor = if (isPlaying || isMarked) colors.surfaceRaised else colors.surfaceCard,
+        containerColor = if (isPlaying || isMarked) colors.muted else colors.card,
         padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -598,7 +568,7 @@ private fun TrackRow(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (isPlaying) {
-                        Icon(Icons.Default.GraphicEq, null, tint = colors.azurite, modifier = Modifier.size(15.dp))
+                        Icon(Lucide.AudioLines, null, tint = colors.azurite, modifier = Modifier.size(15.dp))
                     }
                     Text(
                         track.title,
@@ -623,9 +593,9 @@ private fun TrackRow(
             }
             IconButton(enabled = !keepAll, onClick = onToggleKeep) {
                 Icon(
-                    if (isOffline) Icons.Default.CloudDone else Icons.Default.CloudDownload,
+                    if (isOffline) Lucide.CloudCheck else Lucide.CloudDownload,
                     contentDescription = if (isOffline) "Offline" else "Keep offline",
-                    tint = if (isOffline || isKept) colors.earth else colors.subtleText,
+                    tint = if (isOffline || isKept) colors.earth else colors.mutedText,
                     modifier = Modifier.size(20.dp),
                 )
             }

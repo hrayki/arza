@@ -27,6 +27,7 @@ test.each(examples.days.map((day) => [day.name, day] as const))("%s", (_, day) =
   expect(
     plan.lines.map((l) => [l.time, l.item.title, l.until, l.hint || (l.state === "over" || l.state === "late" ? l.state : "")]),
   ).toEqual(day.lines)
+  expect(new Set(plan.lines.map((line) => line.key)).size).toBe(plan.lines.length)
   expect(plan.overdue.map((late) => [late.due, late.task.title])).toEqual(day.late)
   expect(plan.coming.map((c) => [c.day, c.time, c.item.title])).toEqual(day.coming)
 })

@@ -5,23 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,10 +30,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
@@ -48,11 +39,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.BookEntity
 import app.arza.data.PodcastEntity
@@ -66,8 +54,6 @@ fun <T> steady(list: List<T>, idOf: (T) -> String): List<T> {
     list.forEach { places.getOrPut(idOf(it)) { places.size } }
     return list.sortedBy { places[idOf(it)] }
 }
-
-val MARK_WIDTH = 46.dp
 
 class Mark(val label: String, val done: Boolean, val run: () -> Unit)
 
@@ -122,7 +108,7 @@ fun MarkButton(label: String, done: Boolean, modifier: Modifier = Modifier, onCl
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Default.Check,
+                Lucide.Check,
                 contentDescription = label,
                 tint = if (done) MaterialTheme.colorScheme.background else colors.mutedText,
                 modifier = Modifier.size(17.dp),
@@ -165,43 +151,14 @@ fun BookPage(book: BookEntity) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier =
-                Modifier.width(grown(46.dp))
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(colors.surfaceRaised)
-                    .padding(vertical = 4.dp)
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        if (!it.isFocused) commit()
-                    }
-                    .semantics { contentDescription = "Page of ${book.title}" },
+                Modifier.width(grown(46.dp)).clip(RowShape).background(colors.muted).padding(vertical = 4.dp).onFocusChanged {
+                    focused = it.isFocused
+                    if (!it.isFocused) commit()
+                },
+            decorationBox = { inner -> Box(Modifier.fieldLabel("Page of ${book.title}"), propagateMinConstraints = true) { inner() } },
         )
         if (pages != null) Text("of $pages", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
     }
-}
-
-@Composable private fun grown(width: Dp): Dp = width * (with(LocalDensity.current) { 12.sp.toDp() } / 12.dp)
-
-@Composable fun timeAbove() = LocalDensity.current.fontScale >= 1.5f
-
-@Composable fun timeWidth(): Dp = if (timeAbove()) 0.dp else grown(66.dp)
-
-@Composable
-fun Dot(color: Color, hollow: Boolean) {
-    val shape = Modifier.size(8.dp).clip(CircleShape)
-    Box(if (hollow) shape.border(1.5.dp, LocalArzaColors.current.subtleText, CircleShape) else shape.background(color))
-}
-
-@Composable
-fun PlanTitle(title: String, first: Boolean = false, over: Boolean = false, struck: Boolean = false) {
-    val type = MaterialTheme.typography
-    Text(
-        title.ifBlank { "Untitled" },
-        style =
-            (if (first) type.titleLarge.copy(fontSize = 22.sp, lineHeight = 27.sp) else type.bodyLarge).copy(
-                textDecoration = if (struck) TextDecoration.LineThrough else TextDecoration.None
-            ),
-        color = if (over) LocalArzaColors.current.mutedText else MaterialTheme.colorScheme.onBackground,
-    )
 }
 
 @Composable
@@ -213,34 +170,7 @@ fun Said(plain: String, quiet: String) {
             if (plain.isNotEmpty() && quiet.isNotEmpty()) append(" ")
             withStyle(SpanStyle(color = muted)) { append(quiet) }
         },
-        style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 28.sp),
+        style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(vertical = 8.dp),
     )
-}
-
-@Composable
-fun More(text: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodySmall,
-            color = LocalArzaColors.current.mutedText,
-            modifier = Modifier.padding(start = timeWidth() + MARK_WIDTH),
-        )
-    }
-}
-
-@Composable
-fun QuietButton(text: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(6.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        modifier = Modifier.padding(start = 8.dp).heightIn(min = 36.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodySmall)
-    }
 }

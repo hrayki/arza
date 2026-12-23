@@ -9,8 +9,8 @@ class StackTest {
     @Test
     fun backLeavesThroughHomeAndNeverTwice() {
         val note = Screen.Note("n")
-        assertEquals(listOf(note, Screen.Calendar, Screen.Home), Stack().with(Screen.Calendar).with(note).with(note).back())
-        assertEquals(listOf(Screen.Photos(), Screen.Home), Stack().with(Screen.Calendar).with(note).startingAt(Screen.Photos()).back())
+        assertEquals(listOf(note, Screen.Calendar(), Screen.Home), Stack().with(Screen.Calendar()).with(note).with(note).back())
+        assertEquals(listOf(Screen.Photos(), Screen.Home), Stack().with(Screen.Calendar()).with(note).startingAt(Screen.Photos()).back())
         assertEquals(listOf(Screen.Home), Stack().with(note).startingAt(Screen.Home).back())
     }
 

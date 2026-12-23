@@ -66,6 +66,12 @@
     { "typed": "Ship it !2", "title": "Ship it", "priority": "medium" },
     { "typed": "Ship it!", "title": "Ship it!" },
 
-    { "typed": "Work on constructor", "title": "Work on constructor" }
+    { "typed": "Work on constructor", "title": "Work on constructor" },
+
+    { "typed": "Buy milk", "day": "2026-10-23", "title": "Buy milk", "due_date": "2026-10-23" },
+    { "typed": "Call Anna at 15:00", "day": "2026-10-23", "title": "Call Anna", "due_date": "2026-10-23", "due_time": "15:00" },
+    { "typed": "Call Anna at 7:00", "day": "2026-10-21", "title": "Call Anna", "due_date": "2026-10-21", "due_time": "07:00" },
+    { "typed": "Call Anna tomorrow at 15:00", "day": "2026-10-23", "title": "Call Anna", "due_date": "2026-10-22", "due_time": "15:00" },
+    { "typed": "Water the plants every week", "day": "2026-10-23", "title": "Water the plants", "due_date": "2026-10-23", "repeat": "weekly" }
   ]
 }

@@ -1,6 +1,8 @@
 import com.ncorti.ktfmt.gradle.tasks.KtfmtBaseTask
 import groovy.json.JsonSlurper
 import java.util.Properties
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 
 plugins {
     id("com.android.application")
@@ -14,7 +16,7 @@ ktfmt {
     maxWidth.set(140)
 }
 
-tasks.withType<KtfmtBaseTask>().configureEach { exclude("**/data/Schema.kt") }
+tasks.withType<KtfmtBaseTask>().configureEach { exclude("**/data/Schema.kt", "**/ui/Lucide.kt") }
 
 fun firebase(appId: String): Map<String, String> {
     val f = file("google-services.json")
@@ -99,13 +101,63 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions { unitTests { isIncludeAndroidResources = true } }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
 }
 
-tasks.withType<Test>().configureEach { inputs.dir("../../../testdata") }
+abstract class BuildEditor @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val wanted: RegularFileProperty
+
+    @get:Internal abstract val web: DirectoryProperty
+
+    @get:OutputDirectory abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val installed = web.file("../../node_modules/.pnpm/lock.yaml").get().asFile
+        if (!installed.exists() || !wanted.get().asFile.readText().endsWith(installed.readText())) {
+            throw GradleException(
+                "The editor is built from apps/web, and its packages aren't installed as pnpm-lock.yaml says. Run pnpm install."
+            )
+        }
+        val out = assets.dir("editor").get().asFile
+        exec.exec {
+            workingDir = web.get().asFile
+            commandLine(
+                "node",
+                "node_modules/vite/bin/vite.js",
+                "build",
+                "--config",
+                "vite.android.config.ts",
+                "--logLevel",
+                "error",
+                "--outDir",
+                out.path,
+            )
+        }
+    }
+}
+
+val buildEditor =
+    tasks.register<BuildEditor>("buildEditor") {
+        val from = rootProject.layout.projectDirectory.dir("../web")
+        web = from
+        wanted = rootProject.layout.projectDirectory.file("../../pnpm-lock.yaml")
+        sources.from(
+            from.dir("src"),
+            from.files("android.html", "package.json", "tsconfig.json", "vite.android.config.ts", "vite.shared.ts"),
+        )
+    }
+
+androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(buildEditor, BuildEditor::assets) } }
+
+tasks.withType<Test>().configureEach { inputs.files(fileTree("../../../testdata"), "../../web/src/tokens.css") }
 
 val releaseSigned = signing.getProperty("storeFile") != null
 
@@ -126,14 +178,17 @@ tasks
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-session:1.11.1")

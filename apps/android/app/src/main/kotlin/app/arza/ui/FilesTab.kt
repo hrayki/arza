@@ -21,21 +21,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,7 +41,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.Entity
 import app.arza.data.FileEntity
@@ -62,7 +48,6 @@ import app.arza.data.NewFileFolder
 import app.arza.data.attempt
 import app.arza.data.userMessage
 import coil3.compose.AsyncImage
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 @Composable
@@ -94,6 +79,13 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
             app.uploads.add(it, toPhotos = false, folder = folder)
         }
 
+    fun upload() = pickFile.launch(arrayOf("*/*"))
+
+    Adds(
+        PageAct(UPLOAD_FILES, "Upload files", Lucide.Upload, colors.ochre, ::upload),
+        PageAct("folder", "New folder", Lucide.FolderPlus, colors.ochre) { naming = true },
+    )
+
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
@@ -107,21 +99,15 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (folder != null) {
-                    IconButton(onClick = { onUp(here?.parentId) }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Up") }
+                    BackIcon({ onUp(here?.parentId) }, "Up")
                 }
                 Text(
                     if (folder == null) "All files" else here?.title?.ifBlank { "Untitled" }.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = { naming = true }) {
-                    Icon(Icons.Default.CreateNewFolder, contentDescription = "New folder", tint = colors.mutedText)
-                }
-                IconButton(onClick = { pickFile.launch(arrayOf("*/*")) }) {
-                    Icon(Icons.Default.UploadFile, contentDescription = "Upload files", tint = colors.azurite)
-                }
             }
         }
 
@@ -136,11 +122,10 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
         }
         if (folder != null && here == null) {
             item(key = "gone") {
-                EmptyPlaceholder(
-                    icon = Icons.Default.Folder,
-                    title = "This folder no longer exists",
-                    subtitle = "What was in it was deleted along with it.",
-                    action = { OutlinedButton(onClick = { onUp(null) }) { Text("All files") } },
+                Teach(
+                    "This folder no longer exists",
+                    "What was in it was deleted along with it.",
+                    action = { OutlineButton(onClick = { onUp(null) }) { Text("All files") } },
                 )
             }
             return@LazyColumn
@@ -149,7 +134,7 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
         val rows = files.items
         val total = files.total
         if (childFolders.isNotEmpty()) {
-            item(key = "hdr-folders") { SectionLabel("Folders") }
+            item(key = "hdr-folders") { SectionTitle("Folders") }
             items(childFolders, key = { "fld-${it.id}" }) { child ->
                 ArzaCard(
                     onClick = { onFolder(child.id) },
@@ -157,10 +142,10 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Box(
-                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(colors.ochre.copy(alpha = 0.14f)),
+                            modifier = Modifier.size(36.dp).clip(RowShape).background(colors.ochre.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Default.Folder, null, tint = colors.ochre, modifier = Modifier.size(20.dp))
+                            Icon(Lucide.Folder, null, tint = colors.ochre, modifier = Modifier.size(20.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -179,7 +164,7 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
         }
 
         if (rows.isNotEmpty()) {
-            item(key = "hdr-files") { SectionLabel(if (total > 1) "${"%,d".format(Locale.ENGLISH, total)} files" else "1 file") }
+            item(key = "hdr-files") { SectionTitle("Files", note = counted(total)) }
             items(rows, key = { it.id }) { f ->
                 val mime = f.metadata.mime.orEmpty()
                 val isImg = mime.startsWith("image/")
@@ -190,19 +175,19 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
                                 model = app.api.thumbUrl(f.id, f.version.toString()),
                                 contentDescription = f.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
+                                modifier = Modifier.size(42.dp).clip(PictureShape),
                             )
                         } else {
                             Box(
                                 modifier =
                                     Modifier.size(42.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(colors.surfaceRaised)
-                                        .border(1.dp, colors.border, RoundedCornerShape(8.dp)),
+                                        .clip(PictureShape)
+                                        .background(colors.muted)
+                                        .border(1.dp, colors.border, PictureShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.InsertDriveFile,
+                                    Lucide.File,
                                     null,
                                     tint = colors.slate,
                                     modifier = Modifier.size(20.dp),
@@ -220,7 +205,7 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
                                 listOfNotNull(
                                     fileType(f.title, mime).ifEmpty { null },
                                     f.metadata.size?.takeIf { it > 0 }?.let(::formatBytes),
-                                    formatRelativeTime(f.updatedAt).takeIf { it.isNotBlank() },
+                                    moment(f.updatedAt).takeIf { it.isNotBlank() },
                                 )
                             Text(
                                 details.joinToString(" · "),
@@ -230,9 +215,9 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
                         }
                         if (f.locked) {
                             Icon(
-                                Icons.Default.Lock,
+                                Lucide.Lock,
                                 contentDescription = "Hidden from AI",
-                                tint = colors.subtleText,
+                                tint = colors.mutedText,
                                 modifier = Modifier.size(16.dp),
                             )
                         }
@@ -243,11 +228,10 @@ fun FilesTab(folder: String?, onFolder: (String) -> Unit, onUp: (parent: String?
 
         if (childFolders.isEmpty() && rows.isEmpty()) {
             item(key = "empty-files") {
-                EmptyPlaceholder(
-                    icon = Icons.Default.Folder,
-                    title = if (folder == null) "No files yet" else "This folder is empty",
-                    subtitle = "Upload anything from your phone.",
-                    action = { Button(onClick = { pickFile.launch(arrayOf("*/*")) }) { Text("Upload files") } },
+                Teach(
+                    if (folder == null) "No files yet" else "This folder is empty",
+                    "Upload anything from your phone.",
+                    action = { TeachButton(Lucide.Upload, "Upload files", ::upload) },
                 )
             }
         }
@@ -307,14 +291,14 @@ fun FileDetailSheet(
                 model = app.api.previewUrl(f.id, f.version.toString()),
                 contentDescription = f.title,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceRaised),
+                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)).background(colors.muted),
             )
         }
         if (error.isNotBlank()) {
             Text(error, style = MaterialTheme.typography.bodySmall, color = colors.rubric)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            MainButton(
                 enabled = !busy,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -329,11 +313,11 @@ fun FileDetailSheet(
                     }
                 },
             ) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, modifier = Modifier.size(16.dp))
+                Icon(Lucide.ExternalLink, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Open")
             }
-            OutlinedButton(
+            OutlineButton(
                 enabled = !busy,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -348,11 +332,11 @@ fun FileDetailSheet(
                     }
                 },
             ) {
-                Icon(Icons.Default.Share, null, modifier = Modifier.size(16.dp))
+                Icon(Lucide.Share2, null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Share")
             }
-            OutlinedButton(
+            OutlineButton(
                 enabled = !busy,
                 onClick = {
                     busy = true
@@ -362,7 +346,7 @@ fun FileDetailSheet(
                     }
                 },
             ) {
-                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = colors.rubric, modifier = Modifier.size(18.dp))
+                Icon(Lucide.Trash2, contentDescription = "Delete", tint = colors.rubric, modifier = Modifier.size(18.dp))
             }
         }
         EntityLinksCard(links = links.value, onOpenEntity = onOpenEntity)

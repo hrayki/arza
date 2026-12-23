@@ -7,37 +7,31 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { type Language, syntaxHighlighting } from "@codemirror/language"
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search"
 import { Annotation, EditorSelection, type Extension, Prec } from "@codemirror/state"
-import { drawSelection, EditorView, keymap, placeholder } from "@codemirror/view"
+import { drawSelection, EditorView, keymap, placeholder, type ViewUpdate } from "@codemirror/view"
 import { styleTags, tags } from "@lezer/highlight"
-import { searchItems } from "@/api/items"
-import { api, unwrap } from "@/api/client"
-import { lookOf } from "@/lib/type-icon"
+import { around, type Around, aroundOf } from "./around"
 import { blocks } from "./blocks"
 import { drawn, tick } from "./drawn"
 import { watchFocus } from "./focus"
-import { followLink, type LinkHooks, links } from "./links"
+import { followLink, links } from "./links"
 import { mathSyntax } from "./maths-syntax"
 import { highlight, theme } from "./theme"
 
 const quietTasks = { props: [styleTags({ TaskMarker: tags.processingInstruction })] }
 
-const enoughToSearch = 2
-
 async function linkCompletion(ctx: CompletionContext): Promise<CompletionResult | null> {
   const before = ctx.matchBefore(/\[\[[^[\]\n]*$/)
   if (!before) return null
-  const q = before.text.slice(2).trim()
-  const found = await (
-    q.length >= enoughToSearch ? searchItems(q, undefined, 12) : unwrap(api.GET("/api/v1/entities", { params: { query: { limit: 12 } } }))
-  ).catch(() => [])
-  const usable = found.filter((it) => it.type !== "folder" && it.type !== "file_folder" && it.title)
-  if (!usable.length) return null
+  const found = await aroundOf(ctx.state)
+    .find(before.text.slice(2).trim())
+    .catch(() => [])
+  if (!found.length) return null
   return {
     from: before.from,
     filter: false,
-    options: usable.map((it) => ({
+    options: found.map((it) => ({
       label: it.title,
-      detail: lookOf(it.type).name,
+      detail: it.kind,
       apply: (view, _completion, from, to) => {
         const after = view.state.doc.sliceString(to, to + 2)
         const end = after === "]]" ? to + 2 : to
@@ -75,12 +69,13 @@ const languages: Record<string, Language> = {
   css: cssLanguage,
 }
 
-export type EditorHooks = LinkHooks & { onChange: (value: string) => void }
+export type OnChange = (update: ViewUpdate) => void
 
 export const externalUpdate = Annotation.define<boolean>()
 
-export function editorExtensions(hooks: EditorHooks, placeholderText = "Start writing…"): Extension[] {
+export function editorExtensions(given: Around, onChange: OnChange, placeholderText = "Start writing…"): Extension[] {
   return [
+    around.of(given),
     history(),
     drawSelection(),
     closeBrackets(),
@@ -97,12 +92,12 @@ export function editorExtensions(hooks: EditorHooks, placeholderText = "Start wr
     watchFocus,
     blocks,
     drawn,
-    links(hooks),
+    links(),
     Prec.highest(
       keymap.of([
         {
           key: "Mod-Enter",
-          run: (view) => tick(view, view.state.selection.main.head) || followLink(view, hooks),
+          run: (view) => tick(view, view.state.selection.main.head) || followLink(view),
         },
       ]),
     ),
@@ -118,7 +113,7 @@ export function editorExtensions(hooks: EditorHooks, placeholderText = "Start wr
     theme,
     EditorView.contentAttributes.of({ spellcheck: "true", autocorrect: "on", autocapitalize: "sentences" }),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged && !u.transactions.some((tr) => tr.annotation(externalUpdate))) hooks.onChange(u.state.doc.toString())
+      if (u.docChanged && !u.transactions.some((tr) => tr.annotation(externalUpdate))) onChange(u)
     }),
   ]
 }

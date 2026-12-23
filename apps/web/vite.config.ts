@@ -5,6 +5,7 @@ import { brotliCompressSync, constants } from "node:zlib"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
+import { onlyWoff2 } from "./vite.shared.ts"
 
 const api = "http://127.0.0.1:7700"
 
@@ -21,17 +22,6 @@ function serveFirstTheme(): Plugin {
         res.setHeader("Content-Type", "text/javascript")
         res.end(fs.readFileSync(firstTheme))
       })
-    },
-  }
-}
-
-function onlyWoff2(): Plugin {
-  return {
-    name: "arza-only-woff2",
-    enforce: "pre",
-    transform: {
-      filter: { id: /katex.*\.css/ },
-      handler: (css) => css.replace(/,\s*url\([^)]+\.(?:woff|ttf)\)\s*format\([^)]+\)/g, ""),
     },
   }
 }

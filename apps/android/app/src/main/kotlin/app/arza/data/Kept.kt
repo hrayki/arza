@@ -28,7 +28,19 @@ class Kept<T : Any>(private val dir: File, private val serializer: KSerializer<T
         return fits
     }
 
+    fun replace(key: String, value: () -> T) {
+        writer.execute { if (File(dir, key + KEPT).exists()) save(key, value()) }
+    }
+
     fun remove(key: String) = write(key, null)
+
+    fun trim(olderThan: Long, most: Int) {
+        writer.execute {
+            val newest = dir.listFiles { file -> file.name.endsWith(KEPT) }.orEmpty().sortedByDescending { it.lastModified() }
+            val since = System.currentTimeMillis() - olderThan
+            newest.filterIndexed { at, file -> at >= most || file.lastModified() < since }.forEach { it.delete() }
+        }
+    }
 
     fun finish() {
         writer.submit {}.get()
@@ -50,6 +62,10 @@ class Kept<T : Any>(private val dir: File, private val serializer: KSerializer<T
                 val next = waiting.entries.firstOrNull() ?: return
                 (next.key to next.value).also { waiting.remove(next.key) }
             }
+        save(key, value)
+    }
+
+    private fun save(key: String, value: T?) {
         val file = File(dir, key + KEPT)
         if (value == null) {
             file.delete()

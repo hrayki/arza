@@ -7,11 +7,11 @@ import kotlinx.serialization.Serializable
 sealed interface Screen {
     @Serializable data object Home : Screen
 
-    @Serializable data object Calendar : Screen
+    @Serializable data class Calendar(val view: CalendarView? = null, val day: String? = null, val opened: Boolean = false) : Screen
 
-    @Serializable data class Notes(val folder: String? = null) : Screen
+    @Serializable data class Notes(val folder: String? = null, val folders: Boolean = false) : Screen
 
-    @Serializable data object Articles : Screen
+    @Serializable data class Articles(val shown: ArticlesShown = ArticlesShown.ToRead) : Screen
 
     @Serializable data class Media(val kind: TitleKind? = null) : Screen
 
@@ -21,7 +21,7 @@ sealed interface Screen {
 
     @Serializable data class Photos(val album: String? = null, val albums: Boolean = false) : Screen
 
-    @Serializable data object Search : Screen
+    @Serializable data class Search(val forTask: Boolean = false) : Screen
 
     @Serializable data object Activity : Screen
 
@@ -31,16 +31,18 @@ sealed interface Screen {
 
     @Serializable data class Note(val id: String, val isNew: Boolean = false) : Screen
 
-    @Serializable data class Title(val id: String, val reading: Boolean = false) : Screen
+    @Serializable data class Title(val id: String) : Screen
+
+    @Serializable data class Read(val id: String, val quote: Int? = null) : Screen
 }
 
 val Screen.page: Place?
     get() =
         when (this) {
             Screen.Home -> Place.Home
-            Screen.Calendar -> Place.Calendar
+            is Screen.Calendar -> Place.Calendar
             is Screen.Notes -> Place.Notes
-            Screen.Articles -> Place.Articles
+            is Screen.Articles -> Place.Articles
             is Screen.Media -> Place.Media
             is Screen.Music -> Place.Music
             is Screen.Files -> Place.Files
@@ -48,8 +50,35 @@ val Screen.page: Place?
             else -> null
         }
 
-private val Screen.inside: Boolean
-    get() = (this is Screen.Files && folder != null) || (this is Screen.Photos && album != null)
+val Screen.written: String?
+    get() =
+        when (this) {
+            is Screen.Note -> id
+            is Screen.Read -> id
+            else -> null
+        }
+
+enum class CalendarView(val label: String) {
+    Month("Month"),
+    Week("Week"),
+    Day("Day"),
+    Tasks("Tasks"),
+}
+
+enum class ArticlesShown(val label: String) {
+    ToRead("To read"),
+    Read("Read"),
+    Highlights("Highlights"),
+}
+
+private fun Screen.key(at: Int): String =
+    when {
+        this is Screen.Calendar && opened -> "$at day"
+        this is Screen.Files && folder != null -> "$at $this"
+        this is Screen.Photos && album != null -> "$at $this"
+        this is Screen.Notes && folder != null -> "$at $this"
+        else -> page?.name ?: "$at $this"
+    }
 
 @Serializable
 data class Stack(val screens: List<Screen> = listOf(Screen.Home)) {
@@ -60,7 +89,7 @@ data class Stack(val screens: List<Screen> = listOf(Screen.Home)) {
         get() = screens.size == 1
 
     val keys: List<String>
-        get() = screens.mapIndexed { i, screen -> screen.page?.name.takeUnless { screen.inside } ?: "$i $screen" }
+        get() = screens.mapIndexed { i, screen -> screen.key(i) }
 
     fun with(screen: Screen) = if (screen == top) this else Stack(screens + screen)
 

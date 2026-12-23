@@ -1,4 +1,6 @@
 {
-  "entry": ["src/lib/first-theme.js"],
-  "ignore": ["scripts/**"]
+  "entry": ["src/lib/first-theme.js", "src/android/main.ts"],
+  "ignore": ["scripts/**"],
+  "ignoreDependencies": ["icon"],
+  "vite": { "config": ["vite.config.ts", "vite.android.config.ts"] }
 }

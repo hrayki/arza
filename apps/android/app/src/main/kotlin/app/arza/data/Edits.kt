@@ -114,6 +114,8 @@ private const val SENT_KEPT = 50
 const val TITLE = "title"
 const val BODY = "body"
 private const val PROPERTY = "properties."
+private const val PLACE = PROPERTY + "read_to"
+private val placeAndStatus = listOf(PLACE, PROPERTY + "status")
 private val words = listOf(TITLE, BODY)
 
 fun Edit.values(): Values = buildMap {
@@ -192,6 +194,7 @@ class Edits(
     private var kept = true
     private var drops = 0
     private var replaced = 0
+    private var wanted = false
 
     private val _now = MutableStateFlow(Edited(id))
     val now: StateFlow<Edited> = _now.asStateFlow()
@@ -212,6 +215,15 @@ class Edits(
         edit(change, hold = true)
     }
 
+    fun create() {
+        if (known?.version != 0) return
+        wanted = true
+        if (unsaved || running != null) return
+        pending = mapOf(TITLE to JsonPrimitive(textOf(TITLE)))
+        keep()
+        flush()
+    }
+
     fun restore(draft: Draft) {
         name = draft.name
         type = draft.type
@@ -219,6 +231,7 @@ class Edits(
         base = draft.base
         sent = draft.sent
         version = draft.version
+        wanted = draft.version == 0
         if (draft.version == 0 && draft.type != null) know(unmade(draft.id, draft.type, draft.parent))
         replaced++
         set(SaveState.Editing)
@@ -230,7 +243,7 @@ class Edits(
         if (opened) base = values.keys.filter { it !in base }.associateWith(::theirsOf) + base
         pending = pending + values
         val upToDate = known.let { it != null && it.version >= version }
-        if (upToDate && running == null && sent.isEmpty() && state !is SaveState.Conflict) {
+        if (upToDate && !(wanted && version == 0) && running == null && sent.isEmpty() && state !is SaveState.Conflict) {
             pending = pending.filterNot { (key, value) -> same(key, value, theirs[key]) }
         }
         keep()
@@ -322,6 +335,7 @@ class Edits(
     fun drop() {
         stopTimer()
         drops++
+        wanted = false
         pending = emptyMap()
         sending = emptyMap()
         sent = emptyMap()
@@ -477,6 +491,8 @@ class Edits(
             val was = base[key] ?: return version > 0 && item.version != version
             return !same(key, was, theirs[key])
         }
+        fun knownToHaveChanged(key: String) = key in pending && key in base && changedThere(key) && !mine(key)
+        if (PLACE in pending && placeAndStatus.any(::knownToHaveChanged)) pending = pending - placeAndStatus
         val clash = words.any { it in pending && changedThere(it) && !mine(it) }
         keep()
         if (clash) set(SaveState.Conflict(item))

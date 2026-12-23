@@ -18,25 +18,9 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddTask
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,7 +38,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,19 +95,19 @@ private const val FOUND = 30
 
 @Composable
 fun SearchScreen(
+    forTask: Boolean,
     adding: Adding,
+    ways: List<PageAct>,
     onBack: () -> Unit,
     onGo: (Place) -> Unit,
     onOpen: (Entity) -> Unit,
     onSheet: (Sheet) -> Unit,
-    onPickFiles: () -> Unit,
-    onPickPhotos: () -> Unit,
 ) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
     val dark = colors.isDark
     var query by rememberSaveable { mutableStateOf("") }
-    var taskOnly by rememberSaveable { mutableStateOf(false) }
+    var taskOnly by rememberSaveable { mutableStateOf(forTask) }
     var found by remember { mutableStateOf<List<Entity>>(emptyList()) }
     var lately by remember { mutableStateOf<List<Entity>>(emptyList()) }
     var asked by remember { mutableStateOf("") }
@@ -132,7 +117,7 @@ fun SearchScreen(
     val typed = query.trim()
     val focus = remember { FocusRequester() }
 
-    BackHandler(enabled = taskOnly) {
+    BackHandler(enabled = taskOnly && !forTask) {
         query = ""
         taskOnly = false
     }
@@ -159,12 +144,15 @@ fun SearchScreen(
         asked = typed
     }
 
+    val tints = typeColors()
+
     fun offerOf(item: Entity, link: String?): Offer {
         val saved = link != null && item is ArticleEntity && item.metadata.providerId == withoutHash(link)
         return Offer(
             key = item.id,
             label = if (saved) typed else item.title.ifBlank { "Untitled" },
             icon = typeIcon(item.type),
+            tint = tints(item.type),
             text = AnnotatedString(item.title.ifBlank { "Untitled" }),
             under = item.snippet?.let(::snippetText),
             hint = typeName(item.type),
@@ -178,23 +166,17 @@ fun SearchScreen(
 
     fun newEvent(form: EventForm, typed: EventForm = form) = onSheet(Sheet.Event(EventTarget(blank = form, typed = typed)))
 
-    val makes =
-        listOf(
-            Offer("new note", "New note", Icons.Default.EditNote, run = { adding.note() }),
-            Offer("new task", "New task", Icons.Default.AddTask, stays = true, run = { taskOnly = true }),
-            Offer("new event", "New event", Icons.Default.Event, run = { newEvent(EventForm.blank(LocalDate.now())) }),
-            Offer("upload", "Upload files", Icons.Default.UploadFile, run = onPickFiles),
-            Offer("upload photos", "Upload photos", Icons.Default.PhotoLibrary, run = onPickPhotos),
-            Offer("add title", "Add a movie, show, book, game or podcast", Icons.Default.Add, run = { lookUp(TitleKind.Movie, "") }),
-            Offer("add article", "Save an article", Icons.AutoMirrored.Filled.Article, run = { lookUp(TitleKind.Article, "") }),
-        )
+    val makes = ways.map { way ->
+        val task = way.key == NEW_TASK
+        Offer(way.key, way.label, way.icon, way.color, stays = task, run = if (task) ({ taskOnly = true }) else way.run)
+    }
     val others =
         listOf(
-            Offer("new folder", "New folder for notes", Icons.Default.CreateNewFolder, run = { adding.folder("New folder") }),
+            Offer("new folder", "New folder for notes", Lucide.FolderPlus, run = { adding.folder("New folder") }),
             Offer(
                 "theme",
                 "Light or dark",
-                Icons.Default.DarkMode,
+                Lucide.Moon,
                 stays = true,
                 run = { app.session.setTheme(if (dark) "light" else "dark") },
             ),
@@ -213,7 +195,7 @@ fun SearchScreen(
             Offer(
                 "task named",
                 task.title,
-                Icons.Default.AddTask,
+                Lucide.CircleCheckBig,
                 text = named("New task", task.title),
                 understood = task.takeIf(::readsMore),
                 run = { adding.task(typed) },
@@ -236,18 +218,18 @@ fun SearchScreen(
                         Offer(
                             "article",
                             "Save article",
-                            Icons.AutoMirrored.Filled.Article,
+                            Lucide.Newspaper,
                             under = AnnotatedString(link),
                             run = { adding.article(link) },
                         ),
                 task = addTask,
                 others =
                     listOf(
-                        Offer("note named", typed, Icons.Default.EditNote, text = named("New note", typed), run = { adding.note(typed) }),
+                        Offer("note named", typed, Lucide.SquarePen, text = named("New note", typed), run = { adding.note(typed) }),
                         Offer(
                             "event named",
                             typed,
-                            Icons.Default.Event,
+                            Lucide.CalendarPlus,
                             text = named("New event", task.title),
                             run = {
                                 newEvent(blank, blank.copy(title = task.title, repeat = p?.repeat, repeatEvery = p?.repeatEvery ?: 1))
@@ -290,29 +272,17 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
-            OutlinedTextField(
+            BackIcon(onBack)
+            Field(
                 value = query,
-                onValueChange = {
+                onChange = {
                     query = it
                     waiting = false
                 },
-                placeholder = { Text(if (taskOnly) "What needs doing?" else "Find anything, or add it", maxLines = 1) },
-                trailingIcon = {
-                    if (query.isNotEmpty() || taskOnly) {
-                        IconButton(
-                            onClick = {
-                                if (query.isEmpty()) taskOnly = false
-                                query = ""
-                            }
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear")
-                        }
-                    }
-                },
-                singleLine = true,
+                label = if (taskOnly) "What needs doing?" else "Find anything, or add it",
                 keyboardOptions = KeyboardOptions(imeAction = if (taskOnly) ImeAction.Done else ImeAction.Go),
                 keyboardActions = KeyboardActions(onAny = { waiting = typed.isNotEmpty() }),
+                onClear = { query = "" },
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
         }
@@ -341,9 +311,9 @@ fun SearchScreen(
                 item(key = "head $at ${group.heading}") {
                     Text(
                         group.heading,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.mutedText,
-                        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp).semantics { heading() },
                     )
                 }
                 items(group.rows, key = { "$at ${it.key}" }) { offer -> OfferRow(offer) { run(offer) } }
@@ -376,6 +346,6 @@ private fun OfferRow(offer: Offer, onClick: () -> Unit) {
                     )
                 }
         }
-        if (offer.hint.isNotEmpty()) Text(offer.hint, style = MaterialTheme.typography.labelSmall, color = colors.subtleText)
+        if (offer.hint.isNotEmpty()) Text(offer.hint, style = MaterialTheme.typography.labelMedium, color = colors.mutedText)
     }
 }

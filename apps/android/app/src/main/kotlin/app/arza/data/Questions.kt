@@ -7,24 +7,30 @@ import java.time.ZoneId
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 
 private const val TASKS = 100
 private const val FILES = 100
+private const val NOTES = 60
 private const val CHANGES = 50
 private const val MOST_CHANGES = 200
 private const val PHOTOS = 90
 private const val MOST_PHOTOS = 500
 private const val SONGS = 500
-private const val DAYS_AHEAD = 30L
 
 private fun here() = ZoneId.systemDefault().id
 
 @Serializable data class Titles(val titles: List<TitleEntity>, val counts: List<ShowCount>)
 
-@Serializable data class Tree(val folders: List<FolderEntity>, val notes: List<NoteEntity>)
+@Serializable data class ArticleCopy(val html: String? = null)
+
+enum class TaskGroup(val asked: TaskWhen? = null) {
+    Overdue(TaskWhen.Overdue),
+    Planned(TaskWhen.Planned),
+    Someday(TaskWhen.Someday),
+    Done,
+}
 
 data class PhotoView(val album: String? = null, val favourites: Boolean = false, val year: Int? = null) {
     val all: Boolean
@@ -33,6 +39,23 @@ data class PhotoView(val album: String? = null, val favourites: Boolean = false,
 
 private fun topicsOf(kind: TitleKind) =
     listOfNotNull(kind.asA<LiveTopic>(), LiveTopic.Episode.takeIf { kind == TitleKind.Show || kind == TitleKind.Podcast })
+
+private inline fun <reified E : Entity> List<E>.holding(items: List<Entity>) = map { own ->
+    items.lastOrNull { it.id == own.id } as? E ?: own
+}
+
+private fun List<NoteEntity>.holding(items: List<Entity>, belongs: (NoteEntity) -> Boolean): Pair<List<NoteEntity>, List<NoteEntity>> {
+    val saved = items.filterIsInstance<NoteEntity>().map { it.copy(body = null) }
+    return holding(saved) to saved.filter { made -> none { it.id == made.id } && belongs(made) }
+}
+
+fun List<NoteCard>.withNotes(items: List<Entity>, folder: String?): List<NoteCard> {
+    val (notes, missing) = map { it.note }.holding(items) { folder == null || it.parentId == folder }
+    if (missing.isEmpty() && notes == map { it.note }) return this
+    return (missing.map { NoteCard(it) } + zip(notes) { card, note -> card.copy(note = note) }).sortedWith(
+        compareByDescending<NoteCard> { it.note.properties.pinned }.thenByDescending { it.note.updatedAt }
+    )
+}
 
 private val titleTopics =
     arrayOf(LiveTopic.Movie, LiveTopic.Show, LiveTopic.Book, LiveTopic.Game, LiveTopic.Podcast, LiveTopic.Series, LiveTopic.Episode)
@@ -58,29 +81,81 @@ class Questions(private val api: Api, private val music: MusicStore) {
             api.getHome(here())
         }
 
-    val openTasks = tasks("open-tasks", done = false, TaskEntity.serializer())
-    val doneTasks = tasks("done-tasks", done = true, null)
-
-    private fun tasks(name: String, done: Boolean, kept: KSerializer<TaskEntity>?) =
-        Pages(name, about(LiveTopic.Task), TASKS, kept, { it.id }) { limit, offset ->
-            api.listTasks(done = done, limit = limit, offset = offset).let { Paged(it.tasks, it.total) }
+    fun tasks(group: TaskGroup, today: LocalDate) =
+        Pages(
+            if (group == TaskGroup.Done) "tasks done" else "tasks ${group.name.lowercase()} $today",
+            about(LiveTopic.Task),
+            TASKS,
+            TaskEntity.serializer(),
+            { tasks, items -> tasks.holding(items) },
+            { it.id },
+        ) { limit, offset ->
+            val done = true.takeIf { group == TaskGroup.Done }
+            api.listTasks(done = done, `when` = group.asked, tz = here(), limit = limit, offset = offset).let { Paged(it.tasks, it.total) }
         }
 
-    val schedule =
-        Question("schedule", about(LiveTopic.Event, LiveTopic.Task, LiveTopic.Settings), Keep(ListSerializer(ScheduleItem.serializer()))) {
-            val today = LocalDate.now()
-            api.listSchedule(from = today.toString(), to = today.plusDays(DAYS_AHEAD).toString(), tz = here())
+    fun schedule(from: LocalDate, until: LocalDate) =
+        Question(
+            "schedule $from $until",
+            about(LiveTopic.Event, LiveTopic.Task),
+            Keep(ListSerializer(ScheduleItem.serializer())),
+            { list, items -> list.holding(items) },
+        ) {
+            api.listSchedule(from = "$from", to = "$until", tz = here())
         }
 
-    val notes =
-        Question("notes", about(LiveTopic.Note, LiveTopic.Folder), Keep(Tree.serializer())) {
-            coroutineScope {
-                val folders = async { api.listAll<FolderEntity>() }
-                Tree(folders.await(), api.listAll<NoteEntity>())
-            }
+    fun day(day: LocalDate) =
+        Question(
+            "day $day",
+            about(LiveTopic.Event, LiveTopic.Task, LiveTopic.Note, LiveTopic.File, LiveTopic.Article, LiveTopic.Settings, *titleTopics),
+            Keep(Day.serializer()),
+            { shown, items -> shown.holding(items) },
+        ) {
+            api.getDay("$day", tz = here())
         }
 
-    val folders = Question<List<FolderEntity>>("folders", about(LiveTopic.Folder)) { api.listAll<FolderEntity>() }
+    fun noteCards(folder: String?) =
+        Pages(
+            folder?.let { "notes in $it" } ?: "notes",
+            about(LiveTopic.Note, LiveTopic.Folder, LiveTopic.File, text = true),
+            NOTES,
+            NoteCard.serializer(),
+            { cards, items -> cards.withNotes(items, folder) },
+            { it.note.id },
+        ) { limit, offset ->
+            api.listNotes(folderId = folder, limit = limit, offset = offset).let { Paged(it.notes, it.total) }
+        }
+
+    fun notesDirectlyIn(folder: String?) =
+        Question(
+            "tree ${folder ?: "top"}",
+            about(LiveTopic.Note, LiveTopic.Folder),
+            Keep(ListSerializer(NoteEntity.serializer())),
+            { notes, items -> notes.holding(items) { it.parentId == folder }.let { (there, missing) -> there + missing } },
+        ) {
+            if (folder == null) api.listTopNotes() else api.listAll<NoteEntity>(parentId = folder)
+        }
+
+    val highlights =
+        Question("highlights", about(LiveTopic.Article, text = true), Keep(ListSerializer(ArticleHighlights.serializer()))) {
+            api.listHighlights()
+        }
+
+    fun articleCopy(id: String) =
+        Question("copy $id", { it.anything }, Keep(ArticleCopy.serializer())) {
+            attempt { ArticleCopy(api.getArticleCopy(id).html) }
+                .getOrElse { if (it is ApiException && it.code == 404) ArticleCopy(null) else throw it }
+        }
+
+    val folders =
+        Question(
+            "folders",
+            about(LiveTopic.Folder),
+            Keep(ListSerializer(FolderEntity.serializer())),
+            { folders, items -> folders.holding(items) },
+        ) {
+            api.listAll<FolderEntity>()
+        }
 
     fun shelf(kind: TitleKind?): Question<Titles> {
         val kinds = kind?.let(::listOf) ?: (TitleKind.entries - TitleKind.Article)
@@ -88,6 +163,7 @@ class Questions(private val api: Api, private val music: MusicStore) {
             "shelf-${kind?.value ?: "all"}",
             about(*kinds.flatMap(::topicsOf).toTypedArray()),
             Keep(Titles.serializer()),
+            { shown, items -> shown.copy(titles = shown.titles.holding(items)) },
         ) {
             coroutineScope {
                 val titles = kinds.map { async { api.listAll<TitleEntity>(listOfNotNull(it.asA<EntityType>())) } }
@@ -145,7 +221,7 @@ class Questions(private val api: Api, private val music: MusicStore) {
             about(LiveTopic.File, LiveTopic.FileFolder),
             FILES,
             FileEntity.serializer().takeIf { folder == null },
-            { it.id },
+            id = { it.id },
         ) { limit, offset ->
             api.listFiles(folderId = folder, top = true.takeIf { folder == null }, limit = limit, offset = offset).let {
                 Paged(it.files, it.total)
@@ -182,9 +258,9 @@ class Questions(private val api: Api, private val music: MusicStore) {
             songs.toList()
         }
 
-    fun item(id: String) = Question<Entity>(itemName(id), aboutItem(id)) { api.getItem(id) }
+    fun item(id: String) = Question(itemName(id), aboutItem(id), Keep(EntitySerializer)) { api.getItem(id) }
 
-    fun links(id: String) = Question<EntityLinks>("links $id", aboutAnyItem) { api.getEntityLinks(id) }
+    fun links(id: String) = Question("links $id", aboutAnyItem, Keep(EntityLinks.serializer())) { api.getEntityLinks(id) }
 
     fun seriesOf(id: String) = Question<List<ItemSeriesContext>>("series of $id", about(*titleTopics)) { api.listSeriesOf(id) }
 
@@ -197,7 +273,7 @@ class Questions(private val api: Api, private val music: MusicStore) {
         }
 
     fun activity(deleted: Boolean) =
-        Pages(if (deleted) "deleted" else "activity", { it.type != LiveTopic.MusicListen }, CHANGES, null, Activity::id) { limit, offset ->
+        Pages(if (deleted) "deleted" else "activity", { it.type != LiveTopic.MusicListen }, CHANGES, id = Activity::id) { limit, offset ->
             val most = minOf(limit, MOST_CHANGES)
             val got = api.listActivity(action = Action.Deleted.takeIf { deleted }, limit = most, offset = offset)
             Paged(got, offset + got.size + if (got.size < most) 0 else 1)

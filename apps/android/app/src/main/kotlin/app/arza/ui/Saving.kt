@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -94,18 +92,19 @@ fun rememberWords(edits: Edits, key: String): Words {
 }
 
 @Composable
-fun SaveIndicator(state: SaveState, modifier: Modifier = Modifier) {
+fun SaveIndicator(state: SaveState, modifier: Modifier = Modifier, quiet: Boolean = false) {
+    if (quiet && state == SaveState.Saved) return
     val colors = LocalArzaColors.current
     val (label, tint) =
         when (state) {
-            SaveState.Saved -> "Saved" to colors.subtleText
+            SaveState.Saved -> "Saved" to colors.mutedText
             SaveState.Editing -> "Editing…" to colors.mutedText
             SaveState.Saving -> "Saving…" to colors.mutedText
             is SaveState.Failed,
             is SaveState.Conflict,
             SaveState.Gone -> "Not saved" to colors.rubric
         }
-    Text(label, style = MaterialTheme.typography.labelMedium, color = tint, modifier = modifier)
+    Text(label, style = MaterialTheme.typography.bodySmall, color = tint, modifier = modifier)
 }
 
 @Composable
@@ -153,8 +152,8 @@ private fun keepAsNote(app: ArzaApp, now: Edited, open: (String) -> Unit) {
 @Composable
 private fun DroppedActions(now: Edited, onOpenId: (String) -> Unit) {
     val app = LocalContext.current.arza
-    OutlinedButton(onClick = { app.editing.letGoOf(now.id) }) { Text("Drop them") }
-    if (now.body.isNotEmpty()) Button(onClick = { keepAsNote(app, now, onOpenId) }) { Text("Keep as a new note") }
+    OutlineButton(onClick = { app.editing.letGoOf(now.id) }) { Text("Drop them") }
+    if (now.body.isNotEmpty()) MainButton(onClick = { keepAsNote(app, now, onOpenId) }) { Text("Keep as a new note") }
 }
 
 @Composable
@@ -165,8 +164,8 @@ fun SaveNotice(edits: Edits, onOpenId: (String) -> Unit, modifier: Modifier = Mo
     when {
         state is SaveState.Conflict ->
             NoticeBox("This ${thing(now)} was changed somewhere else while you were editing.", modifier) {
-                OutlinedButton(onClick = { useTheirs(app, edits) }) { Text("Use their version") }
-                Button(onClick = { edits.keepMine() }) { Text("Keep mine") }
+                OutlineButton(onClick = { useTheirs(app, edits) }) { Text("Use their version") }
+                MainButton(onClick = { edits.keepMine() }) { Text("Keep mine") }
             }
         state == SaveState.Gone ->
             NoticeBox("This ${thing(now)} was deleted before your last words were saved.", modifier) { DroppedActions(now, onOpenId) }
@@ -180,7 +179,7 @@ fun SaveNotice(edits: Edits, onOpenId: (String) -> Unit, modifier: Modifier = Mo
                     },
                 modifier,
             ) {
-                OutlinedButton(onClick = { edits.flush() }) { Text("Try now") }
+                OutlineButton(onClick = { edits.flush() }) { Text("Try now") }
             }
     }
 }
@@ -211,9 +210,9 @@ fun UnsavedBar(onOpenId: (String) -> Unit) {
                     if (state == SaveState.Gone) {
                         DroppedActions(now, onOpenId)
                     } else {
-                        if (state is SaveState.Failed) OutlinedButton(onClick = { app.editing.of(now.id).flush() }) { Text("Try now") }
-                        if (now.isNew) OutlinedButton(onClick = { app.editing.letGoOf(now.id) }) { Text("Drop it") }
-                        else OutlinedButton(onClick = { onOpenId(now.id) }) { Text("Open") }
+                        if (state is SaveState.Failed) OutlineButton(onClick = { app.editing.of(now.id).flush() }) { Text("Try now") }
+                        if (now.isNew) OutlineButton(onClick = { app.editing.letGoOf(now.id) }) { Text("Drop it") }
+                        else OutlineButton(onClick = { onOpenId(now.id) }) { Text("Open") }
                     }
                 }
             }

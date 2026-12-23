@@ -1,19 +1,15 @@
 package app.arza.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +29,7 @@ import app.arza.data.TitleKind
 import app.arza.music.NowPlaying
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -51,6 +49,8 @@ sealed interface Sheet {
     @Serializable data object NowPlaying : Sheet
 
     @Serializable data object Places : Sheet
+
+    @Serializable data object Add : Sheet
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +59,8 @@ fun Sheets(
     sheet: Sheet,
     today: LocalDate,
     here: Place?,
+    ownActs: () -> List<PageAct>,
+    ways: List<PageAct>,
     onGo: (Place) -> Unit,
     onClose: () -> Unit,
     onOpen: (Entity) -> Unit,
@@ -67,6 +69,7 @@ fun Sheets(
     notices: SnackbarHostState,
 ) {
     val app = LocalContext.current.arza
+    val scope = rememberCoroutineScope()
     val playing by app.music.player.now.collectAsState()
     var unsaved by remember(sheet) { mutableStateOf<String?>(null) }
     var asks by remember(sheet) { mutableStateOf(false) }
@@ -79,39 +82,45 @@ fun Sheets(
     LaunchedEffect(stopped) { if (stopped) onClose() }
     if (stopped) return
 
-    fun open(item: Entity) {
-        onClose()
-        onOpen(item)
+    fun close(then: () -> Unit = {}) {
+        scope
+            .launch { state.hide() }
+            .invokeOnCompletion {
+                onClose()
+                then()
+            }
     }
 
-    fun openId(id: String) {
-        onClose()
-        onOpenId(id)
-    }
+    fun open(item: Entity) = close { onOpen(item) }
 
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = state, containerColor = MaterialTheme.colorScheme.background) {
+    fun openId(id: String) = close { onOpenId(id) }
+
+    BottomSheet(onClose, state) {
         BackHandler(enabled = unsaved != null) { asks = true }
         Box {
             when (sheet) {
-                is Sheet.Task -> TaskSheet(sheet.id, today, onClose, ::openId)
+                is Sheet.Task -> TaskSheet(sheet.id, today, ::close, ::openId)
                 is Sheet.Event ->
                     EventSheet(
                         sheet.target,
                         onDirty = { unsaved = it },
-                        onCancel = { if (unsaved == null) onClose() else asks = true },
-                        onDone = onClose,
+                        onCancel = { if (unsaved == null) close() else asks = true },
+                        onDone = {
+                            unsaved = null
+                            close()
+                        },
                         onAdded = onAdded,
                     )
-                is Sheet.File -> FileDetailSheet(sheet.id, onClose = onClose, onOpenEntity = ::open)
+                is Sheet.File -> FileDetailSheet(sheet.id, onClose = ::close, onOpenEntity = ::open)
                 is Sheet.Series -> SeriesSheet(sheet.id, onOpenTitle = ::openId)
-                is Sheet.LookUp -> AddCatalogSheet(sheet.kind, sheet.words, onClose = onClose, onOpen = ::openId)
+                is Sheet.LookUp -> AddCatalogSheet(sheet.kind, sheet.words, onClose = ::close, onOpen = ::openId)
                 Sheet.Reminders -> NotificationsSheet(onOpenId = ::openId)
                 Sheet.NowPlaying -> playing?.let { NowPlayingSheetContent(it) }
-                Sheet.Places ->
-                    PlacesSheet(here) {
-                        onClose()
-                        onGo(it)
-                    }
+                Sheet.Places -> PlacesSheet(here) { place -> close { onGo(place) } }
+                Sheet.Add -> {
+                    val own = remember { ownActs() }
+                    AddSheet(here?.label.orEmpty(), own, ways) { act -> close(act.run) }
+                }
             }
             SnackbarHost(notices, modifier = Modifier.align(Alignment.BottomCenter).imePadding())
         }
@@ -122,17 +131,18 @@ fun Sheets(
             title = { Text("Leave without saving?", style = MaterialTheme.typography.titleLarge) },
             text = { Text("What you changed in ${unsaved?.trim()?.ifEmpty { null }?.let { "“$it”" } ?: "this event"} is dropped.") },
             confirmButton = {
-                TextButton(
+                QuietButton(
                     onClick = {
                         (sheet as? Sheet.Event)?.let { app.events.drop(it.target.key) }
                         asks = false
-                        onClose()
+                        unsaved = null
+                        close()
                     }
                 ) {
                     Text("Leave", color = LocalArzaColors.current.rubric)
                 }
             },
-            dismissButton = { TextButton(onClick = { asks = false }) { Text("Cancel") } },
+            dismissButton = { QuietButton(onClick = { asks = false }) { Text("Cancel") } },
         )
     }
 }

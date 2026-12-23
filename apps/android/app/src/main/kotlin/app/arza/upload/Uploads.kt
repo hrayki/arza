@@ -4,11 +4,17 @@ import android.content.Context
 import android.net.Uri
 import app.arza.data.Account
 import app.arza.data.Api
+import app.arza.data.EntityType
+import app.arza.data.FileKind
 import app.arza.data.Kept
+import app.arza.data.NewFileFolder
 import app.arza.data.Unreadable
 import app.arza.data.newId
 import app.arza.data.userMessage
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +34,7 @@ private const val AT_ONCE = 2
 
 @Serializable
 enum class Step {
+    Reading,
     Waiting,
     Sending,
     Done,
@@ -45,9 +52,16 @@ data class Upload(
     val why: String = "",
     val made: String? = null,
     val at: Long = 0,
+    val note: String? = null,
+    val title: String = "",
+    val picture: Boolean = false,
+    val aside: Boolean = false,
 ) {
+    val arrived: Boolean
+        get() = step == Step.Done || step == Step.Known
+
     val open: Boolean
-        get() = step == Step.Waiting || step == Step.Sending
+        get() = step == Step.Reading || step == Step.Waiting || step == Step.Sending
 
     val left: Boolean
         get() = step == Step.Failed || step == Step.Stopped
@@ -70,6 +84,21 @@ data class UploadsNow(
         }
 }
 
+private const val OF_NOTES = "From notes"
+private val nameless = Regex("""^(image|file)(\.\w+)?$""", RegexOption.IGNORE_CASE)
+private val pastedAt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm.ss", Locale.ROOT)
+
+fun attachedName(name: String, now: LocalDateTime = LocalDateTime.now()): String {
+    if (!nameless.matches(name)) return name
+    val ending = name.substringAfterLast('.', "png")
+    return "Pasted ${now.format(pastedAt)}.$ending"
+}
+
+private suspend fun Api.folderOfNotes(): String {
+    val top = listEntities(type = listOf(EntityType.FileFolder), rootOnly = true, limit = 500).firstOrNull { it.title == OF_NOTES }
+    return (top ?: createEntity(NewFileFolder(title = OF_NOTES))).id
+}
+
 class Uploads(private val context: Context, private val api: Api, private val account: Account, private val scope: CoroutineScope) {
     private val dir = File(context.filesDir, "uploads")
     private val kept = Kept(File(dir, "list"), Upload.serializer())
@@ -78,6 +107,7 @@ class Uploads(private val context: Context, private val api: Api, private val ac
     private val _now = MutableStateFlow(UploadsNow())
     val now: StateFlow<UploadsNow> = _now.asStateFlow()
     private val running = Mutex()
+    private val folderOfNotes = Mutex()
     private var sending: Job? = null
 
     fun start() {
@@ -104,24 +134,64 @@ class Uploads(private val context: Context, private val api: Api, private val ac
         }
     }
 
-    fun retry() {
-        _now.value.items.filter { it.left }.forEach { put(it.copy(step = Step.Waiting, why = "")) }
+    fun attach(uris: List<Uri>, note: String) {
+        scope.launch {
+            account.run {
+                withContext(Dispatchers.IO) {
+                    val from = System.currentTimeMillis()
+                    val picked = uris.mapIndexed { n, uri ->
+                        val name = attachedName(sources.look(uri).name)
+                        uri to Upload(newId(), Sending("", name, "", 0), toPhotos = false, Step.Reading, at = from + n, note = note)
+                    }
+                    picked.forEach { (_, item) -> show(item) }
+                    for ((uri, item) in picked) picked(item, read(uri, toPhotos = false, folder = null, item.id))
+                }
+            }
+            wake()
+        }
+    }
+
+    private fun picked(item: Upload, read: Upload) {
+        val whole = read.copy(file = read.file.copy(name = item.file.name), at = item.at, note = item.note)
+        val now = _now.value.items.firstOrNull { it.id == item.id } ?: return letGo(whole)
+        put(if (now.step == Step.Stopped && !whole.left) whole.copy(step = Step.Stopped) else whole)
+    }
+
+    fun retry() = _now.value.items.filter { it.left && !it.aside }.forEach { retry(it.id) }
+
+    fun retry(id: String) {
+        val item = _now.value.items.firstOrNull { it.id == id && it.left } ?: return
+        if (item.file.source.isEmpty()) return show(item.copy(step = Step.Reading))
+        put(item.copy(step = Step.Waiting, why = "", aside = false))
         wake()
     }
 
+    fun drop(id: String) {
+        val item = _now.value.items.firstOrNull { it.id == id } ?: return
+        kept.remove(id)
+        letGo(item)
+        _now.update { it.copy(items = it.items - item, sent = it.sent - id) }
+        val unfinished = item.file.upload?.takeUnless { item.arrived } ?: return
+        scope.launch { runCatching { api.abortUpload(unfinished) } }
+    }
+
     fun stop() {
-        _now.value.items.filter { it.open }.forEach { put(it.copy(step = Step.Stopped)) }
+        val (reading, others) = _now.value.items.filter { it.open }.partition { it.step == Step.Reading }
+        reading.forEach { show(it.copy(step = Step.Stopped)) }
+        others.forEach { put(it.copy(step = Step.Stopped)) }
         sending?.cancel()
     }
 
     fun clear() {
         val now = _now.value
         if (now.active) return
-        now.items.forEach { kept.remove(it.id) }
-        now.items.forEach { letGo(it) }
-        val unfinished = now.items.mapNotNull { item -> item.file.upload?.takeIf { item.left } }
+        val (ofNotes, over) = now.items.partition { it.note != null }
+        ofNotes.filterNot { it.aside }.forEach { put(it.copy(aside = true)) }
+        over.forEach { kept.remove(it.id) }
+        over.forEach { letGo(it) }
+        val unfinished = over.mapNotNull { item -> item.file.upload?.takeIf { item.left } }
         scope.launch { unfinished.forEach { runCatching { api.abortUpload(it) } } }
-        _now.update { it.copy(items = emptyList(), sent = emptyMap()) }
+        _now.update { it.copy(items = it.items - over.toSet(), sent = emptyMap()) }
     }
 
     fun forget() {
@@ -160,6 +230,8 @@ class Uploads(private val context: Context, private val api: Api, private val ac
             if (now.toPhotos && now.file.folder == null) {
                 now = now.copy(file = now.file.copy(folder = api.listPhotos(limit = 1).rootId))
             }
+            if (now.note != null && now.file.folder == null)
+                now = now.copy(file = now.file.copy(folder = folderOfNotes.withLock { api.folderOfNotes() }))
             val made =
                 sender.send(
                     now.file,
@@ -169,7 +241,14 @@ class Uploads(private val context: Context, private val api: Api, private val ac
                     },
                     progress = { sent -> _now.update { it.copy(sent = it.sent + (now.id to sent)) } },
                 )
-            put(now.copy(step = if (made.duplicate) Step.Known else Step.Done, made = made.entity.id))
+            put(
+                now.copy(
+                    step = if (made.duplicate) Step.Known else Step.Done,
+                    made = made.entity.id,
+                    title = made.entity.title,
+                    picture = made.entity.metadata.kind == FileKind.Image,
+                )
+            )
             _now.update { it.copy(arrived = it.arrived + 1) }
             sources.letGo(now.file.source)
         } catch (e: CancellationException) {
@@ -183,8 +262,7 @@ class Uploads(private val context: Context, private val api: Api, private val ac
         }
     }
 
-    private suspend fun read(uri: Uri, toPhotos: Boolean, folder: String?): Upload {
-        val id = newId()
+    private suspend fun read(uri: Uri, toPhotos: Boolean, folder: String?, id: String = newId()): Upload {
         val found = sources.look(uri)
         fun upload(source: String, size: Long) =
             Upload(id, Sending(source, found.name, found.mime, size, folder), toPhotos, at = System.currentTimeMillis())
@@ -203,6 +281,10 @@ class Uploads(private val context: Context, private val api: Api, private val ac
 
     private fun put(item: Upload) {
         kept.put(item.id, item)
+        show(item)
+    }
+
+    private fun show(item: Upload) {
         _now.update { now ->
             val known = now.items.any { it.id == item.id }
             now.copy(items = if (known) now.items.map { if (it.id == item.id) item else it } else now.items + item)

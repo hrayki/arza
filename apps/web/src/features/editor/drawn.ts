@@ -2,7 +2,7 @@ import { syntaxTree } from "@codemirror/language"
 import type { EditorState, Extension, Range } from "@codemirror/state"
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
-import { toast } from "sonner"
+import { aroundOf } from "./around"
 import { askForMaths, MathsWidget, mathsLoaded } from "./blocks"
 import { isFocused, isTouched } from "./focus"
 import { texIn } from "./inline"
@@ -20,8 +20,8 @@ class LinkWidget extends WidgetType {
   eq(other: LinkWidget) {
     return other.id === this.id && other.label === this.label
   }
-  toDOM() {
-    return shownLink(this.id, this.label)
+  toDOM(view: EditorView) {
+    return shownLink(view.state, this.id, this.label)
   }
   ignoreEvent() {
     return false
@@ -111,11 +111,7 @@ class CopyWidget extends WidgetType {
     copy.addEventListener("mousedown", (e) => e.preventDefault())
     copy.addEventListener("click", () => {
       const code = codeAt(view.state, view.posAtDOM(el))
-      if (code === undefined) return
-      navigator.clipboard.writeText(code).then(
-        () => toast.success("Copied"),
-        () => toast.error("The browser didn’t let Arza copy it"),
-      )
+      if (code !== undefined) aroundOf(view.state).copy(code)
     })
     el.append(name, copy)
     return el

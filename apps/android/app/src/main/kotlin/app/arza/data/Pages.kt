@@ -16,6 +16,7 @@ class Pages<T : Any>(
     about: About,
     private val size: Int,
     kept: KSerializer<T>? = null,
+    private val holding: ((List<T>, List<Entity>) -> List<T>)? = null,
     private val id: (T) -> String,
     private val load: suspend (limit: Int, offset: Int) -> Paged<T>,
 ) {
@@ -24,6 +25,9 @@ class Pages<T : Any>(
             name,
             about,
             kept?.let { item -> Keep(Paged.serializer(item)) { it.copy(items = it.items.take(size)) } },
+            holding?.let { hold ->
+                { paged, items -> hold(paged.items, items).let { Paged(it, paged.total + it.size - paged.items.size) } }
+            },
         ) { shown ->
             val wanted = maxOf(size, shown?.items?.size ?: 0)
             val all = mutableListOf<T>()

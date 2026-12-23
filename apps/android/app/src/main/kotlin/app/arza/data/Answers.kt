@@ -17,13 +17,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 private const val MOST = 40
+private const val MOST_KEPT = 300
 private const val REMEMBERED = 200
 private const val FRESH = 10_000L
 private const val KEPT_FOR = 7 * 24 * 60 * 60_000L
 
 typealias About = (LiveEvent) -> Boolean
 
-private val LiveEvent.anything: Boolean
+internal val LiveEvent.anything: Boolean
     get() = type == null || type == LiveTopic.Import
 
 fun about(vararg topics: LiveTopic, text: Boolean = false): About = { event ->
@@ -40,7 +41,15 @@ val aboutAnyItem: About = { event ->
 
 class Keep<T : Any>(val serializer: KSerializer<T>, val part: (T) -> T = { it })
 
-class Question<T : Any>(val name: String, val about: About, val keep: Keep<T>? = null, val ask: suspend (shown: T?) -> T)
+typealias Holding<T> = (T, List<Entity>) -> T
+
+class Question<T : Any>(
+    val name: String,
+    val about: About,
+    val keep: Keep<T>? = null,
+    val holding: Holding<T>? = null,
+    val ask: suspend (shown: T?) -> T,
+)
 
 @Serializable data class KeptAnswer(val at: Long, val value: JsonElement)
 
@@ -125,7 +134,32 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
 
     fun edit(change: (T) -> T) {
         edits++
-        _now.update { it.copy(value = it.value?.let(change)) }
+        val was = _now.value.value ?: return
+        val now = change(was)
+        if (now == was) return
+        _now.update { it.copy(value = now) }
+        keep()
+    }
+
+    internal fun saved(value: T) {
+        edits++
+        _now.update { it.copy(value = value, at = all.clock(), looking = false) }
+        keep()
+    }
+
+    private fun keptAs(value: T, at: Long) = question.keep?.let { KeptAnswer(at, wire.encodeToJsonElement(it.serializer, it.part(value))) }
+
+    private fun keep() {
+        val now = _now.value
+        val value = now.value ?: return
+        all.scope.launch {
+            val kept = withContext(Dispatchers.Default) { keptAs(value, now.at) } ?: return@launch
+            if (!forgotten && _now.value.value === value) all.disk.put(question.name, kept)
+        }
+    }
+
+    internal fun hold(items: List<Entity>) {
+        question.holding?.let { holding -> edit { holding(it, items) } }
     }
 
     private suspend fun ask() {
@@ -136,12 +170,7 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
             val edited = edits
             val shown = _now.value.value
             val answer = attempt {
-                all.account.run {
-                    withContext(Dispatchers.Default) {
-                        val value = question.ask(shown)
-                        value to question.keep?.let { KeptAnswer(all.clock(), wire.encodeToJsonElement(it.serializer, it.part(value))) }
-                    }
-                }
+                all.account.run { withContext(Dispatchers.Default) { question.ask(shown).let { it to keptAs(it, all.clock()) } } }
             }
             if (forgotten) return
             answer
@@ -202,6 +231,8 @@ class Answers(
         if (question.name in all) of(question).edit(change)
     }
 
+    fun hold(items: List<Entity>) = all.values.toList().forEach { it.hold(items) }
+
     fun changed(vararg events: LiveEvent) {
         val others = events.filterNot { "${it.id} ${it.version}" in made }
         for (answer in all.values.toList()) if (others.any(answer.about)) answer.changed()
@@ -214,7 +245,12 @@ class Answers(
     fun changed(item: Entity, parts: List<LivePart> = emptyList()) {
         val event = LiveEvent(fields = parts, id = item.id, parentId = item.parentId, type = item.type?.asA<LiveTopic>())
         val known = known(item)
-        known?.edit { item }
+        val shown = known?.now?.value?.value
+        if (shown == null || shown.version <= item.version) {
+            if (known != null) known.saved(item)
+            else disk.replace(itemName(item.id)) { KeptAnswer(clock(), wire.encodeToJsonElement(EntitySerializer, item)) }
+            hold(listOf(item))
+        }
         for (answer in all.values.toList()) if (answer !== known && answer.about(event)) answer.changed()
         made += "${item.id} ${item.version}"
         if (made.size > REMEMBERED) made.remove(made.first())
@@ -244,6 +280,8 @@ class Answers(
         all.clear()
         made.clear()
     }
+
+    fun tidy() = disk.trim(KEPT_FOR, MOST_KEPT)
 
     fun erase() = disk.erase()
 }

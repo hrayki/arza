@@ -66,7 +66,7 @@ function drawLink(state: EditorState, node: SyntaxNode, source: string): Node {
   const web = href && webHref(href)
   if (!href || (!id && !web)) return document.createTextNode(source)
   const label = node.name === "Link" ? state.sliceDoc(node.from + 1, node.getChildren("LinkMark")[1]?.from ?? node.from + 1) : ""
-  if (id) return shownLink(id, label)
+  if (id) return shownLink(state, id, label)
   const a = document.createElement("a")
   a.className = "cm-web-link"
   a.href = web ?? ""

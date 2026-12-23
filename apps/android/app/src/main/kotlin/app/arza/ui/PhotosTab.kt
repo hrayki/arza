@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,19 +29,8 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,14 +51,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.arza.arza
 import app.arza.data.FileKind
 import app.arza.data.NewFileFolder
 import app.arza.data.PhotoItem
 import app.arza.data.PhotoView
 import coil3.compose.AsyncImage
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 private const val NEAR_THE_END = 24
@@ -88,11 +74,11 @@ fun PhotosTab(
     val albums = rememberLazyGridState()
     if (at.album != null) return AlbumPhotos(at.album, onUp, onOpenViewer)
     Column(modifier = Modifier.fillMaxSize()) {
-        SegmentedPills(
-            options = listOf("Photos", "Albums"),
-            selectedIndex = if (at.albums) 1 else 0,
-            onSelect = { onGo(Screen.Photos(albums = it == 1)) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        PageTabs(
+            listOf(false to "Photos", true to "Albums"),
+            at.albums,
+            { onGo(Screen.Photos(albums = it)) },
+            Modifier.padding(top = 4.dp, bottom = 4.dp),
         )
         if (at.albums) Albums(albums, onAlbum) else AllPhotos(photos, onOpenBackup, onOpenViewer)
     }
@@ -115,22 +101,22 @@ private fun AlbumPhotos(id: String, onUp: () -> Unit, onOpenViewer: (List<PhotoI
     val all by rememberAnswer(app.questions.photos(PhotoView())).now.collectAsState()
     val album = all.value?.albums?.firstOrNull { it.id == id }
     val askPhotos = rememberPhotoPicker(id)
+    Adds(PageAct(UPLOAD_PHOTOS, "Upload photos", Lucide.Images, colors.sap, askPhotos))
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onUp) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to albums") }
+            BackIcon(onUp, "Back to albums")
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     album?.title?.ifBlank { "Untitled" }.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+                    style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 album?.let { Text(photosCount(it.count), style = MaterialTheme.typography.bodySmall, color = colors.mutedText) }
             }
-            IconButton(onClick = askPhotos) { Icon(Icons.Default.CloudUpload, contentDescription = "Add to album", tint = colors.azurite) }
         }
         PhotoGrid(rememberLazyGridState(), PhotoView(album = id), askPhotos, onOpenViewer)
     }
@@ -145,46 +131,23 @@ private fun AllPhotos(grid: LazyGridState, onOpenBackup: () -> Unit, onOpenViewe
     val years = all.value?.years.orEmpty()
     val askPhotos = rememberPhotoPicker(null)
     val view = PhotoView(favourites = favouritesOnly, year = selectedYear)
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item {
-            FilterChip(
-                selected = !favouritesOnly && selectedYear == null,
-                onClick = {
+    val favourites = PhotoView(favourites = true)
+    val chips = listOf(Chip(PhotoView(), "All"), Chip(favourites, "Favourites")) + years.map { Chip(PhotoView(year = it), "$it") }
+    FilterChips(
+        chips,
+        isOn = { if (it.all) view.all else if (it == favourites) view.favourites else it.year == view.year },
+        onSelect = { chosen ->
+            when {
+                chosen.all -> {
                     favouritesOnly = false
                     selectedYear = null
-                },
-                label = { Text("All") },
-            )
-        }
-        item {
-            FilterChip(
-                selected = favouritesOnly,
-                onClick = { favouritesOnly = !favouritesOnly },
-                label = { Text("Favourites") },
-            )
-        }
-        items(years, key = { it }) { yr ->
-            FilterChip(
-                selected = selectedYear == yr,
-                onClick = { selectedYear = if (selectedYear == yr) null else yr },
-                label = { Text(yr.toString()) },
-            )
-        }
-        item {
-            OutlinedButton(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                onClick = askPhotos,
-            ) {
-                Icon(Icons.Default.CloudUpload, null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Upload")
+                }
+                chosen == favourites -> favouritesOnly = !favouritesOnly
+                else -> selectedYear = chosen.year.takeIf { it != selectedYear }
             }
-        }
-    }
+        },
+    )
+    Adds(PageAct(UPLOAD_PHOTOS, "Upload photos", Lucide.Images, LocalArzaColors.current.sap, askPhotos))
     PhotoGrid(grid, view, askPhotos, onOpenViewer) {
         item(span = { GridItemSpan(3) }, key = "backup-strip") { BackupStrip(onOpenBackup) }
         item(span = { GridItemSpan(3) }, key = "on-this-day") { OnThisDay(onOpenViewer) }
@@ -203,7 +166,7 @@ private fun BackupStrip(onOpenBackup: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(
-                Icons.Default.CloudUpload,
+                Lucide.CloudUpload,
                 null,
                 tint = if (backup.on) colors.earth else colors.azurite,
                 modifier = Modifier.size(20.dp),
@@ -232,19 +195,16 @@ private fun OnThisDay(onOpenViewer: (List<PhotoItem>, Int) -> Unit) {
     val zone = rememberOwnersZone()
     if (onThisDay.isEmpty()) return
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
-        SectionLabel("On this day", accent = colors.ochre)
+        SectionTitle("On this day")
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(onThisDay, key = { "otd-${it.id}" }) { mem ->
-                val yr = localDay(mem.takenAt, zone).take(4)
+                val yr = momentIn(mem.takenAt, zone)?.year?.toString().orEmpty()
                 Box(
                     modifier =
-                        Modifier.size(width = 112.dp, height = 136.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
-                            .clickable {
-                                val idx = onThisDay.indexOfFirst { it.id == mem.id }.coerceAtLeast(0)
-                                onOpenViewer(onThisDay, idx)
-                            }
+                        Modifier.size(width = 112.dp, height = 136.dp).clip(CardShape).border(1.dp, colors.border, CardShape).clickable {
+                            val idx = onThisDay.indexOfFirst { it.id == mem.id }.coerceAtLeast(0)
+                            onOpenViewer(onThisDay, idx)
+                        }
                 ) {
                     AsyncImage(
                         model = app.api.thumbUrl(mem.id, mem.version),
@@ -257,7 +217,7 @@ private fun OnThisDay(onOpenViewer: (List<PhotoItem>, Int) -> Unit) {
                             modifier =
                                 Modifier.align(Alignment.BottomStart)
                                     .padding(6.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RowShape)
                                     .background(Color(0xB315120F))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
@@ -306,12 +266,11 @@ private fun PhotoGrid(
         }
         if (photos.isEmpty()) {
             item(span = { GridItemSpan(3) }, key = "empty-photos") {
-                EmptyPlaceholder(
-                    icon = Icons.Default.PhotoLibrary,
-                    title = if (view.favourites) "No favourites yet" else "No photos yet",
-                    subtitle =
-                        if (view.favourites) "Tap the heart on any photo to keep it here." else "Upload photos, or turn on camera backup.",
-                    action = { Button(onClick = askPhotos) { Text("Upload photos") } },
+                Teach(
+                    if (!view.favourites) "No photos yet"
+                    else if (view.year == null) "No favourites yet" else "No favourites from ${view.year}",
+                    if (view.favourites) "Tap the heart on any photo to keep it here." else "Upload photos, or turn on camera backup.",
+                    action = { TeachButton(Lucide.Images, "Upload photos", askPhotos) },
                 )
             }
         }
@@ -323,14 +282,7 @@ private fun PhotoGrid(
 private fun PhotoTile(photo: PhotoItem, onOpen: () -> Unit) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.surfaceRaised)
-                .clickable(onClick = onOpen)
-    ) {
+    Box(modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(PictureShape).background(colors.muted).clickable(onClick = onOpen)) {
         AsyncImage(
             model = app.api.thumbUrl(photo.id, photo.version),
             contentDescription = photo.title,
@@ -339,7 +291,7 @@ private fun PhotoTile(photo: PhotoItem, onOpen: () -> Unit) {
         )
         if (photo.favourite) {
             Icon(
-                Icons.Default.Favorite,
+                Lucide.HeartFilled,
                 contentDescription = "Favourite",
                 tint = colors.rubric,
                 modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp),
@@ -355,11 +307,11 @@ private fun PhotoTile(photo: PhotoItem, onOpen: () -> Unit) {
                         .padding(horizontal = 5.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Icon(Lucide.PlayFilled, null, tint = Color.White, modifier = Modifier.size(12.dp))
                 photo.duration?.let {
                     Text(
                         formatDuration(it),
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
                 }
@@ -377,6 +329,7 @@ private fun Albums(grid: LazyGridState, onAlbum: (String) -> Unit) {
     val shown = now.value?.albums
     ToTop { grid.animateScrollToItem(0) }
     var naming by remember { mutableStateOf(false) }
+    Adds(PageAct("album", "New album", Lucide.FolderPlus, colors.sap) { naming = true })
     LazyVerticalGrid(
         state = grid,
         columns = GridCells.Fixed(2),
@@ -385,24 +338,6 @@ private fun Albums(grid: LazyGridState, onAlbum: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(span = { GridItemSpan(2) }, key = "album-actions") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    shown?.let { if (it.size == 1) "1 album" else "${it.size} albums" }.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.mutedText,
-                )
-                OutlinedButton(onClick = { naming = true }) {
-                    Icon(Icons.Default.CreateNewFolder, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New album")
-                }
-            }
-        }
         if (shown == null) {
             item(span = { GridItemSpan(2) }, key = "waiting") { NotYet(answer, now) }
             return@LazyVerticalGrid
@@ -410,10 +345,10 @@ private fun Albums(grid: LazyGridState, onAlbum: (String) -> Unit) {
         if (now.problem != null) item(span = { GridItemSpan(2) }, key = "old") { OutOfDate(answer, now) }
         if (shown.isEmpty()) {
             item(span = { GridItemSpan(2) }, key = "empty-albums") {
-                EmptyPlaceholder(
-                    icon = Icons.Default.PhotoLibrary,
-                    title = "No albums yet",
-                    subtitle = "Make one to keep photos of a trip or a day together.",
+                Teach(
+                    "No albums yet",
+                    "Make one to keep photos of a trip or a day together.",
+                    action = { TeachButton(Lucide.FolderPlus, "New album") { naming = true } },
                 )
             }
         }
@@ -432,7 +367,7 @@ private fun Albums(grid: LazyGridState, onAlbum: (String) -> Unit) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     Text(
                         album.title.ifBlank { "Album" },
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                        style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -460,4 +395,4 @@ private fun Albums(grid: LazyGridState, onAlbum: (String) -> Unit) {
     }
 }
 
-private fun photosCount(n: Int) = if (n == 1) "1 photo" else "${"%,d".format(Locale.ENGLISH, n)} photos"
+private fun photosCount(n: Int) = plural(n, "photo")

@@ -6,11 +6,6 @@ import { useTaskActs } from "./acts"
 import { parseQuickAdd } from "./quick-add"
 import { readsMore, Understood } from "./understood"
 
-function read(text: string, day?: string) {
-  const task = parseQuickAdd(text)
-  return { ...task, properties: day ? { due_date: day, ...task.properties } : task.properties }
-}
-
 export function QuickAdd({
   day,
   placeholder = "Add a task, like “Pay rent tomorrow”",
@@ -23,7 +18,7 @@ export function QuickAdd({
   const [text, setText] = useState("")
   const { add } = useTaskActs()
   useToday()
-  const task = text.trim() ? read(text, day) : null
+  const task = text.trim() ? parseQuickAdd(text, new Date(), day) : null
 
   return (
     <div className={cn("mt-1", className)}>

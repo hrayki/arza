@@ -33,12 +33,12 @@ const rules = [
     allow: [],
   },
   {
-    what: "a colour written out: use a token from index.css",
+    what: "a colour written out: use a token from tokens.css",
     find: /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-zA-Z])/,
     allow: ["features/library/bits.tsx", "features/settings/account-settings.tsx"],
   },
   {
-    what: "a colour from Tailwind's palette: use a token from index.css",
+    what: "a colour from Tailwind's palette: use a token from tokens.css",
     find: /(?<![\w-])(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|divide|shadow|accent|caret)-(?:red|rose|pink|fuchsia|purple|violet|indigo|blue|sky|cyan|teal|emerald|green|lime|yellow|amber|orange|stone|neutral|zinc|gray|slate)-\d{2,3}\b/,
     allow: [],
   },

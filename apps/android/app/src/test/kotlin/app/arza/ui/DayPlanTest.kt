@@ -51,6 +51,7 @@ class DayPlanTest {
             val plan = dayPlan(answer(day), Instant.parse(day.now))
             assertEquals(day.name, day.day, plan.day.toString())
             assertEquals(day.name, day.lines, plan.lines.map { listOf(it.time, it.item.title, it.until, it.said()) })
+            assertEquals(day.name, plan.lines.size, plan.lines.distinctBy { it.key }.size)
             assertEquals(day.name, day.late, plan.overdue.map { listOf(it.due, it.task.title) })
             assertEquals(day.name, day.coming, plan.coming.map { listOf(it.day, it.time, it.item.title) })
         }

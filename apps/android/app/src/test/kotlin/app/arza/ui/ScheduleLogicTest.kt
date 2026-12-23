@@ -4,6 +4,8 @@ import app.arza.data.EntityChange
 import app.arza.data.EventEntity
 import app.arza.data.EventProperties
 import app.arza.data.Repeat
+import app.arza.data.TaskEntity
+import app.arza.data.TaskProperties
 import app.arza.data.with
 import java.time.LocalDate
 import java.time.LocalTime
@@ -41,6 +43,34 @@ class ScheduleLogicTest {
         assertEquals(EntityChange(properties = JsonObject(mapOf("location" to JsonNull, "remind_minutes_before" to JsonNull))), cleared)
         val later = opened.changesTo(opened.copy(startTime = "10:00", endTime = "10:15"), paris)
         assertEquals("2026-01-05T10:00:00+01:00", standup.with(later?.properties).properties.start)
+    }
+
+    @Test
+    fun aSpaceTheServerWouldTrimIsNotAChangeBeforeOrAfterSaving() {
+        val spaced = opened.copy(title = "Daily standup ", location = "Room 5 ")
+        assertNull(opened.changesTo(opened.copy(title = "Standup ", location = "Room 4 "), paris))
+        val saved = standup.with(opened.changesTo(spaced, paris)?.properties).copy(title = "Daily standup")
+        val now = EventForm.from(saved, paris)
+        assertNull(now.changesTo(now.withChanges(opened, spaced), paris))
+        assertEquals(now, now.withChanges(now, now.copy(title = "Daily standup ")))
+    }
+
+    @Test
+    fun undoBringsBackEverythingThatMovingAwayTook() {
+        val plants =
+            TaskProperties(
+                dueDate = "2026-01-09",
+                dueTime = "18:00",
+                timeZone = "Europe/Paris",
+                repeat = Repeat.Weekly,
+                repeatEvery = 2,
+                repeatUntil = "2026-06-01",
+            )
+        assertEquals(plants, TaskEntity(id = "t1").with(plannedAs(plants)).properties)
+        val allDay =
+            EventProperties(allDay = true, startDate = "2026-01-06", endDate = "2026-01-06", remindMinutesBefore = 0, location = "Room 4")
+        val back = standup.copy(properties = allDay).with(plannedAs(standup.properties)).properties
+        assertEquals(standup.properties, back.copy(startDate = null, endDate = null))
     }
 
     @Test

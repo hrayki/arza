@@ -1,15 +1,20 @@
 import { type Extension, StateEffect, StateField } from "@codemirror/state"
 import { Decoration, EditorView, WidgetType } from "@codemirror/view"
-import { toast } from "sonner"
 
 export type Attached = { id: string; title: string; picture: boolean }
 
+export type Progress = { sent: number; why?: string }
+
+export type Upload = (file: File, tell: (now: Progress) => void) => Promise<Attached>
+
 export type AttachHooks = {
-  upload: (file: File, onProgress: (fraction: number) => void) => Promise<Attached>
+  upload: Upload
   onLate: (markdown: string) => void
+  onLeave?: (file: File) => void
+  say: (problem: string) => void
 }
 
-type Sending = { id: number; at: number; file: File; sent: number; why?: string }
+type Sending = { id: number; at: number; file: File; apart: boolean } & Progress
 
 const begin = StateEffect.define<Sending>({ map: (value, changes) => ({ ...value, at: changes.mapPos(value.at, -1) }) })
 const report = StateEffect.define<Pick<Sending, "id" | "sent" | "why">>()
@@ -20,8 +25,12 @@ const cameraName = /^(img|image|dsc|pxl|mvimg|screenshot|pasted|photo|vid)[\s_\-
 function linkFor({ id, title, picture }: Attached) {
   const name = title.replace(/[[\]\n]/g, "").trim()
   const spoken = name.replace(/\.[a-z0-9]{1,5}$/i, "")
-  return picture ? `![${cameraName.test(name) || /^image$/i.test(spoken) ? "" : spoken}](arza:${id})` : `[${name || "File"}](arza:${id})`
+  return picture
+    ? `![${cameraName.test(name) || /^(image|\d+)$/i.test(spoken) ? "" : spoken}](arza:${id})`
+    : `[${name || "File"}](arza:${id})`
 }
+
+const beside = (letter = "") => (/[\p{L}\p{N}[\])!]/u.test(letter) ? " " : "")
 
 const percent = (fraction: number) => `${Math.round(fraction * 100)}%`
 
@@ -60,9 +69,17 @@ class SendingWidget extends WidgetType {
   }
 }
 
+export function oneAtATime(upload: Upload): Upload {
+  let turn: Promise<unknown> = Promise.resolve()
+  return (file, tell) => {
+    const mine = turn.then(() => upload(file, tell))
+    turn = mine.catch(() => {})
+    return mine
+  }
+}
+
 export function attaching(hooks: AttachHooks) {
   let serial = 0
-  let queue = Promise.resolve()
 
   const field = StateField.define<Sending[]>({
     create: () => [],
@@ -83,16 +100,17 @@ export function attaching(hooks: AttachHooks) {
 
   let shown: EditorView | undefined
 
-  const place = (view: EditorView, id: number, attached: Attached) => {
-    const at = view.state.field(field).find((s) => s.id === id)?.at ?? view.state.selection.main.head
-    const line = view.state.doc.lineAt(at)
-    const link = linkFor(attached)
-    const [before, after] = [line.text.slice(0, at - line.from).trim(), line.text.slice(at - line.from).trim()]
-    const alone = attached.picture && !after
-    const here = view.state.selection.main.head === at
-    const under = line.number > 1 && view.state.doc.line(line.number - 1).text.trim()
-    const gap = !alone ? "" : before ? "\n\n" : under ? "\n" : ""
-    const insert = `${gap}${link}${alone && here ? "\n\n" : ""}`
+  const place = (view: EditorView, { id, at, apart }: Sending, attached: Attached) => {
+    const { doc, selection } = view.state
+    const line = doc.lineAt(at)
+    const before = line.text.slice(0, at - line.from)
+    const after = line.text.slice(at - line.from)
+    const written = (n: number) => n >= 1 && n <= doc.lines && doc.line(n).text.trim() !== ""
+    const here = selection.main.head === at
+    const alone = (attached.picture || apart) && (!before.trim() || !after.trim())
+    const above = !alone ? beside(before.at(-1)) : before.trim() ? "\n\n" : written(line.number - 1) ? "\n" : ""
+    const below = !alone ? beside(after[0]) : after.trim() || here ? "\n\n" : written(line.number + 1) ? "\n" : ""
+    const insert = above + linkFor(attached) + below
     view.dispatch({
       changes: { from: at, insert },
       selection: here ? { anchor: at + insert.length } : undefined,
@@ -101,21 +119,20 @@ export function attaching(hooks: AttachHooks) {
     })
   }
 
-  const send = (view: EditorView, sending: Sending) => {
-    const tell = (change: Pick<Sending, "sent" | "why">) => {
-      if (view.dom.isConnected) view.dispatch({ effects: report.of({ id: sending.id, ...change }) })
+  const send = async (view: EditorView, { id, file }: Sending) => {
+    const tell = ({ sent, why }: Progress) => {
+      if (view.dom.isConnected) view.dispatch({ effects: report.of({ id, sent, why }) })
     }
-    queue = queue.then(async () => {
-      try {
-        const attached = await hooks.upload(sending.file, (sent) => tell({ sent, why: undefined }))
-        if (view.dom.isConnected) place(view, sending.id, attached)
-        else hooks.onLate(linkFor(attached))
-      } catch (err) {
-        const why = err instanceof Error && err.message ? err.message : "the upload failed"
-        if (view.dom.isConnected) tell({ sent: 0, why })
-        else toast.error(`${sending.file.name} wasn’t added to your note: ${why}`)
-      }
-    })
+    try {
+      const attached = await hooks.upload(file, tell)
+      const sending = view.dom.isConnected && view.state.field(field).find((s) => s.id === id)
+      if (sending) place(view, sending, attached)
+      else if (!view.dom.isConnected) hooks.onLate(linkFor(attached))
+    } catch (err) {
+      const why = err instanceof Error && err.message ? err.message : "the upload failed"
+      if (view.dom.isConnected) tell({ sent: 0, why })
+      else hooks.say(`${file.name} wasn’t added to your note: ${why}`)
+    }
   }
 
   const widgets = EditorView.decorations.compute([field], (state) =>
@@ -130,9 +147,12 @@ export function attaching(hooks: AttachHooks) {
               const now = view?.state.field(field).find((s) => s.id === sending.id)
               if (!view || !now) return
               view.dispatch({ effects: report.of({ id: now.id, sent: 0, why: undefined }) })
-              send(view, now)
+              void send(view, now)
             },
-            () => shown?.dispatch({ effects: finish.of(sending.id) }),
+            () => {
+              shown?.dispatch({ effects: finish.of(sending.id) })
+              hooks.onLeave?.(sending.file)
+            },
           ),
         }).range(sending.at),
       ),
@@ -140,12 +160,12 @@ export function attaching(hooks: AttachHooks) {
     ),
   )
 
-  const attach = (view: EditorView, files: Iterable<File>, at = view.state.selection.main.head) => {
+  const attach = (view: EditorView, files: Iterable<File>, at = view.state.selection.main.head, apart = false) => {
     shown = view
     for (const file of files) {
-      const sending = { id: ++serial, at, file, sent: 0 }
+      const sending = { id: ++serial, at, file, apart, sent: 0 }
       view.dispatch({ effects: begin.of(sending) })
-      send(view, sending)
+      void send(view, sending)
     }
   }
 

@@ -13,16 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,24 +78,20 @@ fun SettingsScreen(onBack: () -> Unit, onOpen: (Screen) -> Unit) {
                 }
             }
             ArzaCard(padding = PaddingValues(0.dp)) {
-                SettingsDoor(Icons.Default.CloudUpload, "Camera backup", backupLine(backup)) { onOpen(Screen.Backup) }
+                SettingsDoor(Lucide.CloudUpload, "Camera backup", backupLine(backup)) { onOpen(Screen.Backup) }
                 HorizontalDivider(color = colors.border)
-                SettingsDoor(Icons.Default.History, "Recent activity", "What was added, changed and deleted, with undo") {
+                SettingsDoor(Lucide.History, "Recent activity", "What was added, changed and deleted, with undo") {
                     onOpen(Screen.Activity)
                 }
             }
             NotificationsOff()
-            SectionLabel("Theme")
-            SegmentedPills(
-                options = themes.map { it.second },
-                selectedIndex = themes.indexOfFirst { it.first == session.theme }.coerceAtLeast(0),
-                onSelect = { app.session.setTheme(themes[it].first) },
-            )
+            SectionTitle("Theme")
+            Segments(themes, session.theme.takeIf { it in themes.map { (id) -> id } } ?: themes.first().first, app.session::setTheme)
             SignedIn()
             Text(
                 "Arza for Android ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.subtleText,
+                color = colors.mutedText,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
         }
@@ -120,7 +111,7 @@ private fun SettingsDoor(icon: ImageVector, label: String, detail: String, onCli
             Text(label, style = MaterialTheme.typography.titleSmall)
             Text(detail, style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
         }
-        Icon(Icons.Default.ChevronRight, null, tint = colors.subtleText, modifier = Modifier.size(18.dp))
+        Icon(Lucide.ChevronRight, null, tint = colors.mutedText, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -133,7 +124,7 @@ private fun SignedIn() {
     val now by answer.now.collectAsState()
     var ending by remember { mutableStateOf<SessionInfo?>(null) }
 
-    SectionLabel("Signed in")
+    SectionTitle("Signed in")
     val list = now.value ?: return NotYet(answer, now)
     if (now.problem != null) OutOfDate(answer, now)
     ArzaCard(padding = PaddingValues(vertical = 4.dp)) {
@@ -151,12 +142,12 @@ private fun SignedIn() {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (one.current) "This phone" else "Active ${formatRelativeTime(one.lastSeenAt)}",
+                        if (one.current) "This phone" else "Active ${momentInWords(one.lastSeenAt)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.mutedText,
                     )
                 }
-                if (!one.current) TextButton(onClick = { ending = one }) { Text("Sign out") }
+                if (!one.current) QuietButton(onClick = { ending = one }) { Text("Sign out") }
             }
         }
     }
@@ -166,7 +157,7 @@ private fun SignedIn() {
             onDismissRequest = { ending = null },
             title = { Text("Sign out ${deviceName(one.userAgent)}?", style = MaterialTheme.typography.titleLarge) },
             confirmButton = {
-                TextButton(
+                QuietButton(
                     onClick = {
                         ending = null
                         scope.launch {
@@ -178,7 +169,7 @@ private fun SignedIn() {
                     Text("Sign out", color = colors.rubric)
                 }
             },
-            dismissButton = { TextButton(onClick = { ending = null }) { Text("Cancel") } },
+            dismissButton = { QuietButton(onClick = { ending = null }) { Text("Cancel") } },
         )
     }
 }

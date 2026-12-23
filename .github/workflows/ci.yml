@@ -54,11 +54,13 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: mise.toml
+          cache: pnpm
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+      - run: pnpm install --frozen-lockfile
       - run: pnpm check:android
 
   image:

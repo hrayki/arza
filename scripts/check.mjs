@@ -38,6 +38,7 @@ const groups = {
   },
   android: {
     schema: { in: root, run: "node scripts/gen-kotlin.mjs --check", fix: fixApi },
+    icons: { in: root, run: "node scripts/gen-icons.mjs --check", fix: "Run node scripts/gen-icons.mjs and commit what it writes." },
     gradle: { in: android, run: "./gradlew --console=plain ktfmtCheck :app:assembleDebug :app:lintDebug :app:testDebugUnitTest" },
   },
 }

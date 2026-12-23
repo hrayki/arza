@@ -119,7 +119,12 @@ private fun timeAt(words: List<String>, i: Int): Hit? {
     return fullDay.matchEntire(word)?.let { m -> at(1, m.groupValues[1].toInt(), m.groupValues[2]) }
 }
 
-fun parseQuickAdd(input: String, now: LocalDateTime = LocalDateTime.now(), zone: ZoneId = ZoneId.systemDefault()): NewTask {
+fun parseQuickAdd(
+    input: String,
+    now: LocalDateTime = LocalDateTime.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    day: LocalDate? = null,
+): NewTask {
     val today = now.toLocalDate()
     val typed = input.trim().split(Regex("""\s+"""))
     val words = typed.map { it.lowercase(Locale.ROOT).trimEnd(',', '.', ';', ':', '!', '?') }
@@ -146,30 +151,26 @@ fun parseQuickAdd(input: String, now: LocalDateTime = LocalDateTime.now(), zone:
     }
 
     for (i in words.indices) {
-        val day = dayOf(words[i])
+        val named = dayOf(words[i])
         if (Said.Date in said) break
-        if (day == null || read[i].isNotEmpty() || words.getOrNull(i - 1) in leaveAfter) continue
+        if (named == null || read[i].isNotEmpty() || words.getOrNull(i - 1) in leaveAfter) continue
         val first = read.take(i).all { it.isNotEmpty() }
         val last = read.drop(i + 1).all { it.isNotEmpty() }
         val besideTime = listOf(i - 1, i + 1).any { read.getOrNull(it)?.contains(Said.Time) == true }
         val isWord = words[i] in alsoWords
         val ends = last && !(isWord && (first || words[i - 1] in notADayAfter))
         if (besideTime || (first && !isWord) || ends)
-            take(i, Hit(1, setOf(Said.Date)) { it.copy(dueDate = today.with(TemporalAdjusters.next(day)).toString()) })
+            take(i, Hit(1, setOf(Said.Date)) { it.copy(dueDate = today.with(TemporalAdjusters.next(named)).toString()) })
     }
 
     val passed = task.dueTime?.let { !LocalTime.parse(it).isAfter(now.toLocalTime().withSecond(0).withNano(0)) } == true
-    if (task.dueDate == null && (task.dueTime != null || task.repeat != null))
-        task = task.copy(dueDate = today.plusDays(if (passed) 1 else 0).toString())
-    if (task.repeat != null && passed && task.dueDate == today.toString())
+    if (task.dueDate == null) {
+        val soonest = today.plusDays(if (passed) 1 else 0).takeIf { task.dueTime != null || task.repeat != null }
+        task = task.copy(dueDate = (day ?: soonest)?.toString())
+    } else if (task.repeat != null && passed && task.dueDate == today.toString())
         task = task.copy(dueDate = today.plusDays(if (task.repeat == Repeat.Weekly) 7 else 1).toString())
     if (task.dueTime != null) task = task.copy(timeZone = zone.id)
 
     val title = typed.filterIndexed { i, _ -> read[i].isEmpty() }.joinToString(" ").trimEnd(' ', ',', ';', ':', '–', '-')
     return NewTask(title = title.ifBlank { input.trim() }, properties = task)
-}
-
-fun NewTask.dueBy(day: LocalDate?): NewTask {
-    val p = properties ?: TaskProperties()
-    return if (day == null || p.dueDate != null) this else copy(properties = p.copy(dueDate = day.toString()))
 }

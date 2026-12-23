@@ -1,7 +1,6 @@
 package app.arza.ui
 
 import android.provider.Settings
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,13 +15,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,7 +77,7 @@ private fun whatHappened(a: Activity): String {
 }
 
 private fun whenLabel(a: Activity, today: LocalDate): String {
-    val day = runCatching { LocalDate.parse(localDay(a.createdAt)) }.getOrDefault(today)
+    val day = momentIn(a.createdAt)?.toLocalDate() ?: today
     return when (ChronoUnit.DAYS.between(day, today)) {
         in Long.MIN_VALUE..0L -> "Today"
         1L -> "Yesterday"
@@ -116,13 +111,7 @@ fun ActivityScreen(today: LocalDate, onBack: () -> Unit, onOpenId: (String) -> U
 
     Column(modifier = Modifier.fillMaxSize()) {
         DetailTopBar(title = "Recent activity", onBack = onBack)
-        HorizontalDivider(color = colors.border)
-        SegmentedPills(
-            options = listOf("Everything", "Deleted"),
-            selectedIndex = if (deleted) 1 else 0,
-            onSelect = { deleted = it == 1 },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        )
+        PageTabs(listOf(false to "Everything", true to "Deleted"), deleted, { deleted = it }, Modifier.padding(top = 4.dp))
         val items = now.value?.items
         when {
             items == null -> NotYet(answer, now)
@@ -140,7 +129,7 @@ fun ActivityScreen(today: LocalDate, onBack: () -> Unit, onOpenId: (String) -> U
                     items
                         .groupBy { whenLabel(it, today) }
                         .forEach { (label, group) ->
-                            item(key = label) { SectionLabel(label, Modifier.padding(horizontal = 16.dp)) }
+                            item(key = label) { DayLabel(label, Modifier.padding(horizontal = 16.dp)) }
                             items(group, key = { it.id }) { a -> ActivityRow(a, onOpenId, onUndo = { undo(a) }) }
                         }
                 }
@@ -164,7 +153,7 @@ private fun ActivityRow(a: Activity, onOpenId: (String) -> Unit, onUndo: () -> U
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(
-            if (type != null) typeIcon(type) else Icons.Default.Settings,
+            if (type != null) typeIcon(type) else Lucide.Settings,
             null,
             tint = typeColor(type),
             modifier = Modifier.size(20.dp),
@@ -177,7 +166,7 @@ private fun ActivityRow(a: Activity, onOpenId: (String) -> Unit, onUndo: () -> U
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOf(whatHappened(a), formatRelativeTime(a.createdAt)).filter { it.isNotBlank() }.joinToString(" · "),
+                listOf(whatHappened(a), moment(a.createdAt)).filter { it.isNotBlank() }.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.mutedText,
                 maxLines = 2,
@@ -193,7 +182,7 @@ private fun ActivityRow(a: Activity, onOpenId: (String) -> Unit, onUndo: () -> U
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             } else {
-                TextButton(onClick = onUndo) { Text(if (a.action == Action.Deleted) "Restore" else "Undo") }
+                QuietButton(onClick = onUndo) { Text(if (a.action == Action.Deleted) "Restore" else "Undo") }
             }
         }
     }

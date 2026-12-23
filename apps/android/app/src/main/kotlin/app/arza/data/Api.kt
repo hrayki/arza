@@ -31,6 +31,8 @@ private suspend fun <T> Call.answer(read: (Response) -> T): T = suspendCancellab
     )
 }
 
+private const val LIST = 500
+
 fun AnyTitleMetadata.coverAddress(large: Boolean = false): String? = poster?.let { Paths.getCover(if (large) it.l else it.s) } ?: posterUrl
 
 class Api(private val session: SessionStore) : Endpoints() {
@@ -122,6 +124,15 @@ class Api(private val session: SessionStore) : Endpoints() {
             val got = listEntities(type = types, parentId = parentId, limit = page, offset = out.size)
             out += got
             if (got.size < page) return out.distinctBy { it.id }.filterIsInstance<E>()
+        }
+    }
+
+    suspend fun listTopNotes(): List<NoteEntity> {
+        val out = mutableListOf<Entity>()
+        while (true) {
+            val got = listEntities(type = listOf(EntityType.Note), rootOnly = true, limit = LIST, offset = out.size)
+            out += got
+            if (got.size < LIST) return out.distinctBy { it.id }.filterIsInstance<NoteEntity>()
         }
     }
 
