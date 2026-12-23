@@ -15,19 +15,19 @@ pnpm --filter web exec playwright install --only-shell chromium
 `pnpm dev` starts the Go server on `:7700` and the Vite web dev server on `http://localhost:5173`, storing data in
 `.local/`. On first run it creates the dev account `dev` (password `arza-dev-password`).
 
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Run server (:7700) and web (:5173) |
-| `pnpm dev:reset` | Wipe `.local/data` so the next `pnpm dev` starts fresh |
-| `pnpm dev:seed` | Add a large library to `.local/data`: 20,000 photos, 10,000 episodes, 5,000 files and tracks, 3,000 notes, tasks and events. Stop `pnpm dev` first |
-| `pnpm gen:api` | Write `openapi.json` and the web's `schema.d.ts` (both in `apps/web/src/api`) and Android's `Schema.kt` from the server's code |
-| `pnpm check` | Run every check at the same time and list the ones that failed |
-| `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does |
-| `pnpm --filter web exec vitest` | Run the web's tests again on every change |
-| `pnpm test:e2e` | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions) |
-| `pnpm build` | Build the web bundle and static `arza` binary into `.local/bin/arza` |
-| `pnpm format`, `format:check` | Run Prettier, `gofmt`, and `ktfmt` |
-| `pnpm android` | Install the debug APK on an attached Android device/emulator |
+| Command                                           | What it does                                                                                                                                       |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                                        | Run server (:7700) and web (:5173)                                                                                                                 |
+| `pnpm dev:reset`                                  | Wipe `.local/data` so the next `pnpm dev` starts fresh                                                                                             |
+| `pnpm dev:seed`                                   | Add a large library to `.local/data`: 20,000 photos, 10,000 episodes, 5,000 files and tracks, 3,000 notes, tasks and events. Stop `pnpm dev` first |
+| `pnpm gen:api`                                    | Write `openapi.json` and the web's `schema.d.ts` (both in `apps/web/src/api`) and Android's `Schema.kt` from the server's code                     |
+| `pnpm check`                                      | Run every check at the same time and list the ones that failed                                                                                     |
+| `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does                                                                                                             |
+| `pnpm --filter web exec vitest`                   | Run the web's tests again on every change                                                                                                          |
+| `pnpm test:e2e`                                   | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions)                                                          |
+| `pnpm build`                                      | Build the web bundle and static `arza` binary into `.local/bin/arza`                                                                               |
+| `pnpm format`, `format:check`                     | Run Prettier, `gofmt`, and `ktfmt`                                                                                                                 |
+| `pnpm android`                                    | Install the debug APK on an attached Android device/emulator                                                                                       |
 
 ## Adding a property, a detail or a type
 
@@ -168,7 +168,7 @@ nothing.
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` that matches `VERSION` runs the release workflow. It signs the server binaries with two keys,
+Work gathers on `next`, and `main` moves to it for a release. Pushing a tag `vX.Y.Z` that matches `VERSION` runs the release workflow. It signs the server binaries with two keys,
 Ed25519 and ML-DSA-87, and builds the container image whose launcher runs only binaries carrying both signatures.
 `arza-launcher keygen ed25519 FILE` and `arza-launcher keygen ml-dsa-87 FILE` each write a new private key to FILE
 and print its public half. The private keys are the `release` environment's secrets `RELEASE_SIGNING_KEY` and
