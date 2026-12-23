@@ -57,7 +57,7 @@ func tellChanges(ctx context.Context, view *store.Queries, list []domain.Activit
 			if !known {
 				continue
 			}
-			after = snapshotEntity(&cur)
+			after = seenSnapshot(&cur)
 		}
 		found[i] = differences(before, after)
 		if len(found[i]) == 0 && list[i].Changes["metadata_before"] != nil {

@@ -527,3 +527,9 @@ func snapshotEntity(e *domain.Entity) entitySnapshot {
 		Locked:     e.Locked,
 	}
 }
+
+func seenSnapshot(e *domain.Entity) entitySnapshot {
+	seen := snapshotEntity(e)
+	seen.Properties = e.Properties
+	return seen
+}

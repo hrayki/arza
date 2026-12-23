@@ -261,8 +261,7 @@ func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain
 }
 
 func withoutEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain.Activity) (entitySnapshot, error) {
-	now := snapshotEntity(cur)
-	now.Properties = cur.Properties
+	now := seenSnapshot(cur)
 	before, ok := snapshotIn(act)
 	if !ok {
 		return now, domain.Invalid("id", "no prior snapshot to restore")

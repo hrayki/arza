@@ -222,8 +222,15 @@ func (q *Queries) EntitiesOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUI
 	if err != nil {
 		return nil, err
 	}
+	hidden, err := q.hiddenRefs(ctx, len(list), func(i int) (domain.Type, map[string]any) { return list[i].Type, list[i].Properties })
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[uuid.UUID]domain.Entity, len(list))
-	for _, e := range list {
+	for i, e := range list {
+		for _, key := range hidden(i) {
+			e.Withhold(key)
+		}
 		out[e.ID] = e
 	}
 	return out, nil
