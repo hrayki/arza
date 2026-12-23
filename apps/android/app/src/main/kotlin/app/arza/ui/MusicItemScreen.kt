@@ -59,6 +59,8 @@ import app.arza.data.Song
 import app.arza.music.Music
 import app.arza.music.MusicStore
 import app.arza.music.Track
+import app.arza.music.ofAlbum
+import app.arza.music.ofArtist
 
 private val notLetters = Regex("""[^a-z0-9\u0080-\uffff]""")
 
@@ -98,8 +100,8 @@ private fun thingOf(id: String, item: Entity?, library: MusicLibrary?, tracks: L
     val byId by lazy { tracks.associateBy { it.id } }
     val songs =
         when (type) {
-            EntityType.Album -> tracks.filter { it.albumId == id }
-            EntityType.Artist -> tracks.filter { it.artistId == id }
+            EntityType.Album -> tracks.ofAlbum(id)
+            EntityType.Artist -> tracks.ofArtist(id)
             EntityType.Playlist -> listed?.map { byId[it.id] ?: MusicStore.trackOf(it) }
             EntityType.Track -> listOfNotNull(track)
             else -> return null

@@ -47,16 +47,24 @@ data class Track(
         get() = listOf(artist, album).filter { it.isNotBlank() }.joinToString(" · ")
 }
 
+private fun titles() = Collator.getInstance().apply { strength = Collator.SECONDARY }
+
 fun List<Track>.sortedBy(sort: SongSort): List<Track> =
     when (sort) {
         SongSort.Artist -> this
         SongSort.Newest -> sortedByDescending { it.id }
         SongSort.Plays -> sortedByDescending { it.plays }
         SongSort.Title -> {
-            val names = Collator.getInstance().apply { strength = Collator.SECONDARY }
+            val names = titles()
             map { names.getCollationKey(it.title) to it }.sortedBy { (key) -> key }.map { (_, track) -> track }
         }
     }
+
+private val asOnTheRecord = compareBy<Track> { it.discNumber }.thenBy { it.trackNumber }
+
+fun List<Track>.ofAlbum(id: String): List<Track> = filter { it.albumId == id }.sortedWith(asOnTheRecord.thenBy(titles()) { it.title })
+
+fun List<Track>.ofArtist(id: String): List<Track> = filter { it.artistId == id }
 
 @Serializable data class SavedLibrary(val tracks: List<Track> = emptyList())
 

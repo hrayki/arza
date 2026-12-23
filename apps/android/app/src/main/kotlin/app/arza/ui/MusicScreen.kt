@@ -52,6 +52,7 @@ import app.arza.data.MusicPlaylist
 import app.arza.data.SongSort
 import app.arza.music.MusicState
 import app.arza.music.MusicStore
+import app.arza.music.ofAlbum
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -253,7 +254,7 @@ fun AlbumTile(album: MusicAlbum, facts: List<String>, onOpen: () -> Unit) {
         facts.joinToString(" · "),
         round = false,
         onOpen,
-        { app.play(app.music.store.state.value.tracks.filter { it.albumId == album.id }) },
+        { app.play(app.music.store.state.value.tracks.ofAlbum(album.id)) },
     ) {
         Cover(app.api.coverUrl(album), album.title)
     }

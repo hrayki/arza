@@ -69,8 +69,8 @@ object MusicMedia {
     fun tracksOf(parent: String, all: List<Track>): List<Track> =
         when {
             parent == SONGS -> all
-            parent.startsWith("album:") -> all.filter { it.albumId == parent.removePrefix("album:") }
-            parent.startsWith("artist:") -> all.filter { it.artistId == parent.removePrefix("artist:") }
+            parent.startsWith("album:") -> all.ofAlbum(parent.removePrefix("album:"))
+            parent.startsWith("artist:") -> all.ofArtist(parent.removePrefix("artist:"))
             else -> emptyList()
         }
 }
