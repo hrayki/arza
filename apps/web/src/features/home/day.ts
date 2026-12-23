@@ -1,6 +1,7 @@
 import { differenceInCalendarDays, format, parseISO } from "date-fns"
 import type { EventEntity, Home, TaskEntity } from "@/api/schema"
 import { plusDays, shortDay } from "@/lib/dates"
+import { wall } from "@/lib/zone"
 
 type LineState = "later" | "next" | "now" | "over" | "late"
 
@@ -22,27 +23,6 @@ export type Plan = { day: string; lines: Line[]; overdue: Late[]; coming: Coming
 const daysAhead = 7
 const mostComing = 5
 const hintWithin = 6 * 60
-
-const clocks = new Map<string, Intl.DateTimeFormat>()
-
-function clockIn(zone: string) {
-  let clock = clocks.get(zone)
-  if (!clock) {
-    const parts = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const
-    clock = new Intl.DateTimeFormat("en-CA", { timeZone: zone, ...parts })
-    clocks.set(zone, clock)
-  }
-  return clock
-}
-
-function wall(zone: string, at: Date) {
-  const said = Object.fromEntries(
-    clockIn(zone)
-      .formatToParts(at)
-      .map((p) => [p.type, p.value]),
-  )
-  return { day: `${said.year}-${said.month}-${said.day}`, time: `${said.hour}:${said.minute}` }
-}
 
 type Placed<T> = { at: string; it: T }
 

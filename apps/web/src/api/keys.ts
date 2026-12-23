@@ -72,7 +72,7 @@ const shownIn: Record<LiveTopic, readonly QueryKey[]> = {
   import: [...views, ...anywhere],
   activity: [keys.activity],
   notification: [keys.notifications],
-  settings: [keys.home, keys.settings, keys.activity],
+  settings: [keys.home, keys.days, keys.calendar, keys.photos, keys.library, keys.settings, keys.activity],
 }
 
 const textShownIn: Partial<Record<Topic, readonly QueryKey[]>> = {

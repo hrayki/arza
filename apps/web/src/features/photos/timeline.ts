@@ -1,5 +1,4 @@
 import type { PhotoItem, PhotoMonth } from "@/api/schema"
-import { ymd } from "@/lib/dates"
 import { justify, shapeOf } from "./justified"
 
 type Cell = { photo: PhotoItem; left: number; width: number; begins?: string }
@@ -19,9 +18,12 @@ function guessed(count: number, { width, gap, wanted, label }: Measures) {
   return Math.ceil(count / inRow) * (wanted + gap + label)
 }
 
-const dayOf = (photo: PhotoItem) => ymd(new Date(photo.taken_at))
-
-export function layTimeline(months: PhotoMonth[], loaded: Map<string, PhotoItem[]>, m: Measures): Timeline {
+export function layTimeline(
+  months: PhotoMonth[],
+  loaded: Map<string, PhotoItem[]>,
+  m: Measures,
+  dayOf: (photo: PhotoItem) => string,
+): Timeline {
   const lines: Line[] = []
   const starts: Timeline["months"] = []
   let top = 0

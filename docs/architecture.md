@@ -134,9 +134,13 @@ and background workers call into it so validation, activity logging and undo beh
   sign-in links and notifications older than 90 days. It deletes a stored file that no row names only 30 days after it
   first found it, in case an older snapshot that still names it is restored. It also compares the search index with the
   items and rebuilds what differs.
-- **Time:** Times are stored in UTC. Today, overdue, reminders, Up next, On this day and the calendar file use the
-  owner's time zone from Settings. The first browser that signs in sets it. Until then a client's own zone counts, or
-  else UTC. A photo's time is what the camera's clock showed, read in the owner's zone.
+- **Time:** Times are stored in UTC. What is on a screen goes by that device's clock: both apps send their zone as `tz`
+  with home, the schedule, a day and tasks, and the answer's days, today and overdue are in it. Reminders, AI clients,
+  Up next, the day something was finished and the calendar file go by the owner's time zone from Settings, and so does an
+  answer to a request without `tz`. The first browser that signs in sets it, and until then it is UTC. An event that
+  repeats keeps its time on the owner's clock, also across a clock change, so a device elsewhere shows the moment the
+  reminder comes. A photo's time is what the camera's clock showed, read in the owner's zone. Its month, its day and its
+  time are in that zone on every device.
 - **Reminders:** Once a minute the server looks for tasks that are due and for events, every occurrence of a repeating
   one, whose reminder is due (`internal/service/reminders.go`). An all-day event counts as starting at 09:00. Each
   notification keeps the day, time and distance it was for, so nothing is sent twice, while an event that is moved or

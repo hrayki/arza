@@ -1,5 +1,6 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { letGoOf, saveFirst } from "@/lib/editing"
+import { deviceZone } from "@/lib/zone"
 import { api, ApiError, unwrap } from "./client"
 import { getItem, listAll, searchItems } from "./items"
 import { keepItem, keys, refresh } from "./keys"
@@ -14,8 +15,6 @@ export const meQuery = queryOptions({
   },
   staleTime: 5 * 60_000,
 })
-
-export const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export const useNoteFolders = () => useQuery({ queryKey: keys.treeFolders, queryFn: () => listAll(["folder"]) })
 
@@ -35,7 +34,7 @@ export function useSearch(q: string, types: readonly EntityType[] = [], enabled 
 export function useCalendar(from: string, to: string) {
   return useQuery({
     queryKey: [...keys.calendar, from, to],
-    queryFn: () => unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to, tz: timeZone } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/schedule", { params: { query: { from, to, tz: deviceZone() } } })),
     placeholderData: keepPreviousData,
   })
 }
@@ -43,7 +42,7 @@ export function useCalendar(from: string, to: string) {
 export const useDay = (date: string) =>
   useQuery({
     queryKey: [...keys.days, date],
-    queryFn: () => unwrap(api.GET("/api/v1/days/{date}", { params: { path: { date }, query: { tz: timeZone } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/days/{date}", { params: { path: { date }, query: { tz: deviceZone() } } })),
   })
 
 export function useCreateEntity({ quiet = false } = {}) {

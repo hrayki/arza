@@ -98,7 +98,7 @@ func zoneIn(set Settings) *time.Location {
 }
 
 func (s *Service) zoneFor(ctx context.Context, asked string) (*time.Location, error) {
-	if s.settings(ctx).TimeZone != "" || asked == "" {
+	if asked == "" {
 		return s.ownersZone(ctx), nil
 	}
 	zone, err := time.LoadLocation(asked)

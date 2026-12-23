@@ -12,9 +12,9 @@ import { REPEATS, repeatUnit } from "@/features/calendar/events"
 import { EntityNotes } from "@/features/editor/entity-notes"
 import { momentInWords, plusDays, ymd } from "@/lib/dates"
 import { useRemove } from "@/lib/remove"
-import { deviceTimeZone } from "@/lib/settings"
 import { useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
+import { deviceZone } from "@/lib/zone"
 import { isDone } from "./api"
 import { nextWeek } from "./quick-add"
 import { TaskCheck } from "./task-row"
@@ -81,7 +81,7 @@ function Task({ task, onClose }: { task: TaskEntity; onClose: () => void }) {
               className="w-auto max-md:px-2"
               value={p.due_time ?? ""}
               onChange={(e) =>
-                set(e.target.value ? { due_time: e.target.value, time_zone: deviceTimeZone } : { due_time: null, time_zone: null })
+                set(e.target.value ? { due_time: e.target.value, time_zone: deviceZone() } : { due_time: null, time_zone: null })
               }
             />
           )}

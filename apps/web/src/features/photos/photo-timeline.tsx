@@ -1,3 +1,4 @@
+import { parseISO } from "date-fns"
 import { FolderInput, Heart, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { PhotoItem, PhotoMonth } from "@/api/schema"
@@ -8,7 +9,7 @@ import { dayAndMonth, dayInWords, daysInWords, monthName, weekdayAndDay } from "
 import { useKey } from "@/lib/use-key"
 import { useIsMobile } from "@/lib/use-mobile"
 import { cn, counted, plural } from "@/lib/utils"
-import { useFavouritePhotos, useMonthsOfPhotos, usePhotoMonths, useTrashPhotos, type PhotoView } from "./api"
+import { dayTaken, useFavouritePhotos, useMonthsOfPhotos, useTakenAt, usePhotoMonths, useTrashPhotos, type PhotoView } from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { PhotoTile } from "./photo-tile"
 import { Scrubber } from "./scrubber"
@@ -92,17 +93,23 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
   const [near, setNear] = useState<Set<string>>(() => new Set())
   const loaded = useMonthsOfPhotos(view, asked, near)
 
-  const together = useMemo(() => isSparse(months) && gathered(months, loaded), [months, loaded])
+  const takenAt = useTakenAt()
+  const together = useMemo(() => isSparse(months) && gathered(months, loaded, takenAt), [months, loaded, takenAt])
   const timeline = useMemo(
     () =>
-      layTimeline(width ? (together ? together.months : (months ?? [])) : [], together ? together.photos : loaded, {
-        width,
-        gap: 4,
-        wanted: phone ? 118 : 190,
-        heading: phone ? 52 : 60,
-        label: 28,
-      }),
-    [months, loaded, together, width, phone],
+      layTimeline(
+        width ? (together ? together.months : (months ?? [])) : [],
+        together ? together.photos : loaded,
+        {
+          width,
+          gap: 4,
+          wanted: phone ? 118 : 190,
+          heading: phone ? 52 : 60,
+          label: 28,
+        },
+        (photo) => dayTaken(takenAt(photo)),
+      ),
+    [months, loaded, together, width, phone, takenAt],
   )
   const photosOf = (month: string) => (together ? together.photos : loaded).get(month) ?? noPhotos
   useStaysInPlace(timeline, scroller, above)
@@ -188,7 +195,7 @@ export function PhotoTimeline({ view, empty }: { view: PhotoView; empty: ReactNo
                 day={begins}
                 wide={across > 150}
                 alone={!!together}
-                onChoose={chosen ? () => select.toggle(photosOf(line.month).filter((p) => onDay(p, begins))) : undefined}
+                onChoose={chosen ? () => select.toggle(photosOf(line.month).filter((p) => dayTaken(takenAt(p)) === begins)) : undefined}
               />
             )}
             <PhotoTile
@@ -244,15 +251,13 @@ const isSparse = (months?: PhotoMonth[]): months is PhotoMonth[] => {
   return !!months && months.length > 1 && all <= few && all / months.length < scattered
 }
 
-function gathered(months: PhotoMonth[], loaded: Map<string, PhotoItem[]>) {
+function gathered(months: PhotoMonth[], loaded: Map<string, PhotoItem[]>, takenAt: (photo: PhotoItem) => string) {
   if (!months.every((m) => loaded.has(m.month))) return undefined
   const all = months.flatMap((m) => loaded.get(m.month) ?? [])
   if (!all.length) return undefined
-  const [first, last] = [new Date(all[all.length - 1].taken_at), new Date(all[0].taken_at)]
+  const [first, last] = [parseISO(takenAt(all[all.length - 1])), parseISO(takenAt(all[0]))]
   return { months: [{ month: "together", count: all.length }], photos: new Map([["together", all]]), when: daysInWords(first, last) }
 }
-
-const onDay = (p: PhotoItem, day: string) => new Date(p.taken_at).toDateString() === new Date(`${day}T00:00`).toDateString()
 
 function DayLabel({ day, wide, alone, onChoose }: { day: string; wide: boolean; alone: boolean; onChoose?: () => void }) {
   const says = wide ? dayInWords(day) : alone ? dayAndMonth(day) : weekdayAndDay(day)

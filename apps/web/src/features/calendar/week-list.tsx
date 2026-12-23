@@ -2,11 +2,11 @@ import { Link } from "@tanstack/react-router"
 import { addDays, format } from "date-fns"
 import { ChevronRight } from "lucide-react"
 import type { ScheduleItem } from "@/api/schema"
-import { timeZone } from "@/api/hooks"
 import { linesOf } from "@/features/home/day"
 import { ymd } from "@/lib/dates"
 import { useMinute, useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
+import { deviceZone } from "@/lib/zone"
 import { DayRow } from "./rows"
 
 export function WeekList({ week, schedule }: { week: Date; schedule: ScheduleItem[] }) {
@@ -17,7 +17,7 @@ export function WeekList({ week, schedule }: { week: Date; schedule: ScheduleIte
       {Array.from({ length: 7 }, (_, i) => {
         const date = addDays(week, i)
         const day = ymd(date)
-        const lines = linesOf(schedule, timeZone, day, now)
+        const lines = linesOf(schedule, deviceZone(), day, now)
         return (
           <section key={day} className="border-t py-1 first:border-t-0">
             <Link

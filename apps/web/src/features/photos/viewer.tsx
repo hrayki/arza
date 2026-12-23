@@ -11,7 +11,7 @@ import { dayInWords, timeOf } from "@/lib/dates"
 import { useLayer } from "@/lib/layers"
 import { useRemove } from "@/lib/remove"
 import { cn } from "@/lib/utils"
-import { usePhotosMeta, useRotatePhoto, useTogglePhotoFavourite } from "./api"
+import { usePhotosMeta, useRotatePhoto, useTakenAt, useTogglePhotoFavourite } from "./api"
 import { MoveToAlbum } from "./move-menu"
 import { useZoom } from "./zoom"
 
@@ -42,6 +42,7 @@ export function PhotoViewer({
   }, [gone, id])
   const { photo: p, favourite, ...acts } = usePhotoActs(photos[index], setGone)
   useLayer(true, onClose)
+  const takenAt = useTakenAt()
   const touch = useRef<{ x: number; y: number } | null>(null)
   const zoom = useZoom(p?.id)
   const album = usePhotosMeta().data?.albums.find((a) => a.id === p?.album_id)?.title
@@ -53,7 +54,7 @@ export function PhotoViewer({
     for (const n of [photos[index + 1], photos[index - 1]]) if (n?.kind === "image") new Image().src = previewUrl(n)
   }, [index, photos])
   if (!p) return null
-  const taken = new Date(p.taken_at)
+  const taken = takenAt(p)
   const buttons = (
     <>
       <button

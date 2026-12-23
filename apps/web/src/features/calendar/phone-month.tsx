@@ -1,6 +1,5 @@
 import { addDays, format, isSameMonth, parseISO } from "date-fns"
 import type { ScheduleItem } from "@/api/schema"
-import { timeZone } from "@/api/hooks"
 import { SectionTitle } from "@/components/page"
 import { isDone } from "@/features/tasks/api"
 import { QuickAdd } from "@/features/tasks/quick-add-field"
@@ -8,6 +7,7 @@ import { linesOf } from "@/features/home/day"
 import { dayInWords, ymd } from "@/lib/dates"
 import { useMinute, useToday } from "@/lib/today"
 import { cn } from "@/lib/utils"
+import { deviceZone } from "@/lib/zone"
 import { onDay, weeksOf, type CalEvent } from "./events"
 import { DayRow } from "./rows"
 
@@ -27,7 +27,7 @@ export function PhoneMonth({
   const anchor = parseISO(day)
   const weeks = weeksOf(anchor)
   const today = useToday()
-  const lines = linesOf(schedule, timeZone, day, useMinute())
+  const lines = linesOf(schedule, deviceZone(), day, useMinute())
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="px-2">

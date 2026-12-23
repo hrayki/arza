@@ -122,7 +122,7 @@ nothing.
 - A schema change adds the next entry to `migrations` in `internal/db/migrations.go`, bumps `CurrentSchemaVersion`, and
   edits `schema.sql` to match, so new and existing databases end up the same.
 - A time stored as text is written with `domain.Timestamp`: UTC with a fixed width, so SQLite sorts and compares it
-  right. Days, "today" and "overdue" are worked out in the owner's time zone, never the server's.
+  right. Days, "today" and "overdue" are worked out in the zone the client sends or else the owner's, never the server's.
 - `service` stores a file's content through `s.blobs.begin()`: put the new content, commit the row that names it, then
   `settle`. What no row names after that is deleted, so an error at any point leaves the old file or the new one. A check
   and the change it guards share one `Change`.

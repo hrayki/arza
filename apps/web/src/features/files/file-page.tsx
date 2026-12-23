@@ -12,6 +12,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { dropdownParts } from "@/components/ui/menu-parts"
 import { clock } from "@/lib/clock"
 import { fullDay, momentInWords } from "@/lib/dates"
+import { useOwnersZone } from "@/lib/settings"
+import { wallTime } from "@/lib/zone"
 import { useDocumentTitle } from "@/lib/document-title"
 import { plural } from "@/lib/utils"
 import { contentUrl, downloadUrl, formatSize, kindOf } from "./api"
@@ -36,6 +38,7 @@ export function FilePage() {
 
 function Shown({ file: f }: { file: FileEntity }) {
   const { data: folders = [] } = useFileFolders()
+  const zone = useOwnersZone()
   const navigate = useNavigate()
   const inFolder = f.parent_id ? { folder: f.parent_id } : {}
   const { kind, size, width = 0, height = 0, pages, duration, taken_at: taken, indexed } = f.metadata
@@ -45,7 +48,7 @@ function Shown({ file: f }: { file: FileEntity }) {
     kind !== "audio" && width ? `${width} × ${height}` : "",
     pages && plural(pages, "page"),
     duration && clock(duration),
-    taken ? `taken ${momentInWords(taken)}` : `added ${fullDay(f.created_at)}`,
+    taken ? `taken ${momentInWords(wallTime(zone, taken))}` : `added ${fullDay(f.created_at)}`,
   ].filter(Boolean)
 
   return (

@@ -557,7 +557,7 @@ data class Day(
     val finished: List<Entity> = emptyList(),
     /** The notes begun on it. */
     val notes: List<NoteCard> = emptyList(),
-    /** The photos and videos taken on it, the first ones first. */
+    /** The photos and videos taken on it, the first ones first. Their day is in the time_zone setting. */
     val photos: List<PhotoItem> = emptyList(),
     /** Its events, and the tasks due on it. */
     val schedule: List<ScheduleItem> = emptyList(),
@@ -1146,7 +1146,7 @@ data class Health(
 
 @Serializable
 data class Home(
-    /** The day it is for the owner. */
+    /** The day it is in time_zone. */
     val date: String = "",
     /** True while the library holds nothing at all. */
     val empty: Boolean = false,
@@ -2912,11 +2912,11 @@ abstract class Endpoints {
     /** List groups of photos that look the same */
     suspend fun listPhotoDuplicates(): List<PhotoDuplicateGroup> = wire.decodeFromString(send("GET", address("/api/v1/photos/duplicates")))
 
-    /** Count the photos of each month. The newest month first. Read a month's photos with listPhotosOfMonth. */
-    suspend fun listPhotoMonths(albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null, tz: String? = null): List<PhotoMonth> = wire.decodeFromString(send("GET", address("/api/v1/photos/months", "album_id" to albumId, "loose" to loose, "favourite" to favourite, "tz" to tz)))
+    /** Count the photos of each month. The newest month first, in the time_zone setting. Read a month's photos with listPhotosOfMonth. */
+    suspend fun listPhotoMonths(albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null): List<PhotoMonth> = wire.decodeFromString(send("GET", address("/api/v1/photos/months", "album_id" to albumId, "loose" to loose, "favourite" to favourite)))
 
     /** List every photo of a month, the newest first */
-    suspend fun listPhotosOfMonth(month: String, albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null, tz: String? = null): List<PhotoItem> = wire.decodeFromString(send("GET", address("/api/v1/photos/months/${segment(month)}", "album_id" to albumId, "loose" to loose, "favourite" to favourite, "tz" to tz)))
+    suspend fun listPhotosOfMonth(month: String, albumId: String? = null, loose: Boolean? = null, favourite: Boolean? = null): List<PhotoItem> = wire.decodeFromString(send("GET", address("/api/v1/photos/months/${segment(month)}", "album_id" to albumId, "loose" to loose, "favourite" to favourite)))
 
     /** List photos taken on this day in other years */
     suspend fun listPhotosOnThisDay(tz: String? = null): List<PhotoItem> = wire.decodeFromString(send("GET", address("/api/v1/photos/on-this-day", "tz" to tz)))

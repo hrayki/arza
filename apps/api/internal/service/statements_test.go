@@ -57,9 +57,9 @@ func TestReadsRunNoMoreStatementsInALargerLibrary(t *testing.T) {
 	note, book, series, show := one("note"), one("book"), one("series"), one("show")
 	reads := map[string]func(ctx context.Context) error{
 		"photos":       func(ctx context.Context) error { _, err := s.ListPhotos(ctx, PhotosQuery{}); return err },
-		"photo months": func(ctx context.Context) error { _, err := s.PhotoMonths(ctx, PhotosQuery{}, ""); return err },
+		"photo months": func(ctx context.Context) error { _, err := s.PhotoMonths(ctx, PhotosQuery{}); return err },
 		"a month's photos": func(ctx context.Context) error {
-			_, err := s.PhotosOfMonth(ctx, "2025-06", PhotosQuery{}, "")
+			_, err := s.PhotosOfMonth(ctx, "2025-06", PhotosQuery{})
 			return err
 		},
 		"favourite photos": func(ctx context.Context) error {

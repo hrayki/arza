@@ -166,15 +166,12 @@ const (
 	everyPhoto   = -1
 )
 
-func (s *Service) PhotoMonths(ctx context.Context, q PhotosQuery, tz string) ([]PhotoMonth, error) {
+func (s *Service) PhotoMonths(ctx context.Context, q PhotosQuery) ([]PhotoMonth, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	zone, err := s.zoneFor(ctx, tz)
-	if err != nil {
-		return nil, err
-	}
+	zone := s.ownersZone(ctx)
 	filter, _, err := s.photosIn(ctx, view, q)
 	if err != nil {
 		return nil, err
@@ -196,15 +193,12 @@ func (s *Service) PhotoMonths(ctx context.Context, q PhotosQuery, tz string) ([]
 	return out, nil
 }
 
-func (s *Service) PhotosOfMonth(ctx context.Context, month string, q PhotosQuery, tz string) ([]PhotoItem, error) {
+func (s *Service) PhotosOfMonth(ctx context.Context, month string, q PhotosQuery) ([]PhotoItem, error) {
 	view, err := s.library.View(ctx)
 	if err != nil {
 		return nil, err
 	}
-	zone, err := s.zoneFor(ctx, tz)
-	if err != nil {
-		return nil, err
-	}
+	zone := s.ownersZone(ctx)
 	first, err := time.ParseInLocation(yearAndMonth, month, zone)
 	if err != nil {
 		return nil, domain.Invalid("month", "expected a month like 2026-05")
@@ -309,7 +303,7 @@ func (s *Service) PhotosOnThisDay(ctx context.Context, tz string) ([]PhotoItem, 
 	if err != nil {
 		return nil, err
 	}
-	return s.photosTakenIn(ctx, view, thisDayInEarlierYears(time.Now().In(zone)), maxOnThisDay)
+	return s.photosTakenIn(ctx, view, thisDayInEarlierYears(time.Now().In(zone), s.ownersZone(ctx)), maxOnThisDay)
 }
 
 func (s *Service) photosTakenIn(ctx context.Context, view *store.Queries, spans []store.Span, atMost int) ([]PhotoItem, error) {
@@ -334,11 +328,11 @@ func (s *Service) photosTakenIn(ctx context.Context, view *store.Queries, spans 
 
 const maxOnThisDay = 60
 
-func thisDayInEarlierYears(now time.Time) []store.Span {
+func thisDayInEarlierYears(today time.Time, owners *time.Location) []store.Span {
 	var days []store.Span
-	for year := now.Year() - 1; year > firstPhotoYear; year-- {
-		if day := time.Date(year, now.Month(), now.Day(), 0, 0, 0, 0, now.Location()); day.Day() == now.Day() {
-			days = append(days, store.Span{From: day, To: day.AddDate(0, 0, 1)})
+	for year := today.Year() - 1; year > firstPhotoYear; year-- {
+		if day := time.Date(year, today.Month(), today.Day(), 0, 0, 0, 0, time.UTC); day.Day() == today.Day() {
+			days = append(days, dayIn(owners, day))
 		}
 	}
 	return days

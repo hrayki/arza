@@ -1,19 +1,26 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useMemo } from "react"
+import { useCallback, useMemo } from "react"
 import { toast } from "sonner"
 import { api, unwrap } from "@/api/client"
 import { restoreDeleted } from "@/api/hooks"
 import { keepItem, keys, refresh } from "@/api/keys"
 import type { PhotoItem } from "@/api/schema"
+import { useOwnersZone } from "@/lib/settings"
+import { deviceZone, wallTime } from "@/lib/zone"
 
 export type PhotoView = { album_id?: string; loose?: boolean; favourite?: boolean }
 
-const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+export function useTakenAt() {
+  const zone = useOwnersZone()
+  return useCallback((photo: Pick<PhotoItem, "taken_at">) => wallTime(zone, photo.taken_at), [zone])
+}
+
+export const dayTaken = (takenAt: string) => takenAt.slice(0, 10)
 
 export const usePhotoMonths = (view: PhotoView) =>
   useQuery({
     queryKey: [...keys.photos, "months", view],
-    queryFn: () => unwrap(api.GET("/api/v1/photos/months", { params: { query: { ...view, tz: tz() } } })),
+    queryFn: () => unwrap(api.GET("/api/v1/photos/months", { params: { query: view } })),
   })
 
 const latest = (answers: { data?: PhotoItem[] }[]) => answers.map((a) => a.data)
@@ -24,7 +31,7 @@ export function useMonthsOfPhotos(view: PhotoView, asked: string[], wanted: Set<
     queries: asked.map((month) => ({
       queryKey: [...keys.photos, "month", view, month],
       enabled: wanted.has(month),
-      queryFn: () => unwrap(api.GET("/api/v1/photos/months/{month}", { params: { path: { month }, query: { ...view, tz: tz() } } })),
+      queryFn: () => unwrap(api.GET("/api/v1/photos/months/{month}", { params: { path: { month }, query: view } })),
     })),
   })
   return useMemo(() => {
@@ -51,23 +58,30 @@ export const useLoosePhotos = (enabled: boolean) =>
     queryFn: () => unwrap(api.GET("/api/v1/photos", { params: { query: { loose: true, limit: 1 } } })),
   })
 
-export const useOnThisDay = () =>
-  useQuery({
+export function byYear(photos: PhotoItem[], takenAt: (photo: PhotoItem) => string) {
+  const years: { year: number; photos: PhotoItem[] }[] = []
+  for (const photo of photos) {
+    const year = Number(takenAt(photo).slice(0, 4))
+    if (years.at(-1)?.year !== year) years.push({ year, photos: [] })
+    years.at(-1)?.photos.push(photo)
+  }
+  return years
+}
+
+const mostOfAYear = 24
+
+export function useOnThisDay() {
+  const takenAt = useTakenAt()
+  return useQuery({
     queryKey: [...keys.photos, "on-this-day"],
-    queryFn: async () => {
-      const items = await unwrap(api.GET("/api/v1/photos/on-this-day", { params: { query: { tz: tz() } } }))
-      const nowYear = new Date().getFullYear()
-      const out: { year: number; years_ago: number; photos: PhotoItem[] }[] = []
-      for (const p of items) {
-        const year = new Date(p.taken_at).getFullYear()
-        if (out.at(-1)?.year !== year) out.push({ year, years_ago: nowYear - year, photos: [] })
-        const m = out.at(-1)!
-        if (m.photos.length < 24) m.photos.push(p)
-      }
-      return out
-    },
+    queryFn: () => unwrap(api.GET("/api/v1/photos/on-this-day", { params: { query: { tz: deviceZone() } } })),
+    select: useCallback(
+      (photos: PhotoItem[]) => byYear(photos, takenAt).map(({ year, photos }) => ({ year, photos: photos.slice(0, mostOfAYear) })),
+      [takenAt],
+    ),
     staleTime: 60_000,
   })
+}
 
 export const usePhotoDuplicates = (enabled: boolean) =>
   useQuery({

@@ -14,7 +14,6 @@ type PhotosChosen struct {
 	AlbumID   string `query:"album_id" doc:"Only photos in this folder."`
 	Loose     bool   `query:"loose" doc:"Only photos that aren't in an album."`
 	Favourite bool   `query:"favourite" doc:"Only starred photos."`
-	TZ        string `query:"tz" doc:"IANA time zone the months are in. Defaults to the time_zone setting."`
 }
 
 func (s *Server) registerPhotos() {
@@ -42,13 +41,13 @@ func (s *Server) registerPhotos() {
 		return service.PhotosQuery{AlbumID: album, Loose: in.Loose, Favourite: in.Favourite}, err
 	}
 
-	huma.Register(s.api, op("listPhotoMonths", "GET /api/v1/photos/months", "Count the photos of each month", "The newest month first. Read a month's photos with listPhotosOfMonth."),
+	huma.Register(s.api, op("listPhotoMonths", "GET /api/v1/photos/months", "Count the photos of each month", "The newest month first, in the time_zone setting. Read a month's photos with listPhotosOfMonth."),
 		func(ctx context.Context, in *struct{ PhotosChosen }) (*out[[]service.PhotoMonth], error) {
 			of, err := query(in.PhotosChosen)
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			res, err := s.svc.PhotoMonths(ctx, of, in.TZ)
+			res, err := s.svc.PhotoMonths(ctx, of)
 			return answer(ctx, s, res, err)
 		})
 
@@ -61,13 +60,13 @@ func (s *Server) registerPhotos() {
 			if err != nil {
 				return nil, s.refuse(ctx, err)
 			}
-			res, err := s.svc.PhotosOfMonth(ctx, in.Month, of, in.TZ)
+			res, err := s.svc.PhotosOfMonth(ctx, in.Month, of)
 			return answer(ctx, s, res, err)
 		})
 
 	huma.Register(s.api, op("listPhotosOnThisDay", "GET /api/v1/photos/on-this-day", "List photos taken on this day in other years"),
 		func(ctx context.Context, in *struct {
-			TZ string `query:"tz"`
+			TZ string `query:"tz" doc:"IANA time zone today is in. Defaults to the time_zone setting. The day a photo was taken is always in that setting."`
 		}) (*out[[]service.PhotoItem], error) {
 			res, err := s.svc.PhotosOnThisDay(ctx, in.TZ)
 			return answer(ctx, s, res, err)

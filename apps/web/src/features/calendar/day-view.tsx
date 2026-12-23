@@ -14,6 +14,7 @@ import { QuickAdd } from "@/features/tasks/quick-add-field"
 import { dayName } from "@/lib/dates"
 import { useMinute, useToday } from "@/lib/today"
 import { plural } from "@/lib/utils"
+import { deviceZone } from "@/lib/zone"
 import { DayRow } from "./rows"
 
 const PhotoViewer = lazy(() => import("@/features/photos/viewer").then((m) => ({ default: m.PhotoViewer })))
@@ -26,7 +27,7 @@ export function DayView({ day, photo, onPhoto }: { day: string; photo?: string; 
   const now = useMinute()
   const schedule = useActedSchedule(data?.schedule)
   if (!data || !schedule) return null
-  const lines = linesOf(schedule, data.time_zone, day, now)
+  const lines = linesOf(schedule, deviceZone(), day, now)
   const beside = data.photos.length + data.notes.length + data.finished.length > 0
   const past = day < today
   const viewer = photo && (

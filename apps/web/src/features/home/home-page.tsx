@@ -1,6 +1,6 @@
 import { Link, useSearch } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { format, getYear, parseISO } from "date-fns"
+import { format, parseISO } from "date-fns"
 import { CalendarDays, FileText, ListTodo } from "lucide-react"
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 import { keys } from "@/api/keys"
@@ -15,6 +15,7 @@ import { useTitleActs } from "@/features/library/acts"
 import { coverOf } from "@/features/library/api"
 import { Poster, Progress } from "@/features/library/bits"
 import { MarkButton, useTold } from "@/features/library/up-next"
+import { byYear, useTakenAt } from "@/features/photos/api"
 import { Thumb } from "@/features/photos/thumb"
 import { moment, momentInWords, yearsAgo } from "@/lib/dates"
 import { useKeptScroll } from "@/lib/kept-scroll"
@@ -142,7 +143,7 @@ function Shown({ home, wide }: { home: ShownHome; wide: boolean }) {
           {files}
         </div>
       )}
-      <OnThisDaySection photos={home.on_this_day} year={getYear(parseISO(plan.day))} />
+      <OnThisDaySection photos={home.on_this_day} year={Number(plan.day.slice(0, 4))} />
     </>
   )
 }
@@ -259,22 +260,13 @@ function FilesSection({ files }: { files: FileEntity[] }) {
 
 const shape = ({ width = 1, height = 1 }: PhotoItem) => Math.min(2, Math.max(0.6, width / height || 1))
 
-function byYear(photos: PhotoItem[]) {
-  const years: { taken: number; photos: PhotoItem[] }[] = []
-  for (const p of photos) {
-    const taken = getYear(parseISO(p.taken_at))
-    if (years.at(-1)?.taken !== taken) years.push({ taken, photos: [] })
-    years.at(-1)?.photos.push(p)
-  }
-  return years
-}
-
 function OnThisDaySection({ photos, year }: { photos: PhotoItem[]; year: number }) {
+  const takenAt = useTakenAt()
   if (photos.length === 0) return null
   return (
     <Section title="On this day" to="/photos">
       <Sideways className="gap-5 pb-2 max-md:-mx-4 max-md:px-4">
-        {byYear(photos).map(({ taken, photos: ofYear }) => (
+        {byYear(photos, takenAt).map(({ year: taken, photos: ofYear }) => (
           <div key={taken} className="shrink-0">
             <p className="mb-1.5 text-[13px] text-muted-foreground">{yearsAgo(taken, year)}</p>
             <div className="flex gap-1.5">

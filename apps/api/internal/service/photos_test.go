@@ -39,13 +39,14 @@ func TestMonthsOfPhotosFollowTheTimeZoneAndTheAlbum(t *testing.T) {
 		{PhotosQuery{Loose: true}, "Europe/Berlin", "[{2026-04 1}]"},
 		{PhotosQuery{Favourite: true}, "Europe/Berlin", "[{2026-04 1} {2025-04 1}]"},
 	} {
-		months, err := l.PhotoMonths(owner, c.of, c.tz)
+		l.zone(c.tz)
+		months, err := l.PhotoMonths(owner, c.of)
 		l.ok(err)
 		if got := fmt.Sprint(months); got != c.want {
 			t.Errorf("%+v in %s: %s, want %s", c.of, c.tz, got, c.want)
 		}
 		for _, m := range months {
-			photos, err := l.PhotosOfMonth(owner, m.Month, c.of, c.tz)
+			photos, err := l.PhotosOfMonth(owner, m.Month, c.of)
 			l.ok(err)
 			if len(photos) != m.Count {
 				t.Errorf("%s in %s was said to have %d and has %d", m.Month, c.tz, m.Count, len(photos))

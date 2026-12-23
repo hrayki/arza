@@ -1089,7 +1089,7 @@ export interface paths {
         };
         /**
          * Count the photos of each month
-         * @description The newest month first. Read a month's photos with listPhotosOfMonth.
+         * @description The newest month first, in the time_zone setting. Read a month's photos with listPhotosOfMonth.
          */
         get: operations["listPhotoMonths"];
         put?: never;
@@ -1947,7 +1947,7 @@ export interface components {
             finished: components["schemas"]["Entity"][];
             /** @description The notes begun on it. */
             notes: components["schemas"]["NoteCard"][];
-            /** @description The photos and videos taken on it, the first ones first. */
+            /** @description The photos and videos taken on it, the first ones first. Their day is in the time_zone setting. */
             photos: components["schemas"]["PhotoItem"][];
             /** @description Its events, and the tasks due on it. */
             schedule: components["schemas"]["ScheduleItem"][];
@@ -2408,7 +2408,7 @@ export interface components {
         Home: {
             /**
              * Format: date
-             * @description The day it is for the owner.
+             * @description The day it is in time_zone.
              */
             date: string;
             /** @description True while the library holds nothing at all. */
@@ -5891,8 +5891,6 @@ export interface operations {
                 loose?: boolean;
                 /** @description Only starred photos. */
                 favourite?: boolean;
-                /** @description IANA time zone the months are in. Defaults to the time_zone setting. */
-                tz?: string;
             };
             header?: never;
             path?: never;
@@ -5929,8 +5927,6 @@ export interface operations {
                 loose?: boolean;
                 /** @description Only starred photos. */
                 favourite?: boolean;
-                /** @description IANA time zone the months are in. Defaults to the time_zone setting. */
-                tz?: string;
             };
             header?: never;
             path: {
@@ -5964,6 +5960,7 @@ export interface operations {
     listPhotosOnThisDay: {
         parameters: {
             query?: {
+                /** @description IANA time zone today is in. Defaults to the time_zone setting. The day a photo was taken is always in that setting. */
                 tz?: string;
             };
             header?: never;
