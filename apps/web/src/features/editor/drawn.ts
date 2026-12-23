@@ -164,7 +164,15 @@ function build(view: EditorView): DecorationSet {
     for (const r of state.selection.ranges) for (let n = doc.lineAt(r.from).number; n <= doc.lineAt(r.to).number; n++) active.add(n)
   const onActive = (pos: number) => active.has(doc.lineAt(pos).number)
   const touched = (from: number, to: number) => isTouched(state, from, to)
+  const onOneLine = (from: number, to: number) => to <= doc.lineAt(from).to
   const replace = (from: number, to: number, widget: WidgetType) => out.push(Decoration.replace({ widget }).range(from, to))
+  const hide = (from: number, to: number) => {
+    for (let line = doc.lineAt(from); ; line = doc.line(line.number + 1)) {
+      const [start, end] = [Math.max(from, line.from), Math.min(to, line.to)]
+      if (end > start) out.push(hidden.range(start, end))
+      if (to <= line.to) return
+    }
+  }
 
   const drawCode = (node: SyntaxNode, from: number, to: number) => {
     const fenced = node.name === "FencedCode"
@@ -202,18 +210,19 @@ function build(view: EditorView): DecorationSet {
     const id = arzaId(href)
     const marks = node.getChildren("LinkMark")
     const label = node.name === "Link" && marks[1] ? { from: node.from + 1, to: marks[1].from } : undefined
-    if (id) {
+    if (id && onOneLine(node.from, node.to)) {
       if (!touched(node.from, node.to)) replace(node.from, node.to, new LinkWidget(id, label ? state.sliceDoc(label.from, label.to) : ""))
       return
     }
-    if (!webHref(href)) return
+    if (!id && !webHref(href)) return
     if (!label || label.from === label.to) {
       out.push(webLink.range(url.from, url.to))
       return
     }
     out.push(webLink.range(label.from, label.to))
     if (touched(node.from, node.to)) return
-    out.push(hidden.range(node.from, label.from), hidden.range(label.to, node.to))
+    hide(node.from, label.from)
+    hide(label.to, node.to)
   }
 
   for (const { from, to } of view.visibleRanges) {
@@ -240,7 +249,8 @@ function build(view: EditorView): DecorationSet {
             : false
         }
         if (name === "Image") {
-          const picture = !isAlone(at.node) && !touched(at.from, at.to) && pictureSource(state, at.node)
+          const picture =
+            !isAlone(at.node) && onOneLine(at.from, at.to) && !touched(at.from, at.to) && pictureSource(state, at.node)
           if (picture) replace(at.from, at.to, new PictureWidget(picture, false))
           return false
         }
@@ -248,7 +258,7 @@ function build(view: EditorView): DecorationSet {
           const source = state.sliceDoc(at.from, at.to)
           const { tex, display } = texIn(source)
           askForMaths(view)
-          if (mathsReady() && !touched(at.from, at.to) && mathsHTML(tex, display) !== null)
+          if (mathsReady() && onOneLine(at.from, at.to) && !touched(at.from, at.to) && mathsHTML(tex, display) !== null)
             replace(at.from, at.to, new MathsWidget(source, false))
           return false
         }

@@ -46,6 +46,11 @@ const x = 1
 ---
 
 See [semver](https://semver.org) and <script>alert(1)</script>.
+A [site whose name
+goes on](https://example.org/long), an [item
+too](arza:01a29c91-3412-76ea-902d-431fd1e1770b), a ![picture
+too](arza:01a29c91-3412-76ea-902d-431fd1e1770b) and $a
++ b$ here.
 \t
 trailing  `
 
@@ -154,6 +159,21 @@ test("a picture that couldn't be sent says so, and can be tried again without lo
   await page.getByRole("button", { name: "Try again" }).click()
   await expect.poll(() => text).toBe(`Not Before after\n\n![Hallway plan](arza:${id})`)
   expect(document.querySelector(".cm-sending")).toBeNull()
+})
+
+test("pictures added together stay in the order they were picked", async () => {
+  const ids = ["01a29c91-3412-76ea-902d-431fd1e1770b", "01a29c91-3412-76ea-902d-431fd1e1770c", "01a29c91-3412-76ea-902d-431fd1e1770d"]
+  await show("Before\n\nAfter", { upload: async (file) => ({ id: ids[Number(file.name[0])], title: file.name.slice(1), picture: true }) })
+  await press("{Control>}{Home}{/Control}{End}")
+  handle.current!.attach(["0one.png", "1two.png", "2three.png"].map((name) => new File(["x"], name, { type: "image/png" })))
+  await expect.poll(() => text.match(/arza:/g)?.length).toBe(3)
+  expect(text.split(/\n{2,}/)).toEqual([
+    "Before",
+    `![one](arza:${ids[0]})`,
+    `![two](arza:${ids[1]})`,
+    `![three](arza:${ids[2]})`,
+    "After",
+  ])
 })
 
 test("a task ticked while a save is under way is saved next, on top of what was typed", async () => {

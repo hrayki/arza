@@ -67,7 +67,11 @@ export function attaching(hooks: AttachHooks) {
   const field = StateField.define<Sending[]>({
     create: () => [],
     update(value, tr) {
-      if (tr.docChanged) value = value.map((s) => ({ ...s, at: tr.changes.mapPos(s.at, -1) }))
+      if (tr.docChanged) {
+        const placed = value.find((s) => tr.effects.some((e) => e.is(finish) && e.value === s.id))
+        const comesAfter = (s: Sending) => placed !== undefined && s.at === placed.at && s.id > placed.id
+        value = value.map((s) => ({ ...s, at: tr.changes.mapPos(s.at, comesAfter(s) ? 1 : -1) }))
+      }
       for (const e of tr.effects) {
         if (e.is(begin)) value = [...value.filter((s) => s.id !== e.value.id), e.value]
         if (e.is(report)) value = value.map((s) => (s.id === e.value.id ? { ...s, ...e.value } : s))
