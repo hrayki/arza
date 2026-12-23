@@ -11,6 +11,7 @@ import androidx.media3.session.SessionToken
 import app.arza.data.Account
 import app.arza.data.Api
 import com.google.common.util.concurrent.MoreExecutors
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +45,7 @@ class Given(val name: String, val tracks: List<Track>)
 class Music(context: Context, api: Api, account: Account, scope: CoroutineScope) {
     val store = MusicStore(context, api, account, scope)
     val player = MusicPlayer(context, api)
+    val listens = Listens(File(context.filesDir, "unsaved/plays"), account, scope, { SendListens.start(context) }) { api.recordListen(it) }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)

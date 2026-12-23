@@ -180,6 +180,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.wake()
         if (!session.state.value.signedIn) return
         uploads.wake()
+        music.listens.wake()
         music.store.downloadMissing()
         attachments.look()
         backup.wake()
@@ -232,6 +233,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         account.begin()
         session.save(server, token, username)
         editing.sendAll()
+        music.listens.wake()
         backup.start()
         scope.launch {
             Push.register(this@ArzaApp)
@@ -258,6 +260,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         editing.dropEverything()
         drafts.erase()
         events.erase()
+        music.listens.erase()
     }
 
     private suspend fun forgetAccount(leaving: Leaving) {

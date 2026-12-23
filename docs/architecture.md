@@ -231,9 +231,9 @@ and background workers call into it so validation, activity logging and undo beh
   asks first and offers them as a download. When the server ends the session, the browser is erased the same way, and
   unsaved words stay only in the open page, which offers to save them after you sign in again. Other tabs follow.
   - Android erases everything of the account too: what its screens showed, uploads, what camera backup knows,
-    downloaded music and notifications. It signs out even when the server can't be reached. When the server ends the
-    session, unsaved words stay on the phone. The sign-in screen names them, and they are saved after you sign in to
-    the same server.
+    downloaded music, plays that weren't sent and notifications. It signs out even when the server can't be reached. When the server ends the
+    session, unsaved words and plays stay on the phone. The sign-in screen names the words, and all of it is saved after
+    you sign in to the same server.
 - **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which
   parts arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only
   read while it is open is copied first.
@@ -243,7 +243,10 @@ and background workers call into it so validation, activity logging and undo beh
   name and time taken, so none is sent twice. A new photo starts it, and it looks again every 6 hours.
 - **Music on the phone:** the app keeps the list of songs (`music/MusicStore.kt`) and the files of those you keep. The
   player reads a kept file and asks the server for any other. "Play next" and shuffle change the order in the player's
-  own service (`music/QueuePlayer.kt`), so the notification, a car and the app all see the same one.
+  own service (`music/QueuePlayer.kt`), so the notification, a car and the app all see the same one. A play is written
+  down on the phone with its own id and the time it was heard, and sent when there is a connection, oldest first, even
+  when the app is closed (`music/Listens.kt`). The server counts an id once, at that time. A play of a song that is gone
+  is dropped.
 - **Photos on the phone** are asked for a month at a time, as on the web (`ui/PhotoMonths.kt`). `/api/v1/photos/months`
   says how long the page is, so a jump to another year asks only for the months it lands on. The viewer uses the same
   months, so it goes through all photos.
