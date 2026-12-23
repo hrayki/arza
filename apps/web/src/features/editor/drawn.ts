@@ -249,8 +249,7 @@ function build(view: EditorView): DecorationSet {
             : false
         }
         if (name === "Image") {
-          const picture =
-            !isAlone(at.node) && onOneLine(at.from, at.to) && !touched(at.from, at.to) && pictureSource(state, at.node)
+          const picture = !isAlone(at.node) && onOneLine(at.from, at.to) && !touched(at.from, at.to) && pictureSource(state, at.node)
           if (picture) replace(at.from, at.to, new PictureWidget(picture, false))
           return false
         }

@@ -167,13 +167,7 @@ test("pictures added together stay in the order they were picked", async () => {
   await press("{Control>}{Home}{/Control}{End}")
   handle.current!.attach(["0one.png", "1two.png", "2three.png"].map((name) => new File(["x"], name, { type: "image/png" })))
   await expect.poll(() => text.match(/arza:/g)?.length).toBe(3)
-  expect(text.split(/\n{2,}/)).toEqual([
-    "Before",
-    `![one](arza:${ids[0]})`,
-    `![two](arza:${ids[1]})`,
-    `![three](arza:${ids[2]})`,
-    "After",
-  ])
+  expect(text.split(/\n{2,}/)).toEqual(["Before", `![one](arza:${ids[0]})`, `![two](arza:${ids[1]})`, `![three](arza:${ids[2]})`, "After"])
 })
 
 test("a task ticked while a save is under way is saved next, on top of what was typed", async () => {
