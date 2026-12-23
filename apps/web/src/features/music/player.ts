@@ -3,6 +3,7 @@ import { toast } from "sonner"
 import { api } from "@/api/client"
 import type { Song } from "@/api/schema"
 import { contentUrl } from "@/features/files/api"
+import { everyone, grown, inOrder, mix, shuffled, withNext, type Entry, type Playing } from "./order"
 import { queueOf, songCover, type Queue, type Upcoming } from "./songs"
 
 type State = {
@@ -19,7 +20,7 @@ type State = {
 
 const silent: State = { place: -1, length: 0, playing: false, position: 0, duration: 0, shuffled: false, repeats: false, arranged: 0 }
 
-type Entry = number | Song
+const failuresInARow = 3
 
 let state = silent
 let queue: Upcoming | undefined
@@ -29,6 +30,7 @@ let audio: HTMLAudioElement | undefined
 let shown = 0
 let turn = 0
 let recorded = false
+let failed: number[] = []
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -55,6 +57,8 @@ function element(): HTMLAudioElement {
     recordListenIfDue(a, true)
     next()
   })
+  a.addEventListener("playing", () => (failed = []))
+  a.addEventListener("error", skip)
   a.addEventListener("loadedmetadata", () => set({ duration: a.duration || 0 }))
   a.addEventListener("timeupdate", () => {
     recordListenIfDue(a)
@@ -68,11 +72,28 @@ function element(): HTMLAudioElement {
   return a
 }
 
-const everyone = (length: number): Entry[] => Array.from({ length }, (_, i) => i)
-
 async function songAt(place: number): Promise<Song | undefined> {
   const entry = order ? order[place] : place
-  return typeof entry === "object" ? entry : queue?.at(entry)
+  return typeof entry === "object" ? entry.song : queue?.at(entry)
+}
+
+const tell = (what: string, description?: string, again?: () => void) =>
+  void toast.error(what, { id: "song", description, action: again && { label: "Try again", onClick: again } })
+
+function skip() {
+  const { song, place, length, repeats } = state
+  if (!song || !queue) return
+  failed.push(place)
+  const goesOn = !element().paused && failed.length < failuresInARow && (place + 1 < length || repeats)
+  const [first] = failed
+  if (goesOn) {
+    tell(`“${song.title}” can't be loaded`, "Playing the next one.")
+    return next()
+  }
+  rest()
+  const many = failed.length > 1 ? `${failed.length} songs in a row can't be loaded` : `“${song.title}” can't be loaded`
+  failed = []
+  tell(many, undefined, () => void go(first))
 }
 
 function begin(place: number, song: Song) {
@@ -96,10 +117,7 @@ async function go(place: number, playing?: Song) {
   } catch (err) {
     if (mine !== turn) return
     element().pause()
-    toast.error("The next song can't be loaded", {
-      description: err instanceof Error ? err.message : undefined,
-      action: { label: "Try again", onClick: () => void go(place, playing) },
-    })
+    tell("The next song can't be loaded", err instanceof Error ? err.message : undefined, () => void go(place, playing))
   }
 }
 
@@ -108,20 +126,12 @@ function rest() {
   set({ playing: false })
 }
 
-function shuffled(entries: Entry[]): Entry[] {
-  const out = [...entries]
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[out[i], out[j]] = [out[j], out[i]]
-  }
-  return out
-}
-
 export async function playQueue(start: Queue, { from = 0, song, shuffle = false }: { from?: number; song?: Song; shuffle?: boolean } = {}) {
   const songs = start()
   queue = songs
   order = undefined
   size = 0
+  failed = []
   set({ shuffled: shuffle, arranged: state.arranged + 1 })
   const mine = ++turn
   if (song) {
@@ -132,10 +142,11 @@ export async function playQueue(start: Queue, { from = 0, song, shuffle = false 
     const length = await songs.size()
     if (queue !== songs) return
     size = length
-    set({ length, arranged: state.arranged + 1 })
+    if (order) order = grown(order, length, state.shuffled)
+    set({ length: order?.length ?? length, arranged: state.arranged + 1 })
     if (song) return void songAt(from + 1)?.catch(() => undefined)
     if (mine !== turn || length === 0) return
-    if (shuffle) order = shuffled(everyone(length))
+    if (shuffle) order = mix(everyone(length))
     await go(from)
   } catch (err) {
     toast.error("The songs can't be loaded", { description: err instanceof Error ? err.message : undefined })
@@ -145,6 +156,7 @@ export async function playQueue(start: Queue, { from = 0, song, shuffle = false 
 export function toggle() {
   const a = element()
   if (!state.song) return
+  if (a.error) return void go(state.place)
   if (a.paused) void a.play().catch(() => {})
   else a.pause()
 }
@@ -159,23 +171,21 @@ export const jump = (place: number) => void go(place)
 
 export const repeat = (repeats: boolean) => set({ repeats })
 
-const arrange = (entries: Entry[] | undefined, place: number, more: Partial<State> = {}) => {
+function arrange({ entries, place }: Playing, more: Partial<State> = {}) {
   order = entries
-  set({ place, length: entries?.length ?? size, arranged: state.arranged + 1, ...more })
+  set({ place, length: entries.length, arranged: state.arranged + 1, ...more })
 }
+
+const now = (): Playing => ({ entries: order ?? everyone(state.length), place: state.place })
 
 export function shuffle(on: boolean) {
   if (!queue || !state.song) return
-  const entries = order ?? everyone(state.length)
-  const here = entries[state.place]
-  if (on) arrange([here, ...shuffled(entries.toSpliced(state.place, 1))], 0, { shuffled: true })
-  else if (typeof here === "object") arrange([here, ...everyone(size)], 0, { shuffled: false })
-  else arrange(undefined, here, { shuffled: false })
+  arrange((on ? shuffled : inOrder)(now(), size || state.length), { shuffled: on })
 }
 
 export function playNext(song: Song) {
   if (!queue || !state.song) return void playQueue(queueOf([song]))
-  arrange((order ?? everyone(state.length)).toSpliced(state.place + 1, 0, song), state.place)
+  arrange({ entries: withNext(now(), song), place: state.place })
 }
 
 export async function upcoming(most: number): Promise<{ place: number; song: Song }[]> {
@@ -202,6 +212,7 @@ export function seek(seconds: number) {
 export function stop() {
   turn++
   queue = undefined
+  failed = []
   if (audio) {
     audio.pause()
     audio.removeAttribute("src")
