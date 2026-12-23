@@ -88,7 +88,8 @@ go -C apps/api test ./internal/e2e -run TestAnswersAreWhatTheDescriptionSays \
 The web's tests sit beside the code: `*.test.ts` runs in Node and `*.browser.test.ts` in Chromium.
 The web and Android apps each read a typed task ("Pay rent every month 9am") and work out what Home says about a day with
 their own code. Both test suites read the examples in `testdata/quick-add.json` and `testdata/day.json`, so add one there
-when you change what is understood or said. How dates are written is in `testdata/dates.json` in the same way.
+when you change what is understood or said. How dates are written is in `testdata/dates.json` in the same way, and what
+Recent activity says about a change in `testdata/activity.json`.
 
 Android's tests run on the computer, without a phone. `FieldTest` draws Compose there with Robolectric to read what
 TalkBack is told, and downloads Android's classes (200 MB) the first time.
@@ -164,9 +165,10 @@ nothing.
   runs for the signed-in account runs inside `account.run`, so signing out stops it. Ask the server inside
   `attempt { }`: `runCatching` also catches a cancelled coroutine and goes on.
 - On Android, a screen shows the answer to a question from `data/Questions.kt` with `rememberAnswer`. The question names
-  what live updates it is about and whether its answer is kept on the phone. `NotYet` shows loading and failing, and
-  `OutOfDate` says that what is shown is old. After a change the app made itself, call `app.answers.changed(item)`. A
-  list whose first row can change starts with `top`, or what arrives above that row stays out of sight.
+  what live updates it is about, whether its answer is kept on the phone, and how it takes in an item that was just
+  saved (`holding`). `NotYet` shows loading and failing, and `OutOfDate` says that what is shown is old. After a change
+  the app made itself, call `app.answers.changed(item)`. A list whose first row can change starts with `top`, or what
+  arrives above that row stays out of sight.
 - Android's icons are lucide's, as vectors in `ui/Lucide.kt`. To use a new one, write `Lucide.Name` and run
   `node scripts/gen-icons.mjs`: it writes the ones the code names, from the web's `lucide-react`.
 - The page Android draws notes and articles in is built by Gradle (`buildEditor` in `app/build.gradle.kts`) from

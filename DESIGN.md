@@ -1,10 +1,10 @@
 # Design
 
-How Arza's apps are laid out, so every page is built the same way. The web app follows all of it. So does the Android
-app, except where Android has its own way: the bar at the bottom, menus, sheets, date and time pickers. Its Media, Music,
-Files, Photos, Recent activity and Settings still have their older layout. The look itself (paper and ink, the two
-typefaces, the fresco's colours) is in `apps/web/src/tokens.css`. Android has the same colours in `ui/Theme.kt`, and a
-test compares the two.
+How Arza's apps are laid out, so every page is built the same way. The web app and the Android app both follow it, except
+where Android has its own way: the bar at the bottom, menus, sheets, sharing, date and time pickers. The phone app does
+less than the web: finding duplicate photos and changing a password, for example, are only on the web. The look itself
+(paper and ink, the two typefaces, the fresco's colours) is in `apps/web/src/tokens.css`. Android has the same colours in
+`ui/Theme.kt`, and a test compares the two.
 
 ## What every page keeps to
 
@@ -127,20 +127,30 @@ extension.
 - Every number has a name: a song list has the columns Title, Album, Plays and Length, or on a phone the length alone.
 - The player is a bar in the page's own colours, under every page while something plays. It says what plays, plays,
   pauses, goes on, seeks, shuffles, repeats and shows what is next. On a phone it is a thin bar that opens to a sheet.
-- "Play next" and "Add to a playlist" are in every song's menu. Songs in a playlist are dragged into order.
+- "Play next" and "Add to a playlist" are in every song's menu. Songs in a playlist are dragged into order, or on a phone
+  moved up and down from their menu.
+- A song that can't be loaded says so and the next one plays. After three in a row the player stops.
+- On Android, "Keep on this phone" is in every song's menu and on the page of an album, an artist and a playlist. A song
+  that is kept has a phone beside it, and the chip "On this phone" shows only those. Without a connection the others are
+  faint, and Play leaves them out.
 
 ### Files and photos
 
 - Folders are small cells, so files are never pushed off the page. Files are a list or a grid, and the choice stays.
+- On Android the field that finds words inside files is always at the top of the page, and a PDF is drawn page by page.
+  From its page a file opens in another app, is shared, or is saved to the phone.
 - Photos keep their shape in rows of equal height. The days of a month share rows when they are small. The years at the
   side jump, and on a phone they show while you scroll.
 - The viewer goes on with a swipe or an arrow, and favourites, turns, moves and deletes without leaving.
+- On Android, camera backup is one quiet line over the photos, only while it has something to say.
 
 ### Settings
 
 - A row is a name, one line that says what it does, and its control, all in sight. A choice takes effect at once.
 - Every row is in `features/settings/rows.ts` with the words people look for, which feeds the field on the page and
-  Ctrl+K.
+  Ctrl+K. On Android the rows are in `ui/SettingRows.kt`.
+- Android begins with what only this phone has: camera backup, notifications and the music kept here. A setting that is
+  only on the web is there too, and opens it.
 
 ## Notes that draw
 

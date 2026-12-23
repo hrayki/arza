@@ -30,10 +30,9 @@ How Arza is put together, and why. [Development](development.md) covers running 
       aside and uses the snapshot.
 - **The apps:**
   - **Web (`apps/web`, React):** Built into the server binary.
-  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with Home, schedule and reminders, notes,
-    photo gallery and automatic camera roll backup, files, Up Next and article reader, search that also adds
-    things, share-in capture, and offline music sync and playback. A note and an article are drawn by the web's own
-    editor and reader in [a page inside the app](#the-editor-page-on-android).
+  - **Android (`apps/android`, Kotlin/Compose):** Native companion client with the web's main pages, camera backup,
+    sharing into Arza, reminders, and music that plays without a connection. A note and an article are drawn by the
+    web's own editor and reader in [a page inside the app](#the-editor-page-on-android).
 - **The launcher image:** The container image ships a small launcher alongside runtime tools (`ffmpeg`, `poppler`,
   `libheif`). The server asks for an update by ending with exit code 42; what the two share is in `internal/updater`.
   - **An update** is downloaded from a published GitHub release, checked, and started on a copy of `arza.db` in a
@@ -242,6 +241,14 @@ and background workers call into it so validation, activity logging and undo beh
   allowed to see when Android limits it to some. It keeps a list of what the server has. The first time, and whenever
   Android lets it see more or fewer, it looks for the phone's photos in the library and the trash by name and size, or
   name and time taken, so none is sent twice. A new photo starts it, and it looks again every 6 hours.
+- **Music on the phone:** the app keeps the list of songs (`music/MusicStore.kt`) and the files of those you keep. The
+  player reads a kept file and asks the server for any other. "Play next" and shuffle change the order in the player's
+  own service (`music/QueuePlayer.kt`), so the notification, a car and the app all see the same one.
+- **Photos on the phone** are asked for a month at a time, as on the web (`ui/PhotoMonths.kt`). `/api/v1/photos/months`
+  says how long the page is, so a jump to another year asks only for the months it lands on. The viewer uses the same
+  months, so it goes through all photos.
+- **A file on the phone:** a PDF is fetched whole and drawn by Android's `PdfRenderer`. What was fetched to be shown,
+  opened or shared stays in the app's cache, at most 300 MB (`data/Fetched.kt`).
 - **The installed web app** keeps `"id": "/today"` in its manifest although it opens `/`: browsers know an installed app
   by its id, and `/today` was the first start page.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
@@ -305,5 +312,5 @@ refuses it, reading a typed task, the series shelf, what stays in the browser, w
 note's text never changes because it is drawn, and the MCP views inside a host. Android's cover the same saving, also in
 random sessions with failures and a killed app, words on their way between the editor's page and the app when the page
 dies or the note changes elsewhere, the place an article was read to, uploads that break off, which photos are still to
-back up, what is kept of the screens and erased, what a live update refreshes, where Back leads, and reading the
-server's answers.
+back up, what is kept of the screens and erased, what a live update refreshes, where Back leads, the order of songs with
+shuffle and "Play next", how photos are laid out, and reading the server's answers.
