@@ -5,6 +5,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import type { PhotoItem } from "@/api/schema"
 import { focusItself } from "@/components/ui/dialog"
 import { BackToOpener } from "@/components/ui/opener"
+import { onMessage } from "@/components/ui/sonner"
 import { contentUrl, downloadUrl, previewUrl, thumbUrl } from "@/features/files/api"
 import { dayInWords, timeOf } from "@/lib/dates"
 import { useLayer } from "@/lib/layers"
@@ -93,6 +94,7 @@ export function PhotoViewer({
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
         <Dialog.Content
+          onInteractOutside={onMessage}
           aria-describedby={undefined}
           onKeyDown={(e) => {
             if (e.ctrlKey || e.metaKey || e.altKey) return
