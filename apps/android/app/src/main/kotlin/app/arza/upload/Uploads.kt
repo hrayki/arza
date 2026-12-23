@@ -57,6 +57,7 @@ data class Upload(
     val title: String = "",
     val picture: Boolean = false,
     val aside: Boolean = false,
+    val toMusic: Boolean = false,
 ) {
     val arrived: Boolean
         get() = step == Step.Done || step == Step.Known
@@ -121,13 +122,13 @@ class Uploads(private val context: Context, private val api: Api, private val ac
         if (_now.value.items.any { it.step == Step.Waiting }) UploadWorker.start(context, after = running.isLocked)
     }
 
-    fun add(uris: List<Uri>, toPhotos: Boolean, folder: String? = null) {
+    fun add(uris: List<Uri>, toPhotos: Boolean = false, toMusic: Boolean = false, folder: String? = null) {
         if (uris.isEmpty()) return
         if (!_now.value.active) clear()
         _now.update { it.copy(reading = it.reading + 1) }
         scope.launch {
             try {
-                account.run { withContext(Dispatchers.IO) { uris.forEach { put(read(it, toPhotos, folder)) } } }
+                account.run { withContext(Dispatchers.IO) { uris.forEach { put(read(it, toPhotos, folder).copy(toMusic = toMusic)) } } }
             } finally {
                 _now.update { it.copy(reading = it.reading - 1) }
             }
@@ -225,14 +226,18 @@ class Uploads(private val context: Context, private val api: Api, private val ac
             item.copy(step = Step.Sending, why = "").also(::put)
         }
 
+    private suspend fun folderFor(item: Upload): String? =
+        when {
+            item.toPhotos -> api.listPhotos(limit = 1).rootId
+            item.toMusic -> api.getMusic().folderId
+            item.note != null -> folderOfNotes.withLock { api.folderOfNotes() }
+            else -> null
+        }
+
     private suspend fun send(item: Upload) {
         var now = item
         try {
-            if (now.toPhotos && now.file.folder == null) {
-                now = now.copy(file = now.file.copy(folder = api.listPhotos(limit = 1).rootId))
-            }
-            if (now.note != null && now.file.folder == null)
-                now = now.copy(file = now.file.copy(folder = folderOfNotes.withLock { api.folderOfNotes() }))
+            if (now.file.folder == null) now = now.copy(file = now.file.copy(folder = folderFor(now)))
             val made =
                 sender.send(
                     now.file,

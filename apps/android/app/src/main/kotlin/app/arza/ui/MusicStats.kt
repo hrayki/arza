@@ -29,7 +29,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.arza.arza
-import app.arza.data.MusicStatsSummary
 import app.arza.music.Track
 
 private enum class Period(val days: Int, val label: String, val says: String) {
@@ -47,9 +46,7 @@ fun MusicStats(now: SongsNow, onShow: (Screen) -> Unit) {
     var span by rememberSaveable { mutableStateOf(Period.Month) }
     val answer = rememberAnswer(app.questions.musicStats(span.days))
     val asked by answer.now.collectAsState()
-    var before by remember { mutableStateOf<Pair<Period, MusicStatsSummary>?>(null) }
-    asked.value?.let { before = span to it }
-    val (shown, stats) = before ?: (span to null)
+    val stats = asked.value
     val library by rememberAnswer(app.questions.music).now.collectAsState()
     val artists = remember(library.value) { library.value?.artists.orEmpty().associateBy { it.id } }
     val muted = LocalArzaColors.current.mutedText
@@ -58,12 +55,11 @@ fun MusicStats(now: SongsNow, onShow: (Screen) -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = pagePadding(6)) {
         top { OutOfDate(answer, asked) }
         item(key = "span") { FilterChips(Period.entries.map { Chip(it, it.label) }, span, { span = it }, Modifier.bleed(PageMargin)) }
-        if (stats == null || (asked.value == null && asked.problem != null))
-            return@LazyColumn item(key = "waiting") { NotYet(answer, asked) }
+        if (stats == null) return@LazyColumn item(key = "waiting") { NotYet(answer, asked) }
         if (stats.totalPlays == 0)
             return@LazyColumn item(key = "nothing") {
                 Teach(
-                    if (shown == Period.Always) "Nothing played yet" else "Nothing played in that time",
+                    if (span == Period.Always) "Nothing played yet" else "Nothing played in that time",
                     "A song counts once you've listened to it for 30 seconds, or to half of a shorter one.",
                 )
             }
@@ -74,7 +70,7 @@ fun MusicStats(now: SongsNow, onShow: (Screen) -> Unit) {
                     style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "lnum"),
                 )
                 Text(
-                    "${plural(stats.totalPlays, "play")} of ${plural(stats.uniqueTracks, "song")}, ${shown.says}",
+                    "${plural(stats.totalPlays, "play")} of ${plural(stats.uniqueTracks, "song")}, ${span.says}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = muted,
                 )

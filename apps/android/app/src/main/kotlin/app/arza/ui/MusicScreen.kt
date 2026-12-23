@@ -75,10 +75,7 @@ fun MusicScreen(shown: MusicShown, onTurn: (MusicShown) -> Unit, onShow: (Screen
     val songsNow by songsAnswer.now.collectAsState()
     val now = rememberSongsNow()
     var naming by rememberSaveable { mutableStateOf(false) }
-    val pick =
-        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-            app.uploads.add(it, toPhotos = false, folder = library.value?.folderId)
-        }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { app.uploads.add(it, toMusic = true) }
 
     fun upload() = pick.launch(arrayOf("audio/*"))
     val add = PageAct("music", "Upload music", Lucide.Upload, colors.verdigris, ::upload)
@@ -250,16 +247,17 @@ private fun Tiles(
 }
 
 private fun ArzaApp.playPlaylist(list: MusicPlaylist) {
-    val question = questions.songsOf(list.id)
+    val answer = answers.of(questions.songsOf(list.id))
     scope.launch {
-        val answer = answers.of(question)
         val kept = answer.now.first { !it.looking }.value
-        if (kept == null) answer.refresh().join()
+        val cut = !Connection.online.value || !Connection.reached.value
+        val asked = answer.refresh()
+        if (kept == null || !cut) asked.join()
         val now = answer.now.value
         val songs =
             now.value ?: return@launch notify("“${list.title}” can't be loaded: ${now.problem?.why}", "Try again") { playPlaylist(list) }
-        if (songs.isNotEmpty()) play(songs.map { music.store.track(it.id) ?: MusicStore.trackOf(it) })
-        if (kept != null) answer.refresh()
+        if (songs.isEmpty()) return@launch notify("“${list.title}” has no songs yet")
+        play(songs.map { music.store.track(it.id) ?: MusicStore.trackOf(it) })
     }
 }
 
