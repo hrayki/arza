@@ -149,6 +149,9 @@ function useReadingPlace({
   const { quote } = useSearch({ from: "/app/library/$id/read" })
   const waiting = useRef<number>(undefined)
   const moved = useRef(false)
+  const top = useRef(0)
+  const wrote = useRef<number>(undefined)
+  const { read_to = 0, status } = entity.properties
   const over = isOver(entity)
 
   const soon = useRef(() => {})
@@ -156,22 +159,35 @@ function useReadingPlace({
     window.clearTimeout(waiting.current)
     if (over || !moved.current || !scroller.current || !root.current) return
     const place = readTo(scroller.current, root.current)
-    const { read_to = 0, status } = entity.properties
-    if (place === read_to || (status !== "in_progress" && place < begun)) return
+    if (status !== "in_progress" && place < begun) return
+    moved.current = false
+    if (place === read_to) return
+    wrote.current = place
     save(edits, { properties: { read_to: place, ...(status !== "in_progress" && { status: "in_progress" as const }) } })
   })
+
+  const changedElsewhere = useEffectEvent(() => read_to !== wrote.current || status !== "in_progress")
+  useEffect(() => {
+    if (changedElsewhere()) moved.current = false
+  }, [read_to, status])
 
   const start = useEffectEvent(() => {
     if (!scroller.current || !root.current) return
     const mark = quote === undefined ? null : root.current.querySelector(`mark[data-hl="${quote}"]`)
     if (mark) return mark.scrollIntoView({ block: "center" })
-    const { read_to = 0 } = entity.properties
     if (!over && read_to > 0 && read_to < 100) goTo(scroller.current, root.current, read_to)
   })
 
   useLayoutEffect(() => {
-    if (ready) start()
-  }, [ready])
+    const article = root.current?.closest("article")
+    if (!ready || !article) return
+    start()
+    const settle = () => void (top.current = scroller.current?.scrollTop ?? 0)
+    settle()
+    const layout = new ResizeObserver(settle)
+    layout.observe(article)
+    return () => layout.disconnect()
+  }, [ready, root, scroller])
 
   useEffect(() => {
     const leave = () => keep()
@@ -189,7 +205,8 @@ function useReadingPlace({
 
   return () => {
     if (!scroller.current || !root.current) return
-    if (scroller.current.scrollTop > 0) moved.current = true
+    if (scroller.current.scrollTop !== top.current && !over) moved.current = true
+    top.current = scroller.current.scrollTop
     onMove(readTo(scroller.current, root.current))
     soon.current()
   }
