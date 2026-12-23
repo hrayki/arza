@@ -3,6 +3,7 @@ package app.arza.upload
 import app.arza.data.ApiException
 import app.arza.data.FileEntity
 import app.arza.data.Uploaded
+import app.arza.data.maySucceedLater
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream

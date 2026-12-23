@@ -203,8 +203,7 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
                     if (kept != null) all.disk.put(question.name, kept)
                 }
                 .onFailure { why ->
-                    val gone = why is ApiException && why.code == 404
-                    _now.update { it.copy(asking = false, problem = Problem(why.userMessage(), gone)) }
+                    _now.update { it.copy(asking = false, problem = Problem(why.userMessage(), why.isGone)) }
                     stale = true
                     return
                 }

@@ -83,11 +83,3 @@ class Sender(private val server: UploadServer, private val open: (file: Sending,
         val forgotten = setOf(404, 410, 422)
     }
 }
-
-val Throwable.maySucceedLater: Boolean
-    get() =
-        when (this) {
-            is Unreadable -> false
-            is ApiException -> isPassing || code == 401
-            else -> this is IOException
-        }

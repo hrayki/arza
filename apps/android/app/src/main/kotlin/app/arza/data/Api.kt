@@ -1,6 +1,7 @@
 package app.arza.data
 
-import androidx.compose.runtime.getValue
+import android.system.ErrnoException
+import android.system.Os
 import app.arza.BuildConfig
 import java.io.File
 import java.io.IOException
@@ -35,6 +36,20 @@ private suspend fun <T> Call.answer(read: (Response) -> T): T = suspendCancellab
 private const val LIST = 500
 
 fun AnyTitleMetadata.coverAddress(large: Boolean = false): String? = poster?.let { Paths.getCover(if (large) it.l else it.s) } ?: posterUrl
+
+const val PART = ".part"
+
+private const val OWN = 448
+
+private fun makeFolder(dir: File) {
+    if (dir.isDirectory) return
+    dir.parentFile?.let(::makeFolder)
+    try {
+        Os.mkdir(dir.path, OWN)
+    } catch (e: ErrnoException) {
+        if (!dir.isDirectory) throw IOException("${dir.name} can't be made", e)
+    }
+}
 
 class Api(private val session: SessionStore) : Endpoints() {
     @Volatile var onUnauthorized: () -> Unit = {}
@@ -160,8 +175,8 @@ class Api(private val session: SessionStore) : Endpoints() {
     }
 
     suspend fun downloadTo(url: String, target: File) {
-        val part = File(target.parentFile, target.name + ".part")
-        withContext(Dispatchers.IO) { target.parentFile?.mkdirs() }
+        val part = File(target.parentFile, target.name + PART)
+        withContext(Dispatchers.IO) { target.parentFile?.let(::makeFolder) }
         httpClient.newCall(Request.Builder().url(url).get().build()).answer { res ->
             if (!res.isSuccessful) throw ApiException(res.code, "")
             res.body.byteStream().use { input -> part.outputStream().use { output -> input.copyTo(output) } }
