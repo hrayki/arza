@@ -54,7 +54,7 @@ function useKeepAsNote() {
 function useTheirs(edits: Edits) {
   return () => {
     const dropped = edits.useTheirs()
-    toast("Your last words were dropped", { action: { label: "Undo", onClick: () => edits.putBack(dropped) } })
+    toast("Your last words were dropped", { action: { label: "Undo", onClick: () => edits.rewrite(dropped) } })
   }
 }
 

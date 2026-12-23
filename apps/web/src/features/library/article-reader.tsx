@@ -410,7 +410,7 @@ function Copy({
 
   const highlight = () => {
     if (!pick) return
-    save(edits, { body: withQuote(body, pick.text) })
+    save(edits, { body: withQuote(edits.text("body"), pick.text) })
     toast.success("Highlighted")
     window.getSelection()?.removeAllRanges()
     setPick(null)
@@ -435,7 +435,7 @@ function Copy({
       {picked && quotes[picked.q] && (
         <button
           onClick={() => {
-            save(edits, { body: withoutQuote(body, quotes[picked.q]) })
+            save(edits, { body: withoutQuote(edits.text("body"), quotes[picked.q]) })
             setPicked(null)
           }}
           style={{ left: picked.x, top: picked.y }}

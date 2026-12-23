@@ -296,15 +296,16 @@ export class Edits {
     return dropped
   }
 
-  putBack(change: Change) {
-    this.edit(change)
-    this.replaced++
+  rewrite(change: Change, how?: { hold?: boolean }) {
+    this.asShown(() => this.edit(change, how))
     this.tell()
   }
 
   takeBack(key: "title" | "body") {
-    this.pending = without(this.pending, (k) => k === key)
-    this.typed = without(this.typed, (k) => k === key)
+    this.asShown(() => {
+      this.pending = without(this.pending, (k) => k === key)
+      this.typed = without(this.typed, (k) => k === key)
+    })
     this.keep()
     if (!this.unsaved && !this.running && this.state.is !== "saved") return this.settle()
     this.tell()
@@ -313,11 +314,13 @@ export class Edits {
   drop() {
     this.stopTimer()
     this.drops++
-    this.pending = {}
-    this.sending = {}
+    this.asShown(() => {
+      this.pending = {}
+      this.sending = {}
+      this.typed = {}
+    })
     this.sent = {}
     this.base = {}
-    this.typed = {}
     this.keep()
     this.set({ is: "saved" })
   }

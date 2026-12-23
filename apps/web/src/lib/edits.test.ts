@@ -311,6 +311,21 @@ describe("a change made somewhere else", () => {
     expect(edits.replaced).toBeGreaterThan(shown)
   })
 
+  test("or put in here by something other than the editor tells the editor, and typing doesn't", async () => {
+    const edits = opened()
+    const shown = edits.replaced
+    type(edits, "milk, eggs")
+    expect(edits.replaced).toBe(shown)
+    edits.rewrite({ body: "milk, eggs\n\n> said by somebody" })
+    expect(edits.replaced).toBeGreaterThan(shown)
+    server.broken = "gone"
+    await pass(600)
+    const kept = edits.replaced
+    edits.drop()
+    expect(edits.text("body")).toBe("milk")
+    expect(edits.replaced).toBeGreaterThan(kept)
+  })
+
   test("is asked about, with every word of mine kept, even those typed since", async () => {
     const edits = opened()
     server.change({ body: "theirs" })

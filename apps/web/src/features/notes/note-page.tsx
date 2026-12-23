@@ -71,7 +71,7 @@ function NoteEditor({ note }: { note: NoteEntity }) {
   useEffect(() => {
     const typed = takeTyped(note.id)
     if (typed?.title || typed?.body)
-      edits.putBack({
+      edits.rewrite({
         ...(typed.title && { title: edits.text("title") + typed.title }),
         ...(typed.body && { body: edits.text("body") + typed.body }),
       })

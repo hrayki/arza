@@ -143,7 +143,7 @@ export function useUnsaved(): Edits[] {
 }
 
 export function save(edits: Edits, change: Change) {
-  edits.edit(change, { hold: true })
+  edits.rewrite(change, { hold: true })
   void edits.flush()
 }
 
