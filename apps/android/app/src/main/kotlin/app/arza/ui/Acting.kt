@@ -194,6 +194,33 @@ fun ArzaApp.watched(up: UpNextItem, episode: EpisodeEntity) {
     )
 }
 
+private fun ArzaApp.marking(episode: EpisodeEntity, done: Boolean): Act {
+    val did = if (episode.properties.season == null) "listened" else "watched"
+    return Act(
+        failed = if (done) "${named(episode.title)} isn't marked $did" else "${named(episode.title)} is still marked $did",
+        guess = listOf(episode.copy(properties = episode.properties.copy(done = done))),
+    ) {
+        listOf(api.setEpisodeDone(episode.id, SetEpisodeDoneRequest(done)))
+    }
+}
+
+fun ArzaApp.markEpisode(episode: EpisodeEntity, done: Boolean) = acts.run(marking(episode, done))
+
+private fun ArzaApp.markingAll(title: TitleEntity, episodes: List<EpisodeEntity>, done: Boolean): Act =
+    Act(
+        failed = if (done) "Not every episode is marked watched" else "Some episodes are still marked watched",
+        guess = episodes.map { it.copy(properties = it.properties.copy(done = done)) },
+        said = if (done) { _ -> "Marked ${plural(episodes.size, "episode")} watched" } else null,
+        undo =
+            if (done) {
+                { markingAll(title, episodes, false) }
+            } else null,
+    ) {
+        episodes.map { api.setEpisodeDone(it.id, SetEpisodeDoneRequest(done)) } + if (done) emptyList() else listOf(putBack(title)())
+    }
+
+fun ArzaApp.watchedAll(title: TitleEntity, episodes: List<EpisodeEntity>) = acts.run(markingAll(title, episodes, true))
+
 private fun standing(status: TitleStatus?, finishedOn: String?) = titleChange {
     this.status = status
     this.finishedOn = finishedOn

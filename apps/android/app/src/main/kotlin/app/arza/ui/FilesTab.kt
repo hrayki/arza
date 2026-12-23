@@ -349,6 +349,6 @@ fun FileDetailSheet(
                 Icon(Lucide.Trash2, contentDescription = "Delete", tint = colors.rubric, modifier = Modifier.size(18.dp))
             }
         }
-        EntityLinksCard(links = links.value, onOpenEntity = onOpenEntity)
+        Unit
     }
 }

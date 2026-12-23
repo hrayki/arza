@@ -33,6 +33,8 @@ sealed interface Screen {
 
     @Serializable data class Title(val id: String) : Screen
 
+    @Serializable data class Series(val id: String) : Screen
+
     @Serializable data class Read(val id: String, val quote: Int? = null) : Screen
 }
 

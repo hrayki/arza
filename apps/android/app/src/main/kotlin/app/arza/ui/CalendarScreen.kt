@@ -195,7 +195,7 @@ private fun LeavesHead(label: String, pager: PagerState, onToday: (() -> Unit)?)
     val scope = rememberCoroutineScope()
     Column(Modifier.widthIn(max = PageWidth).fillMaxWidth()) {
         Stepper(label, onStep = { scope.launch { pager.animateScrollToPage(pager.targetPage + it.toInt()) } }) {
-            if (onToday != null) SmallButton("Today", Modifier.padding(start = 8.dp), onToday)
+            if (onToday != null) SmallButton("Today", Modifier.padding(start = 8.dp), onClick = onToday)
         }
     }
 }

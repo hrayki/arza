@@ -114,6 +114,8 @@ private fun Modifier.aboveNavigationBar(): Modifier {
     }
 }
 
+@Composable private fun navigationBarHeight() = with(LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShared: () -> Unit) {
@@ -191,7 +193,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.Podcast -> show(Screen.Title(id))
             EntityType.Article -> show(Screen.Read(id))
             EntityType.Episode -> show(Screen.Title(parent ?: id))
-            EntityType.Series -> sheet = Sheet.Series(id)
+            EntityType.Series -> show(Screen.Series(id))
             EntityType.File -> sheet = Sheet.File(id)
             EntityType.Task -> sheet = Sheet.Task(id)
             EntityType.Event -> sheet = Sheet.Event(EventTarget(id = id))
@@ -342,13 +344,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onRead = { id, quote -> show(Screen.Read(id, quote)) },
                     onSheet = { sheet = it },
                 )
-            is Screen.Media ->
-                LibraryTab(
-                    screen.kind,
-                    onKind = ::turnToKind,
-                    onOpenTitle = { show(Screen.Title(it)) },
-                    onSheet = { sheet = it },
-                )
+            is Screen.Media -> MediaScreen(screen.kind, onKind = ::turnToKind, onOpen = ::open, onSheet = { sheet = it })
             is Screen.Music -> MusicTab(screen.at, onGo = { turn(stack.turnedTo(Screen.Music(it))) })
             is Screen.Files ->
                 FilesTab(
@@ -400,12 +396,23 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onGo = ::go,
                 )
             is Screen.Title ->
-                TitleDetailScreen(
+                TitleScreen(
                     screen.id,
                     today,
                     onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onOpen = ::open,
                     onOpenId = ::openId,
-                    onOpenEntity = ::open,
+                    onGo = ::go,
+                )
+            is Screen.Series ->
+                SeriesScreen(
+                    screen.id,
+                    onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onOpen = ::open,
+                    onOpenId = ::openId,
+                    onGo = ::go,
                 )
         }
     }
@@ -426,8 +433,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 transitionSpec = { motion.transform() },
             ) { now ->
                 val page = now.screen.page
-                val toTheEdge = now.screen is Screen.Note || now.screen is Screen.Read
-                val typing = toTheEdge && WindowInsets.isImeVisible
+                val toTheEdge = page == null && now.screen !is Screen.Search
+                val typing = now.screen.written != null && WindowInsets.isImeVisible
                 val leaves = motion == Motion.Back && transition.targetState == EnterExitState.PostExit
                 val lifted = if (leaves) Modifier.shadow(12.dp, RoundedCornerShape(24.dp)) else Modifier
                 Row(Modifier.fillMaxSize().then(lifted).background(MaterialTheme.colorScheme.background)) {
@@ -475,7 +482,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     ) { pad ->
                         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad)) {
                             states.SaveableStateProvider(now.key) {
-                                CompositionLocalProvider(LocalPageKey provides now.key) { Shown(now.screen) }
+                                val below = if (toTheEdge && pad.calculateBottomPadding() == 0.dp) navigationBarHeight() else 0.dp
+                                CompositionLocalProvider(LocalPageKey provides now.key, LocalBelow provides below) { Shown(now.screen) }
                             }
                         }
                     }

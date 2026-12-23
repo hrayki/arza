@@ -50,8 +50,8 @@ class LibraryShelfTest {
         val shelf = buildShelf(all, series, null, ShelfSort.Added)
         assertEquals(listOf("Saga", "Solo", "Alone", "Only one"), shelf.map { it.name() })
         val card = (shelf.first() as ShelfEntry.Series).series
-        assertEquals("5 books · 2 read", countLine(card, filtered = false))
-        assertEquals(TitleStatus.InProgress to "Reading: Three", nextLine(card))
+        assertEquals(2 to 5, card.done to card.members.size)
+        assertEquals("Reading: Three", standing(card))
     }
 
     @Test
@@ -59,7 +59,7 @@ class LibraryShelfTest {
         val shelf = buildShelf(all, series, TitleStatus.Done, ShelfSort.Added)
         assertEquals(listOf("Alone", "Saga"), shelf.map { it.name() })
         val card = (shelf.last() as ShelfEntry.Series).series
-        assertEquals("2 of 5 books", countLine(card, filtered = true))
+        assertEquals(listOf("One", "Two"), card.matching.map { it.item.entity.title })
     }
 
     @Test
@@ -72,7 +72,19 @@ class LibraryShelfTest {
     fun whenNothingIsUnderwayTheCardShowsWhatIsNext() {
         val idle = saga.map { if (it.status == TitleStatus.InProgress) book(it.id, it.entity.title, TitleStatus.Want, 12) else it }
         val card = (buildShelf(idle, listOf(view("sg", "Saga", idle)), null, ShelfSort.Added).single() as ShelfEntry.Series).series
-        assertEquals(TitleStatus.Want to "Next: Three", nextLine(card))
+        assertEquals("Next: Three", standing(card))
+    }
+
+    @Test
+    fun whatIsDoneIsByTheYearItWasFinishedLastFirst() {
+        fun done(id: String, day: String?) =
+            ShelfItem(BookEntity(id = id, title = id, properties = BookProperties(status = TitleStatus.Done, finishedOn = day)))
+        val years =
+            byYearFinished(listOf(done("a", "2025-02-01"), done("b", null), done("c", "2026-01-03"), done("d", "2025-11-30")) + loose[1])
+        assertEquals(
+            listOf("2026" to "c", "2025" to "da", "" to "b"),
+            years.map { (year, items) -> year to items.joinToString("") { it.id } },
+        )
     }
 
     private fun ShelfEntry.name() =

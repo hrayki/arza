@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,8 +63,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.arza.R
 import kotlinx.coroutines.delay
 
@@ -93,6 +95,8 @@ enum class Motion {
                 )
         }
 }
+
+val LocalNoticeUp = compositionLocalOf { false }
 
 @Composable
 fun Notices(state: SnackbarHostState, modifier: Modifier = Modifier) =
@@ -128,11 +132,12 @@ fun MainBar(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Image(painterResource(R.drawable.seal), null, Modifier.size(26.dp))
+                    val style = MaterialTheme.typography.titleLarge
                     Text(
                         title,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = style,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize, stepSize = 1.sp),
                         modifier = Modifier.weight(1f, fill = false).semantics { heading() },
                     )
                     Icon(Lucide.ChevronDown, null, tint = colors.mutedText, modifier = Modifier.padding(top = 3.dp).size(18.dp))

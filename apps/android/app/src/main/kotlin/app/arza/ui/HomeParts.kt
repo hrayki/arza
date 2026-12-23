@@ -30,10 +30,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +49,7 @@ import app.arza.data.PodcastEntity
 import app.arza.data.ShowEntity
 import app.arza.data.TitleStatus
 import app.arza.data.UpNextItem
+import app.arza.data.with
 
 @Composable
 fun <T> steady(list: List<T>, idOf: (T) -> String): List<T> {
@@ -118,13 +121,11 @@ fun MarkButton(label: String, done: Boolean, modifier: Modifier = Modifier, onCl
 }
 
 @Composable
-fun BookPage(book: BookEntity) {
-    val app = LocalContext.current.arza
-    val colors = LocalArzaColors.current
+fun PageNumber(page: Int, label: String, style: TextStyle, modifier: Modifier = Modifier, onPage: (Int) -> Unit) {
     val focus = LocalFocusManager.current
-    val page = book.properties.currentPage ?: 0
-    val pages = book.metadata.pages
-    var typed by remember(book.id) { mutableStateOf<TextFieldValue?>(null) }
+    val ink = MaterialTheme.colorScheme.onBackground
+    var typed by remember(label) { mutableStateOf<TextFieldValue?>(null) }
+    var changed by remember(label) { mutableStateOf(false) }
     val shown = typed ?: TextFieldValue(if (page > 0) page.toString() else "")
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(focused) {
@@ -135,29 +136,48 @@ fun BookPage(book: BookEntity) {
 
     fun commit() {
         val to = typed?.text?.toIntOrNull() ?: 0
-        if (typed != null && to != page) app.turnTo(book, to)
+        if (changed && to != page) onPage(to)
         typed = null
+        changed = false
     }
 
+    val digits = maxOf(2, shown.text.length)
+    val width = with(LocalDensity.current) { (style.fontSize * 0.56f * digits).toDp() } + 16.dp
+    BasicTextField(
+        value = shown,
+        onValueChange = {
+            val next = it.copy(text = it.text.filter(Char::isDigit).take(5))
+            if (next.text != shown.text) changed = true
+            typed = next
+        },
+        textStyle = style.copy(color = ink, textAlign = TextAlign.Center, fontFeatureSettings = "lnum, tnum"),
+        singleLine = true,
+        cursorBrush = SolidColor(ink),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+        modifier =
+            modifier.width(width).clip(RowShape).background(LocalArzaColors.current.muted).padding(vertical = 4.dp).onFocusChanged {
+                focused = it.isFocused
+                if (!it.isFocused) commit()
+            },
+        decorationBox = { inner ->
+            Box(Modifier.fieldLabel(label), propagateMinConstraints = true) {
+                if (shown.text.isEmpty()) Text("0", style = style.copy(textAlign = TextAlign.Center), color = LocalArzaColors.current.faint)
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+fun BookPage(book: BookEntity) {
+    val app = LocalContext.current.arza
+    val muted = LocalArzaColors.current.mutedText
+    val small = MaterialTheme.typography.bodySmall
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Page", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
-        BasicTextField(
-            value = shown,
-            onValueChange = { typed = it.copy(text = it.text.filter(Char::isDigit).take(5)) },
-            textStyle =
-                MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center),
-            singleLine = true,
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.onBackground),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-            modifier =
-                Modifier.width(grown(46.dp)).clip(RowShape).background(colors.muted).padding(vertical = 4.dp).onFocusChanged {
-                    focused = it.isFocused
-                    if (!it.isFocused) commit()
-                },
-            decorationBox = { inner -> Box(Modifier.fieldLabel("Page of ${book.title}"), propagateMinConstraints = true) { inner() } },
-        )
-        if (pages != null) Text("of $pages", style = MaterialTheme.typography.bodySmall, color = colors.mutedText)
+        Text("Page", style = small, color = muted)
+        PageNumber(book.properties.currentPage ?: 0, "Page of ${book.title}", MaterialTheme.typography.bodyMedium) { app.turnTo(book, it) }
+        book.metadata.pages?.let { Text("of $it", style = small, color = muted) }
     }
 }
 

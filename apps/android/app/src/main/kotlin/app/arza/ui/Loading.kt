@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -18,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -41,6 +43,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 
 private const val NEAR_THE_END = 20
 private const val MINUTE = 60_000L
@@ -68,17 +71,24 @@ fun NotYet(answer: Answer<*>, now: Answered<*>, modifier: Modifier = Modifier, g
 }
 
 @Composable
-fun OutOfDate(answer: Answer<*>, now: Answered<*>, modifier: Modifier = Modifier) {
+fun OutOfDate(answer: Answer<*>, now: Answered<*>, modifier: Modifier = Modifier) = OutOfDate(now, modifier) { answer.refresh() }
+
+@Composable
+fun OutOfDate(now: Answered<*>, modifier: Modifier = Modifier, onRetry: () -> Unit) {
     val problem = now.problem ?: return
-    if (now.value == null) return
+    if (now.value != null) Notice(outOfDate(problem, now.at), onRetry, modifier)
+}
+
+@Composable
+fun Notice(text: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            outOfDate(problem, now.at),
+            text,
             style = MaterialTheme.typography.bodySmall,
             color = LocalArzaColors.current.mutedText,
             modifier = Modifier.weight(1f).padding(vertical = 8.dp),
         )
-        QuietButton(onClick = { answer.refresh() }) { Text("Try again") }
+        QuietButton(onRetry, Modifier.offset(x = 12.dp)) { Text("Try again") }
     }
 }
 
@@ -97,14 +107,24 @@ fun outOfDate(problem: Problem, at: Long): String =
     "${problem.why}. This is how things were ${momentInWords(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDateTime())}."
 
 @Composable
-fun <T : Any> LoadMore(list: LazyListState, pages: Pages<T>, answer: Answer<Paged<T>>) {
-    LaunchedEffect(list, answer) {
-        snapshotFlow { list.layoutInfo.let { it.totalItemsCount - (it.visibleItemsInfo.lastOrNull()?.index ?: 0) } }
-            .collect { left ->
-                val more = answer.now.value.let { it.value?.more == true && it.problem == null }
-                if (left <= NEAR_THE_END && more) pages.next(answer)
-            }
+fun <T : Any> LoadMore(list: LazyListState, pages: Pages<T>, answer: Answer<Paged<T>>) =
+    LoadMore(pages, answer) { list.layoutInfo.let { it.totalItemsCount - (it.visibleItemsInfo.lastOrNull()?.index ?: 0) } }
+
+@Composable
+fun <T : Any> LoadMore(pages: Pages<T>, answer: Answer<Paged<T>>, left: () -> Int) {
+    val now by answer.now.collectAsState()
+    val failed = now.problem != null
+    LaunchedEffect(pages, answer, failed) {
+        if (failed) return@LaunchedEffect
+        snapshotFlow(left).collect { if (it <= NEAR_THE_END && answer.now.value.value?.more == true) pages.next(answer) }
     }
+}
+
+@Composable
+fun <T : Any> NoMore(pages: Pages<T>, answer: Answer<Paged<T>>, now: Answered<Paged<T>>) {
+    val scope = rememberCoroutineScope()
+    val problem = now.problem ?: return
+    if (now.value?.more == true) Notice("The rest can't be loaded: ${problem.why}.", { scope.launch { pages.next(answer) } })
 }
 
 @Composable

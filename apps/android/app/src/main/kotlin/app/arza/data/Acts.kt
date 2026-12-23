@@ -86,6 +86,12 @@ fun List<TaskEntity>.after(acts: List<Act>): List<TaskEntity> {
     return map { guessed[it.id] ?: it } + made
 }
 
+@JvmName("episodesAfter")
+fun List<EpisodeEntity>.after(acts: List<Act>): List<EpisodeEntity> {
+    val guessed = guessed(acts).filterIsInstance<EpisodeEntity>().associateBy { it.id }
+    return if (guessed.isEmpty()) this else map { guessed[it.id] ?: it }
+}
+
 class Acts(
     private val scope: CoroutineScope,
     private val account: Account,

@@ -28,7 +28,9 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -48,6 +50,8 @@ fun Field(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onClear: (() -> Unit)? = null,
+    hidden: Boolean = false,
+    end: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalArzaColors.current
     val ink = MaterialTheme.colorScheme.onBackground
@@ -63,6 +67,7 @@ fun Field(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         interactionSource = touches,
+        visualTransformation = if (hidden) PasswordVisualTransformation() else VisualTransformation.None,
         modifier = modifier,
         decorationBox = { inner ->
             Row(
@@ -85,6 +90,7 @@ fun Field(
                     inner()
                 }
                 if (onClear != null && value.text.isNotEmpty()) BarIcon(Lucide.X, "Clear", onClick = onClear)
+                end?.invoke()
             }
         },
     )
@@ -104,6 +110,8 @@ fun Field(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     onClear: (() -> Unit)? = null,
+    hidden: Boolean = false,
+    end: (@Composable () -> Unit)? = null,
 ) {
     var kept by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     val shown = if (kept.text == value) kept else TextFieldValue(value, TextRange(value.length))
@@ -123,6 +131,8 @@ fun Field(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         onClear = onClear,
+        hidden = hidden,
+        end = end,
     )
 }
 

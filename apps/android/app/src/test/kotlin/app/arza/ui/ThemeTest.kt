@@ -53,4 +53,11 @@ class ThemeTest {
             assertEquals(here.keys.associateWith(web::get), here.mapValues { (_, color) -> hex(color) })
         }
     }
+
+    @Test
+    fun aTitleWithoutAPictureGetsTheSameCoverInBothApps() {
+        val web = File("../../web/src/features/library/bits.tsx").readText().substringAfter("const pigments = [").substringBefore("]")
+        assertEquals(Regex("#[0-9a-f]{6}").findAll(web).map { it.value }.toList(), pigments.map(::hex))
+        assertEquals(65u * 31u + 98u, hashOf("Ab"))
+    }
 }

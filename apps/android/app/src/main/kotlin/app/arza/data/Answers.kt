@@ -48,6 +48,7 @@ class Question<T : Any>(
     val about: About,
     val keep: Keep<T>? = null,
     val holding: Holding<T>? = null,
+    val freshFor: Long = FRESH,
     val ask: suspend (shown: T?) -> T,
 )
 
@@ -62,7 +63,10 @@ data class Answered<T : Any>(
     val asking: Boolean = false,
     val looking: Boolean = false,
     val problem: Problem? = null,
-)
+) {
+    val sure: Boolean
+        get() = value != null && !old && !asking && problem == null
+}
 
 class Answer<T : Any> internal constructor(private val question: Question<T>, private val all: Answers) {
     private val _now = MutableStateFlow(Answered<T>(looking = question.keep != null))
@@ -71,6 +75,7 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
     private val turn = Mutex()
     private var stale = true
     private var edits = 0
+    private var changing = 0
     @Volatile private var forgotten = false
 
     internal var watching = 0
@@ -101,7 +106,7 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
 
     fun watch() {
         watching++
-        if (all.clock() - _now.value.at > FRESH || _now.value.old) stale = true
+        if (all.clock() - _now.value.at > question.freshFor || _now.value.old) stale = true
         if (stale) refresh()
     }
 
@@ -141,9 +146,18 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
         keep()
     }
 
+    suspend fun <R> changing(change: suspend () -> R): R {
+        changing++
+        try {
+            return change()
+        } finally {
+            changing--
+        }
+    }
+
     internal fun saved(value: T) {
         edits++
-        _now.update { it.copy(value = value, at = all.clock(), looking = false) }
+        _now.update { it.copy(value = value, at = all.clock(), looking = false, problem = null) }
         keep()
     }
 
@@ -163,20 +177,26 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
     }
 
     private suspend fun ask() {
-        while (stale && !forgotten) {
+        while (stale && changing == 0 && !forgotten) {
             stale = false
             _now.update { it.copy(asking = true) }
             all.look()
             val edited = edits
             val shown = _now.value.value
             val answer = attempt {
-                all.account.run { withContext(Dispatchers.Default) { question.ask(shown).let { it to keptAs(it, all.clock()) } } }
+                all.account.run {
+                    withContext(Dispatchers.Default) {
+                        val fresh = question.ask(shown).let { if (it == shown) shown else it }
+                        fresh to keptAs(fresh, all.clock())
+                    }
+                }
             }
             if (forgotten) return
             answer
                 .onSuccess { (value, kept) ->
-                    if (edited != edits) {
+                    if (edited != edits || changing > 0) {
                         stale = true
+                        _now.update { it.copy(asking = false) }
                         return@onSuccess
                     }
                     _now.update { Answered(value, at = all.clock(), asking = stale) }
@@ -198,7 +218,10 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
             val edited = edits
             attempt { all.account.run { withContext(Dispatchers.Default) { add(shown) } } }
                 .onSuccess { if (edited == edits && !forgotten) _now.update { now -> now.copy(value = it, problem = null) } }
-                .onFailure { why -> _now.update { it.copy(problem = Problem(why.userMessage())) } }
+                .onFailure { why ->
+                    stale = true
+                    _now.update { it.copy(problem = Problem(why.userMessage())) }
+                }
         } finally {
             turn.unlock()
         }
@@ -226,6 +249,8 @@ class Answers(
         if (all.size > MOST) all.entries.firstOrNull { it.value.watching == 0 && it.value !== answer }?.let { all.remove(it.key) }
         return answer
     }
+
+    @Suppress("UNCHECKED_CAST") fun <T : Any> known(question: Question<T>): T? = (all[question.name] as Answer<T>?)?.now?.value?.value
 
     fun <T : Any> edit(question: Question<T>, change: (T) -> T) {
         if (question.name in all) of(question).edit(change)

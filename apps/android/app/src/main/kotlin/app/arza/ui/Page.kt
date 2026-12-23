@@ -34,7 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,7 +63,10 @@ import androidx.compose.ui.unit.offset
 val PageWidth = 640.dp
 val PageMargin = 16.dp
 
-fun pagePadding(top: Int = 8) = PaddingValues(start = PageMargin, end = PageMargin, top = top.dp, bottom = 32.dp)
+val LocalBelow = staticCompositionLocalOf { 0.dp }
+
+@Composable
+fun pagePadding(top: Int = 8) = PaddingValues(start = PageMargin, end = PageMargin, top = top.dp, bottom = 32.dp + LocalBelow.current)
 
 private fun Modifier.fadingWhereMoreFollows(scroll: ScrollState) = graphicsLayer {
     compositingStrategy = CompositingStrategy.Offscreen

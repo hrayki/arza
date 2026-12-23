@@ -9,6 +9,8 @@ const variants = {
   HeartFilled: "Heart, fill = true",
   PlayFilled: "Play, fill = true",
   PauseFilled: "Pause, fill = true",
+  SkipBackFilled: "SkipBack, fill = true",
+  SkipForwardFilled: "SkipForward, fill = true",
 }
 
 const drawnIn = globSync("**/*.kt", { cwd: fileURLToPath(inRepo("apps/android/app/src/main/kotlin")) })

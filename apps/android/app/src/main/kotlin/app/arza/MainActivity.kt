@@ -4,14 +4,17 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import app.arza.data.Connection
 import app.arza.data.SharedContent
 import app.arza.data.sharedIn
 import app.arza.ui.AppShell
 import app.arza.ui.ArzaTheme
 import app.arza.ui.Asked
+import app.arza.ui.LocalReached
 import app.arza.ui.Place
 import app.arza.ui.SignInScreen
 
@@ -28,9 +31,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             ArzaTheme {
                 val state by arza.session.state.collectAsState()
-                if (state.signedIn)
-                    AppShell(asked.value, shared.value, onAsked = { asked.value = null }, onShared = { shared.value = null })
-                else SignInScreen()
+                val reached by Connection.reached.collectAsState()
+                CompositionLocalProvider(LocalReached provides reached) {
+                    if (state.signedIn)
+                        AppShell(asked.value, shared.value, onAsked = { asked.value = null }, onShared = { shared.value = null })
+                    else SignInScreen()
+                }
             }
         }
     }

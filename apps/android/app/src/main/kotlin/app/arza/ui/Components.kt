@@ -22,7 +22,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -47,9 +46,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import app.arza.ArzaApp
-import app.arza.data.Entity
-import app.arza.data.EntityLinks
-import app.arza.data.TitleStatus
 import app.arza.data.Unreadable
 import coil3.compose.AsyncImage
 import java.io.File
@@ -168,36 +164,6 @@ fun ArtworkBox(
     }
 }
 
-@Composable
-fun EntityLinksCard(links: EntityLinks?, onOpenEntity: (Entity) -> Unit, modifier: Modifier = Modifier) {
-    if (links == null || (links.relations.isEmpty() && links.backlinks.isEmpty())) return
-    Column(modifier) {
-        if (links.relations.isNotEmpty()) SectionTitle("Linked")
-        links.relations.forEach { LinkedRow(it.item, it.label ?: typeName(it.item.type)) { onOpenEntity(it.item) } }
-        if (links.backlinks.isNotEmpty()) SectionTitle("Mentioned in")
-        links.backlinks.forEach { LinkedRow(it, typeName(it.type)) { onOpenEntity(it) } }
-    }
-}
-
-@Composable
-fun LinkedRow(item: Entity, about: String, modifier: Modifier = Modifier, onOpen: () -> Unit) {
-    Row(
-        modifier.fillMaxWidth().clip(RowShape).clickable(onClick = onOpen).heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(typeIcon(item.type), null, tint = typeColor(item.type), modifier = Modifier.size(18.dp))
-        Text(
-            item.title.ifBlank { "Untitled" },
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(about, style = MaterialTheme.typography.bodySmall, color = LocalArzaColors.current.mutedText)
-    }
-}
-
 fun formatDuration(seconds: Double): String {
     val total = seconds.toLong().coerceAtLeast(0L)
     val mins = total / 60
@@ -219,18 +185,6 @@ fun fileType(name: String, mime: String): String {
     val ending = name.substringAfterLast('.', "")
     return ending.takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) }?.uppercase()
         ?: mime.substringBefore('/').replaceFirstChar(Char::uppercase)
-}
-
-@Composable
-fun mediaStatusColor(status: TitleStatus?): Color {
-    val c = LocalArzaColors.current
-    return when (status) {
-        TitleStatus.Want -> c.azurite
-        TitleStatus.InProgress -> c.ochre
-        TitleStatus.Done -> c.earth
-        TitleStatus.Dropped -> c.faint
-        null -> c.border
-    }
 }
 
 suspend fun downloadAndShareFile(

@@ -1,5 +1,6 @@
 package app.arza.data
 
+import androidx.compose.runtime.getValue
 import app.arza.BuildConfig
 import java.io.File
 import java.io.IOException
@@ -77,6 +78,17 @@ class Api(private val session: SessionStore) : Endpoints() {
     fun thumbUrl(fileId: String, version: String? = null): String = url(Paths.getFileThumb(fileId, version))
 
     fun coverUrl(title: AnyTitleMetadata, large: Boolean = false): String? = title.coverAddress(large)?.let(::url)
+
+    private fun coverUrl(poster: Cover?, address: String?, picture: FilePicture?): String? =
+        (poster?.let { Paths.getCover(it.s) } ?: address ?: picture?.let { Paths.getFileThumb(it.fileId, it.version.toString()) })?.let(
+            ::url
+        )
+
+    fun coverUrl(album: MusicAlbum): String? = coverUrl(album.poster, album.posterUrl, album.picture)
+
+    fun coverUrl(artist: MusicArtist): String? = coverUrl(artist.poster, artist.posterUrl, artist.picture)
+
+    fun coverUrl(one: MusicCover): String? = coverUrl(one.poster, one.posterUrl, one.picture)
 
     private suspend fun answerTo(request: Request): String =
         httpClient.newCall(request).answer { res ->

@@ -40,8 +40,6 @@ sealed interface Sheet {
 
     @Serializable data class File(val id: String) : Sheet
 
-    @Serializable data class Series(val id: String) : Sheet
-
     @Serializable data class LookUp(val kind: TitleKind, val words: String = "") : Sheet
 
     @Serializable data object Reminders : Sheet
@@ -112,8 +110,7 @@ fun Sheets(
                         onAdded = onAdded,
                     )
                 is Sheet.File -> FileDetailSheet(sheet.id, onClose = ::close, onOpenEntity = ::open)
-                is Sheet.Series -> SeriesSheet(sheet.id, onOpenTitle = ::openId)
-                is Sheet.LookUp -> AddCatalogSheet(sheet.kind, sheet.words, onClose = ::close, onOpen = ::openId)
+                is Sheet.LookUp -> AddTitleSheet(sheet.kind, sheet.words, onClose = ::close, onOpen = ::openId)
                 Sheet.Reminders -> NotificationsSheet(onOpenId = ::openId)
                 Sheet.NowPlaying -> playing?.let { NowPlayingSheetContent(it) }
                 Sheet.Places -> PlacesSheet(here) { place -> close { onGo(place) } }

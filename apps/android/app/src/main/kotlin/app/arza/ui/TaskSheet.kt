@@ -71,7 +71,7 @@ fun SheetTitle(
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
         modifier = modifier.fillMaxWidth(),
         decorationBox = { inner ->
-            Box(Modifier.fieldLabel("Title")) {
+            Box(Modifier.fieldLabel("Title"), propagateMinConstraints = true) {
                 if (value.text.isEmpty()) Text(placeholder, style = style, color = LocalArzaColors.current.mutedText)
                 inner()
             }

@@ -1,5 +1,7 @@
 package app.arza.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.arza.data.EntityType
 import app.arza.data.SeriesView
 import app.arza.data.ShowCount
@@ -170,10 +172,13 @@ fun membersOf(view: SeriesView, byId: Map<String, ShelfItem>): List<Member> {
 fun currentOf(members: List<Member>): Member? = members.firstOrNull { underway(it.item) } ?: members.firstOrNull { !finished(it.item) }
 
 enum class ShelfSort(val label: String) {
+    Finished("Day finished"),
     Added("Recently added"),
     Title("Title"),
     Year("Year"),
 }
+
+val shelfSorts = ShelfSort.entries - ShelfSort.Finished
 
 fun buildShelf(items: List<ShelfItem>, series: List<SeriesView>, status: TitleStatus?, sort: ShelfSort): List<ShelfEntry> {
     val byId = items.associateBy { it.id }
@@ -205,30 +210,45 @@ fun buildShelf(items: List<ShelfItem>, series: List<SeriesView>, status: TitleSt
                 )
             }
         ShelfSort.Year -> entries.sortedByDescending { e -> inside(e).maxOf { it.year } }
+        ShelfSort.Finished,
         ShelfSort.Added -> entries.sortedByDescending { e -> inside(e).maxOf { it.createdAt } }
     }
 }
 
-fun seriesOnShelf(series: List<SeriesView>, items: List<ShelfItem>): Set<String> {
+private fun seriesOf(view: SeriesView, byId: Map<String, ShelfItem>): ShelfSeries {
+    val members = membersOf(view, byId)
+    return ShelfSeries(view, members, members, currentOf(members), members.count { it.item.status == TitleStatus.Done })
+}
+
+fun allSeries(series: List<SeriesView>, items: List<ShelfItem>, sort: ShelfSort): List<ShelfSeries> {
     val byId = items.associateBy { it.id }
-    return series.filter { it.collapse && membersOf(it, byId).size >= 2 }.map { it.series.id }.toSet()
+    val all = series.map { seriesOf(it, byId) }
+    return if (sort == ShelfSort.Added) all.sortedByDescending { it.view.series.createdAt }
+    else all.sortedWith { a, b -> naturalCompare(a.view.series.title, b.view.series.title) }
 }
 
-fun countLine(s: ShelfSeries, filtered: Boolean): String {
-    val kind = s.view.titleKind
-    val plural = kind?.let { kindInfo(it).plural.lowercase() } ?: "titles"
-    if (filtered) return "${s.matching.size} of ${s.members.size} $plural"
-    return "${s.members.size} $plural · ${s.done} ${mediaStatusLabel(TitleStatus.Done, kind).lowercase()}"
-}
+fun byYearFinished(items: List<ShelfItem>): List<Pair<String, List<ShelfItem>>> =
+    items
+        .filter { it.status == TitleStatus.Done }
+        .sortedWith(compareByDescending<ShelfItem> { it.entity.properties.finishedOn.orEmpty() }.thenByDescending { it.createdAt })
+        .groupBy { it.entity.properties.finishedOn.orEmpty().take(4) }
+        .toList()
 
-fun nextLine(s: ShelfSeries): Pair<TitleStatus?, String> {
+fun howMany(items: List<ShelfItem>): String =
+    items
+        .groupingBy { it.entity.kind }
+        .eachCount()
+        .entries
+        .sortedByDescending { it.value }
+        .joinToString(", ") { (kind, n) -> plural(n, kind?.let { kindInfo(it).noun } ?: "title") }
+
+fun standing(s: ShelfSeries): String {
     val kind = s.view.titleKind
-    val cur = s.current
+    val now = s.current
     return when {
-        cur != null && underway(cur.item) ->
-            TitleStatus.InProgress to "${mediaStatusLabel(TitleStatus.InProgress, kind)}: ${cur.item.entity.title}"
-        cur != null -> cur.item.status to "Next: ${cur.item.entity.title}"
-        s.done == s.members.size -> TitleStatus.Done to "All ${mediaStatusLabel(TitleStatus.Done, kind).lowercase()}"
-        else -> TitleStatus.Dropped to mediaStatusLabel(TitleStatus.Dropped, kind)
+        s.members.isEmpty() -> "No ${kind?.let { kindInfo(it).plural.lowercase() } ?: "titles"} in it yet"
+        now != null -> "${if (underway(now.item)) mediaStatusLabel(TitleStatus.InProgress, kind) else "Next"}: ${now.item.entity.title}"
+        s.done == s.members.size -> "All ${mediaStatusLabel(TitleStatus.Done, kind).lowercase()}"
+        else -> mediaStatusLabel(TitleStatus.Dropped, kind)
     }
 }

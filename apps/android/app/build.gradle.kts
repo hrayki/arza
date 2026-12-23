@@ -157,7 +157,9 @@ val buildEditor =
 
 androidComponents { onVariants { it.sources.assets?.addGeneratedSourceDirectory(buildEditor, BuildEditor::assets) } }
 
-tasks.withType<Test>().configureEach { inputs.files(fileTree("../../../testdata"), "../../web/src/tokens.css") }
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("../../../testdata"), "../../web/src/tokens.css", "../../web/src/features/library/bits.tsx")
+}
 
 val releaseSigned = signing.getProperty("storeFile") != null
 

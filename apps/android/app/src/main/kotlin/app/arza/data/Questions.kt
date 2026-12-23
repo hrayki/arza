@@ -57,6 +57,16 @@ fun List<NoteCard>.withNotes(items: List<Entity>, folder: String?): List<NoteCar
     )
 }
 
+@JvmName("membersHolding")
+private fun List<SeriesItem>.holding(items: List<Entity>): List<SeriesItem> {
+    val titles = items.filterIsInstance<TitleEntity>().associateBy { it.id }
+    return if (titles.isEmpty()) this else map { one -> titles[one.item.id]?.let { one.copy(item = it) } ?: one }
+}
+
+private fun List<SeriesItem>.done() = count { it.item.properties.status == TitleStatus.Done }
+
+private fun SeriesView.holding(items: List<Entity>): SeriesView = this.items.holding(items).let { copy(items = it, done = it.done()) }
+
 private val titleTopics =
     arrayOf(LiveTopic.Movie, LiveTopic.Show, LiveTopic.Book, LiveTopic.Game, LiveTopic.Podcast, LiveTopic.Series, LiveTopic.Episode)
 
@@ -174,7 +184,12 @@ class Questions(private val api: Api, private val music: MusicStore) {
     }
 
     fun series(kind: TitleKind?) =
-        Question("series-${kind?.value ?: "all"}", about(*titleTopics), Keep(ListSerializer(SeriesView.serializer()))) {
+        Question(
+            "series-${kind?.value ?: "all"}",
+            about(*titleTopics),
+            Keep(ListSerializer(SeriesView.serializer())),
+            { series, items -> series.map { it.holding(items) } },
+        ) {
             api.listSeries(kind?.asA<SeriesKind>())
         }
 
@@ -262,15 +277,34 @@ class Questions(private val api: Api, private val music: MusicStore) {
 
     fun links(id: String) = Question("links $id", aboutAnyItem, Keep(EntityLinks.serializer())) { api.getEntityLinks(id) }
 
-    fun seriesOf(id: String) = Question<List<ItemSeriesContext>>("series of $id", about(*titleTopics)) { api.listSeriesOf(id) }
+    fun seriesOf(id: String) =
+        Question(
+            "series of $id",
+            about(*titleTopics),
+            Keep(ListSerializer(ItemSeriesContext.serializer())),
+            { series, items -> series.map { one -> one.items.holding(items).let { one.copy(items = it, done = it.done()) } } },
+        ) {
+            api.listSeriesOf(id)
+        }
 
-    fun oneSeries(id: String) = Question<SeriesView>("series $id", about(*titleTopics)) { api.getSeries(id) }
+    fun oneSeries(id: String) =
+        Question("series $id", about(*titleTopics), Keep(SeriesView.serializer()), { series, items -> series.holding(items) }) {
+            api.getSeries(id)
+        }
 
     fun episodes(id: String) =
-        Question<List<EpisodeEntity>>("episodes $id", aboutItem(id)) {
+        Question(
+            "episodes $id",
+            aboutItem(id),
+            Keep(ListSerializer(EpisodeEntity.serializer())),
+            { episodes, items -> episodes.holding(items) },
+        ) {
             api.listAll<EpisodeEntity>(parentId = id)
                 .sortedWith(compareBy({ it.properties.season }, { it.properties.number }, { it.metadata.aired }))
         }
+
+    fun editions(book: String) =
+        Question<List<BookEdition>>("editions $book", { it.anything }) { api.listBookEditions(book).distinctBy { it.id } }
 
     fun activity(deleted: Boolean) =
         Pages(if (deleted) "deleted" else "activity", { it.type != LiveTopic.MusicListen }, CHANGES, id = Activity::id) { limit, offset ->

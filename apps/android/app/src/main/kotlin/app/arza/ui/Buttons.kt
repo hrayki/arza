@@ -51,16 +51,18 @@ fun OutlineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
     )
 
 @Composable
-fun SmallButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
+fun SmallButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true, onClick: () -> Unit) =
     OutlinedButton(
         onClick,
         modifier.heightIn(min = 36.dp),
+        enabled,
         shape = RowShape,
         colors = ButtonDefaults.outlinedButtonColors(contentColor = LocalArzaColors.current.mutedText),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         contentPadding = snug,
     ) {
         Text(text, style = MaterialTheme.typography.labelLarge)
+        if (icon != null) Icon(icon, null, modifier = Modifier.padding(start = 6.dp).size(14.dp))
     }
 
 @Composable
@@ -98,13 +100,14 @@ class MenuScope(private val close: () -> Unit) {
         danger: Boolean = false,
         checked: Boolean = false,
         enabled: Boolean = true,
+        before: (@Composable () -> Unit)? = null,
         onClick: () -> Unit,
     ) {
         val rubric = LocalArzaColors.current.rubric
         val muted = LocalArzaColors.current.mutedText
         DropdownMenuItem(
             text = { Text(text, style = MaterialTheme.typography.bodyLarge, color = if (danger) rubric else Color.Unspecified) },
-            leadingIcon = icon?.let { { Icon(it, null, tint = if (danger) rubric else muted, modifier = Modifier.size(20.dp)) } },
+            leadingIcon = before ?: icon?.let { { Icon(it, null, tint = if (danger) rubric else muted, modifier = Modifier.size(20.dp)) } },
             trailingIcon = if (checked) ({ Icon(Lucide.Check, "Chosen", modifier = Modifier.size(18.dp)) }) else null,
             enabled = enabled,
             onClick = {
