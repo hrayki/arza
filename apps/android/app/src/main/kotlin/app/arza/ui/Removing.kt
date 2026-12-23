@@ -1,7 +1,5 @@
 package app.arza.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import app.arza.ArzaApp
 import app.arza.data.attempt
 import app.arza.data.isGone

@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import app.arza.arza
 import app.arza.data.Activity
+import app.arza.data.ActivityShown
 import app.arza.data.ApiException
 import app.arza.data.Entity
 import app.arza.data.EntityType

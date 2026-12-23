@@ -1,10 +1,7 @@
 package app.arza.data
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import app.arza.music.MusicStore
 import app.arza.music.Track
-import app.arza.ui.ActivityShown
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.async
@@ -43,6 +40,12 @@ data class PhotoView(val album: String? = null, val favourites: Boolean = false,
 
     val name: String
         get() = album ?: if (favourites) "favourites" else if (loose) "loose" else "all"
+}
+
+enum class ActivityShown(val label: String) {
+    Everything("Everything"),
+    ByAi("By an AI"),
+    Deleted("Deleted"),
 }
 
 private fun Boolean.orNull() = takeIf { it }

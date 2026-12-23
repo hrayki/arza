@@ -1,7 +1,5 @@
 package app.arza.ui
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import app.arza.data.EntityType
 import app.arza.data.SeriesView
 import app.arza.data.ShowCount

@@ -1,5 +1,6 @@
 package app.arza.ui
 
+import app.arza.data.ActivityShown
 import app.arza.data.TitleKind
 import kotlinx.serialization.Serializable
 
@@ -88,12 +89,6 @@ enum class MusicShown(val label: String) {
 }
 
 fun settingAt(row: SettingRow) = Screen.Settings(row, System.nanoTime())
-
-enum class ActivityShown(val label: String) {
-    Everything("Everything"),
-    ByAi("By an AI"),
-    Deleted("Deleted"),
-}
 
 private fun Screen.key(at: Int): String =
     when {
