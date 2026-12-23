@@ -2,8 +2,8 @@ import { useIsMutating, useMutation, useMutationState, useQueryClient, type Infi
 import { useMemo } from "react"
 import { toast } from "sonner"
 import { keepItem, keys, refresh } from "@/api/keys"
-import type { Entity, Home, ScheduleItem, TaskEntity, UpNextItem } from "@/api/schema"
-import { onSchedule, withItem, withTitle } from "./shown"
+import type { Day, Entity, Home, ScheduleItem, TaskEntity, UpNextItem } from "@/api/schema"
+import { onDay, onSchedule, withItem, withTitle } from "./shown"
 
 export type Act = {
   ask: (signal: AbortSignal) => Promise<Entity[]>
@@ -39,10 +39,11 @@ async function settle(qc: QueryClient, { guess = [], upNext }: Act, now: Entity[
     return
   }
   const items = [...guess, ...now]
-  await Promise.all([keys.home, keys.upNext, keys.tasks, keys.calendar].map((queryKey) => qc.cancelQueries({ queryKey })))
+  await Promise.all([keys.home, keys.upNext, keys.tasks, keys.calendar, keys.days].map((queryKey) => qc.cancelQueries({ queryKey })))
   qc.setQueryData<Home>(keys.home, (home) => home && onHome(home, items, upNext))
   qc.setQueryData<UpNextItem[]>(keys.upNext, (list) => list && onShelf(list, items, upNext))
   qc.setQueriesData<ScheduleItem[]>({ queryKey: keys.calendar }, (list) => list && items.reduce(onSchedule, list))
+  qc.setQueriesData<Day>({ queryKey: keys.days }, (day) => day && items.reduce(onDay, day))
   const tasks = new Map(items.flatMap((item) => (item.type === "task" ? [[item.id, item] as const] : [])))
   if (tasks.size > 0)
     qc.setQueriesData<TaskPages>(
@@ -97,6 +98,11 @@ export function useActedShelf(list: UpNextItem[] | undefined): UpNextItem[] | un
 export function useActedSchedule(list: ScheduleItem[] | undefined): ScheduleItem[] | undefined {
   const pending = usePending()
   return useMemo(() => list && pending.flatMap((act) => act.guess ?? []).reduce(onSchedule, list), [list, pending])
+}
+
+export function useActedDay(day: Day | undefined): Day | undefined {
+  const pending = usePending()
+  return useMemo(() => day && pending.flatMap((act) => act.guess ?? []).reduce(onDay, day), [day, pending])
 }
 
 export function useActedTask(task: TaskEntity): TaskEntity {

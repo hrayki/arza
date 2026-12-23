@@ -3,7 +3,7 @@ import { lazy, Suspense } from "react"
 import { useDay } from "@/api/hooks"
 import type { Entity } from "@/api/schema"
 import { Section } from "@/components/page"
-import { useActedSchedule } from "@/features/home/acting"
+import { useActedDay } from "@/features/home/acting"
 import { linesOf } from "@/features/home/day"
 import { coverOf } from "@/features/library/api"
 import { Poster } from "@/features/library/bits"
@@ -22,12 +22,11 @@ const PhotoViewer = lazy(() => import("@/features/photos/viewer").then((m) => ({
 const said = (day: string) => dayName(day).replace(/^(To|Yes)/, (start) => start.toLowerCase())
 
 export function DayView({ day, photo, onPhoto }: { day: string; photo?: string; onPhoto: (id?: string) => void }) {
-  const { data } = useDay(day)
+  const data = useActedDay(useDay(day).data)
   const today = useToday()
   const now = useMinute()
-  const schedule = useActedSchedule(data?.schedule)
-  if (!data || !schedule) return null
-  const lines = linesOf(schedule, deviceZone(), day, now)
+  if (!data) return null
+  const lines = linesOf(data.schedule, deviceZone(), day, now)
   const beside = data.photos.length + data.notes.length + data.finished.length > 0
   const past = day < today
   const viewer = photo && (

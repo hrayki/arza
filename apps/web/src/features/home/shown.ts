@@ -1,4 +1,5 @@
-import type { ArticleEntity, Entity, Home, ScheduleItem, UpNextItem } from "@/api/schema"
+import type { ArticleEntity, Day, Entity, Home, ScheduleItem, UpNextItem } from "@/api/schema"
+import { isDone } from "@/features/tasks/api"
 
 type Titled = UpNextItem["item"]
 
@@ -21,6 +22,13 @@ export function onSchedule(list: ScheduleItem[], item: Entity): ScheduleItem[] {
   if (!list.some((s) => s.item.id === item.id)) return item.type === "task" ? [...list, { item, date: item.properties.due_date }] : list
   if (item.type === "event" && item.properties.repeat) return list.map((s) => (s.item.id === item.id ? { ...s, item } : s))
   return list.map((s) => (s.item.id === item.id ? { item } : s))
+}
+
+export function onDay(day: Day, item: Entity): Day {
+  const schedule = onSchedule(day.schedule, item)
+  if (item.type !== "task") return { ...day, schedule }
+  const done = day.done.flatMap((task) => (task.id !== item.id ? [task] : isDone(item) ? [item] : []))
+  return { ...day, schedule, done }
 }
 
 export function withItem(home: Home, item: Entity): Home {
