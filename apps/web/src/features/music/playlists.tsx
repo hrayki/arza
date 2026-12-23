@@ -181,7 +181,8 @@ function Playlists({ song }: { song: Song }) {
       <DropdownMenuItem
         onSelect={async () => {
           const title = (await askValue("New playlist", { label: "Name", action: "Create" }))?.trim()
-          if (title) create.mutate({ title, song }, { onSuccess: (p) => said(p.id, p.title) })
+          const made = title && (await create.mutateAsync({ title, song }).catch(() => undefined))
+          if (made) said(made.id, made.title)
         }}
       >
         <Plus className="size-3.5" />

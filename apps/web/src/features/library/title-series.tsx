@@ -98,14 +98,10 @@ export function AddToSeries({ entity, onClose }: { entity: InSeries; onClose: ()
   const join = (to: SeriesView) => {
     const members = to.items.map((x, i) => ({ id: x.item.id, position: x.position || i + 1, label: x.label }))
     const last = Math.max(0, ...members.map((m) => m.position))
-    setItems.mutate(
-      { id: to.series.id, items: [...members, { id: entity.id, position: last + 1 }] },
-      {
-        onSuccess: () => {
-          onClose()
-          toast.success(`Added to “${to.series.title}”`)
-        },
-      },
+    const items = [...members, { id: entity.id, position: last + 1 }]
+    void setItems.mutateAsync({ id: to.series.id, items }, { onSuccess: onClose }).then(
+      () => toast.success(`Added to “${to.series.title}”`),
+      () => undefined,
     )
   }
 

@@ -24,16 +24,12 @@ export function Editions({ bookId, current, onClose }: { bookId: string; current
   }, [editions, words, current])
 
   const pick = (editionId: string) =>
-    choose.mutate(
-      { id: bookId, editionId },
-      {
-        onSuccess: (book) => {
-          toast.success("Edition changed", {
-            description: book.type === "book" && book.metadata.pages ? plural(book.metadata.pages, "page") : undefined,
-          })
-          onClose()
-        },
-      },
+    choose.mutateAsync({ id: bookId, editionId }, { onSuccess: onClose }).then(
+      (book) =>
+        toast.success("Edition changed", {
+          description: book.type === "book" && book.metadata.pages ? plural(book.metadata.pages, "page") : undefined,
+        }),
+      () => undefined,
     )
 
   return (

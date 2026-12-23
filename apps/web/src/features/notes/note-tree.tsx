@@ -213,7 +213,7 @@ function Tree() {
       if (!id) return
       void getItem(id).then((item) => {
         if (item.type !== "note" && item.type !== "folder") return
-        move(item, target)
+        void move(item, target)
         if (target) unfold([target])
       })
     },

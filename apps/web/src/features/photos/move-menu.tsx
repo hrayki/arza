@@ -26,15 +26,9 @@ export function MoveToAlbum({
   const move = useMovePhotos()
   const root = albums.data?.root_id
   const to = (id: string, title: string) =>
-    move.mutate(
-      { ids, to: id },
-      {
-        onSuccess: () => {
-          toast.success(ids.length === 1 ? `Moved to ${title}` : `Moved ${ids.length} to ${title}`)
-          onMoved?.()
-        },
-        onError: (e) => toast.error(e instanceof Error ? e.message : "Couldn't move them"),
-      },
+    move.mutateAsync({ ids, to: id }, { onSuccess: onMoved }).then(
+      () => toast.success(ids.length === 1 ? `Moved to ${title}` : `Moved ${ids.length} to ${title}`),
+      () => undefined,
     )
   return (
     <DropdownMenu>
@@ -50,14 +44,14 @@ export function MoveToAlbum({
         {(albums.data?.albums ?? [])
           .filter((a) => a.id !== current)
           .map((a) => (
-            <DropdownMenuItem key={a.id} onSelect={() => to(a.id, a.title)}>
+            <DropdownMenuItem key={a.id} onSelect={() => void to(a.id, a.title)}>
               {a.title}
             </DropdownMenuItem>
           ))}
         {root && current !== null && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => to(root, "No album")}>No album</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void to(root, "No album")}>No album</DropdownMenuItem>
           </>
         )}
         {!albums.data?.albums?.length && current === null && <DropdownMenuItem disabled>No albums yet</DropdownMenuItem>}

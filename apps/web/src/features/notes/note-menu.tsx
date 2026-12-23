@@ -22,34 +22,26 @@ export const dragged = (item: Item) => ({
 
 function usePin() {
   const update = useUpdateEntity()
-  return (note: NoteEntity) => {
+  return async (note: NoteEntity) => {
     const pinned = !note.properties.pinned
-    update.mutate(
-      { id: note.id, properties: { pinned } },
-      {
-        onSuccess: () =>
-          void toast.success(pinned ? "Pinned to the top" : "Unpinned", {
-            description: pinned && !note.locked ? "An AI you connect reads pinned notes first." : undefined,
-          }),
-      },
-    )
+    const now = await update.mutateAsync({ id: note.id, properties: { pinned } }).catch(() => undefined)
+    if (!now) return
+    toast.success(pinned ? "Pinned to the top" : "Unpinned", {
+      description: pinned && !note.locked ? "An AI you connect reads pinned notes first." : undefined,
+    })
   }
 }
 
 export function useMoveNote(folders: FolderEntity[]) {
   const update = useUpdateEntity()
-  return ({ id, parent_id: from }: Item, to: string | null) => {
+  return async ({ id, parent_id: from }: Item, to: string | null) => {
     if (id === to || (from ?? null) === to) return
     const name = folders.find((f) => f.id === to)?.title || "Untitled"
-    update.mutate(
-      { id, parent_id: to ?? "" },
-      {
-        onSuccess: () =>
-          void toast.success(to ? `Moved to ${name}` : "Moved out of its folder", {
-            action: { label: "Undo", onClick: () => update.mutate({ id, parent_id: from ?? "" }) },
-          }),
-      },
-    )
+    const now = await update.mutateAsync({ id, parent_id: to ?? "" }).catch(() => undefined)
+    if (!now) return
+    toast.success(to ? `Moved to ${name}` : "Moved out of its folder", {
+      action: { label: "Undo", onClick: () => update.mutate({ id, parent_id: from ?? "" }) },
+    })
   }
 }
 
@@ -78,13 +70,13 @@ export function NoteMenu({
   return (
     <>
       {children}
-      {!isFolder && <P.Item onSelect={() => pin(item)}>{item.properties.pinned ? "Unpin" : "Pin to the top"}</P.Item>}
+      {!isFolder && <P.Item onSelect={() => void pin(item)}>{item.properties.pinned ? "Unpin" : "Pin to the top"}</P.Item>}
       <P.Sub>
         <P.SubTrigger>Move to</P.SubTrigger>
         <P.SubContent className="max-h-80 max-w-[min(20rem,70vw)] overflow-y-auto">
-          {item.parent_id && <P.Item onSelect={() => move(item, null)}>No folder</P.Item>}
+          {item.parent_id && <P.Item onSelect={() => void move(item, null)}>No folder</P.Item>}
           {targets.map((f) => (
-            <P.Item key={f.id} onSelect={() => move(item, f.id)}>
+            <P.Item key={f.id} onSelect={() => void move(item, f.id)}>
               <span className="truncate">{f.path}</span>
             </P.Item>
           ))}

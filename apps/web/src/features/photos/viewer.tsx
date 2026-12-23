@@ -2,7 +2,6 @@ import { Link } from "@tanstack/react-router"
 import { ChevronLeft, ChevronRight, Download, FolderInput, FolderOpen, Heart, RotateCw, Trash2, X } from "lucide-react"
 import { Dialog } from "radix-ui"
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
-import { toast } from "sonner"
 import type { PhotoItem } from "@/api/schema"
 import { focusItself } from "@/components/ui/dialog"
 import { BackToOpener } from "@/components/ui/opener"
@@ -215,13 +214,7 @@ function usePhotoActs(kept: PhotoItem | undefined, gone: (id: string) => void) {
     },
     turn: () => {
       if (p)
-        rotate.mutate(
-          { id: p.id, degrees: 90 },
-          {
-            onSuccess: ({ version, width, height }) => change(p.id, { version, width, height }),
-            onError: (e) => void toast.error(e.message || "Couldn't turn the photo"),
-          },
-        )
+        rotate.mutate({ id: p.id, degrees: 90 }, { onSuccess: ({ version, width, height }) => change(p.id, { version, width, height }) })
     },
     remove: () => {
       if (p) void remove({ ...p, type: "file" }, () => gone(p.id))

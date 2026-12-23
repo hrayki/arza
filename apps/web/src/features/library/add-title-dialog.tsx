@@ -40,14 +40,9 @@ export function AddTitleDialog({ kind: asked, words = "", onClose }: { kind: Med
   }
 
   const keep = (title: CatalogTitle) =>
-    add.mutate(
-      { kind, providerId: title.id },
-      {
-        onSuccess: ({ id, title }) => {
-          onClose()
-          toast.success(`Added “${title}”`, { action: { label: "Open", onClick: () => void openEntity(id) } })
-        },
-      },
+    add.mutateAsync({ kind, providerId: title.id }, { onSuccess: onClose }).then(
+      ({ id, title }) => toast.success(`Added “${title}”`, { action: { label: "Open", onClick: () => void openEntity(id) } }),
+      () => undefined,
     )
 
   return (
