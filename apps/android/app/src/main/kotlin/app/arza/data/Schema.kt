@@ -1939,7 +1939,7 @@ enum class Repeat(override val value: String) : Coded {
 
 @Serializable
 data class RescheduleTasksRequest(
-    /** At most 200. */
+    /** At most 1000. */
     val tasks: List<DueChange>,
 )
 

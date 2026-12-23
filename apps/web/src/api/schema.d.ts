@@ -2980,7 +2980,7 @@ export interface components {
         /** @enum {string} */
         Repeat: "daily" | "weekly" | "monthly" | "yearly";
         RescheduleTasksRequest: {
-            /** @description At most 200. */
+            /** @description At most 1000. */
             tasks: components["schemas"]["DueChange"][];
         };
         ResetPasswordRequest: {

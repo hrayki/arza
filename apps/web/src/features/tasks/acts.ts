@@ -29,6 +29,8 @@ const completing = (task: TaskEntity, done: boolean): Act => ({
   undo: done ? () => completing(task, false) : undefined,
 })
 
+export const mostMoved = 1000
+
 type Move = { task: TaskEntity; to: string }
 
 const moving = (moves: Move[], said?: Act["said"]): Act => ({

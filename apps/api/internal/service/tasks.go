@@ -102,7 +102,7 @@ type DueChange struct {
 	DueDate domain.Date `json:"due_date"`
 }
 
-const mostRescheduled = 200
+const mostRescheduled = 1000
 
 func (s *Service) RescheduleTasks(ctx context.Context, changes []DueChange) ([]*domain.Entity, error) {
 	moved := []*domain.Entity{}

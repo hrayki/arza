@@ -79,7 +79,7 @@ func (s *Server) registerSchedule() {
 		"Their times and repeats stay. Either all of them move or none, and the ones that are gone are left out of the answer."),
 		func(ctx context.Context, in *struct {
 			Body struct {
-				Tasks []service.DueChange `json:"tasks" doc:"At most 200."`
+				Tasks []service.DueChange `json:"tasks" doc:"At most 1000."`
 			}
 		}) (*out[[]*domain.Entity], error) {
 			res, err := s.svc.RescheduleTasks(ctx, in.Body.Tasks)

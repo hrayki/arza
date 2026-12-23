@@ -9,7 +9,7 @@ import { useActedTask } from "@/features/home/acting"
 import { dayName, daysAgo, fullDay, moment, shortDay } from "@/lib/dates"
 import { useToday } from "@/lib/today"
 import { cn, counted } from "@/lib/utils"
-import { useTaskActs } from "./acts"
+import { mostMoved, useTaskActs } from "./acts"
 import { isDone, repeatLabel, useTasks } from "./api"
 import { QuickAdd } from "./quick-add-field"
 import { TaskCheck } from "./task-row"
@@ -81,6 +81,7 @@ function Overdue({ tasks, total = 0, loadMore }: Tasks) {
   const [all, setAll] = useState(false)
   if (total === 0) return null
   const shown = all ? tasks : tasks.slice(0, overdueAtFirst)
+  const moved = tasks.slice(0, mostMoved)
   return (
     <Section
       title={<span className="text-rubric">Overdue</span>}
@@ -88,8 +89,8 @@ function Overdue({ tasks, total = 0, loadMore }: Tasks) {
       className="mb-8"
       action={
         tasks.length > 1 && (
-          <Button size="sm" variant="ghost" className="-mr-2" onClick={() => move(tasks, today)}>
-            Move {tasks.length === total ? "all" : `these ${tasks.length}`} to today
+          <Button size="sm" variant="ghost" className="-mr-2" onClick={() => move(moved, today)}>
+            Move {moved.length === total ? "all" : `these ${counted(moved.length)}`} to today
           </Button>
         )
       }
