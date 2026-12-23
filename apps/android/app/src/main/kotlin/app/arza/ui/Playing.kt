@@ -80,6 +80,11 @@ class FilePlayer(val exo: ExoPlayer) {
         problem = null
         Util.handlePlayPauseButtonAction(exo)
     }
+
+    fun drawOn(surface: TextureView) {
+        drawn = false
+        exo.setVideoTextureView(surface)
+    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -202,5 +207,7 @@ fun VideoSurface(player: FilePlayer, modifier: Modifier = Modifier) {
         view.keepScreenOn = player.playing
         onDispose { view.keepScreenOn = false }
     }
-    key(player) { AndroidView({ context -> TextureView(context).also(player.exo::setVideoTextureView) }, modifier) }
+    key(player) {
+        AndroidView({ context -> TextureView(context).also(player::drawOn) }, modifier, onRelease = player.exo::clearVideoTextureView)
+    }
 }

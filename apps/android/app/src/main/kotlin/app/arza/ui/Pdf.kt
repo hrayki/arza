@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ import androidx.core.graphics.createBitmap
 import app.arza.arza
 import app.arza.data.FileEntity
 import app.arza.data.attempt
+import app.arza.data.content
 import app.arza.data.userMessage
 import java.io.File
 import java.io.IOException
@@ -112,10 +115,11 @@ fun pdfOf(file: FileEntity, onElsewhere: () -> Unit): Viewer {
     val app = LocalContext.current.arza
     var tries by remember { mutableIntStateOf(0) }
     val opened by
-        produceState<Opened?>(null, file.id, file.version, tries) {
+        produceState<Opened?>(null, file.id, file.content, tries) {
+            value = null
             var pdf: Pdf? = null
             try {
-                val here = app.fetched.file(file.id, "${file.version}", file.title)
+                val here = app.fetched.file(file.id, file.content, file.title)
                 value =
                     attempt { withContext(Dispatchers.IO) { Pdf(here).also { pdf = it } } }
                         .fold({ Opened.Drawn(it) }, { Opened.Failed("This phone can't draw it", again = false) })
@@ -166,6 +170,8 @@ private fun PdfPage(pdf: Pdf?, at: Int, count: Int, modifier: Modifier, onClose:
             }
         drawn?.let { Image(it, null, Modifier.fillMaxSize()) }
         if (broken) Broken(Modifier.align(Alignment.Center))
+        if (pdf == null && at == 0)
+            CircularProgressIndicator(Modifier.align(Alignment.Center).size(30.dp), color = Color.DarkGray, strokeWidth = 2.dp)
     }
 }
 

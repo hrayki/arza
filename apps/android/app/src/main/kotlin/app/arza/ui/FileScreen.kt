@@ -47,6 +47,7 @@ import app.arza.data.FileFolderEntity
 import app.arza.data.FileKind
 import app.arza.data.Unreadable
 import app.arza.data.attempt
+import app.arza.data.content
 import app.arza.data.userMessage
 import kotlinx.coroutines.launch
 
@@ -97,14 +98,13 @@ fun FileScreen(
         ThingBar(onBack) {
             if (file != null && !gone) {
                 val mime = file.metadata.mime.orEmpty()
-                val version = "${file.version}"
                 SaveIndicator(now.state, Modifier.padding(end = 4.dp), quiet = true)
                 Working(doing, Doing.Saving, Lucide.Download, "Save to this phone") { act(Doing.Saving) { app.saveToPhone(context, file) } }
                 Working(doing, Doing.Opening, Lucide.ExternalLink, "Open in another app") {
-                    act(Doing.Opening) { app.fetched.open(context, app.fetched.file(id, version, file.title), mime) }
+                    act(Doing.Opening) { app.fetched.open(context, app.fetched.file(id, file.content, file.title), mime) }
                 }
                 Working(doing, Doing.Sharing, Lucide.Share2, "Share") {
-                    act(Doing.Sharing) { app.fetched.share(context, listOf(app.fetched.file(id, version, file.title)), mime) }
+                    act(Doing.Sharing) { app.fetched.share(context, listOf(app.fetched.file(id, file.content, file.title)), mime) }
                 }
                 MoreMenu("More") { FileItems(file, menus, onGone = onBack) }
             }
@@ -116,7 +116,7 @@ fun FileScreen(
             else ->
                 FilePage(file, edits, folders.value.orEmpty(), { OutOfDate(answer, there) }, onOpen, onOpenId) {
                     act(Doing.Opening) {
-                        app.fetched.open(context, app.fetched.file(id, "${file.version}", file.title), file.metadata.mime.orEmpty())
+                        app.fetched.open(context, app.fetched.file(id, file.content, file.title), file.metadata.mime.orEmpty())
                     }
                 }
         }
@@ -126,7 +126,7 @@ fun FileScreen(
 }
 
 suspend fun ArzaApp.saveToPhone(context: Context, file: FileEntity) =
-    saveToPhone(context, file.id, "${file.version}", file.title, file.metadata.mime.orEmpty())
+    saveToPhone(context, file.id, file.content, file.title, file.metadata.mime.orEmpty())
 
 suspend fun ArzaApp.saveToPhone(context: Context, id: String, version: String, name: String, mime: String) {
     val saved = fetched.save(fetched.file(id, version, name), name, mime)

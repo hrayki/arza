@@ -32,13 +32,19 @@ fun fileName(title: String): String {
     return (plain.removeSuffix(ending).within(LONGEST - ending.encodeToByteArray().size) + ending).ifEmpty { "file" }
 }
 
+val FileEntity.content: String
+    get() = metadata.key ?: "$version"
+
+val FileEntity.picture: String
+    get() = metadata.thumb ?: content
+
 data class Wanted(val id: String, val version: String, val name: String)
 
 class Fetched(private val context: Context, private val api: Api, private val account: Account) {
     private val dir = File(context.cacheDir, "shared")
     private val turns = mutableMapOf<String, Mutex>()
 
-    private fun placeOf(one: Wanted) = File(dir, "${one.id}-${one.version}")
+    private fun placeOf(one: Wanted) = File(dir, "${one.id}-${one.version.substringAfterLast('/')}")
 
     suspend fun file(id: String, version: String, name: String): File = files(listOf(Wanted(id, version, name))).single()
 
@@ -55,8 +61,10 @@ class Fetched(private val context: Context, private val api: Api, private val ac
             .withLock {
                 withContext(Dispatchers.IO) {
                     if (!file.isFile) {
+                        val renamed = own.listFiles().orEmpty().firstOrNull { !it.name.endsWith(PART) }
                         makeRoom(sparing)
-                        api.downloadTo(api.contentUrl(wanted.id, wanted.version), file)
+                        if (renamed != null) renamed.copyTo(File(own, file.name + PART), overwrite = true).renameTo(file)
+                        else api.downloadTo(api.contentUrl(wanted.id, wanted.version), file)
                     }
                     own.setLastModified(System.currentTimeMillis())
                     file

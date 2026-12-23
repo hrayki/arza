@@ -944,6 +944,8 @@ data class FileMetadata(
     val height: Int? = null,
     /** True once the server has read it. */
     val indexed: Boolean = false,
+    /** Key of the content. It changes when the content does, and only then. */
+    val key: String? = null,
     /** What sort of file it is. */
     val kind: FileKind? = null,
     /** Its MIME type. */

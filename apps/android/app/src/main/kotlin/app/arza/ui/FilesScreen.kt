@@ -55,6 +55,7 @@ import app.arza.data.FileKind
 import app.arza.data.FileSort
 import app.arza.data.MOST_FOUND
 import app.arza.data.NewFileFolder
+import app.arza.data.picture
 import app.arza.upload.Upload
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -340,7 +341,7 @@ private fun FileFace(file: FileEntity, modifier: Modifier, icon: Dp) {
     val app = LocalContext.current.arza
     val kind = file.metadata.kind ?: FileKind.Other
     Box(modifier) {
-        Picture(app.api.thumbUrl(file.id, "${file.version}").takeIf { file.metadata.thumb != null }, Modifier.fillMaxSize()) {
+        Picture(app.api.thumbUrl(file.id, file.picture).takeIf { file.metadata.thumb != null }, Modifier.fillMaxSize()) {
             val color = fileColor(kind)
             Box(
                 Modifier.fillMaxSize().background(color.copy(alpha = 0.12f).compositeOver(LocalArzaColors.current.muted)),

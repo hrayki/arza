@@ -2266,6 +2266,8 @@ export interface components {
             height?: number;
             /** @description True once the server has read it. */
             indexed?: boolean;
+            /** @description Key of the content. It changes when the content does, and only then. */
+            key?: string;
             /** @description What sort of file it is. */
             kind?: components["schemas"]["FileKind"];
             /** @description Its MIME type. */

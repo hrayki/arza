@@ -61,6 +61,8 @@ import app.arza.data.Answer
 import app.arza.data.FileEntity
 import app.arza.data.FileKind
 import app.arza.data.FileTable
+import app.arza.data.content
+import app.arza.data.picture
 import app.arza.data.with
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -91,8 +93,8 @@ fun rememberViewer(file: FileEntity, list: LazyListState, onElsewhere: () -> Uni
     return when (file.metadata.kind) {
         FileKind.Image -> single { PictureOf(file, onElsewhere) }
         FileKind.Pdf -> pdfOf(file, onElsewhere)
-        FileKind.Video -> single { VideoOf(file) }
-        FileKind.Audio -> single { SoundOf(file) }
+        FileKind.Video -> playerOf(file).let { player -> single { VideoOf(file, player) } }
+        FileKind.Audio -> playerOf(file).let { player -> single { SoundOf(file, player) } }
         FileKind.Text,
         FileKind.Document -> wordsOf(file, list, onElsewhere)
         FileKind.Other,
@@ -101,6 +103,12 @@ fun rememberViewer(file: FileEntity, list: LazyListState, onElsewhere: () -> Uni
 }
 
 private fun single(content: @Composable () -> Unit) = Viewer { item(key = "viewer") { content() } }
+
+@Composable
+private fun playerOf(file: FileEntity): FilePlayer {
+    val app = LocalContext.current.arza
+    return rememberFilePlayer(app.api.contentUrl(file.id, file.content), sound = file.metadata.kind == FileKind.Audio)
+}
 
 @Composable
 fun Unknown(file: FileEntity, onElsewhere: () -> Unit) {
@@ -113,7 +121,7 @@ fun Unknown(file: FileEntity, onElsewhere: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (file.metadata.thumb != null)
-            AsyncImage(app.api.thumbUrl(file.id, "${file.version}"), null, Modifier.heightIn(max = 280.dp).clip(CardShape))
+            AsyncImage(app.api.thumbUrl(file.id, file.picture), null, Modifier.heightIn(max = 280.dp).clip(CardShape))
         else Icon(fileIcon(kind), null, tint = colors.mutedText, modifier = Modifier.size(38.dp))
         Text(
             "Arza can't show this one. Open it with an app that can.",
@@ -136,7 +144,7 @@ private fun PictureOf(file: FileEntity, onElsewhere: () -> Unit) {
     if (!drawable && m.thumb == null) return Unknown(file, onElsewhere)
     var open by rememberSaveable { mutableStateOf(false) }
     val shape = ((m.width ?: 0).toFloat() / (m.height ?: 1).coerceAtLeast(1)).takeIf { it > 0f } ?: 1f
-    val preview = app.api.previewUrl(file.id, "${file.version}")
+    val preview = app.api.previewUrl(file.id, file.picture)
     Box(
         Modifier.fillMaxWidth().aspectRatio(shape.coerceAtLeast(0.35f)).clip(CardShape).background(LocalArzaColors.current.muted).clickable(
             onClickLabel = "look closer"
@@ -149,7 +157,7 @@ private fun PictureOf(file: FileEntity, onElsewhere: () -> Unit) {
     }
     if (open)
         CloseUp(1, 0, { open = false }) { _, zoom ->
-            CloserPicture(preview, app.api.contentUrl(file.id, "${file.version}").takeIf { drawable }, file.title, zoom)
+            CloserPicture(preview, app.api.contentUrl(file.id, file.content).takeIf { drawable }, file.title, zoom)
         }
 }
 
@@ -194,10 +202,9 @@ fun CloserPicture(preview: String, whole: String?, name: String, zoom: Zoom) {
 }
 
 @Composable
-private fun VideoOf(file: FileEntity) {
+private fun VideoOf(file: FileEntity, player: FilePlayer) {
     val app = LocalContext.current.arza
     val m = file.metadata
-    val player = rememberFilePlayer(remember(file.id) { app.api.contentUrl(file.id, "${file.version}") }, sound = false)
     val own = (m.width ?: 0).toFloat() / (m.height ?: 1).coerceAtLeast(1)
     val shape = player.shape.takeIf { it > 0f } ?: own.takeIf { it > 0f } ?: (16f / 9)
     Column {
@@ -215,7 +222,7 @@ private fun VideoOf(file: FileEntity) {
             VideoSurface(player, Modifier.aspectRatio(shape))
             if (!player.drawn && m.thumb != null)
                 AsyncImage(
-                    app.api.thumbUrl(file.id, "${file.version}"),
+                    app.api.thumbUrl(file.id, file.picture),
                     null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
@@ -237,11 +244,10 @@ fun OverVideo(player: FilePlayer) {
 }
 
 @Composable
-private fun SoundOf(file: FileEntity) {
+private fun SoundOf(file: FileEntity, player: FilePlayer) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
     val m = file.metadata
-    val player = rememberFilePlayer(remember(file.id) { app.api.contentUrl(file.id, "${file.version}") }, sound = true)
     val facts =
         listOfNotNull(
                 m.tags["artist"] ?: m.tags["album_artist"],
@@ -252,7 +258,7 @@ private fun SoundOf(file: FileEntity) {
             .filter { it.isNotBlank() }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(192.dp).clip(CardShape).edged(CardShape)) {
-            Picture(app.api.thumbUrl(file.id, "${file.version}").takeIf { m.thumb != null }, Modifier.fillMaxSize()) {
+            Picture(app.api.thumbUrl(file.id, file.picture).takeIf { m.thumb != null }, Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxSize().background(colors.verdigris.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
                     Icon(Lucide.FileAudio, null, tint = colors.verdigris, modifier = Modifier.size(46.dp))
                 }

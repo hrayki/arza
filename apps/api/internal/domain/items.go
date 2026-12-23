@@ -52,7 +52,7 @@ type FileMetadata struct {
 	Thumb        string            `json:"thumb,omitempty" doc:"Set when it has a thumbnail."`
 	Indexed      bool              `json:"indexed,omitempty" doc:"True once the server has read it."`
 	Preview      string            `json:"preview,omitempty" internal:"true" doc:"Key of the preview."`
-	Key          string            `json:"key,omitempty" internal:"true" doc:"Key of the content."`
+	Key          string            `json:"key,omitempty" doc:"Key of the content. It changes when the content does, and only then."`
 	SHA256       string            `json:"sha256,omitempty" internal:"true" doc:"Hash of the content."`
 	DHash        string            `json:"dhash,omitempty" internal:"true" doc:"Perceptual hash of a picture, to find duplicates."`
 	Versions     []string          `json:"versions,omitempty" internal:"true" doc:"Keys of earlier contents, oldest first."`

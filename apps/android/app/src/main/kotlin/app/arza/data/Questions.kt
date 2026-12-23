@@ -270,7 +270,7 @@ class Questions(private val api: Api, private val store: MusicStore) {
         }
 
     fun table(file: FileEntity) =
-        Question<FileTable>("table ${file.id} ${file.version}", { it.anything }, freshFor = LONG) {
+        Question<FileTable>("table ${file.id} ${file.content}", { it.anything }, freshFor = LONG) {
             it ?: api.getFileTable(file.id, "1-$ROWS")
         }
 
@@ -281,7 +281,7 @@ class Questions(private val api: Api, private val store: MusicStore) {
     }
 
     fun words(file: FileEntity) =
-        Question<FileTextPage>("words ${file.id} ${file.version} ${file.metadata.indexed}", { it.anything }, freshFor = LONG) {
+        Question<FileTextPage>("words ${file.id} ${file.content} ${file.metadata.indexed}", { it.anything }, freshFor = LONG) {
             it ?: api.getFileText(file.id)
         }
 

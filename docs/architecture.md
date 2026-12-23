@@ -248,7 +248,8 @@ and background workers call into it so validation, activity logging and undo beh
   says how long the page is, so a jump to another year asks only for the months it lands on. The viewer uses the same
   months, so it goes through all photos.
 - **A file on the phone:** a PDF is fetched whole and drawn by Android's `PdfRenderer`. What was fetched to be shown,
-  opened or shared stays in the app's cache, at most 300 MB (`data/Fetched.kt`).
+  opened or shared stays in the app's cache, at most 300 MB (`data/Fetched.kt`). It goes by the key of the content, which
+  changes only when the content does, so a file can be renamed or moved while it is open.
 - **The installed web app** keeps `"id": "/today"` in its manifest although it opens `/`: browsers know an installed app
   by its id, and `/today` was the first start page.
 - **MCP surface:** Tools are designed to stay compact and clear for external AI clients — all tools are listed directly
