@@ -241,6 +241,9 @@ func undoEdit(ctx context.Context, tx *store.Tx, cur *domain.Entity, act *domain
 	cur.Title = snap.Title
 	cur.Body = snap.Body
 	cur.Properties, _ = t.Accept(snap.Properties)
+	if statusOf(cur.Properties) != domain.StatusDone {
+		delete(cur.Properties, finishedOn)
+	}
 	cur.KeepWithheld(t.KnownProperties(act.Withheld()))
 	cur.ParentID = snap.ParentID
 	cur.Locked = snap.Locked

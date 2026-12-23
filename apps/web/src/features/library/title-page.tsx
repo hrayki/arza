@@ -133,7 +133,7 @@ function Title({ entity: kept }: { entity: MediaTitle }) {
         }
       >
         {about && <Clamp text={about} />}
-        {episodic && <Episodes of={entity.id} podcast={entity.type === "podcast"} />}
+        {(entity.type === "show" || entity.type === "podcast") && <Episodes of={entity} />}
         {entity.type === "game" && (
           <Facts className="mt-6">
             {entity.metadata.publishers && <Fact label="Publisher">{entity.metadata.publishers.join(", ")}</Fact>}

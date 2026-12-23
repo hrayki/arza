@@ -91,7 +91,13 @@ func TestAFinishedDayFollowsTheStatus(t *testing.T) {
 	if finished() != "2020-02-03" {
 		t.Fatalf("undoing it left %v", finished())
 	}
+	set(map[string]any{"finished_on": "2019-05-06"})
+	chosen := l.last(book.ID).ID
 	set(map[string]any{"status": "want"})
+	l.ok(l.UndoActivity(owner, chosen))
+	if finished() != nil {
+		t.Fatalf("a book still to be read was finished on %v", finished())
+	}
 	set(map[string]any{"status": "done"})
 	if finished() != time.Now().UTC().Format(time.DateOnly) {
 		t.Fatalf("finishing it today says %v", finished())

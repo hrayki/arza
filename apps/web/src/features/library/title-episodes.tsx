@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { Check, ChevronRight } from "lucide-react"
 import { useMemo, useState } from "react"
-import { toast } from "sonner"
 import { entityQuery } from "@/api/hooks"
+import type { PodcastEntity, ShowEntity, TitleEntity } from "@/api/schema"
 import { listed, Section } from "@/components/page"
 import { Rows } from "@/components/virtual"
+import { useActing } from "@/features/home/acting"
 import { fullDay, shortDay } from "@/lib/dates"
-import { cn, counted, plural } from "@/lib/utils"
+import { cn, counted } from "@/lib/utils"
+import { useTitleActs } from "./acts"
 import { isOut, useMarkEpisodes, useRefreshPodcast, useShowEpisodes, type EpisodeItem } from "./api"
 
 const isDone = (e: EpisodeItem) => e.properties.done === true
@@ -28,12 +30,12 @@ export const seenOf = (episodes: EpisodeItem[], podcast: boolean) => {
   return { done: all.filter(isDone).length, total: all.length }
 }
 
-export function Episodes({ of, podcast }: { of: string; podcast: boolean }) {
-  const { data } = useShowEpisodes(of)
+export function Episodes({ of }: { of: ShowEntity | PodcastEntity }) {
+  const { data } = useShowEpisodes(of.id)
   return (
     <>
-      {podcast && <Fresh id={of} />}
-      {data && <EpisodeList episodes={data} podcast={podcast} />}
+      {of.type === "podcast" && <Fresh id={of.id} />}
+      {data && <EpisodeList of={of} episodes={data} />}
     </>
   )
 }
@@ -43,7 +45,8 @@ function Fresh({ id }: { id: string }) {
   return null
 }
 
-function EpisodeList({ episodes, podcast }: { episodes: EpisodeItem[]; podcast: boolean }) {
+function EpisodeList({ of, episodes }: { of: ShowEntity | PodcastEntity; episodes: EpisodeItem[] }) {
+  const podcast = of.type === "podcast"
   const { done, total } = seenOf(episodes, podcast)
   const seasons = useMemo(() => {
     const map = new Map<number, EpisodeItem[]>()
@@ -63,7 +66,7 @@ function EpisodeList({ episodes, podcast }: { episodes: EpisodeItem[]; podcast: 
       ) : (
         <div className="divide-y border-y">
           {seasons.map(([season, eps]) => (
-            <Season key={season} season={season} episodes={eps} begins={season === current || seasons.length === 1} />
+            <Season key={season} of={of} season={season} episodes={eps} begins={season === current || seasons.length === 1} />
           ))}
         </div>
       )}
@@ -71,12 +74,13 @@ function EpisodeList({ episodes, podcast }: { episodes: EpisodeItem[]; podcast: 
   )
 }
 
-function Season({ season, episodes, begins }: { season: number; episodes: EpisodeItem[]; begins: boolean }) {
+function Season({ of, season, episodes, begins }: { of: TitleEntity; season: number; episodes: EpisodeItem[]; begins: boolean }) {
   const aired = episodes.filter(isOut)
   const seen = aired.filter(isDone).length
   const complete = aired.length > 0 && seen === aired.length
   const [open, setOpen] = useState(begins)
-  const mark = useMarkEpisodes()
+  const { watchedAll } = useTitleActs()
+  const acting = useActing()
   const left = aired.filter((e) => !isDone(e))
   return (
     <div>
@@ -94,18 +98,8 @@ function Season({ season, episodes, begins }: { season: number; episodes: Episod
         </button>
         {open && left.length > 0 && (
           <button
-            disabled={mark.isPending}
-            onClick={() =>
-              mark.mutate(
-                { ids: left.map((e) => e.id), done: true },
-                {
-                  onSuccess: () =>
-                    void toast.success(`Marked ${plural(left.length, "episode")} watched`, {
-                      action: { label: "Undo", onClick: () => mark.mutate({ ids: left.map((e) => e.id), done: false }) },
-                    }),
-                },
-              )
-            }
+            disabled={acting}
+            onClick={() => watchedAll(of, left)}
             className="h-8 rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground max-md:h-11"
           >
             Mark all watched

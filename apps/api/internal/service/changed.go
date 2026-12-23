@@ -100,7 +100,7 @@ func differences(before, after entitySnapshot) []difference {
 	slices.SortFunc(keys, func(a, b string) int { return cmp.Or(cmp.Compare(saidAt(a), saidAt(b)), cmp.Compare(a, b)) })
 	ended := statusOf(before.Properties) != statusOf(after.Properties)
 	for _, key := range keys {
-		if ended && key == "finished_on" {
+		if ended && key == finishedOn {
 			continue
 		}
 		if was, now := before.Properties[key], after.Properties[key]; key != "completed_at" && !reflect.DeepEqual(was, now) {

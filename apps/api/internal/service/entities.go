@@ -254,8 +254,9 @@ func updateRecording(ctx context.Context, tx *store.Tx, id uuid.UUID, in UpdateE
 	return tx.GetEntity(ctx, id, false)
 }
 
+const finishedOn = "finished_on"
+
 func keepFinishedDay(ctx context.Context, tx *store.Tx, t *domain.EntityType, was domain.Status, props map[string]any) error {
-	const finishedOn = "finished_on"
 	if _, has := t.Properties.Field(finishedOn); !has {
 		return nil
 	}

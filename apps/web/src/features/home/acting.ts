@@ -1,4 +1,4 @@
-import { useMutation, useMutationState, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useMutationState, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
 import { useMemo } from "react"
 import { toast } from "sonner"
 import { keepItem, keys, refresh } from "@/api/keys"
@@ -75,6 +75,8 @@ export function useAct({ inTurn = true } = {}) {
   })
   return mutate
 }
+
+export const useActing = () => useIsMutating({ mutationKey: acting }) > 0
 
 const usePending = () =>
   useMutationState<Act>({
