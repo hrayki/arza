@@ -229,12 +229,13 @@ private fun OnThisDay(onOpenViewer: (List<PhotoItem>, Int) -> Unit) {
     val colors = LocalArzaColors.current
     val now by rememberAnswer(app.questions.onThisDay).now.collectAsState()
     val onThisDay = now.value.orEmpty()
+    val zone = rememberOwnersZone()
     if (onThisDay.isEmpty()) return
     Column(modifier = Modifier.padding(bottom = 8.dp)) {
         SectionLabel("On this day", accent = colors.ochre)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(onThisDay, key = { "otd-${it.id}" }) { mem ->
-                val yr = localDay(mem.takenAt).take(4)
+                val yr = localDay(mem.takenAt, zone).take(4)
                 Box(
                     modifier =
                         Modifier.size(width = 112.dp, height = 136.dp)

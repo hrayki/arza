@@ -80,6 +80,7 @@ fun PhotoViewerOverlay(
     val app = context.arza
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
+    val zone = rememberOwnersZone()
 
     val pagerState = rememberPagerState(initialPage = startIndex.coerceIn(0, photos.lastIndex)) { photos.size }
     var chromeVisible by remember { mutableStateOf(true) }
@@ -166,7 +167,7 @@ fun PhotoViewerOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val meta = buildList {
-                        if (current.takenAt.isNotBlank()) add(formatShortDate(localDay(current.takenAt)))
+                        if (current.takenAt.isNotBlank()) add(formatShortDate(localDay(current.takenAt, zone)))
                         if (current.width != null && current.height != null) add("${current.width} × ${current.height}")
                         if (current.kind == FileKind.Video) current.duration?.let { add(formatDuration(it)) }
                     }

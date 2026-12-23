@@ -114,7 +114,8 @@ private fun sameClock(a: ZoneId, b: ZoneId): Boolean {
 private fun cityOf(zone: ZoneId) = zone.id.substringAfterLast('/').replace('_', ' ')
 
 @Composable
-fun ZoneNotice(setting: ZoneId) {
+fun ZoneNotice() {
+    val setting = rememberOwnersZone()
     val context = LocalContext.current
     val app = context.arza
     val scope = rememberCoroutineScope()
@@ -124,7 +125,7 @@ fun ZoneNotice(setting: ZoneId) {
     var answered by remember { mutableStateOf(prefs.getString("zone", null)) }
     if (answered == question || sameClock(setting, device)) return
     NoticeBox(
-        "This device is on ${cityOf(device)} time. Home, your AI and reminders go by ${cityOf(setting)} time.",
+        "This device is on ${cityOf(device)} time. Your AI and reminders go by ${cityOf(setting)} time.",
         Modifier.padding(vertical = 8.dp),
     ) {
         OutlinedButton(

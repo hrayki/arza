@@ -67,7 +67,7 @@ class Questions(private val api: Api, private val music: MusicStore) {
         }
 
     val schedule =
-        Question("schedule", about(LiveTopic.Event, LiveTopic.Task), Keep(ListSerializer(ScheduleItem.serializer()))) {
+        Question("schedule", about(LiveTopic.Event, LiveTopic.Task, LiveTopic.Settings), Keep(ListSerializer(ScheduleItem.serializer()))) {
             val today = LocalDate.now()
             api.listSchedule(from = today.toString(), to = today.plusDays(DAYS_AHEAD).toString(), tz = here())
         }
@@ -131,7 +131,11 @@ class Questions(private val api: Api, private val music: MusicStore) {
         api.listPhotos(albumId = view.album, favourite = true.takeIf { view.favourites }, year = view.year, cursor = cursor, limit = limit)
 
     val onThisDay =
-        Question("on-this-day", about(LiveTopic.File, LiveTopic.FileFolder), Keep(ListSerializer(PhotoItem.serializer()))) {
+        Question(
+            "on-this-day",
+            about(LiveTopic.File, LiveTopic.FileFolder, LiveTopic.Settings),
+            Keep(ListSerializer(PhotoItem.serializer())),
+        ) {
             api.listPhotosOnThisDay(here())
         }
 
@@ -200,6 +204,8 @@ class Questions(private val api: Api, private val music: MusicStore) {
         }
 
     val notifications = Question<List<Notification>>("notifications", about(LiveTopic.Notification)) { api.listNotifications() }
+
+    val settings = Question("settings", about(LiveTopic.Settings), Keep(Settings.serializer())) { api.getSettings() }
 
     val sessions = Question<List<SessionInfo>>("sessions", about(LiveTopic.Settings)) { api.listSessions() }
 }

@@ -103,14 +103,13 @@ fun HomeScreen(
     val pending by app.acts.pending.collectAsState()
     val minute = rememberNow()
     val today = rememberToday()
-    val home = remember(now.value, pending) { now.value?.after(pending) }
+    val here = ZoneId.systemDefault()
+    val home = remember(now.value, pending, here) { now.value?.after(pending)?.copy(timeZone = here.id) }
     val plan = remember(home, minute) { home?.let { dayPlan(it, minute) } }
     val upNext = steady(home?.upNext.orEmpty().filterNot { it.item.finished() }) { it.item.id }
     val day = plan?.day ?: today
-    val answeredFor = now.value?.date
-    LaunchedEffect(day, answeredFor, minute) {
-        if (answeredFor != null && answeredFor != day.toString() && now.problem == null) answer.refresh()
-    }
+    val elsewhere = now.value?.let { it.date != day.toString() || it.timeZone != here.id } == true
+    LaunchedEffect(elsewhere, minute) { if (elsewhere && now.problem == null) answer.refresh() }
 
     fun add(task: NewTask) = app.add(task) { made -> if (made.properties.dueDate != day.toString()) onAdded(task, made) }
 
@@ -144,7 +143,7 @@ fun HomeScreen(
                 item(key = "waiting") { NotYet(answer, now) }
                 return@LazyColumn
             }
-            item(key = "zone") { ZoneNotice(home.zone()) }
+            item(key = "zone") { ZoneNotice() }
             if (now.problem != null) item(key = "old") { OutOfDate(answer, now) }
 
             day(plan, allLines, todo, onAll = { allLines = true }, onSheet = onSheet, onTick = app::complete)
@@ -498,7 +497,8 @@ private fun ItemLine(icon: ImageVector, tint: Color, title: String, at: String, 
 private fun PhotosOfThisDay(photos: List<PhotoItem>, year: Int, onPhotos: (List<PhotoItem>, Int) -> Unit) {
     val app = LocalContext.current.arza
     val colors = LocalArzaColors.current
-    val years = remember(photos) { photos.map { localDay(it.takenAt).take(4).toIntOrNull() ?: year } }
+    val zone = rememberOwnersZone()
+    val years = remember(photos, zone) { photos.map { localDay(it.takenAt, zone).take(4).toIntOrNull() ?: year } }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         itemsIndexed(photos, key = { _, it -> it.id }) { i, photo ->
             val ago = year - years[i]

@@ -136,7 +136,7 @@ private fun withNext(lines: List<Line>, clock: LocalTime): List<Line> {
     }
 }
 
-fun Home.zone(): ZoneId = runCatching { ZoneId.of(timeZone) }.getOrDefault(ZoneId.systemDefault())
+private fun Home.zone(): ZoneId = runCatching { ZoneId.of(timeZone) }.getOrDefault(ZoneId.systemDefault())
 
 fun dayPlan(home: Home, at: Instant): DayPlan {
     val zone = home.zone()
