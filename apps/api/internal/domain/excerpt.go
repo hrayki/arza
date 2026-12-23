@@ -20,6 +20,7 @@ var (
 	excerptRule    = regexp.MustCompile(`^\|?(\s*:?-+:?\s*\|)+\s*(:?-+:?)?$|^([-*_]\s*){3,}$`)
 	excerptMaths   = regexp.MustCompile(`(?m)^[ \t]*\$\$[^$]+\$\$[ \t]*$`)
 	excerptFormula = regexp.MustCompile(`\$[^$]*\\[A-Za-z][^$]*\$`)
+	excerptDots    = regexp.MustCompile(`…(\s*[….])+`)
 	excerptCells   = regexp.MustCompile(`\s*\|\s*`)
 )
 
@@ -43,7 +44,7 @@ func ExcerptOf(markdown string, runes int) Excerpt {
 			continue
 		}
 		if words := []rune(line); len(words) > left {
-			line = strings.TrimSpace(string(words[:left])) + "…"
+			line = strings.TrimRight(string(words[:left]), " .…") + "…"
 		}
 		left -= len([]rune(line))
 		lines = append(lines, line)
@@ -72,6 +73,7 @@ func plainLine(line string) string {
 		line = excerptCells.ReplaceAllString(strings.Trim(line, "| "), " · ")
 	}
 	line = excerptFormula.ReplaceAllString(line, "…")
+	line = excerptDots.ReplaceAllString(line, "…")
 	line = excerptLink.ReplaceAllString(line, "$1")
 	line = excerptStrong.ReplaceAllString(line, "$2")
 	line = excerptSlanted.ReplaceAllString(line, "$1$2")
