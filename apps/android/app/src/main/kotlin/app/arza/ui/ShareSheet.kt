@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,12 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.arza.arza
 import app.arza.data.NewNote
-import app.arza.data.NewTask
 import app.arza.data.SharedContent
 import app.arza.data.SharedText
-import app.arza.data.TaskProperties
 import java.time.LocalDate
-import java.time.ZoneId
 
 private fun isVisual(mime: String) = mime.startsWith("image/") || mime.startsWith("video/")
 
@@ -60,7 +57,7 @@ fun ShareSheet(shared: SharedContent, adding: Adding, onDone: () -> Unit) {
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Save to Arza", style = MaterialTheme.typography.titleLarge)
+        SheetHeading("Save to Arza")
         if (shared.files.isNotEmpty()) {
             Text(
                 countOf(shared.files.map { context.contentResolver.getType(it) ?: shared.mime }),
@@ -76,6 +73,7 @@ fun ShareSheet(shared: SharedContent, adding: Adding, onDone: () -> Unit) {
                         onDone()
                     },
                 ) {
+                    ButtonIcon(Lucide.Images)
                     Text(if (others.isEmpty()) "Save to Photos" else "Save to Photos, the rest to Files")
                 }
             }
@@ -83,9 +81,14 @@ fun ShareSheet(shared: SharedContent, adding: Adding, onDone: () -> Unit) {
                 send(shared.files, toPhotos = false)
                 onDone()
             }
-            if (visual.isEmpty()) MainButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) { Text("Save to Files") }
+            if (visual.isEmpty())
+                MainButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) {
+                    ButtonIcon(Lucide.FolderOpen)
+                    Text("Save to Files")
+                }
             else
                 OutlineButton(modifier = Modifier.fillMaxWidth(), onClick = toFiles) {
+                    ButtonIcon(Lucide.FolderOpen)
                     Text(if (others.isEmpty()) "Save to Files" else "Save all to Files")
                 }
         }
@@ -99,6 +102,7 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
     val colors = LocalArzaColors.current
     var title by rememberSaveable(words.title) { mutableStateOf(words.title) }
     val name = title.trim().ifEmpty { words.title }
+    val task = remember(name) { parseQuickAdd(name, day = LocalDate.now()) }
     words.url?.let { link ->
         MainButton(
             modifier = Modifier.fillMaxWidth(),
@@ -107,12 +111,14 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
                 onDone()
             },
         ) {
-            Text("Save article")
+            ButtonIcon(Lucide.Newspaper)
+            Text("Save the article")
         }
         Text(link, style = MaterialTheme.typography.bodySmall, color = colors.mutedText, maxLines = 2, overflow = TextOverflow.Ellipsis)
         HorizontalDivider(color = colors.border)
     }
     Field(title, { title = it }, "Title", Modifier.fillMaxWidth())
+    if (task.title != name) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Understood(task) }
     if (words.body.isNotEmpty() && words.body != words.url) {
         Text(
             words.body,
@@ -122,7 +128,11 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        maxItemsInEachRow = if (textIsLarge()) 1 else 2,
+    ) {
         OutlineButton(
             modifier = Modifier.weight(1f),
             onClick = {
@@ -130,17 +140,18 @@ private fun SharedWords(words: SharedText, adding: Adding, onDone: () -> Unit) {
                 onDone()
             },
         ) {
-            Text("Save as note")
+            ButtonIcon(Lucide.SquarePen)
+            Text("Save as a note")
         }
         OutlineButton(
             modifier = Modifier.weight(1f),
             onClick = {
-                val today = TaskProperties(dueDate = LocalDate.now().toString(), timeZone = ZoneId.systemDefault().id)
-                adding.add(NewTask(title = name, body = words.body.ifEmpty { null }, properties = today), "Today")
+                adding.add(task.copy(body = words.body.ifEmpty { null }), aboutTask(task))
                 onDone()
             },
         ) {
-            Text("Add as task today")
+            ButtonIcon(Lucide.CircleCheckBig)
+            Text("Add as a task")
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -283,6 +284,10 @@ fun ArzaTheme(content: @Composable () -> Unit) {
         )
     }
     MaterialTheme(colorScheme = if (isDark) dark else light, typography = type, shapes = shapes) {
-        CompositionLocalProvider(LocalArzaColors provides colorsOf(isDark), content = content)
+        CompositionLocalProvider(
+            LocalArzaColors provides colorsOf(isDark),
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            content = content,
+        )
     }
 }

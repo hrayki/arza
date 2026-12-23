@@ -15,7 +15,8 @@ fun sharedText(subject: String?, text: String?): SharedText {
     val whole = text?.trim().orEmpty()
     val url = firstLinkIn(whole)
     val rest = if (url != null) whole.replace(url, "").replace(emptyPair, "").trim() else whole
-    val said = rest.lineSequence().firstOrNull { line -> line.any(Char::isLetterOrDigit) }?.trim().orEmpty()
+    val said =
+        rest.lineSequence().firstOrNull { line -> line.any(Char::isLetterOrDigit) }?.trim()?.trimEnd(' ', ':', '-', '–', '—', '|').orEmpty()
     val title =
         subject
             ?.trim()

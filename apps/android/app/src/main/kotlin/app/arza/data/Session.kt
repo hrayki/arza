@@ -71,6 +71,6 @@ class SessionStore(context: Context) {
     fun left() = prefs.edit { remove("leaving") }
 
     companion object {
-        fun normalizeServer(url: String): String = url.trim().trimEnd('/')
+        fun normalizeServer(url: String): String = url.trim().trimEnd('/').let { if (it.isEmpty() || "://" in it) it else "https://$it" }
     }
 }

@@ -15,4 +15,11 @@ class NamesTest {
         assertTrue(long.startsWith("家庭アルバム"))
         assertTrue(long.encodeToByteArray().size <= 200)
     }
+
+    @Test
+    fun aServersAddressNeedsNoScheme() {
+        assertEquals("https://arza.example.com", SessionStore.normalizeServer(" arza.example.com/ "))
+        assertEquals("http://192.168.1.5:8080", SessionStore.normalizeServer("http://192.168.1.5:8080/"))
+        assertEquals("", SessionStore.normalizeServer("  "))
+    }
 }
