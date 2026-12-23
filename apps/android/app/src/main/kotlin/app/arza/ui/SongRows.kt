@@ -29,9 +29,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,10 +165,9 @@ fun SongRow(
     val here = now.music.isHere(track)
     val ink = if (on) colors.verdigris else MaterialTheme.colorScheme.onBackground
     Row(
-        Modifier.fillMaxWidth()
-            .clip(RowShape)
-            .background(if (marked) colors.accent else Color.Transparent)
-            .alpha(if (onPlay == null || now.cut && !here) 0.45f else 1f),
+        Modifier.fillMaxWidth().background(if (marked) colors.accent else Color.Transparent, RowShape).graphicsLayer {
+            alpha = if (onPlay == null || now.cut && !here) 0.45f else 1f
+        },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(

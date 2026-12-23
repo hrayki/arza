@@ -189,7 +189,11 @@ fun PlacesBar(here: Place, onGo: (Place) -> Unit) {
                 selected = place == here,
                 onClick = { onGo(place) },
                 icon = { Icon(place.icon, null, modifier = Modifier.size(22.dp)) },
-                label = { Text(place.label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                label = {
+                    val style = MaterialTheme.typography.labelSmall
+                    val fits = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp)
+                    Text(place.label, style = style, maxLines = 1, autoSize = fits)
+                },
                 colors =
                     NavigationBarItemDefaults.colors(
                         selectedIconColor = MaterialTheme.colorScheme.onBackground,

@@ -75,7 +75,13 @@ private fun saysBackup(now: BackupNow, online: Boolean, metered: Boolean): Strin
         now.finishedAt.takeIf { it > 0 && !now.running }?.let { "Last checked ${momentInWords(Instant.ofEpochMilli(it).toString())}." }
     val all = now.backedUp + now.waiting + now.failed.size
     if (now.access == Access.None) return done
-    val state = backupTrouble(now) ?: if (all == 0) "No photos to back up yet." else "Everything is backed up."
+    val state =
+        backupTrouble(now)
+            ?: when {
+                now.access == Access.Some -> ""
+                all == 0 -> "No photos to back up yet."
+                else -> "Everything is backed up."
+            }
     return listOf(state, waits, done, checked.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
 }
 

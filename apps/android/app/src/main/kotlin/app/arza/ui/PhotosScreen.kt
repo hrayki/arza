@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import app.arza.arza
+import app.arza.backup.Access
 import app.arza.data.FileFolderEntity
 import app.arza.data.PhotoView
 import coil3.compose.AsyncImage
@@ -264,7 +265,9 @@ private fun BackupLine(onOpen: () -> Unit) {
     val backup by app.backup.now.collectAsState()
     val prefs = remember { context.getSharedPreferences("home", Context.MODE_PRIVATE) }
     var hushed by remember { mutableStateOf(prefs.getBoolean("no backup line", false)) }
-    val says = if (backup.on) backupTrouble(backup) else "This phone's photos aren't backed up.".takeIf { !hushed }
+    val says =
+        if (backup.on) backupTrouble(backup) ?: "Only some of this phone's photos are backed up.".takeIf { backup.access == Access.Some }
+        else "This phone's photos aren't backed up.".takeIf { !hushed }
     if (says == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         Row(

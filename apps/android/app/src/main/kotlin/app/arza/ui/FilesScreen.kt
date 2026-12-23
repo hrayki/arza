@@ -431,7 +431,7 @@ private fun FileTile(file: FileEntity, menus: FileMenus, onOpen: () -> Unit) {
                     color = muted,
                 )
             }
-            Box(Modifier.offset(x = 10.dp)) { MoreMenu("More for ${file.title}") { FileItems(file, menus) } }
+            Box(Modifier.offset(x = 4.dp)) { MoreMenu("More for ${file.title}") { FileItems(file, menus) } }
         }
     }
 }

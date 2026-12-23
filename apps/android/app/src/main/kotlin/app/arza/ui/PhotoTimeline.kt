@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -529,37 +530,42 @@ private fun ChosenBar(photos: List<PhotoItem>, modifier: Modifier, onGone: (List
         }
     }
     val lift by animateDpAsState(if (LocalNoticeUp.current) grown(72.dp) else 0.dp, label = "lift")
-    Row(
+    FlowRow(
         modifier
             .padding(bottom = lift)
-            .padding(12.dp)
+            .padding(horizontal = 8.dp, vertical = 12.dp)
             .shadow(8.dp, CardShape)
             .clip(CardShape)
             .background(colors.popover)
             .border(1.dp, colors.border, CardShape)
-            .padding(start = 16.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) CircularProgressIndicator(Modifier.padding(horizontal = 24.dp).size(18.dp), color = colors.mutedText, strokeWidth = 2.dp)
-        else
-            Text(
-                if (photos.isEmpty()) "Pick photos" else "${counted(photos.size)} selected",
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        val ink = MaterialTheme.colorScheme.onBackground
-        BarIcon(Lucide.FolderInput, "Move to an album", ready, ink) { moving = true }
-        BarIcon(
-            if (loved) Lucide.HeartFilled else Lucide.Heart,
-            if (loved) "Remove from favourites" else "Favourite",
-            ready,
-            if (loved) colors.rubric else ink,
-        ) {
-            act { app.favourite(photos, !loved) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BarIcon(Lucide.X, "Stop selecting", onClick = onDone)
+            if (busy)
+                CircularProgressIndicator(Modifier.padding(horizontal = 24.dp).size(18.dp), color = colors.mutedText, strokeWidth = 2.dp)
+            else
+                Text(
+                    if (photos.isEmpty()) "Pick photos" else "${counted(photos.size)} selected",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(end = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
         }
-        BarIcon(Lucide.Share2, "Share", ready, ink) { act(here) { true.also { app.sharePhotos(context, photos) } } }
-        BarIcon(Lucide.Trash2, "Delete", ready, colors.rubric) { act { app.deletePhotos(photos).also(onGone).size == photos.size } }
-        BarIcon(Lucide.X, "Stop selecting", onClick = onDone)
+        val ink = MaterialTheme.colorScheme.onBackground
+        Row {
+            BarIcon(Lucide.FolderInput, "Move to an album", ready, ink) { moving = true }
+            BarIcon(
+                if (loved) Lucide.HeartFilled else Lucide.Heart,
+                if (loved) "Remove from favourites" else "Favourite",
+                ready,
+                if (loved) colors.rubric else ink,
+            ) {
+                act { app.favourite(photos, !loved) }
+            }
+            BarIcon(Lucide.Share2, "Share", ready, ink) { act(here) { true.also { app.sharePhotos(context, photos) } } }
+            BarIcon(Lucide.Trash2, "Delete", ready, colors.rubric) { act { app.deletePhotos(photos).also(onGone).size == photos.size } }
+        }
     }
     if (moving) AlbumSheet(photos, { moving = false }, onMoved = onDone)
 }

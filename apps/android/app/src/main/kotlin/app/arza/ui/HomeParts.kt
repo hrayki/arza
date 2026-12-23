@@ -1,8 +1,11 @@
 package app.arza.ui
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -98,14 +101,16 @@ fun told(up: UpNextItem): Told {
 @Composable
 fun MarkButton(label: String, done: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalArzaColors.current
+    val touch = remember { MutableInteractionSource() }
     Box(
-        modifier = modifier.size(48.dp).clip(CircleShape).clickable(enabled = !done, onClickLabel = label, onClick = onClick),
+        modifier = modifier.size(48.dp).clickable(touch, indication = null, enabled = !done, onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Box(
             modifier =
                 Modifier.size(34.dp)
                     .clip(CircleShape)
+                    .indication(touch, LocalIndication.current)
                     .background(if (done) colors.mutedText else Color.Transparent)
                     .border(1.dp, if (done) colors.mutedText else MaterialTheme.colorScheme.outline, CircleShape),
             contentAlignment = Alignment.Center,
