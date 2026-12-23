@@ -211,18 +211,14 @@ class Answer<T : Any> internal constructor(private val question: Question<T>, pr
     }
 
     suspend fun more(add: suspend (T) -> T) {
-        if (!turn.tryLock()) return
-        try {
+        turn.withLock {
             val shown = _now.value.value ?: return
-            val edited = edits
             attempt { all.account.run { withContext(Dispatchers.Default) { add(shown) } } }
-                .onSuccess { if (edited == edits && !forgotten) _now.update { now -> now.copy(value = it, problem = null) } }
+                .onSuccess { _now.update { now -> if (now.value === shown) now.copy(value = it, problem = null) else now } }
                 .onFailure { why ->
                     stale = true
                     _now.update { it.copy(problem = Problem(why.userMessage())) }
                 }
-        } finally {
-            turn.unlock()
         }
     }
 }

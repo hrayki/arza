@@ -20,9 +20,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -106,17 +108,27 @@ fun ToTop(scroll: suspend () -> Unit) {
 fun outOfDate(problem: Problem, at: Long): String =
     "${problem.why}. This is how things were ${momentInWords(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDateTime())}."
 
-@Composable
-fun <T : Any> LoadMore(list: LazyListState, pages: Pages<T>, answer: Answer<Paged<T>>) =
-    LoadMore(pages, answer) { list.layoutInfo.let { it.totalItemsCount - (it.visibleItemsInfo.lastOrNull()?.index ?: 0) } }
+fun itemsLeft(list: LazyListState): Int = list.layoutInfo.let { it.totalItemsCount - (it.visibleItemsInfo.lastOrNull()?.index ?: 0) }
 
 @Composable
-fun <T : Any> LoadMore(pages: Pages<T>, answer: Answer<Paged<T>>, left: () -> Int) {
+fun <T : Any> LoadMore(list: LazyListState, pages: Pages<T>, answer: Answer<Paged<T>>) = LoadMore(pages, answer) { itemsLeft(list) }
+
+@Composable
+fun <T : Any> LoadMore(pages: Pages<T>, answer: Answer<Paged<T>>, left: () -> Int) =
+    WhenNear(answer, { it.more }, left) { pages.next(answer) }
+
+@Composable
+fun <T : Any> WhenNear(answer: Answer<T>, more: (T) -> Boolean, left: () -> Int, load: suspend () -> Unit) {
     val now by answer.now.collectAsState()
+    val loaded by rememberUpdatedState(now.value)
     val failed = now.problem != null
-    LaunchedEffect(pages, answer, failed) {
+    LaunchedEffect(answer, failed) {
         if (failed) return@LaunchedEffect
-        snapshotFlow(left).collect { if (it <= NEAR_THE_END && answer.now.value.value?.more == true) pages.next(answer) }
+        snapshotFlow { loaded to left() }
+            .collect {
+                withFrameNanos {}
+                if (left() <= NEAR_THE_END && loaded?.let(more) == true) load()
+            }
     }
 }
 

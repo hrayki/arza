@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +55,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.arza.arza
-import app.arza.data.Answer
 import app.arza.data.FileEntity
 import app.arza.data.FileKind
 import app.arza.data.FileTable
@@ -71,7 +68,6 @@ import kotlinx.coroutines.launch
 private const val LOOKED_AT = 200
 private const val LONGEST_CHECKED = 4
 private const val LINES_AT_ONCE = 40
-private const val NEAR = 30
 private val WIDEST = 260.dp
 private val NARROWEST = 56.dp
 
@@ -286,17 +282,6 @@ private fun SoundOf(file: FileEntity, player: FilePlayer) {
     }
 }
 
-@Composable
-private fun <T : Any> WhenNear(list: LazyListState, answer: Answer<T>, more: (T) -> Boolean, load: suspend () -> Unit) {
-    LaunchedEffect(list, answer) {
-        snapshotFlow { list.layoutInfo.let { it.totalItemsCount - (it.visibleItemsInfo.lastOrNull()?.index ?: 0) } }
-            .collect { left ->
-                val now = answer.now.value
-                if (left <= NEAR && now.problem == null && now.value?.let(more) == true) load()
-            }
-    }
-}
-
 private class TableColumn(val wide: Dp, val numeric: Boolean)
 
 private fun measured(table: FileTable, across: Int, words: TextMeasurer, style: TextStyle, density: Density): List<TableColumn> {
@@ -324,7 +309,7 @@ private fun tableOf(file: FileEntity, list: LazyListState, onElsewhere: () -> Un
     val table = now.value
     val refused = now.problem != null && table == null && LocalReached.current
     if (refused) return wordsOf(file, list, onElsewhere)
-    WhenNear(list, answer, { it.nextRow != null }) { app.questions.moreRows(file, answer) }
+    WhenNear(answer, { it.nextRow != null }, { itemsLeft(list) }) { app.questions.moreRows(file, answer) }
     if (table == null) return single { NotYet(answer, now) }
     val across = maxOf(table.columns.size, table.rows.maxOfOrNull { it.size } ?: 0)
     val columns = remember(file.id, across, density.fontScale, table.rows.isEmpty()) { measured(table, across, words, style, density) }
@@ -371,7 +356,7 @@ private fun wordsOf(file: FileEntity, list: LazyListState, onElsewhere: () -> Un
     val app = LocalContext.current.arza
     val answer = rememberAnswer(app.questions.words(file))
     val now by answer.now.collectAsState()
-    WhenNear(list, answer, { it.nextOffset != null }) { app.questions.moreWords(file, answer) }
+    WhenNear(answer, { it.nextOffset != null }, { itemsLeft(list) }) { app.questions.moreWords(file, answer) }
     val text = now.value?.text
     val refused = now.problem != null && text == null && LocalReached.current
     if (refused || text?.isBlank() == true) return single { Unknown(file, onElsewhere) }
