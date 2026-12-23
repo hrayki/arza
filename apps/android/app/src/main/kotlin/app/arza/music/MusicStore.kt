@@ -1,18 +1,27 @@
 package app.arza.music
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import app.arza.data.Account
 import app.arza.data.Api
 import app.arza.data.Paths
 import app.arza.data.Song
+import app.arza.data.SongSort
 import app.arza.data.wire
 import java.io.File
+import java.text.Collator
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,10 +39,24 @@ data class Track(
     @SerialName("track_number") val trackNumber: Int = 0,
     @SerialName("disc_number") val discNumber: Int = 0,
     val duration: Double = 0.0,
-    val year: Int = 0,
     @SerialName("file_id") val fileId: String = "",
     val cover: String = "",
-)
+    val plays: Int = 0,
+) {
+    val by: String
+        get() = listOf(artist, album).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+fun List<Track>.sortedBy(sort: SongSort): List<Track> =
+    when (sort) {
+        SongSort.Artist -> this
+        SongSort.Newest -> sortedByDescending { it.id }
+        SongSort.Plays -> sortedByDescending { it.plays }
+        SongSort.Title -> {
+            val names = Collator.getInstance().apply { strength = Collator.SECONDARY }
+            map { names.getCollationKey(it.title) to it }.sortedBy { (key) -> key }.map { (_, track) -> track }
+        }
+    }
 
 @Serializable data class SavedLibrary(val tracks: List<Track> = emptyList())
 
@@ -46,19 +69,31 @@ data class MusicState(
     val keep: Set<String> = emptySet(),
     val downloading: Boolean = false,
 ) {
+    private val byId by lazy { tracks.associateBy { it.id } }
+
+    val here: List<Track> by lazy { tracks.filter(::isHere) }
+
+    val coming: Int by lazy { tracks.count { kept(it) && !isHere(it) } }
+
+    fun track(id: String): Track? = byId[id]
+
     fun kept(t: Track) = keepAll || t.id in keep
 
-    fun isOffline(t: Track) = t.fileId in downloaded
+    fun isHere(t: Track) = t.fileId in downloaded
 }
 
-class MusicStore(private val context: Context, private val api: Api, private val account: Account) {
+class MusicStore(private val context: Context, private val api: Api, private val account: Account, private val scope: CoroutineScope) {
     private val dir = File(context.filesDir, "music")
     private val filesDir = File(dir, "files")
     private val libraryFile = File(dir, "library.json")
     private val prefs = context.getSharedPreferences("music", Context.MODE_PRIVATE)
 
-    private val _state = MutableStateFlow(load())
+    private val _state = MutableStateFlow(MusicState())
     val state: StateFlow<MusicState> = _state.asStateFlow()
+
+    private val loading = scope.async(Dispatchers.IO) { if (_state.value == MusicState()) _state.value = load() }
+
+    suspend fun loaded() = loading.await()
 
     private fun readLibrary(): SavedLibrary? = runCatching { wire.decodeFromString<SavedLibrary>(libraryFile.readText()) }.getOrNull()
 
@@ -73,23 +108,33 @@ class MusicStore(private val context: Context, private val api: Api, private val
     private fun scan(): Set<String> =
         filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.map { it.name }?.toSet() ?: emptySet()
 
-    fun offlineBytes(): Long = filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
+    fun bytes(): Long = filesDir.listFiles()?.filter { it.isFile && !it.name.endsWith(".part") }?.sumOf { it.length() } ?: 0L
 
     fun localFile(fileId: String): File = File(filesDir, fileId)
 
-    fun track(id: String): Track? = _state.value.tracks.firstOrNull { it.id == id }
+    fun track(id: String): Track? = _state.value.track(id)
+
+    private class Order(val of: List<Track>, val by: SongSort, val songs: List<Track>)
+
+    @Volatile private var order: Order? = null
+
+    fun sortedAlready(of: List<Track>, by: SongSort): List<Track>? =
+        if (by == SongSort.Artist) of else order?.takeIf { it.of === of && it.by == by }?.songs
+
+    suspend fun sorted(of: List<Track>, by: SongSort): List<Track> =
+        sortedAlready(of, by) ?: withContext(Dispatchers.Default) { of.sortedBy(by) }.also { order = Order(of, by, it) }
 
     private val refreshing = Mutex()
 
     suspend fun refresh(): List<Track> = account.run {
+        loaded()
         refreshing.withLock {
-            val songs = mutableListOf<Song>()
-            do {
-                val page = api.listSongs(limit = PAGE, offset = songs.size)
-                songs += page.songs
-            } while (page.songs.isNotEmpty() && songs.size < page.total)
-            val years = api.getMusic().albums.associate { it.id to it.year }
-            val list = songs.distinctBy { it.id }.map { trackOf(it, years[it.albumId]) }.sortedWith(order)
+            val first = api.listSongs(limit = PAGE)
+            if (_state.value.tracks.isEmpty()) _state.update { it.copy(tracks = first.songs.map(::trackOf)) }
+            val further = coroutineScope {
+                (PAGE until first.total step PAGE).map { async { api.listSongs(limit = PAGE, offset = it).songs } }.awaitAll().flatten()
+            }
+            val list = (first.songs + further).distinctBy { it.id }.map(::trackOf)
             withContext(Dispatchers.IO) {
                 dir.mkdirs()
                 val tmp = File(dir, "library.json.part")
@@ -105,30 +150,31 @@ class MusicStore(private val context: Context, private val api: Api, private val
         if (wanted().any { !localFile(it.fileId).isFile }) MusicDownloads.start(context)
     }
 
-    fun setKeepAll(on: Boolean) {
-        prefs.edit { putBoolean("keep_all", on) }
-        _state.update { it.copy(keepAll = on) }
-        MusicDownloads.start(context)
+    private fun keep(change: (MusicState) -> MusicState) {
+        scope.launch {
+            loaded()
+            _state.update(change)
+            val now = _state.value
+            prefs.edit {
+                putBoolean("keep_all", now.keepAll)
+                putStringSet("keep", now.keep)
+            }
+            MusicDownloads.start(context)
+        }
     }
 
-    fun setKept(track: Track, on: Boolean) {
-        val next = if (on) _state.value.keep + track.id else _state.value.keep - track.id
-        prefs.edit { putStringSet("keep", next) }
-        _state.update { it.copy(keep = next) }
-        MusicDownloads.start(context)
-    }
+    fun setKeepAll(on: Boolean) = keep { it.copy(keepAll = on) }
 
-    fun setKeptMany(tracks: List<Track>, on: Boolean) {
+    fun setKept(tracks: List<Track>, on: Boolean) {
         val ids = tracks.map { it.id }.toSet()
-        val next = if (on) _state.value.keep + ids else _state.value.keep - ids
-        prefs.edit { putStringSet("keep", next) }
-        _state.update { it.copy(keep = next) }
-        MusicDownloads.start(context)
+        keep { it.copy(keep = if (on) it.keep + ids else it.keep - ids) }
     }
 
     fun setDownloading(on: Boolean) = _state.update { it.copy(downloading = on) }
 
     fun rescan() = _state.update { it.copy(downloaded = scan()) }
+
+    fun wants(t: Track): Boolean = _state.value.kept(t)
 
     fun wanted(): List<Track> = _state.value.let { s -> s.tracks.filter { s.kept(it) } }
 
@@ -146,16 +192,7 @@ class MusicStore(private val context: Context, private val api: Api, private val
     }
 
     companion object {
-        private val order =
-            compareBy<Track>(
-                { it.artist.lowercase() },
-                { it.album.lowercase() },
-                { it.discNumber },
-                { it.trackNumber },
-                { it.title.lowercase() },
-            )
-
-        fun trackOf(song: Song, year: Int?): Track =
+        fun trackOf(song: Song): Track =
             Track(
                 id = song.id,
                 title = song.title,
@@ -166,12 +203,12 @@ class MusicStore(private val context: Context, private val api: Api, private val
                 trackNumber = song.trackNumber ?: 0,
                 discNumber = song.discNumber ?: 0,
                 duration = song.duration,
-                year = year ?: 0,
                 fileId = song.fileId,
                 cover =
                     song.poster?.let { Paths.getCover(it.s) }
                         ?: song.posterUrl
                         ?: if (song.thumb) Paths.getFileThumb(song.fileId, song.version.toString()) else "",
+                plays = song.plays,
             )
     }
 }

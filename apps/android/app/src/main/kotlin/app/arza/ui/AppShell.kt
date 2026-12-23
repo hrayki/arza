@@ -82,6 +82,7 @@ import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -124,7 +125,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
     val scope = rememberCoroutineScope()
     val colors = LocalArzaColors.current
     val today = rememberToday()
-    val playing by app.music.player.now.collectAsState()
+    val playing by remember { app.music.player.now.map { it != null }.distinctUntilChanged() }.collectAsState(false)
     val unread by Shade.unread.collectAsState()
     val catchingUp by app.answers.catchingUp.collectAsState()
 
@@ -197,10 +198,10 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
             EntityType.File -> sheet = Sheet.File(id)
             EntityType.Task -> sheet = Sheet.Task(id)
             EntityType.Event -> sheet = Sheet.Event(EventTarget(id = id))
-            EntityType.Track -> show(Screen.Music(MusicAt(SONGS, song = id)))
-            EntityType.Album -> show(Screen.Music(MusicAt(ALBUMS, open = id)))
-            EntityType.Artist -> show(Screen.Music(MusicAt(ARTISTS, open = id)))
-            EntityType.Playlist -> show(Screen.Music(MusicAt(PLAYLISTS, open = id)))
+            EntityType.Track -> show(Screen.MusicItem(id))
+            EntityType.Album -> show(Screen.MusicItem(id))
+            EntityType.Artist -> show(Screen.MusicItem(id))
+            EntityType.Playlist -> show(Screen.MusicItem(id))
             EntityType.Folder -> show(Screen.Notes(folder = id))
             EntityType.FileFolder -> show(Screen.Files(id))
             null -> app.notify("Update the app to open this.")
@@ -345,7 +346,18 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                     onSheet = { sheet = it },
                 )
             is Screen.Media -> MediaScreen(screen.kind, onKind = ::turnToKind, onOpen = ::open, onSheet = { sheet = it })
-            is Screen.Music -> MusicTab(screen.at, onGo = { turn(stack.turnedTo(Screen.Music(it))) })
+            is Screen.Music ->
+                MusicScreen(screen.shown, onTurn = { turn(stack.turnedTo(Screen.Music(it))) }, onShow = ::show, onSheet = { sheet = it })
+            is Screen.MusicItem ->
+                MusicItemScreen(
+                    screen,
+                    onBack = ::back,
+                    onSearch = { show(Screen.Search()) },
+                    onShow = ::show,
+                    onSheet = { sheet = it },
+                    onOpenId = ::openId,
+                    onGo = ::go,
+                )
             is Screen.Files ->
                 FilesTab(
                     screen.folder,
@@ -475,7 +487,7 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                             ) {
                                 if (!typing) UnsavedBar(onOpenId = ::openId)
                                 if (!typing) UploadBar(now.screen.written, onOpenId = ::openId, onGo = ::go)
-                                if (page != null) playing?.let { MiniPlayerBar(now = it, onOpenSheet = { sheet = Sheet.NowPlaying }) }
+                                if (playing && !WindowInsets.isImeVisible) PlayerBar { sheet = Sheet.NowPlaying }
                                 if (page != null && !wide) PlacesBar(page) { choose(page, it) }
                             }
                         },
@@ -521,6 +533,8 @@ fun AppShell(asked: Asked?, shared: SharedContent?, onAsked: () -> Unit, onShare
                 onOpen = ::open,
                 onOpenId = ::openId,
                 onAdded = adding::confirm,
+                onShow = ::show,
+                onSheet = { sheet = it },
                 notices = snackbar,
             )
         }

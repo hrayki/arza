@@ -2,27 +2,35 @@ package app.arza.music
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
+import androidx.compose.runtime.key
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
 import app.arza.MainActivity
 import app.arza.arza
+import app.arza.data.Connection
 import app.arza.data.RecordListenRequest
 import app.arza.ui.Place
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +39,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private const val MOST_FAILED = 3
 
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
@@ -41,13 +51,20 @@ class PlaybackService : MediaLibraryService() {
     private var playedMs: Long = 0L
     private var lastTickAt: Long = 0L
     private var recordedForCurrent = false
+    private val failed = mutableListOf<Int>()
 
     override fun onCreate() {
         super.onCreate()
-        val http = OkHttpDataSource.Factory(arza.api.httpClient)
+        val sources = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(arza.api.httpClient))
+        val store = arza.music.store
+        val here =
+            ResolvingDataSource.Factory(sources) { asked ->
+                val kept = asked.key?.let(store::localFile)?.takeIf { it.isFile }
+                if (kept == null) asked else asked.withUri(Uri.fromFile(kept))
+            }
         val player =
             ExoPlayer.Builder(this)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+                .setMediaSourceFactory(DefaultMediaSourceFactory(here))
                 .setAudioAttributes(
                     AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                     true,
@@ -61,7 +78,10 @@ class PlaybackService : MediaLibraryService() {
                     resetScrobble(mediaItem?.mediaId)
                 }
 
+                override fun onPlayerError(error: PlaybackException) = goOnAfter(player, error)
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) failed.clear()
                     val id = player.currentMediaItem?.mediaId
                     if (id != trackedId) resetScrobble(id)
                     if (isPlaying) {
@@ -81,8 +101,51 @@ class PlaybackService : MediaLibraryService() {
                 Intent(this, MainActivity::class.java).putExtra(MainActivity.OPEN, Place.Music.name),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        session = MediaLibrarySession.Builder(this, player, Library()).setSessionActivity(open).build()
+        val pictures = CacheBitmapLoader(DataSourceBitmapLoader.Builder(this).setDataSourceFactory(sources).build())
+        session =
+            MediaLibrarySession.Builder(this, QueuePlayer(player), Library()).setSessionActivity(open).setBitmapLoader(pictures).build()
     }
+
+    private fun isHere(player: Player, index: Int): Boolean {
+        val store = arza.music.store
+        return store.track(player.getMediaItemAt(index).mediaId)?.let { store.localFile(it.fileId).isFile } == true
+    }
+
+    private fun goOnAfter(player: ExoPlayer, error: PlaybackException) {
+        val title = player.mediaMetadata.title?.toString().orEmpty().ifBlank { "Untitled" }
+        failed += player.currentMediaItemIndex
+        val ahead = player.currentTimeline.after(player.currentMediaItemIndex, player.shuffleModeEnabled)
+        val next =
+            if (Connection.online.value && Connection.reached.value) player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }
+            else ahead.firstOrNull { isHere(player, it) }
+
+        fun play(index: Int) {
+            player.seekToDefaultPosition(index)
+            player.prepare()
+            player.play()
+        }
+        if (player.playWhenReady && next != null && failed.size < MOST_FAILED) {
+            arza.notify("“$title” can't be loaded. Playing the next one.")
+            return play(next)
+        }
+        player.pause()
+        val first = failed.first()
+        val many = failed.size
+        failed.clear()
+        arza.notify(if (many > 1) "$many songs in a row can't be loaded" else "“$title” can't be loaded: ${whyNot(error)}", "Try again") {
+            if (first < player.mediaItemCount) play(first)
+        }
+    }
+
+    private fun whyNot(error: PlaybackException): String =
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+                if (Connection.online.value) "The server can't be reached" else "There's no connection"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The server doesn't have its file"
+            else -> "This phone can't play its file"
+        }
 
     private fun resetScrobble(id: String?) {
         trackedId = id
@@ -144,15 +207,27 @@ class PlaybackService : MediaLibraryService() {
 
     private fun resolve(item: MediaItem): MediaItem? {
         val t = arza.music.store.track(item.mediaId) ?: return null
-        return MusicMedia.playable(t, arza.music.store, arza.api, item.requestMetadata.extras?.getString(MusicMedia.PARENT))
+        return MusicMedia.playable(t, arza.api, item.requestMetadata.extras?.getString(MusicMedia.PARENT), MusicMedia.isPicked(item))
     }
+
+    private fun <T : Any> once(answer: () -> T): ListenableFuture<T> {
+        val given = SettableFuture.create<T>()
+        scope.launch {
+            arza.music.store.loaded()
+            given.set(answer())
+        }
+        return given
+    }
+
+    private fun songsOf(parent: String): List<Track> =
+        arza.music.player.given?.takeIf { it.name == parent }?.tracks ?: MusicMedia.tracksOf(parent, tracks)
 
     private inner class Library : MediaLibrarySession.Callback {
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
-        ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(mediaItems.mapNotNull(::resolve).toMutableList())
+        ): ListenableFuture<MutableList<MediaItem>> = once { mediaItems.mapNotNull(::resolve).toMutableList() }
 
         override fun onSetMediaItems(
             mediaSession: MediaSession,
@@ -160,18 +235,18 @@ class PlaybackService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>,
             startIndex: Int,
             startPositionMs: Long,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = once {
             val picked = mediaItems.singleOrNull()
             val parent = picked?.requestMetadata?.extras?.getString(MusicMedia.PARENT)
-            val list = parent?.let { MusicMedia.tracksOf(it, tracks) }.orEmpty()
+            val list = parent?.let(::songsOf).orEmpty()
             if (picked == null || list.size < 2) {
                 val resolved = mediaItems.mapNotNull(::resolve)
                 val at = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
-                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(resolved, at, startPositionMs))
+                return@once MediaSession.MediaItemsWithStartPosition(resolved, at, startPositionMs)
             }
-            val items = list.map { MusicMedia.playable(it, arza.music.store, arza.api, parent) }
+            val items = list.map { MusicMedia.playable(it, arza.api, parent) }
             val at = list.indexOfFirst { it.id == picked.mediaId }.coerceAtLeast(0)
-            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, at, startPositionMs))
+            MediaSession.MediaItemsWithStartPosition(items, at, startPositionMs)
         }
 
         override fun onGetLibraryRoot(
@@ -185,12 +260,10 @@ class PlaybackService : MediaLibraryService() {
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             mediaId: String,
-        ): ListenableFuture<LibraryResult<MediaItem>> {
+        ): ListenableFuture<LibraryResult<MediaItem>> = once {
             val t = arza.music.store.track(mediaId)
-            return Futures.immediateFuture(
-                if (t == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-                else LibraryResult.ofItem(MusicMedia.request(t, null, arza.api), null)
-            )
+            if (t == null) LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            else LibraryResult.ofItem(MusicMedia.request(t, null, arza.api), null)
         }
 
         override fun onGetChildren(
@@ -200,7 +273,7 @@ class PlaybackService : MediaLibraryService() {
             page: Int,
             pageSize: Int,
             params: LibraryParams?,
-        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = once {
             val all = tracks
             val items =
                 when (parentId) {
@@ -224,7 +297,7 @@ class PlaybackService : MediaLibraryService() {
                 }
             val from = (page * pageSize).coerceAtLeast(0)
             val slice = if (pageSize <= 0 || pageSize == Int.MAX_VALUE) items else items.drop(from).take(pageSize)
-            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(slice), params))
+            LibraryResult.ofItemList(ImmutableList.copyOf(slice), params)
         }
     }
 }

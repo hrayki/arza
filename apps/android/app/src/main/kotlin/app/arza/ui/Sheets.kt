@@ -46,6 +46,8 @@ sealed interface Sheet {
 
     @Serializable data object NowPlaying : Sheet
 
+    @Serializable data class ToPlaylist(val song: String) : Sheet
+
     @Serializable data object Places : Sheet
 
     @Serializable data object Add : Sheet
@@ -64,6 +66,8 @@ fun Sheets(
     onOpen: (Entity) -> Unit,
     onOpenId: (String) -> Unit,
     onAdded: (Entity) -> Unit,
+    onShow: (Screen) -> Unit,
+    onSheet: (Sheet) -> Unit,
     notices: SnackbarHostState,
 ) {
     val app = LocalContext.current.arza
@@ -112,7 +116,8 @@ fun Sheets(
                 is Sheet.File -> FileDetailSheet(sheet.id, onClose = ::close, onOpenEntity = ::open)
                 is Sheet.LookUp -> AddTitleSheet(sheet.kind, sheet.words, onClose = ::close, onOpen = ::openId)
                 Sheet.Reminders -> NotificationsSheet(onOpenId = ::openId)
-                Sheet.NowPlaying -> playing?.let { NowPlayingSheetContent(it) }
+                Sheet.NowPlaying -> playing?.let { NowPlayingSheet(it, onSheet, onShow = { screen -> close { onShow(screen) } }) }
+                is Sheet.ToPlaylist -> PlaylistsSheet(sheet.song, onClose = ::close, onOpen = { onShow(Screen.MusicItem(it)) })
                 Sheet.Places -> PlacesSheet(here) { place -> close { onGo(place) } }
                 Sheet.Add -> {
                     val own = remember { ownActs() }

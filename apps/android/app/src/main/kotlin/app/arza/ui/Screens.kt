@@ -15,7 +15,7 @@ sealed interface Screen {
 
     @Serializable data class Media(val kind: TitleKind? = null) : Screen
 
-    @Serializable data class Music(val at: MusicAt = MusicAt()) : Screen
+    @Serializable data class Music(val shown: MusicShown = MusicShown.Songs) : Screen
 
     @Serializable data class Files(val folder: String? = null) : Screen
 
@@ -34,6 +34,8 @@ sealed interface Screen {
     @Serializable data class Title(val id: String) : Screen
 
     @Serializable data class Series(val id: String) : Screen
+
+    @Serializable data class MusicItem(val id: String, val song: String? = null) : Screen
 
     @Serializable data class Read(val id: String, val quote: Int? = null) : Screen
 }
@@ -71,6 +73,14 @@ enum class ArticlesShown(val label: String) {
     ToRead("To read"),
     Read("Read"),
     Highlights("Highlights"),
+}
+
+enum class MusicShown(val label: String) {
+    Songs("Songs"),
+    Playlists("Playlists"),
+    Albums("Albums"),
+    Artists("Artists"),
+    Stats("Stats"),
 }
 
 private fun Screen.key(at: Int): String =

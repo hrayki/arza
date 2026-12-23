@@ -128,7 +128,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         api.onUnauthorized = { scope.launch { expire() } }
         drafts = Kept(File(filesDir, "unsaved/words"), Draft.serializer())
         takeOldDrafts(this, drafts)
-        music = Music(this, api, account)
+        music = Music(this, api, account, scope)
         questions = Questions(api, music.store)
         answers = Answers(scope, account, Kept(File(filesDir, "answers"), KeptAnswer.serializer()))
         editing = Editing(scope, api, drafts, answers::changed) { session.state.value.signedIn }

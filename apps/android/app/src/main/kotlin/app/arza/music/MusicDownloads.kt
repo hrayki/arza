@@ -52,6 +52,7 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
     private suspend fun download(): Int {
         val app = applicationContext.arza
         val store = app.music.store
+        store.loaded()
         attempt { store.refresh() }
         store.dropUnwanted()
         val todo = store.wanted().filter { !store.localFile(it.fileId).exists() }.distinctBy { it.fileId }
@@ -61,6 +62,7 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         var failed = 0
         try {
             for ((i, t) in todo.withIndex()) {
+                if (!store.wants(t)) continue
                 attempt { app.api.downloadTo(app.api.contentUrl(t.fileId), store.localFile(t.fileId)) }.onFailure { failed++ }
                 store.rescan()
                 attempt { setForeground(info(i + 1, todo.size)) }

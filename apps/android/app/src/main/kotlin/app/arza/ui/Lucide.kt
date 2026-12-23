@@ -50,9 +50,6 @@ object Lucide {
     val ArrowUp: ImageVector
         get() = icon("ArrowUp", "m5 12 7-7 7 7", "M12 19V5")
 
-    val AudioLines: ImageVector
-        get() = icon("AudioLines", "M2 10v3", "M6 6v11", "M10 3v18", "M14 8v7", "M18 5v13", "M22 10v3")
-
     val Bell: ImageVector
         get() = icon("Bell", "M10.268 21a2 2 0 0 0 3.464 0", "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326")
 
@@ -98,14 +95,11 @@ object Lucide {
     val CircleCheckBig: ImageVector
         get() = icon("CircleCheckBig", "M21.801 10A10 10 0 1 1 17 3.335", "m9 11 3 3L22 4")
 
+    val CircleStop: ImageVector
+        get() = icon("CircleStop", "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z", "M10 9h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1z")
+
     val Clapperboard: ImageVector
         get() = icon("Clapperboard", "m12.296 3.464 3.02 3.956", "M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z", "M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "m6.18 5.276 3.1 3.899")
-
-    val CloudCheck: ImageVector
-        get() = icon("CloudCheck", "m17 15-5.5 5.5L9 18", "M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327")
-
-    val CloudDownload: ImageVector
-        get() = icon("CloudDownload", "M12 13v8l-4-4", "m12 21 4-4", "M4.393 15.269A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.436 8.284")
 
     val CloudUpload: ImageVector
         get() = icon("CloudUpload", "M12 13v8", "M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242", "m8 17 4-4 4 4")
@@ -194,6 +188,12 @@ object Lucide {
     val ListOrdered: ImageVector
         get() = icon("ListOrdered", "M11 5h10", "M11 12h10", "M11 19h10", "M4 4h1v5", "M4 9h2", "M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02")
 
+    val ListPlus: ImageVector
+        get() = icon("ListPlus", "M16 5H3", "M11 12H3", "M16 19H3", "M18 9v6", "M21 12h-6")
+
+    val ListStart: ImageVector
+        get() = icon("ListStart", "M3 5h6", "M3 12h13", "M3 19h13", "m16 8-3-3 3-3", "M21 19V7a2 2 0 0 0-2-2h-6")
+
     val ListVideo: ImageVector
         get() = icon("ListVideo", "M21 5H3", "M10 12H3", "M10 19H3", "M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z")
 
@@ -269,17 +269,14 @@ object Lucide {
     val Sigma: ImageVector
         get() = icon("Sigma", "M18 7V5a1 1 0 0 0-1-1H6.5a.5.5 0 0 0-.4.8l4.5 6a2 2 0 0 1 0 2.4l-4.5 6a.5.5 0 0 0 .4.8H17a1 1 0 0 0 1-1v-2")
 
-    val SkipBack: ImageVector
-        get() = icon("SkipBack", "M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z", "M3 20V4")
-
     val SkipBackFilled: ImageVector
         get() = icon("SkipBackFilled", "M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z", "M3 20V4", fill = true)
 
-    val SkipForward: ImageVector
-        get() = icon("SkipForward", "M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z")
-
     val SkipForwardFilled: ImageVector
         get() = icon("SkipForwardFilled", "M21 4v16", "M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z", fill = true)
+
+    val Smartphone: ImageVector
+        get() = icon("Smartphone", "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-16a2 2 0 0 1 2 -2z", "M12 18h.01")
 
     val SquarePen: ImageVector
         get() = icon("SquarePen", "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z")

@@ -18,6 +18,7 @@ private const val MOST_CHANGES = 200
 private const val PHOTOS = 90
 private const val MOST_PHOTOS = 500
 private const val SONGS = 500
+private const val LONG = 60 * 60_000L
 
 private fun here() = ZoneId.systemDefault().id
 
@@ -70,7 +71,7 @@ private fun SeriesView.holding(items: List<Entity>): SeriesView = this.items.hol
 private val titleTopics =
     arrayOf(LiveTopic.Movie, LiveTopic.Show, LiveTopic.Book, LiveTopic.Game, LiveTopic.Podcast, LiveTopic.Series, LiveTopic.Episode)
 
-class Questions(private val api: Api, private val music: MusicStore) {
+class Questions(private val api: Api, private val store: MusicStore) {
     val home =
         Question(
             "home",
@@ -249,28 +250,32 @@ class Questions(private val api: Api, private val music: MusicStore) {
         }
 
     val songs =
-        Question<List<Track>>("songs", about(LiveTopic.Track, LiveTopic.Album, LiveTopic.Artist)) {
-            music.refresh().also { music.downloadMissing() }
+        Question<List<Track>>("songs", about(LiveTopic.Track, LiveTopic.Album, LiveTopic.Artist), freshFor = LONG) {
+            store.refresh().also { store.downloadMissing() }
         }
 
-    val playlists =
-        Question("playlists", about(LiveTopic.Playlist, LiveTopic.Track), Keep(ListSerializer(MusicPlaylist.serializer()))) {
-            api.getMusic().playlists
+    val music =
+        Question(
+            "music",
+            about(LiveTopic.Playlist, LiveTopic.Track, LiveTopic.Album, LiveTopic.Artist),
+            Keep(MusicLibrary.serializer()),
+        ) {
+            api.getMusic()
         }
 
-    val musicStats =
-        Question("music-stats", about(LiveTopic.MusicListen, LiveTopic.Track), Keep(MusicStatsSummary.serializer())) {
-            api.getMusicStats(days = 30)
+    fun musicStats(days: Int) =
+        Question("music-stats $days", about(LiveTopic.MusicListen, LiveTopic.Track), Keep(MusicStatsSummary.serializer())) {
+            api.getMusicStats(days = days)
         }
 
     fun songsOf(playlist: String) =
-        Question<List<Song>>("songs $playlist", about(LiveTopic.Playlist, LiveTopic.Track)) {
+        Question("songs $playlist", about(LiveTopic.Playlist, LiveTopic.Track), Keep(ListSerializer(Song.serializer()))) {
             val songs = mutableListOf<Song>()
             do {
                 val page = api.listSongs(playlistId = playlist, limit = SONGS, offset = songs.size)
                 songs += page.songs
             } while (page.songs.isNotEmpty() && songs.size < page.total)
-            songs.toList()
+            songs.distinctBy { it.id }
         }
 
     fun item(id: String) = Question(itemName(id), aboutItem(id), Keep(EntitySerializer)) { api.getItem(id) }

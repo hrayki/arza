@@ -1,10 +1,11 @@
 package app.arza.music
 
-import android.net.Uri
 import android.os.Bundle
+import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import app.arza.data.Api
 
 object MusicMedia {
@@ -13,8 +14,11 @@ object MusicMedia {
     const val ARTISTS = "artists"
     const val SONGS = "songs"
     const val PARENT = "parent"
+    private const val PICKED = "picked"
 
-    fun metadata(t: Track, api: Api? = null, playable: Boolean = true): MediaMetadata =
+    fun isPicked(item: MediaItem): Boolean = item.requestMetadata.extras?.getBoolean(PICKED) == true
+
+    fun metadata(t: Track, api: Api? = null): MediaMetadata =
         MediaMetadata.Builder()
             .setTitle(t.title)
             .setArtist(t.artist.ifBlank { null })
@@ -23,25 +27,30 @@ object MusicMedia {
             .setDiscNumber(t.discNumber.takeIf { it > 0 })
             .setDurationMs((t.duration * 1000).toLong().takeIf { it > 0 })
             .apply { if (api != null && t.cover.isNotBlank()) setArtworkUri(api.url(t.cover).toUri()) }
-            .setIsPlayable(playable)
+            .setIsPlayable(true)
             .setIsBrowsable(false)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
             .build()
 
-    fun request(t: Track, parent: String?, api: Api? = null): MediaItem =
+    fun request(t: Track, parent: String?, api: Api? = null, picked: Boolean = false): MediaItem =
         MediaItem.Builder()
             .setMediaId(t.id)
             .setMediaMetadata(metadata(t, api))
             .setRequestMetadata(
-                MediaItem.RequestMetadata.Builder().setExtras(Bundle().apply { parent?.let { putString(PARENT, it) } }).build()
+                MediaItem.RequestMetadata.Builder()
+                    .setExtras(
+                        Bundle().apply {
+                            parent?.let { putString(PARENT, it) }
+                            if (picked) putBoolean(PICKED, true)
+                        }
+                    )
+                    .build()
             )
             .build()
 
-    fun playable(t: Track, store: MusicStore, api: Api, parent: String? = null): MediaItem {
-        val local = store.localFile(t.fileId)
-        val uri = if (local.isFile) Uri.fromFile(local) else api.contentUrl(t.fileId).toUri()
-        return request(t, parent, api).buildUpon().setUri(uri).build()
-    }
+    @OptIn(UnstableApi::class)
+    fun playable(t: Track, api: Api, parent: String? = null, picked: Boolean = false): MediaItem =
+        request(t, parent, api, picked).buildUpon().setUri(api.contentUrl(t.fileId)).setCustomCacheKey(t.fileId).build()
 
     fun folder(id: String, title: String, subtitle: String? = null): MediaItem =
         MediaItem.Builder()
