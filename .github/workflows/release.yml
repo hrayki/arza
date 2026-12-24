@@ -13,7 +13,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
-      notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@v7
       - id: v
@@ -23,18 +22,21 @@ jobs:
             echo "The tag $GITHUB_REF_NAME doesn't match VERSION ($version)"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - id: notes
-        name: Take the release notes from the tag
+      - name: Take the release notes from the tag
         if: github.ref_type == 'tag'
         run: |
           tag="refs/tags/$GITHUB_REF_NAME"
           git fetch --depth 1 --force origin "$tag:$tag"
-          notes=$(git for-each-ref "$tag" --format='%(contents:body)')
-          if [ "$(git cat-file -t "$tag")" != tag ] || [ -z "$notes" ]; then
+          if [ "$(git cat-file -t "$tag")" = tag ]; then git for-each-ref "$tag" --format='%(contents:body)' > notes.md; fi
+          if ! grep -q '[^[:space:]]' notes.md; then
             echo "The tag $GITHUB_REF_NAME carries no release notes"; exit 1
           fi
-          end=$(openssl rand -hex 16)
-          printf 'notes<<%s\n%s\n%s\n' "$end" "$notes" "$end" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        if: github.ref_type == 'tag'
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
 
   image:
     needs: [version, binaries, android]
@@ -184,7 +186,7 @@ jobs:
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [version, image, binaries, android]
+    needs: [image, binaries, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -193,8 +195,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: cd dist && sha256sum arza-* > SHA256SUMS
+      - run: mv dist/notes.md . && cd dist && sha256sum arza-* > SHA256SUMS
       - uses: softprops/action-gh-release@v3
         with:
-          body: ${{ needs.version.outputs.notes }}
+          body_path: notes.md
           files: dist/*
