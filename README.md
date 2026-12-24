@@ -2,10 +2,12 @@
 
 Your personal library on your own server, for you and the AI you already use.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/home-dark.webp">
   <img src="docs/pictures/home.webp" alt="Home in the web app: today's events and tasks, what is overdue, what comes up, the next episode or page, and articles to read">
 </picture>
+</p>
 
 Arza keeps your notes, calendar, files, photos, music, articles, books, films, shows, games and podcasts in one place.
 You use it in the browser, on Android, or through your own AI over MCP. Every change is recorded with who made it, you
@@ -48,10 +50,12 @@ any item or folder from it, and undo what it did in Recent activity.
 
 ## Android
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-dark.webp">
   <img src="docs/pictures/phone.webp" alt="The Android app: Home, a note with a picture, a table and tick boxes, the photo timeline, and Media with what is next">
 </picture>
+</p>
 
 The Android app has the same pages. It also backs up the camera, keeps songs for when there is no connection, reminds you
 of events and tasks, and takes what you share from other apps. Get the APK from the
