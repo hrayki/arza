@@ -1,53 +1,19 @@
 # Arza
 
-Your personal library on your own server, built for you and the AI you already use.
+Your personal library on your own server, for you and the AI you already use.
 
-Put your notes, files, photos, music, schedule and media in one place. Use them directly in the web and Android apps, or
-connect your own AI over MCP so it can search, read and update your library without turning it into unstructured slop.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/home-dark.webp">
+  <img src="docs/pictures/home.webp" alt="Home in the web app: today's events and tasks, what is overdue, what comes up, the next episode or page, and articles to read">
+</picture>
 
-Underneath is a type-checked library: every item follows a strict schema, and every change is recorded with who made it
-(you or an AI) and can be undone.
+Arza keeps your notes, calendar, files, photos, music, articles, books, films, shows, games and podcasts in one place.
+You use it in the browser, on Android, or through your own AI over MCP. Every change is recorded with who made it, you
+or an AI, and can be undone.
 
-## What it holds
+## Install
 
-- **Notes:** Markdown in folders with links (`arza:<id>`) to anything else in your library. Pictures, tables, tick boxes,
-  code and maths are drawn where you write them, and the text stays plain Markdown. Use them for scratch pads, long-term
-  docs, wishlists, quotes, or a pinned context note for your AI.
-- **Schedule:** Calendar events, tasks and reminders in one place, with phone notifications. Each day has a page with
-  what was planned, finished, written and photographed on it.
-- **Files and photos:** Real folders for documents, archives and photo galleries. Text-bearing files (PDFs, DOCX, EPUBs,
-  plain text) are indexed quietly for full-text search; over MCP your AI can also inspect, create, extract, merge, and
-  convert library files (PDFs, images, ZIPs, audio/video) into new files without overwriting originals. Photos support
-  favourites, 90° rotation, On This Day memories, and duplicate review. Files can link to library items and be locked
-  away from AI.
-- **Music:** Your own audio library, streamable on the web and synced offline to Android, with play-count and listening
-  history stats.
-- **Media:** Books, movies, TV shows, games, podcasts and articles, filled in automatically from open catalogs (Open
-  Library, Wikipedia and Wikidata, TVmaze, Apple Podcasts) with no API keys. Airing shows and podcasts refresh
-  automatically with an Up Next shelf, books support picking an Open Library edition, and same-type titles can be
-  grouped into ordered series (optionally collapsed on the shelf).
-
-## Connect your AI
-
-Arza has no built-in chat and holds no AI keys. Connect the AI apps you already use over MCP (`/mcp`) using OAuth or an
-API token. Pin a note to expose it as standing context (`arza://context`). Every tool is listed directly with read-only
-and destructive hints, and every write is logged in Recent activity and can be undone.
-
-## Apps
-
-Both open on Home: today's events and tasks, the next episode or page, articles to read, and the notes and files you
-used last. You tick, move and mark things there, without opening them.
-
-- **Web:** Built into the server.
-- **Android:** Native Kotlin companion app with the same Home, calendar and reminders, Markdown notes with `arza:` links,
-  photo timeline and automatic camera roll backup, files, Up Next and article reader, share-in capture, and offline
-  music with Now Playing queue. Download the APK from GitHub releases.
-
-## Self-hosting
-
-Arza is single-user and runs as one container or static binary with SQLite. Everything lives in one data folder, or in an
-S3-compatible bucket for disk-less hosts and off-server backups. Export anytime as a full restorable backup or a readable
-archive (Markdown notes, `.ics` calendar, and files by real name).
+You need Docker with Compose.
 
 ```sh
 mkdir arza && cd arza
@@ -55,8 +21,47 @@ curl -fsSLO https://raw.githubusercontent.com/hrayki/arza/main/docker-compose.ym
 docker compose up -d
 ```
 
-On first start, the server logs a one-time invitation link to create your account (username and password). You can also
-generate one at any time with `arza invite`. [Self-hosting](docs/self-hosting.md) has the rest.
+`docker compose logs arza` then shows a one-time link that creates your account.
+[Self-hosting](docs/self-hosting.md) covers updates, backups, and HTTPS, which you need away from home and for AI apps
+that run elsewhere.
+
+## What it holds
+
+- **Home:** today's events and tasks, what is overdue, the next episode or page, and what to read. You tick, move and
+  mark things right there.
+- **Calendar:** events, tasks and reminders. Each day has a page with what was planned, finished, written and
+  photographed.
+- **Notes:** plain Markdown in folders. Pictures, tables, tick boxes, code and maths are drawn as you write, and a note
+  can link to anything else in Arza.
+- **Articles:** saved from a link and read in Arza, with highlights and notes.
+- **Files:** folders, viewers for common formats, and search in the text of PDFs, documents and e-books.
+- **Photos:** a timeline with albums and favourites, what you photographed on this day, and duplicates to look through.
+- **Music:** your own songs, with playlists and what you played most.
+- **Media:** books, films, shows, games and podcasts, with what is next in each. Details come from Open Library,
+  Wikipedia, Wikidata, TVmaze and Apple Podcasts, without API keys.
+
+## Connect your AI
+
+Arza has no chat of its own and holds no AI keys. Add `https://your-server/mcp` to an AI app that supports MCP, then
+sign in or give it an API token. It can search, read and change your library, and make new files from yours. You can hide
+any item or folder from it, and undo what it did in Recent activity.
+
+## Android
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/phone-dark.webp">
+  <img src="docs/pictures/phone.webp" alt="The Android app: Home, a note with a picture, a table and tick boxes, the photo timeline, and Media with what is next">
+</picture>
+
+The Android app has the same pages. It also backs up the camera, keeps songs for when there is no connection, reminds you
+of events and tasks, and takes what you share from other apps. Get the APK from the
+[latest release](https://github.com/hrayki/arza/releases/latest).
+
+## Your data
+
+Arza is for one person. It runs as one container, or one binary with SQLite, and keeps everything in one data folder or in
+an S3-compatible bucket. You can download everything at any time: a backup that Arza can import again, or a readable copy
+with Markdown notes, an `.ics` calendar and your files under their own names.
 
 ## Contributing
 
