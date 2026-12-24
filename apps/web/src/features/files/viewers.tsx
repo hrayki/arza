@@ -7,7 +7,7 @@ import type { FileEntity } from "@/api/schema"
 import { More } from "@/components/more"
 import { Button } from "@/components/ui/button"
 import { cn, plural } from "@/lib/utils"
-import { contentUrl, previewUrl, thumbUrl } from "./api"
+import { contentOf, contentUrl, previewUrl, thumbUrl } from "./api"
 import { KindIcon } from "./kind-icon"
 
 const endsIn = (f: FileEntity, endings: string[]) => endings.includes(f.title.split(".").at(-1)?.toLowerCase() ?? "")
@@ -128,7 +128,7 @@ function numericColumns(rows: string[][], across: number) {
 
 function Table({ file: f }: { file: FileEntity }) {
   const { data, error, isFetching, hasNextPage, fetchNextPage } = useInfiniteQuery({
-    queryKey: [...keys.files, "table", f.id, f.version],
+    queryKey: [...keys.files, "table", f.id, contentOf(f)],
     initialPageParam: 1,
     queryFn: ({ pageParam: from }) =>
       unwrap(api.GET("/api/v1/files/{id}/table", { params: { path: { id: f.id }, query: { rows: `${from}-${from + rowsAtOnce - 1}` } } })),
@@ -185,7 +185,7 @@ function Table({ file: f }: { file: FileEntity }) {
 
 function Words({ file: f }: { file: FileEntity }) {
   const { data, error, isFetching, hasNextPage, fetchNextPage } = useInfiniteQuery({
-    queryKey: [...keys.files, "words", f.id, f.version, f.metadata.indexed],
+    queryKey: [...keys.files, "words", f.id, contentOf(f), f.metadata.indexed],
     initialPageParam: 0,
     queryFn: ({ pageParam: offset }) => unwrap(api.GET("/api/v1/files/{id}/text", { params: { path: { id: f.id }, query: { offset } } })),
     getNextPageParam: (last) => last.next_offset,

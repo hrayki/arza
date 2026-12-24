@@ -9,14 +9,29 @@ export async function readText(id: string, bytes?: number) {
 
 export const downloadUrl = (id: string) => apiUrl("/api/v1/files/{id}/content", { id }, { download: "1" })
 
-const versioned =
-  (path: "/api/v1/files/{id}/content" | "/api/v1/files/{id}/preview" | "/api/v1/files/{id}/thumb") =>
-  ({ id, version }: { id: string; version?: number | string }) =>
-    apiUrl(path, { id }, version ? { v: String(version) } : {})
+interface Drawn {
+  id: string
+  version?: number | string
+  metadata?: Pick<FileEntity["metadata"], "key" | "thumb">
+}
 
-export const contentUrl = versioned("/api/v1/files/{id}/content")
-export const previewUrl = versioned("/api/v1/files/{id}/preview")
-export const thumbUrl = versioned("/api/v1/files/{id}/thumb")
+export const contentOf = ({ version, metadata }: Omit<Drawn, "id">) => metadata?.key ?? version
+
+const versioned =
+  (
+    path: "/api/v1/files/{id}/content" | "/api/v1/files/{id}/preview" | "/api/v1/files/{id}/thumb",
+    of: (file: Drawn) => string | number | undefined,
+  ) =>
+  (file: Drawn) => {
+    const version = of(file)
+    return apiUrl(path, { id: file.id }, version ? { v: String(version) } : {})
+  }
+
+const pictureOf = (file: Drawn) => file.metadata?.thumb ?? contentOf(file)
+
+export const contentUrl = versioned("/api/v1/files/{id}/content", contentOf)
+export const previewUrl = versioned("/api/v1/files/{id}/preview", pictureOf)
+export const thumbUrl = versioned("/api/v1/files/{id}/thumb", pictureOf)
 
 export function formatSize(bytes?: number) {
   if (!bytes) return ""

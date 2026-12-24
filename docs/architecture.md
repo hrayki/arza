@@ -231,9 +231,9 @@ and background workers call into it so validation, activity logging and undo beh
   asks first and offers them as a download. When the server ends the session, the browser is erased the same way, and
   unsaved words stay only in the open page, which offers to save them after you sign in again. Other tabs follow.
   - Android erases everything of the account too: what its screens showed, uploads, what camera backup knows,
-    downloaded music, plays that weren't sent and notifications. It signs out even when the server can't be reached. When the server ends the
-    session, unsaved words and plays stay on the phone. The sign-in screen names the words, and all of it is saved after
-    you sign in to the same server.
+    downloaded music, plays that weren't sent and notifications. It signs out even when the server can't be reached. When
+    the server ends the session, unsaved words and plays stay on the phone. The sign-in screen names the words, and all
+    of it is saved after you sign in to the same server.
 - **Uploads from the phone** go in parts (`upload/Sender.kt`), read straight from the original. The app keeps which
   parts arrived, so an upload goes on after a lost connection, a killed app or a restart. A shared file the app may only
   read while it is open is copied first.

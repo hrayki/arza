@@ -26,7 +26,10 @@ export function MusicStats() {
   const [span, setSpan] = useState<(typeof spans)[number]["id"]>("30")
   const { data } = useQuery({
     queryKey: [...keys.listens, Number(span)],
-    queryFn: () => unwrap(api.GET("/api/v1/music/stats", { params: { query: { days: Number(span) } } })),
+    queryFn: async () => ({
+      ...(await unwrap(api.GET("/api/v1/music/stats", { params: { query: { days: Number(span) } } }))),
+      span,
+    }),
     placeholderData: (was) => was,
   })
   const { data: library } = useMusic()
@@ -48,7 +51,7 @@ export function MusicStats() {
         <FilterChips value={span} onChange={setSpan} options={spans} label="When" />
       </PageTools>
       {data?.total_plays === 0 && (
-        <Teach icon={BarChart3} title={span === "0" ? "Nothing played yet" : "Nothing played in that time"}>
+        <Teach icon={BarChart3} title={data.span === "0" ? "Nothing played yet" : "Nothing played in that time"}>
           A song counts once you've listened to it for 30 seconds, or to half of a shorter one.
         </Teach>
       )}
@@ -58,7 +61,7 @@ export function MusicStats() {
             {inWords(data.total_seconds)}
           </p>
           <p className="mb-8 text-[15px] text-muted-foreground tabular-nums">
-            {plural(data.total_plays, "play")} of {plural(data.unique_tracks, "song")}, {spans.find((s) => s.id === span)?.says}
+            {plural(data.total_plays, "play")} of {plural(data.unique_tracks, "song")}, {spans.find((s) => s.id === data.span)?.says}
           </p>
           {data.top_artists.length > 0 && (
             <Section title="Artists you played most" className="mt-0">
