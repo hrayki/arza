@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.arza.R
 import app.arza.arza
+import app.arza.data.Connection
 import app.arza.data.attempt
 import app.arza.data.maySucceedLater
 import app.arza.data.phoneIsFull
@@ -49,9 +50,9 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         store.loaded()
         store.downloading()
         try {
-            attempt { store.refresh() }
+            attempt { store.refresh() }.onFailure { stopped = it }
             store.dropUnwanted()
-            while (stopped?.phoneIsFull != true) {
+            while (stopped?.phoneIsFull != true && Connection.reached.value) {
                 val left = store.state.value.missing.filter { it.fileId !in tried }
                 val next = left.firstOrNull() ?: break
                 attempt { setForeground(info(tried.size, tried.size + left.size)) }
@@ -64,7 +65,7 @@ class MusicDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
         } finally {
             store.downloaded(stopped)
         }
-        return stopped
+        return stopped.takeIf { store.state.value.missing.isNotEmpty() }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo = info(0, 0)
