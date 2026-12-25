@@ -15,12 +15,6 @@ class Messaging : FirebaseMessagingService() {
         app.scope.launch { Push.send(app, installationId) }
     }
 
-    override fun onNewToken(token: String) {
-        val app = arza
-        if (!app.session.state.value.signedIn) return
-        app.scope.launch { Push.register(app) }
-    }
-
     override fun onMessageReceived(message: RemoteMessage) {
         val app = arza
         if (!app.session.state.value.signedIn) return

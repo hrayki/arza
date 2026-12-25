@@ -3,6 +3,7 @@ package app.arza.push
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import androidx.core.content.edit
 import app.arza.ArzaApp
 import app.arza.BuildConfig
 import app.arza.data.RegisterPushDeviceRequest
@@ -14,13 +15,20 @@ import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 object Push {
-    val available: Boolean
+    private val available: Boolean
         get() = BuildConfig.FIREBASE_APP.isNotEmpty()
 
+    private val _registered = MutableStateFlow(false)
+    val registered: StateFlow<Boolean> = _registered.asStateFlow()
+
     fun init(context: Context) {
+        _registered.value = prefs(context).getBoolean(REGISTERED, false)
         if (!available || FirebaseApp.getApps(context).isNotEmpty()) return
         runCatching {
             FirebaseApp.initializeApp(
@@ -39,11 +47,10 @@ object Push {
     private val ready: Boolean
         get() = available && runCatching { FirebaseApp.getInstance() }.isSuccess
 
-    suspend fun register(app: ArzaApp) {
+    suspend fun register() {
         if (!ready) return
         try {
             FirebaseMessaging.getInstance().register().await()
-            send(app, FirebaseInstallations.getInstance().id.await())
         } catch (e: Exception) {
             Log.w(TAG, "register", e)
         }
@@ -52,10 +59,19 @@ object Push {
     suspend fun send(app: ArzaApp, installationId: String) {
         if (!app.session.state.value.signedIn || installationId.isBlank()) return
         try {
-            app.api.registerPushDevice(RegisterPushDeviceRequest(token = installationId, name = deviceName()))
+            app.account.run {
+                app.api.registerPushDevice(RegisterPushDeviceRequest(token = installationId, name = deviceName()))
+                prefs(app).edit { putBoolean(REGISTERED, true) }
+                _registered.value = true
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "register", e)
+            Log.w(TAG, "send", e)
         }
+    }
+
+    fun forget(context: Context) {
+        prefs(context).edit { remove(REGISTERED) }
+        _registered.value = false
     }
 
     suspend fun unregister(app: ArzaApp, serverUrl: String, sessionToken: String) {
@@ -74,6 +90,9 @@ object Push {
     private fun deviceName(): String =
         listOf(Build.MANUFACTURER.replaceFirstChar { it.uppercase() }, Build.MODEL).distinct().joinToString(" ")
 
+    private fun prefs(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
+
+    private const val REGISTERED = "registered"
     private const val TAG = "ArzaPush"
 }
 

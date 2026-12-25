@@ -74,6 +74,7 @@ import app.arza.data.SettingsChange
 import app.arza.data.StorageMode
 import app.arza.data.attempt
 import app.arza.data.userMessage
+import app.arza.push.Push
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -243,6 +244,7 @@ private fun WebRow(row: SettingRow, about: String, below: (@Composable ColumnSco
 @Composable
 private fun NotificationsRow() {
     val context = LocalContext.current
+    val registered by Push.registered.collectAsState()
     var on by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
         on = NotificationManagerCompat.from(context).areNotificationsEnabled()
@@ -250,7 +252,11 @@ private fun NotificationsRow() {
     }
     SettingLine(
         SettingRow.Notifications,
-        if (on) "On. Tasks and events remind you on this phone." else "Off. Reminders only show up in Arza.",
+        when {
+            !on -> "Off. Reminders only show up in Arza."
+            registered -> "On. Tasks and events remind you on this phone."
+            else -> "On while Arza is open. With it closed, reminders don't arrive yet: setting this phone up with Google hasn't worked."
+        },
         action = { SmallButton(if (on) "Change" else "Turn on") { openNotificationSettings(context) } },
     )
 }

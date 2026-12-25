@@ -155,7 +155,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
             answers.tidy()
             uploads.start()
             backup.start()
-            scope.launch { Push.register(this@ArzaApp) }
+            scope.launch { Push.register() }
         }
         scope.launch { merge(Connection.online.drop(1), Connection.reached.drop(1)).filter { it }.collect { goOn() } }
         scope.launch {
@@ -184,6 +184,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         music.store.downloadMissing()
         attachments.look()
         backup.wake()
+        if (!Push.registered.value) scope.launch { Push.register() }
     }
 
     fun onShown() {
@@ -239,7 +240,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         music.listens.wake()
         backup.start()
         scope.launch {
-            Push.register(this@ArzaApp)
+            Push.register()
             runCatching { Shade.sync(this@ArzaApp, post = false) }
         }
     }
@@ -272,6 +273,7 @@ class ArzaApp : Application(), SingletonImageLoader.Factory {
         account.end()
         answers.forget()
         Shade.clear(this)
+        Push.forget(this)
         val images = SingletonImageLoader.get(this)
         images.memoryCache?.clear()
         withContext(Dispatchers.IO) {

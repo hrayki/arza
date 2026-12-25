@@ -177,7 +177,8 @@ nothing.
   page can be inspected at `chrome://inspect`.
 - Android uses native Compose screens and `ktfmt`. A release APK needs a signing key: `ARZA_ANDROID_SIGNING` points at
   a `keystore.properties` (storeFile, storePassword, keyAlias, keyPassword); without one the release build fails. Push
-  needs `apps/android/app/google-services.json`; without it the app builds and runs without push.
+  needs `apps/android/app/google-services.json`; without it the app builds and runs without push. Phones register by
+  Firebase installation ID, which fails without `firebase_messaging_installation_id_enabled` in the manifest.
 
 ## Releases
 
