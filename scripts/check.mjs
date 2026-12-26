@@ -21,8 +21,8 @@ const groups = {
     build: { in: api, run: "go build ./..." },
     vet: { in: api, run: "go vet ./...", after: "build" },
     staticcheck: { in: api, run: "go tool staticcheck ./...", after: "build" },
-    test: { in: api, run: "go test -count=1 ./...", after: "build" },
     openapi: { in: api, run: `go run ./cmd/arza openapi | node "${root}/scripts/check-openapi.mjs"`, after: "build" },
+    test: { in: api, run: "go test -count=1 ./...", after: "build", wait: ["vet", "staticcheck", "openapi"] },
   },
   web: {
     types: { in: web, run: "tsc" },
@@ -62,12 +62,13 @@ const seconds = (since) => `${((performance.now() - since) / 1000).toFixed(1)}s`
 function start(group) {
   const running = {}
   const begin = async (part) => {
-    const { after, fix } = groups[group][part]
+    const { after, wait, fix } = groups[group][part]
     const name = `${group} ${part}`
     if (after && (await running[after]).status !== "ok") {
       console.log(`skipped ${name}, because ${group} ${after} failed`)
       return { name, status: "skipped" }
     }
+    if (wait) await Promise.all(wait.map((dep) => running[dep]))
     const started = performance.now()
     const { ok, output } = await execute(groups[group][part])
     if (ok) console.log(`ok      ${name}  ${seconds(started)}`)
@@ -86,7 +87,10 @@ if (unknown.length) {
 }
 
 const started = performance.now()
-const results = await Promise.all((asked.length ? asked : Object.keys(groups)).flatMap(start))
+const results = []
+for (const group of asked.length ? asked : Object.keys(groups)) {
+  results.push(...(await Promise.all(start(group))))
+}
 const names = (status) => results.filter((r) => r.status === status).map((r) => r.name)
 const failed = names("failed")
 const skipped = names("skipped")

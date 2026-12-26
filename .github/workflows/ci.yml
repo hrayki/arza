@@ -6,14 +6,54 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.ref != 'refs/heads/main' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
+  actions: read
 
 env:
   GOWORK: "off"
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci-plan.mjs --workflow ci | tee -a "$GITHUB_OUTPUT"
+
+  repo:
+    needs: [plan]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'repo')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: mise.toml
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/check.mjs repo
+
   server:
+    needs: [plan]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'server')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -25,13 +65,30 @@ jobs:
         with:
           go-version-file: apps/api/go.mod
           cache-dependency-path: apps/api/go.sum
+      - id: apt-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/apt-debs
+          key: apt-server-${{ runner.os }}-24.04-v1
       - name: Install the tools the tests run
         run: |
+          pkgs=(ffmpeg poppler-utils libheif-examples libheif-plugin-libde265)
+          dir="$HOME/.cache/apt-debs"
+          mkdir -p "$dir"
+          if compgen -G "$dir/*.deb" > /dev/null && sudo dpkg -i "$dir"/*.deb; then
+            exit 0
+          fi
+          rm -rf "$dir"/*.deb "$dir"/partial
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils libheif-examples libheif-plugin-libde265
+          sudo apt-get -f -o Dir::Cache::Archives="$dir" -o APT::Keep-Downloaded-Packages=true \
+            install -y --no-install-recommends "${pkgs[@]}"
+          sudo chown -R "$(id -u):$(id -g)" "$dir"
+          rm -rf "$dir/partial" "$dir/lock"
       - run: pnpm check:server
 
   web:
+    needs: [plan]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'web')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -42,11 +99,17 @@ jobs:
         with:
           node-version-file: mise.toml
           cache: pnpm
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter web exec playwright install --only-shell chromium
-      - run: pnpm check:web
+      - run: node scripts/check.mjs web
 
   android:
+    needs: [plan]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'android')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -71,6 +134,8 @@ jobs:
       - run: pnpm check:android
 
   image:
+    needs: [plan]
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'image')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

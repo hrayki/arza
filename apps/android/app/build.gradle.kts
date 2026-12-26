@@ -150,8 +150,18 @@ val buildEditor =
         web = from
         wanted = rootProject.layout.projectDirectory.file("../../pnpm-lock.yaml")
         sources.from(
-            from.dir("src"),
-            from.files("android.html", "package.json", "tsconfig.json", "vite.android.config.ts", "vite.shared.ts"),
+            rootProject.fileTree(from.dir("src/android")) { exclude("**/*.test.*") },
+            rootProject.fileTree(from.dir("src/features/editor")) { exclude("**/*.test.*") },
+            from.files(
+                "src/features/library/article-text.ts",
+                "src/article.css",
+                "src/tokens.css",
+                "android.html",
+                "package.json",
+                "tsconfig.json",
+                "vite.android.config.ts",
+                "vite.shared.ts",
+            ),
         )
     }
 
