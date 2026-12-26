@@ -21,7 +21,7 @@ pnpm --filter web exec playwright install --only-shell chromium
 | `pnpm dev:reset`                                  | Wipe `.local/data` so the next `pnpm dev` starts fresh                                                                                             |
 | `pnpm dev:seed`                                   | Add a large library to `.local/data`: 20,000 photos, 10,000 episodes, 5,000 files and tracks, 3,000 notes, tasks and events. Stop `pnpm dev` first |
 | `pnpm gen:api`                                    | Write `openapi.json` and the web's `schema.d.ts` (both in `apps/web/src/api`) and Android's `Schema.kt` from the server's code                     |
-| `pnpm check`                                      | Run every check at the same time and list the ones that failed                                                                                     |
+| `pnpm check`                                      | Run every check and list the ones that failed                                                                                                      |
 | `pnpm check:server`, `check:web`, `check:android` | Run one part of the checks, as CI does                                                                                                             |
 | `pnpm --filter web exec vitest`                   | Run the web's tests again on every change                                                                                                          |
 | `pnpm test:e2e`                                   | Run the end-to-end tests verbosely (export/import, backup/restore, upgrades, permissions)                                                          |
@@ -156,8 +156,7 @@ nothing.
 - A new route, MCP tool or `service` method fails the tests until it is in their tables:
   `internal/e2e/walk_table_test.go` lists what an AI client could try with each route and tool, and
   `internal/e2e/owner_only_test.go` who may call each method.
-- No code comments unless someone would break something without one; architectural reasons live in
-  [architecture.md](architecture.md).
+- No code comments; architectural reasons live in [architecture.md](architecture.md).
 - The web app reads and writes browser storage only through `apps/web/src/lib/stored.ts`, so signing out can erase all of
   it. `lib/first-theme.js` reads the theme by itself, because it runs before the page is drawn.
 - Web pages follow [DESIGN.md](../DESIGN.md) and pass `apps/web/scripts/check-design.mjs`.

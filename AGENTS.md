@@ -6,13 +6,12 @@ before changing code.
 ## How to work
 
 - Run `pnpm dev` and verify changes against the running server (`dev` / `arza-dev-password`).
-- Avoid code comments unless omitting one would hide a non-obvious constraint. Put architectural notes in
-  `docs/architecture.md`.
-- Ask before changing `README.md`, `docs/*`, `DESIGN.md`, `AGENTS.md` or MCP tool descriptions.
+- No code comments; put architectural notes in `docs/architecture.md`.
+- Keep `AGENTS.md` and `docs/*` true in the same change without asking; ask before changing `README.md`, `DESIGN.md`,
+  or MCP tool descriptions.
 
 ## Before finishing
 
-- Update docs if behaviour changed (with approval).
 - Ensure `pnpm check` passes. It covers format, lint, types, tests and builds for the server, web and Android.
   [Checks](docs/development.md#checks) says what to do when one fails. After changing HTTP handlers or
   `internal/domain`, run `pnpm gen:api`.
